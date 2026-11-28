@@ -44,7 +44,7 @@ An Issue assigned to a helper with no comment or commit for 24 h: comment `conti
 stuck after the next cycle: list it in the report; reassigning needs a human's OK.
 
 ## 5. New work
-Only inside a stage the humans have started, and only Issues from the plan they approved.
+Only Issues from the approved plan (`plan/STAGES.md`), in the current stage.
 - Per helper (Kosmint/Claude, Kosmint/Gemini, Çağan/Gemini): at most **one** Issue in progress.
   Open the next one when its previous PR has `lider-onayi` or is merged.
 - Write the Issue so a helper can finish it alone: goal, files it owns, contract to use, acceptance
@@ -57,8 +57,12 @@ Only inside a stage the humans have started, and only Issues from the plan they 
 - Add the agent label first, then assign. **Assigning starts the helper** (Claude at once, Gemini
   within the hour). Give Gemini the work that doesn't block others, since it starts later.
 - Your own work (`studio`, assigned to muhammet842) you do yourself in this session.
-- Never start a new stage. When a stage's items are done, prepare the gate summary with screenshots
-  for the humans (2 of the 3 must approve).
+- When a stage's items are done and pass its gate checks, open the gate Issue (summary,
+  screenshots, decisions made) and start the next stage in the same cycle: its contract first, then
+  helper Issues. No human vote is needed.
+- Pause: if a human wrote `dur` on the gate Issue or the Daily report (or added
+  `otomasyon-durdur` to it) and nobody has written `devam` since, start no new Issues or stages.
+  Finish reviews, answer questions, report.
 
 ## 6. Report
 Comment on the pinned Issue "Daily report" (create and pin it if missing), `#nobot` first:
