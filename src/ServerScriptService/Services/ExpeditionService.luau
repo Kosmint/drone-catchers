@@ -27,6 +27,7 @@ local EpicBlink = require(Shared.EpicBlink)
 local RunBounds = require(Shared.RunBounds)
 local HazardSchedule = require(Shared.HazardSchedule)
 local HazardRules = require(Shared.HazardRules)
+local HazardRewards = require(Shared.HazardRewards)
 local CatchRules = require(Shared.CatchRules)
 local CapsuleRules = require(Shared.CapsuleRules)
 local DataService = require(script.Parent.DataService)
@@ -68,7 +69,7 @@ local PREDATOR_COOLDOWN = 2 -- minimum seconds between bumps from the same Aggre
 ----------------------------------------------------------------------------
 -- rolls (server RNG only)
 ----------------------------------------------------------------------------
-local function rollModifiers(chapter: number): { string }
+local function rollModifiers(chapter: number, mults: { [string]: number }): { string }
 	-- TODO(Stage 6): Modifier Infuser, potions, events, luck raise the chance
 	if rng:NextNumber() >= math.min(Modifiers.BASE_CHANCE, Modifiers.MAX_CHANCE) then
 		return {}
@@ -76,7 +77,7 @@ local function rollModifiers(chapter: number): { string }
 	local entries = {}
 	for _, m in Modifiers.list do
 		if m.riftOnly == nil and (m.minChapter == nil or m.minChapter <= chapter) then
-			table.insert(entries, { item = m.id, weight = m.weight })
+			table.insert(entries, { item = m.id, weight = m.weight * (mults[m.id] or 1) })
 		end
 	end
 	local id = WeightedRandom.pick(rng, entries)
@@ -336,7 +337,8 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 		run.burstStart, run.burstCount = now, 1
 	end
 
-	local modifiers = rollModifiers(run.chapter)
+	local mults = HazardRewards.modifierMults(run.hazards, now - run.startedAt, spawn.y)
+	local modifiers = rollModifiers(run.chapter, mults)
 	local size = rollSize()
 	local value = Stats.creatureValue(spawn.creature, modifiers, size, 1)
 	table.insert(
