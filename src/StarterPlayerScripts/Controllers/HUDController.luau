@@ -1682,99 +1682,141 @@ function HUDController.showResults(results: any, onContinue: () -> ())
 			c:Destroy()
 		end
 	end
+	local exploded = results.exploded == true
+	local kept = results.cargo or {}
+	local lost = if exploded then results.lost or {} else {}
 	local titleLbl = refs.resTitle :: TextLabel
-	titleLbl.Text = if results.towed then "EMERGENCY TOW" else "DRONE RECOVERED"
-	titleLbl.TextColor3 = if results.towed then C.amber else C.fg
+	titleLbl.Text = if exploded
+		then "Emergency capsule!"
+		elseif results.towed then "EMERGENCY TOW"
+		else "DRONE RECOVERED"
+	titleLbl.TextColor3 = if exploded or results.towed then C.amber else C.fg
 
-	-- Group identical catches (creature + modifiers + size)
-	local groups: { [string]: any } = {}
-	local order: { string } = {}
-	for _, item in results.cargo or {} do
-		local key = item.creature .. "|" .. table.concat(item.modifiers or {}, ",") .. "|" .. tostring(item.size)
-		if not groups[key] then
-			groups[key] = { item = item, n = 0, value = 0 }
-			table.insert(order, key)
-		end
-		groups[key].n += 1
-		groups[key].value += item.value
+	local order = 0
+	local function nextOrder(): number
+		order += 1
+		return order
 	end
-	table.sort(order, function(a, b)
-		local ra = Rarities.byId[Creatures.byId[groups[a].item.creature].rarity].rank
-		local rb = Rarities.byId[Creatures.byId[groups[b].item.creature].rarity].rank
-		return if ra ~= rb then ra > rb else groups[a].value > groups[b].value
-	end)
-	if #order == 0 then
+	local function note(text: string, color: Color3)
 		label({
-			Text = "No creatures caught this run",
+			Text = text,
 			Font = FONT_BODY,
 			TextSize = 16,
-			TextColor3 = C.muted,
+			TextColor3 = color,
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Size = UDim2.new(1, 0, 0, 34),
+			Size = UDim2.new(1, 0, 0, 26),
+			LayoutOrder = nextOrder(),
 			ZIndex = 23,
 			Parent = list,
 		})
 	end
-	for i, key in order do
-		local g = groups[key]
-		local def = Creatures.byId[g.item.creature]
-		local rarity = Rarities.byId[def.rarity]
-		local row = make("Frame", {
-			BackgroundColor3 = C.inset,
-			BackgroundTransparency = 0.3,
-			BorderSizePixel = 0,
-			Size = UDim2.new(1, -6, 0, 34),
-			LayoutOrder = i,
-			ZIndex = 23,
-			Parent = list,
-		}, { corner(6) })
-		make("Frame", {
-			BackgroundColor3 = rarity.color,
-			BorderSizePixel = 0,
-			Position = UDim2.fromOffset(4, 5),
-			Size = UDim2.new(0, 3, 1, -10),
-			ZIndex = 24,
-			Parent = row,
-		}, { corner(2) })
-		local tags = {}
-		for _, m in g.item.modifiers or {} do
-			local mod = Modifiers.byId[m]
-			table.insert(tags, mod and mod.name or m)
+
+	-- One row per group of identical catches (creature + modifiers + size), rarest first.
+	-- greyed = lost in the explosion; savedId = the capsule's guaranteed save (#66).
+	local function addRows(items: { any }, greyed: boolean, savedId: number?)
+		local groups: { [string]: any } = {}
+		local keys: { string } = {}
+		for _, item in items do
+			local key = item.creature .. "|" .. table.concat(item.modifiers or {}, ",") .. "|" .. tostring(item.size)
+			if not groups[key] then
+				groups[key] = { item = item, n = 0, value = 0, saved = false }
+				table.insert(keys, key)
+			end
+			local g = groups[key]
+			g.n += 1
+			g.value += item.value
+			if savedId ~= nil and item.spawnId == savedId then
+				g.saved = true
+			end
 		end
-		if g.item.size and g.item.size ~= "Normal" then
-			table.insert(tags, g.item.size)
+		table.sort(keys, function(ka, kb)
+			local ga, gb = groups[ka], groups[kb]
+			local ra = Rarities.byId[Creatures.byId[ga.item.creature].rarity].rank
+			local rb = Rarities.byId[Creatures.byId[gb.item.creature].rarity].rank
+			return if ra ~= rb then ra > rb else ga.value > gb.value
+		end)
+		for _, key in keys do
+			local g = groups[key]
+			local def = Creatures.byId[g.item.creature]
+			local rarity = Rarities.byId[def.rarity]
+			local row = make("Frame", {
+				BackgroundColor3 = C.inset,
+				BackgroundTransparency = if greyed then 0.6 else 0.3,
+				BorderSizePixel = 0,
+				Size = UDim2.new(1, -6, 0, 34),
+				LayoutOrder = nextOrder(),
+				ZIndex = 23,
+				Parent = list,
+			}, { corner(6) })
+			if g.saved then
+				stroke(C.amber, 0.15, 2).Parent = row
+			end
+			make("Frame", {
+				BackgroundColor3 = if greyed then C.disabled else rarity.color,
+				BorderSizePixel = 0,
+				Position = UDim2.fromOffset(4, 5),
+				Size = UDim2.new(0, 3, 1, -10),
+				ZIndex = 24,
+				Parent = row,
+			}, { corner(2) })
+			local tags = {}
+			for _, m in g.item.modifiers or {} do
+				local mod = Modifiers.byId[m]
+				table.insert(tags, mod and mod.name or m)
+			end
+			if g.item.size and g.item.size ~= "Normal" then
+				table.insert(tags, g.item.size)
+			end
+			local name = string.format("%d× %s", g.n, def.name)
+			if #tags > 0 then
+				name ..= "  [" .. table.concat(tags, ", ") .. "]"
+			end
+			label({
+				Text = name,
+				TextSize = 16,
+				TextColor3 = if greyed then C.muted else rarity.color,
+				TextTransparency = if greyed then 0.35 else 0,
+				Position = UDim2.fromOffset(14, 0),
+				Size = UDim2.new(0.72, -14, 1, 0),
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				ZIndex = 24,
+				Parent = row,
+			})
+			label({
+				Text = if g.saved then "SAVED!" elseif greyed then "LOST" else NumberFormat.short(g.value),
+				Font = if g.saved then FONT_HEAVY else FONT,
+				TextSize = 16,
+				TextColor3 = if greyed then C.muted else C.amber,
+				TextTransparency = if greyed then 0.35 else 0,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Position = UDim2.fromScale(0.72, 0),
+				Size = UDim2.new(0.28, -10, 1, 0),
+				ZIndex = 24,
+				Parent = row,
+			})
 		end
-		local name = string.format("%d× %s", g.n, def.name)
-		if #tags > 0 then
-			name ..= "  [" .. table.concat(tags, ", ") .. "]"
-		end
-		label({
-			Text = name,
-			TextSize = 16,
-			TextColor3 = rarity.color,
-			Position = UDim2.fromOffset(14, 0),
-			Size = UDim2.new(0.72, -14, 1, 0),
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			ZIndex = 24,
-			Parent = row,
-		})
-		label({
-			Text = NumberFormat.short(g.value),
-			Font = FONT,
-			TextSize = 16,
-			TextColor3 = C.amber,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			Position = UDim2.fromScale(0.72, 0),
-			Size = UDim2.new(0.28, -10, 1, 0),
-			ZIndex = 24,
-			Parent = row,
-		})
+	end
+
+	if exploded and #kept + #lost > 0 then
+		note(string.format("Recovered %d of %d creatures", #kept, #kept + #lost), C.fg)
+	end
+	if #kept == 0 then
+		note(
+			if exploded and #lost == 0 then "The capsule made it home safe" else "No creatures caught this run",
+			C.muted
+		)
+	end
+	addRows(kept, false, if exploded then tonumber(results.saved) else nil)
+	if #lost > 0 then
+		note("Lost in the explosion", C.muted)
+		addRows(lost, true, nil)
 	end
 
 	local total = results.total or 0
 	local fee = results.fee or 0
-	(refs.resTotal :: TextLabel).Text = if results.towed and fee > 0
-		then string.format(
+	(refs.resTotal :: TextLabel).Text = if exploded
+		then string.format("Cargo value: %s. Upgrade your Hull to survive more hits!", NumberFormat.short(total))
+		elseif results.towed and fee > 0 then string.format(
 			"Tow fee %s coins. You keep every creature. Cargo value: %s",
 			NumberFormat.short(fee),
 			NumberFormat.short(total)

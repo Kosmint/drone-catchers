@@ -9,8 +9,8 @@
 local Creatures = require(script.Parent.Config.Creatures)
 local Rarities = require(script.Parent.Config.Rarities)
 
-export type Item = { creature: string, value: number }
-export type Rng = { NextInteger: (self: any, lo: number, hi: number) -> number }
+-- Items are any table with { creature: string, value: number } (CargoItem on the server).
+type Item = { creature: string, value: number }
 
 local CapsuleRules = {}
 
@@ -21,10 +21,11 @@ local function rankOf(item: Item): number
 end
 
 -- Index of the item the capsule always saves (nil for an empty cargo).
-function CapsuleRules.rarestIndex<T>(cargo: { T & Item }): number?
+function CapsuleRules.rarestIndex<T>(cargo: { T }): number?
 	local best: number? = nil
 	local bestRank, bestValue = -math.huge, -math.huge
-	for i, item in cargo do
+	for i, entry in cargo do
+		local item = entry :: any
 		local rank, value = rankOf(item), item.value
 		if rank > bestRank or (rank == bestRank and value > bestValue) then
 			best, bestRank, bestValue = i, rank, value
@@ -41,9 +42,9 @@ function CapsuleRules.keepCount(n: number, fraction: number): number
 	return math.clamp(math.floor(n * math.clamp(fraction, 0, 1)), 1, n)
 end
 
-function CapsuleRules.keep<T>(cargo: { T & Item }, fraction: number, rng: Rng): ({ T & Item }, { T & Item })
+function CapsuleRules.keep<T>(cargo: { T }, fraction: number, rng: Random): ({ T }, { T })
 	local n = #cargo
-	local kept: { T & Item }, lost: { T & Item } = {}, {}
+	local kept: { T }, lost: { T } = {}, {}
 	local rarest = CapsuleRules.rarestIndex(cargo)
 	if n == 0 or not rarest then
 		return kept, lost
