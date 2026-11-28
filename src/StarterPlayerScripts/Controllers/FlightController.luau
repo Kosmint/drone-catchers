@@ -459,7 +459,7 @@ function FlightController.startDive()
 	state.diving = true
 end
 
-function FlightController.update(dt: number, input: Vector2)
+function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 	if not state.active then return end
 	state.t += dt
 	local ix, iy = input.X, input.Y
@@ -511,9 +511,10 @@ function FlightController.update(dt: number, input: Vector2)
 	local targetTilt = math.clamp(state.vx * F.tiltPerSpeed, -F.maxTilt, F.maxTilt)
 	state.tilt += (targetTilt - state.tilt) * (1 - math.exp(-F.tiltSmoothing * dt))
 
-	-- battery
+	-- battery (real time via batteryDt so low FPS / TimeScale don't drift vs server)
 	if not state.diving then
-		state.battery -= dt * (if state.beaming then Balance.beam.batteryDrainMult else 1)
+		local drainDt = batteryDt or dt
+		state.battery -= drainDt * (if state.beaming then Balance.beam.batteryDrainMult else 1)
 		if state.battery <= 0 then
 			state.battery = 0
 			if not state.batteryFired then
