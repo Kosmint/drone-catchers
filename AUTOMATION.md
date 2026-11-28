@@ -16,7 +16,7 @@ Lead (next cycle): reviews, tests in Studio
   ├─ request changes ──► the helper picks it up again (same PR)
   └─ OK: adds `lider-onayi`
   ▼
-A human plays it and merges (not the person whose agent wrote it)
+A human plays it and merges (any of the three, including the one whose agent wrote it)
 ```
 
 | Agent | Runs where | Uses | Started by |
@@ -145,5 +145,5 @@ Gemini CLI is not needed; uninstall it if you like (`npm uninstall -g @google/ge
 - Look at the pinned "Daily report" Issue.
 - Answer `insan-karari` Issues.
 - Play PRs labelled `lider-onayi` (the lead's comment has the test steps) and merge the good ones.
-  Don't merge a PR written by your own agent.
+  Any of you may merge any PR, your own agent's included.
 - Stage gates: 2 of the 3 humans approve.
