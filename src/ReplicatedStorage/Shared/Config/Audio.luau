@@ -15,37 +15,49 @@ Audio.groups = { "Music", "Ambience", "SFX", "UI" }
 
 -- music layers per zone (crossfade on Mood and zone change) + the base theme
 Audio.music = {
-	base = "",
-	LowSky = { calm = "", tension = "", danger = "" } :: MusicSet,
-	SunsetHeights = { calm = "", tension = "", danger = "" } :: MusicSet,
-	EdgeOfSpace = { calm = "", tension = "", danger = "" } :: MusicSet,
+	base = "rbxassetid://1835176977",
+	LowSky = {
+		calm = "rbxassetid://1842008726",
+		tension = "rbxassetid://103012997729456",
+		danger = "rbxassetid://9043602056",
+	} :: MusicSet,
+	SunsetHeights = {
+		calm = "rbxassetid://1842008726",
+		tension = "rbxassetid://103012997729456",
+		danger = "rbxassetid://9043602056",
+	} :: MusicSet,
+	EdgeOfSpace = {
+		calm = "rbxassetid://1842008726",
+		tension = "rbxassetid://103012997729456",
+		danger = "rbxassetid://9043602056",
+	} :: MusicSet,
 }
 
 -- looping ambience per zone (wind, distant calls; SoundscapeController #70 adds more)
 Audio.ambience = {
-	LowSky = "",
-	SunsetHeights = "",
-	EdgeOfSpace = "",
+	LowSky = "rbxassetid://9114057104",
+	SunsetHeights = "rbxassetid://9114057128",
+	EdgeOfSpace = "rbxassetid://9119462099",
 }
 
 -- one-shots, keyed by event (hazard modules and controllers play these by key)
 Audio.sfx = {
 	-- hazards
-	WindGustTelegraph = { id = "" },
-	WindGust = { id = "" },
-	LightningRumble = { id = "" },
-	LightningStrike = { id = "" },
-	MeteorWhoosh = { id = "" },
-	MeteorImpact = { id = "" },
+	WindGustTelegraph = { id = "rbxassetid://9125742262" },
+	WindGust = { id = "rbxassetid://9119379402" },
+	LightningRumble = { id = "rbxassetid://9119414091" },
+	LightningStrike = { id = "rbxassetid://9119594928" },
+	MeteorWhoosh = { id = "rbxassetid://9119379409" },
+	MeteorImpact = { id = "rbxassetid://9119380378" },
 	HullHit = { id = "" },
 	Explosion = { id = "" },
 	-- catch tiers T0..T5 (Config/Celebrations `sound` slots point here)
-	CatchT0 = { id = "" },
-	CatchT1 = { id = "" },
-	CatchT2 = { id = "" },
-	CatchT3 = { id = "" },
-	CatchT4 = { id = "" },
-	CatchT5 = { id = "" },
+	CatchT0 = { id = "rbxassetid://9040193225" },
+	CatchT1 = { id = "rbxassetid://9040193225" },
+	CatchT2 = { id = "rbxassetid://9040193225" },
+	CatchT3 = { id = "rbxassetid://9038467993" },
+	CatchT4 = { id = "rbxassetid://9038467993" },
+	CatchT5 = { id = "rbxassetid://9038469500" },
 	-- UI
 	Click = { id = "", volume = 0.5 },
 	Warning = { id = "" },
