@@ -16,6 +16,22 @@ Must change:
 7. **Recall = player-controlled descent**, not an instant cut to base → Stage 3 re-entry (already planned).
 8. Rocket launch into space → Stage 4 (already planned).
 
+## Stage 3 checklist (started 2026-11-28; waves through helper Issues, contract #58 → PR #112)
+- [x] Contract (#58 → PR #112): `Config/Hazards` + `Shared/HazardSchedule` (deterministic per run seed), `HazardHit` remote validated by `Shared/HazardRules` (window + slack, maxHits, hitGap), `Shared/Mood`, `Config/Audio`, `Shared/CatchRules`, `HazardEvents`/`HazardClient`, FlightController push/impulse/setHull, run hull = armor stat.
+- [x] Audio foundation (#60 → PR #121): `AudioController` (music per mood with crossfade, SFX keys, 3D one-shots). Sound ids are placeholders until the humans pick them (#118).
+- [x] Creature behaviours I (#68 → PR #113): Phaser (rhythmic phase-out, `Shared/PhaserRhythm`), Heavy (`resistMult`), Mimic (disguised, wiggle tell, reveal pop).
+- [x] Cold (#65 → PR #122): Edge of Space 450–600, frost overlay from the corners with ice crystals, battery drain multiplier.
+- [x] Hull 0 → explosion + emergency capsule (#66 → PR #123): `Shared/CapsuleRules`, cargo partly saved, results "Emergency capsule!".
+- [x] MoodController (#59 → PR #125, finished by the lead): Calm/Tension/Danger/Triumph with hysteresis (up at once, down after 2.5 s), colour grade, vignette, slow red pulse, FOV −3°, golden triumph glow, music follows the mood; screen shake respects `settings.shake` (debug `setting shake <true|false>` until a settings UI exists).
+- [x] Wind gusts (#61 → PR #126): Low Sky, 1 s streak warning, sideways push the player can fight.
+- [x] Sky predators (#64 → PR #127): Cinder Snout (Sunset Heights, Rare, Aggressive): "!" + red glow telegraph, chase slower than the drone, bump = 1 hull via server-validated `PredatorHit` (Aggressive, active, not caught, 2 s cooldown per spawn, hull > 0), backs off 2 s, escapable.
+- [ ] Meteor showers client (#63 → PR #128): changes requested (too punishing: a still drone took 3 hits per shower).
+- [ ] Meteor reward server (#131): Molten/Blazing ×3 during a shower inside its band.
+- [ ] Specs for HazardRules + CatchRules (#129 → PR #130, lider-onayi).
+- [ ] Storm cells + lightning (#62), re-entry descent (#67), behaviours II (#69), soundscape (#70), shake toggle in a settings UI, sound choice (#118).
+- [x] Tooling: cloud helper installs stylua/selene/lune (#115), dispatch job removed (#120), cloud helper acts as the helper GitHub App so its PRs get Checks without approval (#124, first live test pending).
+- Lead decisions (Stage 3): meteor shower balance target = a still drone takes about 1 hit per 30 s shower, a moving player can dodge all, no hits in the first 3 s; predators chase at 30 studs/s vs drone 43, aggro 14, give up at 30 / 6 s.
+
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
 User: scrap the painted sky, the 3D clouds and the whole Storm Layer; copy the approved Stage 0.5 browser demo style (flat low-poly 2D) into the game. Keep the drone + creature models. Zones = **Low Sky / Sunset Heights / Edge of Space** (no storm: "not realistic, clouds end in Low Sky"). Later chapters will be much longer (Low Sky ~300 km+).
 - [x] `SkyController` (client) rebuilds the demo sky every flight, 1:1 with the demo code: altitude sky gradient (demo keyframes), sun glow (fades by 35 km), 180 twinkling stars, ringed planet, moon (new), Earth curve with blue rim, far blue mountains (depth 0.3), **80 flat faceted 2D clouds** at depths 0.4/0.6/0.85/1/1.25 tinted per altitude like the demo (1.25 = half-transparent in front of the drone). World layers sit at real 3D depths so perspective = the demo's parallax; screen layers are camera-locked cards in demo screen units.
@@ -185,8 +201,9 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Mood vignette: amber in Tension, pulsing red in Danger; rise fast (k=4), fall slow (k=1.2).
 
 ## Placeholders to replace (track greybox here)
-- All 12 creatures use one tinted Cloud Puff model (`Assets.Creatures.Placeholder`) → final models **Stage 6** (`Assets.Creatures.<Id>` is picked up automatically).
+- All 14 creatures use one tinted Cloud Puff model (`Assets.Creatures.Placeholder`) → final models **Stage 6** (`Assets.Creatures.<Id>` is picked up automatically).
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
+- `Config/Audio`: placeholder sound ids, some keys empty (e.g. `Warning`) → the humans pick sounds in #118.
 - Launch = fade to the sky (no rocket) → rocket + launch sequence **Stage 4**. Return = short dive + fade → re-entry **Stage 3**.
 - `Workspace.StyleTest` reference scene still sits above the spawn (visible from the base) → remove/move when the base is built (**Stage 5**).
 
