@@ -6,8 +6,8 @@
 -- `nextIndex` = first queue index not yet activated (everything below it is out).
 -- Unit tests: scripts/tests/SpawnWindow.spec.luau (run with lune).
 
--- any queue entry with a swarm group (SpawnGen.Spawn fits)
-export type Entry = { group: number }
+-- any queue entry with a swarm group (SpawnGen.Spawn fits; typed as `any` because Luau arrays are invariant)
+export type Entry = any
 
 local SpawnWindow = {}
 

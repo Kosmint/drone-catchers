@@ -11,8 +11,8 @@ Start every session by reading `plan/README.md` and `plan/PROGRESS.md`. The plan
 `00_GAME_DESIGN`, `01_ARCHITECTURE`, `02_CONTENT`, `03_ART_AND_AUDIO`, `STAGES`, `PROGRESS`.
 
 ## Team and roles
-- **Humans:** Kosmint (repo owner), muhammet842 and Çağan (`Cagan2112`). All three approve stage
-  gates and merge pull requests. Only humans merge.
+- **Humans:** Kosmint (repo owner), muhammet842 and Çağan (`Cagan2112`). All three play the game,
+  give feedback and merge pull requests. Only humans merge.
 - **Lead agent ("boss"):** the Claude session run by **muhammet842**. Plans stages, splits work
   into GitHub Issues, assigns each Issue to one person, reviews every PR, keeps `plan/PROGRESS.md`
   current, owns the Roblox Studio session by default.
@@ -36,7 +36,10 @@ lead. Anyone else → you are a helper. If unsure, act as a helper.
   wait for the lead's answer; don't work around it or start another Issue.
 
 ## Working rules
-1. **Never start a stage until a human says "start".** Questions and feedback are not a go-ahead.
+1. **Stages move on without a vote** (decided 2026-11-28). When a stage's work is done and passes its
+   gate checks, the lead posts a gate Issue (summary + screenshots) for the humans and starts the
+   next stage. Any human can pause this: write `dur` on the gate Issue or the Daily report (or add
+   `otomasyon-durdur`). The lead then starts nothing new until a human writes `devam`.
 2. Work **step by step**. After each step, check it actually works (playtest / console / screenshot)
    and ask: *would a player find this appealing?* If not, improve it before moving on.
 3. **Don't loop.** If the same approach fails twice, stop: find the root cause, try a different
@@ -44,8 +47,9 @@ lead. Anyone else → you are a helper. If unsure, act as a helper.
    and wait for the lead.
 4. Quality over speed. No scuffed models, no placeholder visuals left behind without being tracked
    in `plan/PROGRESS.md` ("Placeholders to replace"; helpers list them in the PR, the lead adds them).
-5. Stage gates need approval from **at least 2 of the 3 humans** (screenshots + summary) before the
-   next stage.
+5. Stage gates are checked by the lead: playtest, clean console, screenshots on PC and phone, and
+   *would a player find this appealing?* Human feedback on a gate Issue becomes Issues, even after
+   the next stage has started.
 6. **Original content only.** Style inspiration is fine; copying assets, characters or a specific
    existing game is not.
 

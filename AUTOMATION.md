@@ -146,4 +146,5 @@ Gemini CLI is not needed; uninstall it if you like (`npm uninstall -g @google/ge
 - Answer `insan-karari` Issues.
 - Play PRs labelled `lider-onayi` (the lead's comment has the test steps) and merge the good ones.
   Any of you may merge any PR, your own agent's included.
-- Stage gates: 2 of the 3 humans approve.
+- Stage gates: look at the gate Issue and write your feedback; no vote is needed. Write `dur` to
+  pause the lead, `devam` to let it go on.

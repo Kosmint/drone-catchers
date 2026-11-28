@@ -5,7 +5,8 @@ Each stage ends at a **Gate**. A gate passes only when ALL are true:
 2. Playtested in Studio (`start_stop_play`), console has **no errors/warnings from our code**.
 3. Screenshots (`screen_capture`, `video_capture` for motion) of key moments, judged against the quality bar (`03_ART_AND_AUDIO.md` §1).
 4. Works on PC + mobile emulation (from Stage 2 on).
-5. Summary + screenshots in a gate Issue; **at least 2 of the 3 humans approve** (see `AGENTS.md`).
+5. Summary + screenshots in a gate Issue for the humans. No vote is needed: the next stage starts, and
+   their feedback becomes Issues. A human can pause with `dur` (see `AGENTS.md`).
 6. Place saved + backup in `backups/`.
 
 Estimates are guides, not targets. Total ≈ **2.5–3.5 weeks** of focused work. Never rush a gate.
@@ -49,7 +50,7 @@ Estimates are guides, not targets. Total ≈ **2.5–3.5 weeks** of focused work
 ## Stage 2 — Flight Visuals Ch1 + Catch Presentation (≈2 days → took longer after the sky reset)
 Direction since 2026-11-25: the flight copies the **approved browser demo** (flat low-poly 2D sky). Zones: Low Sky / Sunset Heights / Edge of Space (no Storm Layer). Atmosphere/painted-sky/3D-cloud presets were tried and dropped.
 - [x] Demo sky (`SkyController`, art from `art/demo_sky.py`, ids in `Config/SkyArt`): altitude gradient, sun glow, stars, ringed planet, moon, far mountains, 80 flat clouds at parallax depths; per-zone colour correction (`ZoneLighting`).
-- [ ] Sky works at low graphics quality (phones): sky cards close enough not to be culled; Roblox sun hidden in flight (#51 → PR #53).
+- [x] Sky works at low graphics quality (phones): sky cards close enough not to be culled; Roblox sun hidden in flight (#51 → PR #53).
 - [x] 2D low-poly **Earth** rising at Edge of Space and sinking as you climb (#30, #42).
 - [x] Drone T1 polish: outline, thruster glow/trail, nav lights, rotor spin-up (#31).
 - [x] Beam VFX (rarity-tinted, intensity by progress, tether, struggle) + creature lean/wobble (#22).
@@ -58,10 +59,10 @@ Direction since 2026-11-25: the flight copies the **approved browser demo** (fla
 - [x] **Catch Card** for T3+ (ViewportFrame, rarity gradient, modifier/size chips, queue) (#23); T3+ show the card instead of the toast. Epic header wording (#55).
 - [x] Epic blink: Epics teleport around the drone while pulled, deterministic, server-checked (#43).
 - [x] Mission Control HUD: battery, hull, altimeter with zone bands + engine limit, cargo bay, Recall, warning banner, results; phone rules (touch ≥ 44 px, labels ≥ 10 px) (#24). MAX LIMIT overlap (#47).
-- [ ] Scanner: range ring, `?` edge blips beyond range, rarity rings, Hidden reveal on screen (#29 → PR #49).
-- [ ] Mobile check of everything in the Device Simulator (#32).
+- [x] Scanner: range ring, `?` edge blips beyond range, rarity rings, Hidden reveal on screen (#29 → PR #49).
+- [x] Mobile check in the Device Simulator (#32; phone tests in PRs #98, #99, #101).
 - Moved out of Stage 2: active potions row on the HUD (Stage 7, PotionService), creature models second pass (Stage 6), hazards + sound (Stage 3).
-**Gate (#54):** every zone screenshot is thumbnail-worthy; catches feel rewarding; HUD and sky checked on PC + phone; then delete `ServerStorage.OldScenery`.
+**Gate (#54):** every zone screenshot is thumbnail-worthy; catches feel rewarding; HUD and sky checked on PC + phone; then delete `ServerStorage.OldScenery`. **Passed 2026-11-28** (decisions on #54; OldScenery deleted).
 
 ## Stage 3 — Mood, Hazards Ch1, Return Trip, Soundscape (≈1.5 days)
 - [ ] MoodController (Calm/Tension/Danger/Triumph) + post-processing, shake, vignette, FOV; shake accessibility toggle.

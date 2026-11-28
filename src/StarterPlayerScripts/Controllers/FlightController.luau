@@ -42,6 +42,10 @@ export type State = {
 	ceilingWarned: boolean,
 	batteryFired: boolean,
 	bounce: number,
+	hull: number, -- server-confirmed hull points (HazardClient.setHull via setHull)
+	hullMax: number,
+	pvx: number, -- push velocity from hazards (wind, impulses): separate from thrust, never clamped
+	pvy: number,
 }
 
 local state: State = {
@@ -65,8 +69,17 @@ local state: State = {
 	ceilingWarned = false,
 	batteryFired = false,
 	bounce = 0,
+	hull = 1,
+	hullMax = 1,
+	pvx = 0,
+	pvy = 0,
 }
 FlightController.state = state
+
+-- external pushes (Stage 3 contract #58): hazards push the drone through this API only
+type Push = { ax: number, ay: number, untilT: number? }
+local pushes: { [string]: Push } = {}
+local PUSH_DRAG = 2.2 -- push velocity fades out like air drag once the push stops
 
 -- drone model ---------------------------------------------------------------
 type Rotor = { motor: Motor6D, base: CFrame, axis: Vector3, dir: number }
@@ -468,6 +481,9 @@ function FlightController.begin(run: any)
 	state.ceilingWarned, state.batteryFired = false, false
 	state.zoneId = ""
 	state.bounce = 0
+	state.hull, state.hullMax = run.stats.armor, run.stats.armor
+	state.pvx, state.pvy = 0, 0
+	table.clear(pushes)
 
 	atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
 	colorCorrection = Lighting:FindFirstChildOfClass("ColorCorrectionEffect")
@@ -486,6 +502,8 @@ end
 
 function FlightController.finish()
 	state.active = false
+	table.clear(pushes)
+	state.pvx, state.pvy = 0, 0
 	if model then
 		model:Destroy()
 	end
@@ -501,6 +519,29 @@ function FlightController.finish()
 	table.clear(fxImages)
 	table.clear(skyLocks)
 	restoreLighting()
+end
+
+-- Push the drone with an acceleration (studs/s^2) for `seconds` of flight time (nil =
+-- until clearPush). Same id replaces the previous push (e.g. one per wind gust event).
+-- Stage 3 contract #58: wind (#61), lightning knock-back (#62), re-entry (#67) use this.
+function FlightController.push(id: string, ax: number, ay: number, seconds: number?)
+	pushes[id] = { ax = ax, ay = ay, untilT = if seconds then state.t + seconds else nil }
+end
+
+function FlightController.clearPush(id: string)
+	pushes[id] = nil
+end
+
+-- Instant shove (studs/s added to the push velocity, fades out with the push drag).
+function FlightController.impulse(vx: number, vy: number)
+	state.pvx += vx
+	state.pvy += vy
+end
+
+-- Server-confirmed hull (HazardClient). The HUD reads state.hull / state.hullMax.
+function FlightController.setHull(hull: number, hullMax: number)
+	state.hull = math.max(0, hull)
+	state.hullMax = math.max(1, hullMax)
 end
 
 -- Return trip (basic, Stage 3 makes the real re-entry): controls off, dive down.
@@ -541,8 +582,24 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 		end
 	end
 
-	state.x += state.vx * dt
-	state.y += state.vy * dt
+	-- hazard pushes: accelerate a separate push velocity, so a gust really moves the drone
+	-- even at full player speed; the player fights it with thrust
+	local pax, pay = 0, 0
+	for id, push in pushes do
+		local untilT = push.untilT
+		if untilT and state.t > untilT then
+			pushes[id] = nil
+		else
+			pax += push.ax
+			pay += push.ay
+		end
+	end
+	local pdrag = math.exp(-PUSH_DRAG * dt)
+	state.pvx = (state.pvx + pax * dt) * pdrag
+	state.pvy = (state.pvy + pay * dt) * pdrag
+
+	state.x += (state.vx + state.pvx) * dt
+	state.y += (state.vy + state.pvy) * dt
 
 	if not state.diving then
 		-- soft side walls, rocket ceiling, ground floor
