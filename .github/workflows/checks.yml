@@ -1,0 +1,58 @@
+# Runs on every pull request (and on main): Luau unit tests, lint and format.
+# Tools come from rokit.toml (pinned versions). How to run the same checks locally:
+#   rokit install
+#   lune run scripts/tests/<name>.spec.luau   (or scripts/tests/Run-Tests.ps1 on Windows)
+#   selene src scripts/tests
+#   stylua --check src scripts
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  luau:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install tools (rokit.toml)
+        uses: CompeyDev/setup-rokit@1d9390883f7ebce19d48f5b8d006e11d387c92ab # v0.2.1
+        with:
+          cache: "true"
+
+      - name: Unit tests (lune)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          failed=0
+          for spec in scripts/tests/*.spec.luau; do
+            echo "::group::$spec"
+            if ! lune run "$spec"; then
+              echo "::error file=$spec::spec failed"
+              failed=$((failed + 1))
+            fi
+            echo "::endgroup::"
+          done
+          echo "$failed spec(s) failed"
+          exit $failed
+
+      - name: Lint (selene)
+        if: ${{ !cancelled() }}
+        run: selene src scripts/tests
+
+      - name: Format (stylua --check)
+        if: ${{ !cancelled() }}
+        run: stylua --check src scripts
