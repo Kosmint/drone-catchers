@@ -14,12 +14,14 @@ local ZoneLighting = require(Shared.Config.ZoneLighting)
 local Signal = require(Shared.Util.Signal)
 
 local F = Balance.flight
+local RE = Balance.reentry
 local ORIGIN = F.origin
 
 local FlightController = {}
 FlightController.ZoneChanged = Signal.new() -- (zone, isFirst)
 FlightController.BatteryEmpty = Signal.new()
 FlightController.CeilingHit = Signal.new()
+FlightController.Landed = Signal.new() -- re-entry descent touched down (#67)
 
 export type State = {
 	active: boolean,
@@ -38,7 +40,10 @@ export type State = {
 	speedMult: number,
 	zoneId: string,
 	locked: boolean, -- no player control (deploy / return)
-	diving: boolean, -- return trip
+	diving: boolean, -- return trip (the re-entry descent, or the locked tow dive); battery doesn't drain
+	reentry: boolean, -- player-steered re-entry descent after Recall (#67)
+	reentryT: number, -- seconds since the descent started
+	landed: boolean, -- the descent touched down
 	ceilingWarned: boolean,
 	batteryFired: boolean,
 	bounce: number,
@@ -66,6 +71,9 @@ local state: State = {
 	zoneId = "",
 	locked = false,
 	diving = false,
+	reentry = false,
+	reentryT = 0,
+	landed = false,
 	ceilingWarned = false,
 	batteryFired = false,
 	bounce = 0,
@@ -93,6 +101,8 @@ local rotorAngle = 0
 -- polish (Stage 2, #31): outline so the drone reads on every sky, thruster glow from speed,
 -- blinking nav lights on the outer rotor caps, rotor spin-up when it deploys
 local THRUST_COLOR = Color3.fromRGB(110, 220, 255)
+local HEAT_COLOR = Color3.fromRGB(255, 150, 60) -- re-entry glow (#67): warm and friendly, not fiery-red
+local REENTRY_PITCH = math.rad(-18) -- nose-down lean while descending
 local NAV_LEFT = Color3.fromRGB(255, 70, 85)
 local NAV_RIGHT = Color3.fromRGB(80, 255, 150)
 local NAV_PERIOD = 1.1 -- seconds per blink cycle
@@ -103,6 +113,9 @@ type NavSpec = { part: BasePart?, color: Color3, phase: number }
 local navLights: { NavLight } = {}
 local thrustLight: PointLight? = nil
 local thrustEmitter: ParticleEmitter? = nil
+local heatLight: PointLight? = nil
+local heatEmitter: ParticleEmitter? = nil
+local heatLevel = 0 -- 0..1 smoothed re-entry glow
 local deployLeft = 0
 local navT = 0
 
@@ -367,6 +380,37 @@ local function spawnModel()
 	te.Parent = ta
 	thrustLight, thrustEmitter = tl, te
 
+	-- re-entry glow (#67): soft orange light + sparks streaming up from the underside
+	local ha = Instance.new("Attachment")
+	ha.Name = "Heat"
+	ha.Position = Vector3.new(0, -1.0, 0)
+	ha.Parent = root
+	local hlit = Instance.new("PointLight")
+	hlit.Color = HEAT_COLOR
+	hlit.Range = 16
+	hlit.Brightness = 0
+	hlit.Enabled = false
+	hlit.Shadows = false
+	hlit.Parent = ha
+	local he = Instance.new("ParticleEmitter")
+	he.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 220, 120)),
+		ColorSequenceKeypoint.new(0.4, HEAT_COLOR),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 90, 60)),
+	})
+	he.LightEmission = 1
+	he.LightInfluence = 0
+	he.EmissionDirection = Enum.NormalId.Top -- streams up behind the falling drone
+	he.Speed = NumberRange.new(14, 22)
+	he.SpreadAngle = Vector2.new(28, 28)
+	he.Lifetime = NumberRange.new(0.3, 0.55)
+	he.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.2), NumberSequenceKeypoint.new(1, 0.3) })
+	he.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(1, 1) })
+	he.Rate = 0
+	he.Parent = ha
+	heatLight, heatEmitter = hlit, he
+	heatLevel = 0
+
 	-- nav lights: the leftmost rotor cap blinks red, the rightmost green
 	table.clear(navLights)
 	local leftCap: BasePart?, rightCap: BasePart? = nil, nil
@@ -422,8 +466,11 @@ local function updateModel(dt: number)
 		bounceY = dip + hop
 		bounceTilt = math.sin(e * math.pi * 2) * 0.16 * state.bounce
 	end
+	-- re-entry: ease into a nose-down lean, with a light shake while it's hot
+	local ease = if state.reentry then math.clamp(state.reentryT / RE.easeIn, 0, 1) else 0
+	local shake = if state.reentry then math.sin(state.t * 31) * 0.035 * heatLevel else 0
 	local cf = CFrame.new(FlightController.dronePosition() + Vector3.new(0, bounceY, 0))
-		* CFrame.Angles(0, 0, -state.tilt + bounceTilt)
+		* CFrame.Angles(REENTRY_PITCH * ease + shake, 0, -state.tilt + bounceTilt)
 		* POSE
 	root.CFrame = cf
 	-- deploy: rotors spin up from rest, glow and nav lights come on
@@ -452,6 +499,26 @@ local function updateModel(dt: number)
 		end
 		thrustEmitter.Rate = 6 + 54 * power
 	end
+	-- re-entry glow: strongest high up, fades out as the drone sinks into Low Sky
+	if heatLight and heatEmitter then
+		local target = 0
+		if state.reentry and not state.landed then
+			target = math.clamp((state.y - RE.heatFrom) / (RE.heatFull - RE.heatFrom), 0, 1)
+			target = math.max(target, 0.25) * math.clamp(state.reentryT / RE.easeIn, 0, 1)
+		end
+		heatLevel += (target - heatLevel) * (1 - math.exp(-4 * dt))
+		local on = heatLevel > 0.02
+		if heatLight.Enabled ~= on then
+			heatLight.Enabled = on
+		end
+		if on then
+			local hb = 1 + 5 * heatLevel
+			if math.abs(heatLight.Brightness - hb) > 0.05 then
+				heatLight.Brightness = hb
+			end
+		end
+		heatEmitter.Rate = if on then 20 + 110 * heatLevel else 0
+	end
 	-- nav lights: short blinks, left and right half a cycle apart; on once deployed halfway
 	navT += dt
 	for _, n in navLights do
@@ -479,6 +546,7 @@ function FlightController.begin(run: any)
 	state.vx, state.vy = 0, F.deploySpeed
 	state.tilt, state.t, state.peak = 0, 0, state.y
 	state.beaming, state.locked, state.diving = false, false, false
+	state.reentry, state.reentryT, state.landed = false, 0, false
 	state.ceilingWarned, state.batteryFired = false, false
 	state.zoneId = ""
 	state.bounce = 0
@@ -514,6 +582,8 @@ function FlightController.finish()
 	table.clear(rotors)
 	table.clear(navLights)
 	thrustLight, thrustEmitter = nil, nil
+	heatLight, heatEmitter, heatLevel = nil, nil, 0
+	state.reentry, state.landed = false, false
 	for _, fx in fxEmitters do
 		fx.emitter.Rate = 0
 		fx.emitter:Clear()
@@ -556,10 +626,22 @@ function FlightController.clearDrainMult(id: string)
 	drainMults[id] = nil
 end
 
--- Return trip (basic, Stage 3 makes the real re-entry): controls off, dive down.
+-- Emergency tow (battery empty): controls off, quick dive down, then the run closes.
 function FlightController.startDive()
 	state.locked = true
 	state.diving = true
+end
+
+-- Re-entry descent after Recall (#67): steady glide down at Balance.reentry.speed, the player
+-- steers left/right only; no battery drain (state.diving), no beam. Landed fires at landY.
+-- MoodController and ColdHazard release their tension while state.diving is true (#134).
+function FlightController.startReentry()
+	state.locked = false
+	state.diving = true
+	state.reentry = true
+	state.reentryT = 0
+	state.landed = false
+	state.beaming = false
 end
 
 function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
@@ -569,6 +651,11 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 	state.t += dt
 	local ix, iy = input.X, input.Y
 	if state.locked then
+		ix, iy = 0, 0
+	end
+	-- re-entry: only sideways steering (below); no normal thrust, so holding up can't stop the descent
+	local steerX = ix
+	if state.reentry then
 		ix, iy = 0, 0
 	end
 
@@ -582,7 +669,15 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 	state.vy *= drag
 	state.vy += math.sin(state.t * F.bobFrequency) * F.bobAmplitude * dt
 
-	if state.diving then
+	if state.reentry then
+		-- steady descent (eased in) + sideways steering; vertical input is ignored
+		state.reentryT += dt
+		local k = math.clamp(state.reentryT / RE.easeIn, 0, 1)
+		-- set directly (not eased): the air drag above would otherwise hold it at ~60 % of the speed
+		state.vy = if state.landed then 0 else -RE.speed * k
+		state.vx += steerX * RE.steerAccel * dt
+		state.vx = math.clamp(state.vx, -RE.steerMax, RE.steerMax)
+	elseif state.diving then
 		state.vx += (0 - state.vx) * math.min(1, dt * 3)
 		state.vy += (-70 - state.vy) * math.min(1, dt * 2.5)
 	else
@@ -613,6 +708,20 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 	state.x += (state.vx + state.pvx) * dt
 	state.y += (state.vy + state.pvy) * dt
 
+	if state.reentry then
+		-- keep the side walls while steering home; touch down at landY
+		if math.abs(state.x) > F.halfWidth then
+			state.vx -= math.sign(state.x) * F.edgePush * dt
+		end
+		if not state.landed and state.y <= RE.landY then
+			state.landed = true
+			state.y = RE.landY
+			state.vy = 0
+			FlightController.Landed:Fire()
+		elseif state.landed then
+			state.y = RE.landY
+		end
+	end
 	if not state.diving then
 		-- soft side walls, rocket ceiling, ground floor
 		if math.abs(state.x) > F.halfWidth then

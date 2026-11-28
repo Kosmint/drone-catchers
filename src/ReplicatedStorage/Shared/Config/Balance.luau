@@ -82,6 +82,19 @@ return {
 			[2] = { min = 260, max = 600 },
 		},
 	},
+	-- re-entry descent after Recall (#67, Stage 1 feedback #7): the drone glides home nose-down at a
+	-- steady speed (600 studs ≈ 25 s), the player steers left/right to dodge; no catching, no
+	-- battery drain (the server stops the battery clock at Recall, StartReturn)
+	reentry = {
+		speed = 24, -- studs/s downward
+		easeIn = 1.2, -- seconds to reach full descent speed
+		steerAccel = 110, -- studs/s² sideways
+		steerMax = 32, -- studs/s sideways
+		landY = 20, -- touchdown altitude (just above the soft floor)
+		heatFrom = 230, -- re-entry glow grows above this altitude...
+		heatFull = 450, -- ...and is full here
+		maxSeconds = 45, -- safety: close the run even if touchdown never happens
+	},
 	expedition = {
 		deployGrace = 8, -- seconds between launch and battery start (deploy, camera)
 		batteryGrace = 6, -- extra seconds before the server assumes the battery died
