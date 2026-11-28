@@ -134,8 +134,6 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
-    outputs:
-      branch: ${{ steps.branch.outputs.name }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -212,28 +210,6 @@ jobs:
             --max-turns ${{ vars.HELPER_MAX_TURNS || '80' }}
             --allowedTools "Bash(git:*),Bash(gh:*),Bash(stylua:*),Bash(selene:*),Bash(lune run:*),Edit,Write,Read,Glob,Grep,Skill,Agent,Task"
 
-      # Which branch did the helper push? The separate "checks" job below runs Checks on it.
-      - name: Find the helper's branch
-        id: branch
-        if: always()
-        env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          branch=$(git rev-parse --abbrev-ref HEAD)
-          if [ "$branch" = "HEAD" ] || [ "$branch" = "$DEFAULT_BRANCH" ]; then
-            echo "No helper branch checked out; nothing to check."
-            exit 0
-          fi
-          if ! [[ "$branch" =~ ^[A-Za-z0-9._/-]+$ ]]; then
-            echo "::warning::Unexpected branch name; not dispatching Checks."
-            exit 0
-          fi
-          if ! git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
-            echo "Branch $branch was not pushed; nothing to check."
-            exit 0
-          fi
-          echo "name=$branch" >> "$GITHUB_OUTPUT"
-
       - name: Report failure on the Issue
         if: failure()
         env:
@@ -241,27 +217,3 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh issue comment "$ISSUE" --body "Cloud Claude helper run failed or ran out of time: $RUN_URL. The lead will look at it."
-
-  # The helper's PRs are opened with GITHUB_TOKEN, and GitHub holds their pull_request
-  # Checks runs for an admin's approval ("action_required"). A workflow_dispatch run needs no
-  # approval, so we dispatch Checks on the helper's branch. Separate job on purpose: only this
-  # job gets actions: write; the job where Claude runs cannot start or cancel workflows.
-  checks:
-    needs: claude
-    if: always() && needs.claude.outputs.branch != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - name: Dispatch Checks on the helper's branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          BRANCH: ${{ needs.claude.outputs.branch }}
-        run: |
-          if gh workflow run checks.yml --ref "$BRANCH"; then
-            echo "Dispatched Checks on $BRANCH"
-          else
-            echo "::warning::Could not dispatch Checks on $BRANCH; the lead runs the checks locally."
-          fi
