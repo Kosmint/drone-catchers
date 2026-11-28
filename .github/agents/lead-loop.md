@@ -36,7 +36,8 @@ For each:
 3. Problems: `gh pr review <pr> --request-changes --body "<numbered, concrete list>"`. This wakes
    the helper.
 4. Good: comment `#nobot` + screenshots + step-by-step test steps for the humans, add `lider-onayi`.
-   **Never merge.** A human who doesn't run that agent merges it.
+   **Never merge.** Any of the three humans may merge it, their own agent's PRs included, so
+   reports don't need to say who should merge.
 
 ## 4. Stalled work
 An Issue assigned to a helper with no comment or commit for 24 h: comment `continue` once. Still

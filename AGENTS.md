@@ -55,8 +55,8 @@ lead. Anyone else → you are a helper. If unsure, act as a helper.
 - Small, focused PRs. Fill in the PR template, link the Issue (`Closes #12`), add screenshots for
   anything visual and say whether it was tested in Studio.
 - Claude reviews, a human merges. Fix review comments on the same branch.
-- An agent's PR is merged by a **different human** than the one who runs that agent (e.g. a PR from
-  Kosmint's Claude is merged by muhammet842 or Çağan).
+- **Any of the three humans may merge any PR**, including a PR from their own agent (decided
+  2026-11-28). Merge when the lead has reviewed it and the `Checks` run is green.
 - Don't commit secrets, `.rbxl` place files or `.claude/settings.local.json`.
 - **Only the lead edits `plan/PROGRESS.md`** (one small PR after work merges). Helpers never touch it:
   parallel PRs that each add a line there conflict with each other.
