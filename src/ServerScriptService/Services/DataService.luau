@@ -141,6 +141,7 @@ local function tryLoad(key: string): (LoadResult, any)
 			loaded = data
 			return data
 		end)
+		return nil
 	end)
 	if not ok then
 		return "error", err
@@ -249,6 +250,7 @@ local function save(player: Player, release: boolean): boolean
 			out.lock = if release then nil else { job = SERVER_ID, time = now }
 			return out
 		end)
+		return nil
 	end)
 	profile.saving = false
 	if stolen then

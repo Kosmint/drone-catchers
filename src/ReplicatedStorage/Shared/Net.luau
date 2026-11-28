@@ -28,6 +28,7 @@ local DEFINITIONS: { [string]: Def } = {
 	RequestLaunch = { kind = "function", rate = 1, burst = 3 },
 	ReportCatch = { kind = "function", rate = 8, burst = 12 },
 	EndRun = { kind = "function", rate = 1, burst = 3 },
+	HazardHit = { kind = "function", rate = 4, burst = 6 }, -- Stage 3 contract #58
 }
 
 local FOLDER_NAME = "Remotes"
@@ -148,7 +149,8 @@ function Net.on(name: string, handler: (...any) -> ...any)
 	end
 end
 
-function Net.fire(target: any, name: string, ...: any)
+-- Server calls Net.fire(player, name, ...); client calls Net.fire(name, ...).
+function Net.fire(target: any, name: any, ...: any)
 	if IS_SERVER then
 		-- Net.fire(player, name, ...)
 		get(name):FireClient(target, ...)

@@ -41,6 +41,8 @@ local glowGen = 0
 ----------------------------------------------------------------------------
 -- Screen layer (created once)
 ----------------------------------------------------------------------------
+type GlowEdge = { size: UDim2, pos: UDim2, rot: number }
+
 local function ensureScreen(): ScreenGui
 	if gui and gui.Parent then
 		return gui
@@ -64,23 +66,23 @@ local function ensureScreen(): ScreenGui
 
 	-- screen-edge glow: four edge strips fading toward the centre
 	glowFrames = {}
-	local edges = {
-		{ UDim2.fromScale(1, 0.3), UDim2.fromScale(0, 0), 90 }, -- top
-		{ UDim2.fromScale(1, 0.3), UDim2.fromScale(0, 0.7), 270 }, -- bottom
-		{ UDim2.fromScale(0.18, 1), UDim2.fromScale(0, 0), 0 }, -- left
-		{ UDim2.fromScale(0.18, 1), UDim2.fromScale(0.82, 0), 180 }, -- right
+	local edges: { GlowEdge } = {
+		{ size = UDim2.fromScale(1, 0.3), pos = UDim2.fromScale(0, 0), rot = 90 }, -- top
+		{ size = UDim2.fromScale(1, 0.3), pos = UDim2.fromScale(0, 0.7), rot = 270 }, -- bottom
+		{ size = UDim2.fromScale(0.18, 1), pos = UDim2.fromScale(0, 0), rot = 0 }, -- left
+		{ size = UDim2.fromScale(0.18, 1), pos = UDim2.fromScale(0.82, 0), rot = 180 }, -- right
 	}
 	for _, e in edges do
 		local fr = Instance.new("Frame")
 		fr.Name = "Glow"
-		fr.Size = e[1]
-		fr.Position = e[2]
+		fr.Size = e.size
+		fr.Position = e.pos
 		fr.BackgroundColor3 = Color3.new(1, 1, 1)
 		fr.BackgroundTransparency = 1
 		fr.BorderSizePixel = 0
 		fr.Parent = g
 		local grad = Instance.new("UIGradient")
-		grad.Rotation = e[3]
+		grad.Rotation = e.rot
 		-- Transparency here is the shape: opaque at the screen edge, clear toward the centre
 		grad.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) })
 		grad.Parent = fr
