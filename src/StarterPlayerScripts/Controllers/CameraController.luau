@@ -67,6 +67,15 @@ function CameraController.shake(amount: number)
 	shakeAmount = math.max(shakeAmount, amount)
 end
 
+-- Mood (#59): narrow (negative) or widen the flight FOV by `deg` on top of Balance.flight.fov.
+-- Ignored outside flight (the base camera keeps its own FOV).
+function CameraController.setFovOffset(deg: number)
+	if not inFlight then
+		return
+	end
+	workspace.CurrentCamera.FieldOfView = F.fov + math.clamp(deg, -10, 10)
+end
+
 function CameraController.exitFlight()
 	if not inFlight then
 		return
