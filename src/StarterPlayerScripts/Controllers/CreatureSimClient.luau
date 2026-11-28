@@ -104,8 +104,7 @@ export type Live = {
 	callSingLeft: number, -- seconds left in current song (>0 = singing)
 	callCount: number, -- deterministic counter for next song interval
 	callGatherLeft: number, -- seconds left drifting toward a Caller
-	callTargetX: number,
-	callTargetY: number,
+	callTarget: Live?, -- the Caller this creature is gathering toward (followed while it sings/wanders)
 	leaving: number, -- seconds left of the fly-away after the server refused it for good (0 = not leaving)
 	scale: number,
 	appliedScale: number, -- last scale written via Model:ScaleTo
@@ -220,6 +219,10 @@ type AlertFx = {
 }
 type BurrowBank = {
 	part: BasePart,
+	gui: SurfaceGui,
+	img: ImageLabel,
+	artIndex: number, -- SkyArt.clouds index currently shown
+	alpha: number, -- ImageTransparency currently written
 	active: boolean,
 }
 local blinkFx: { BlinkFx } = {}
@@ -235,6 +238,7 @@ local MAX_CALL_RINGS = 4 -- Callers have their own pool (2 rings per song) so th
 local MAX_ALERT_FX = 3
 local ALERT_FX_TIME = 0.7
 local runSeed = 0
+local viewCamX, viewCamY = 0, 0 -- camera centre this frame (flight coords), set in update()
 local predatorMoodOn = false
 
 ----------------------------------------------------------------------------
@@ -596,8 +600,7 @@ local function activate(s: SpawnGen.Spawn)
 		callSingLeft = 0,
 		callCount = 0,
 		callGatherLeft = 0,
-		callTargetX = s.x,
-		callTargetY = initY,
+		callTarget = nil,
 		leaving = 0,
 		revealed = not (def.behavior == "Hidden" and Balance.scanner.hideHidden),
 		scale = scaleFor(rarity),
@@ -773,9 +776,18 @@ local function playAlertFx(x: number, y: number, accent: Color3?)
 	fx.bb.Enabled = true
 end
 
+local function setBankArt(bank: BurrowBank, artIndex: number)
+	local art = SkyArt.clouds[artIndex]
+	bank.artIndex = artIndex
+	bank.img.Image = art.image
+	bank.part.Size = Vector3.new(BURROW_BANK_WIDTH, BURROW_BANK_WIDTH * art.unitsH / art.unitsW, 0.05)
+	bank.gui.CanvasSize = Vector2.new(256, math.floor(256 * art.unitsH / art.unitsW))
+end
+
 local function buildBurrowBank(parent: Instance, index: number): BurrowBank
 	-- flat card like SkyController's clouds: thin invisible part + SurfaceGui + cloud image
-	local art = SkyArt.clouds[(index - 1) % #SkyArt.clouds + 1]
+	local artIndex = (index - 1) % #SkyArt.clouds + 1
+	local art = SkyArt.clouds[artIndex]
 	local h = BURROW_BANK_WIDTH * art.unitsH / art.unitsW
 	local p = Instance.new("Part")
 	p.Name = "BurrowBank"
@@ -803,11 +815,20 @@ local function buildBurrowBank(parent: Instance, index: number): BurrowBank
 	)
 	img.Parent = g
 	p.Parent = parent
-	return { part = p, active = false }
+	return { part = p, gui = g, img = img, artIndex = artIndex, alpha = 0, active = false }
 end
 
-local function placeBurrowBank(bank: BurrowBank, wx: number, wy: number, wz: number)
+-- artIndex comes from the creature (stable shape even when banks are re-paired between frames);
+-- alpha fades the card out while its creature is pulled in or flies away
+local function placeBurrowBank(bank: BurrowBank, artIndex: number, alpha: number, wx: number, wy: number, wz: number)
 	bank.active = true
+	if bank.artIndex ~= artIndex then
+		setBankArt(bank, artIndex)
+	end
+	if math.abs(bank.alpha - alpha) >= 0.02 or (alpha == 0 and bank.alpha ~= 0) then
+		bank.alpha = alpha
+		bank.img.ImageTransparency = alpha
+	end
 	bank.part.CFrame = CFrame.new(wx, wy + BURROW_BANK_LIFT, wz + BURROW_BANK_Z)
 end
 
@@ -1068,8 +1089,7 @@ local function attractSameKind(caller: Live)
 			local dx = caller.x - other.x
 			local dy = caller.y - other.y
 			if dx * dx + dy * dy <= rSq then
-				other.callTargetX = caller.x
-				other.callTargetY = caller.y
+				other.callTarget = caller
 				other.callGatherLeft = CALL_GATHER_TIME
 			end
 		end
@@ -1265,8 +1285,9 @@ local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number
 		l.burrowState = st
 		l.burrowPeekU = pu
 		l.burrowTargetable = st == "shown"
-		local ddx, ddy = l.burrowHomeX - droneX, l.burrowHomeY - droneY
-		local nearDrone = ddx * ddx + ddy * ddy <= 60 * 60
+		-- hide/peek puffs only for Burrowers on screen (the puff effects are shared with Phaser/Mimic)
+		local nearDrone = math.abs(l.burrowHomeX - viewCamX) < VIEW_X * 0.6
+			and math.abs(l.burrowHomeY - viewCamY) < VIEW_Y * 0.6
 		if st == "hidden" then
 			l.burrowAlpha = 0
 			l.beamed = false
@@ -1325,8 +1346,17 @@ local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number
 			if l.callSingLeft <= 0 then
 				if l.callGatherLeft > 0 and not l.beamed then
 					l.callGatherLeft = math.max(0, l.callGatherLeft - dt)
-					local gx = l.callTargetX - l.x
-					local gy = l.callTargetY - l.y
+					local c = l.callTarget
+					local tx, ty = l.x, l.y -- no movement if the Caller is gone
+					if c and not c.caught and not c.pending and c.leaving <= 0 and not c.done then
+						tx, ty = c.x, c.y
+					else
+						-- the Caller was caught or left: stop gathering at once
+						l.callGatherLeft = 0
+						l.callTarget = nil
+					end
+					local gx = tx - l.x
+					local gy = ty - l.y
 					local gd = math.sqrt(gx * gx + gy * gy)
 					if gd > CALL_STOP_DIST then
 						local ux, uy = gx / gd, gy / gd
@@ -1459,6 +1489,7 @@ function CreatureSimClient.update(
 	camX: number,
 	camY: number
 )
+	viewCamX, viewCamY = camX, camY
 	stepGroups(dt)
 	-- intake flash decay
 	if flashLeft > 0 and flashLight then
@@ -1596,7 +1627,7 @@ function CreatureSimClient.update(
 		if not l.caught and l.leaving <= 0 and l.aggroState == "chase" then
 			anyChasing = true
 		end
-		if l.burrowState ~= "" and not l.caught and l.leaving <= 0 then
+		if l.burrowState ~= "" and not l.done then
 			if
 				bankUsed < #burrowBanks
 				and math.abs(l.burrowHomeX - camX) < VIEW_X
@@ -1605,8 +1636,11 @@ function CreatureSimClient.update(
 				bankUsed += 1
 				local bankBob = math.sin(l.ph * 1.6) * 0.22
 				local peekJiggle = if l.burrowState == "peek" then math.sin(l.burrowPeekU * math.pi * 6) * 0.22 else 0
+				local bankAlpha = if l.caught then l.intake elseif l.leaving > 0 then 1 - l.leaving / LEAVE_TIME else 0
 				placeBurrowBank(
 					burrowBanks[bankUsed],
+					l.spawn.id % #SkyArt.clouds + 1,
+					bankAlpha,
 					ORIGIN.X + l.burrowHomeX + peekJiggle,
 					ORIGIN.Y + l.burrowHomeY + bankBob,
 					ORIGIN.Z
