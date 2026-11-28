@@ -28,6 +28,7 @@ local DEFINITIONS: { [string]: Def } = {
 	RequestLaunch = { kind = "function", rate = 1, burst = 3 },
 	ReportCatch = { kind = "function", rate = 8, burst = 12 },
 	EndRun = { kind = "function", rate = 1, burst = 3 },
+	HazardHit = { kind = "function", rate = 4, burst = 6 }, -- Stage 3 contract #58
 }
 
 local FOLDER_NAME = "Remotes"
