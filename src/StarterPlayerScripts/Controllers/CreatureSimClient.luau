@@ -18,6 +18,7 @@ local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
+local SkyArt = require(Shared.Config.SkyArt)
 local SpawnGen = require(Shared.SpawnGen)
 local SpawnWindow = require(Shared.SpawnWindow)
 local EpicBlink = require(Shared.EpicBlink)
@@ -180,8 +181,12 @@ local BURROW_SHOW_Y = 2.6
 local BURROW_PEEK_Y0 = -0.5
 local BURROW_PEEK_Y1 = 1.1
 local BURROW_HIDE_Y = -1.0
-local BURROW_BANK_COLOR_MAIN = Color3.fromRGB(252, 232, 220)
-local BURROW_BANK_COLOR_SIDE = Color3.fromRGB(246, 214, 206)
+-- the bank is a flat demo-style cloud card (same art as the sky's clouds), warm Sunset tint,
+-- a little BEHIND the flight plane so it never covers the drone; the creature peeks in front of it
+local BURROW_BANK_TINT = Color3.fromRGB(255, 226, 212)
+local BURROW_BANK_WIDTH = 9 -- studs (readable on a phone)
+local BURROW_BANK_Z = -0.6 -- studs from the flight plane (negative = away from the camera)
+local BURROW_BANK_LIFT = 0.4 -- card centre above the burrow home
 local MAX_BURROW_BANKS = 12
 local CALL_SING_TIME = 1.0
 local CALL_ATTRACT_RADIUS = 25
@@ -214,18 +219,19 @@ type AlertFx = {
 	left: number,
 }
 type BurrowBank = {
-	parts: { BasePart },
-	offsets: { Vector3 },
+	part: BasePart,
 	active: boolean,
 }
 local blinkFx: { BlinkFx } = {}
 local phaseFx: { BlinkFx } = {}
 local phaseRings: { PhaseRing } = {}
+local callRings: { PhaseRing } = {}
 local alertFx: { AlertFx } = {}
 local burrowBanks: { BurrowBank } = {}
 local nextAlertFx = 1
 local BLINK_FX_TIME = 0.3
-local MAX_PHASE_RINGS = 10
+local MAX_PHASE_RINGS = 4
+local MAX_CALL_RINGS = 4 -- Callers have their own pool (2 rings per song) so they never take Phaser rings
 local MAX_ALERT_FX = 3
 local ALERT_FX_TIME = 0.7
 local runSeed = 0
@@ -767,38 +773,42 @@ local function playAlertFx(x: number, y: number, accent: Color3?)
 	fx.bb.Enabled = true
 end
 
-local BURROW_BANK_PUFFS: { { size: Vector3, offset: Vector3, color: Color3 } } = {
-	{ size = Vector3.new(4.4, 3.2, 3.0), offset = Vector3.new(0, -1.0, 1.5), color = BURROW_BANK_COLOR_MAIN },
-	{ size = Vector3.new(3.2, 2.5, 2.5), offset = Vector3.new(-2.0, -1.2, 1.6), color = BURROW_BANK_COLOR_SIDE },
-	{ size = Vector3.new(3.2, 2.5, 2.5), offset = Vector3.new(2.0, -1.2, 1.6), color = BURROW_BANK_COLOR_SIDE },
-	{ size = Vector3.new(3.6, 2.2, 2.4), offset = Vector3.new(0.25, -1.45, 1.95), color = BURROW_BANK_COLOR_MAIN },
-}
-
-local function buildBurrowBank(parent: Instance): BurrowBank
-	local parts: { BasePart } = {}
-	local offsets: { Vector3 } = {}
-	for idx, spec in BURROW_BANK_PUFFS do
-		local p = Instance.new("Part")
-		p.Name = "BurrowPuff" .. idx
-		p.Shape = Enum.PartType.Ball
-		p.Material = Enum.Material.SmoothPlastic
-		p.Color = spec.color
-		p.Size = spec.size
-		p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
-		p.CFrame = HIDDEN
-		p.Parent = parent
-		table.insert(parts, p)
-		table.insert(offsets, spec.offset)
-	end
-	return { parts = parts, offsets = offsets, active = false }
+local function buildBurrowBank(parent: Instance, index: number): BurrowBank
+	-- flat card like SkyController's clouds: thin invisible part + SurfaceGui + cloud image
+	local art = SkyArt.clouds[(index - 1) % #SkyArt.clouds + 1]
+	local h = BURROW_BANK_WIDTH * art.unitsH / art.unitsW
+	local p = Instance.new("Part")
+	p.Name = "BurrowBank"
+	p.Size = Vector3.new(BURROW_BANK_WIDTH, h, 0.05)
+	p.Transparency = 1
+	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+	p.CFrame = HIDDEN
+	local g = Instance.new("SurfaceGui")
+	g.Face = Enum.NormalId.Back -- the camera looks down -Z and sees the +Z (Back) face
+	g.LightInfluence = 0
+	g.Brightness = 1.12 -- same lift as the sky clouds (tone mapping greys pure white)
+	g.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	g.CanvasSize = Vector2.new(256, math.floor(256 * art.unitsH / art.unitsW))
+	g.Parent = p
+	local img = Instance.new("ImageLabel")
+	img.BackgroundTransparency = 1
+	img.Size = UDim2.fromScale(1, 1)
+	img.Image = art.image
+	img.ScaleType = Enum.ScaleType.Stretch
+	local tone = SkyArt.cloudBaseTone
+	img.ImageColor3 = Color3.new(
+		math.min(1, BURROW_BANK_TINT.R / tone),
+		math.min(1, BURROW_BANK_TINT.G / tone),
+		math.min(1, BURROW_BANK_TINT.B / tone)
+	)
+	img.Parent = g
+	p.Parent = parent
+	return { part = p, active = false }
 end
 
 local function placeBurrowBank(bank: BurrowBank, wx: number, wy: number, wz: number)
 	bank.active = true
-	for j = 1, #bank.parts do
-		local off = bank.offsets[j]
-		bank.parts[j].CFrame = CFrame.new(wx + off.X, wy + off.Y, wz + off.Z)
-	end
+	bank.part.CFrame = CFrame.new(wx, wy + BURROW_BANK_LIFT, wz + BURROW_BANK_Z)
 end
 
 local function hideBurrowBank(bank: BurrowBank)
@@ -806,9 +816,7 @@ local function hideBurrowBank(bank: BurrowBank)
 		return
 	end
 	bank.active = false
-	for j = 1, #bank.parts do
-		bank.parts[j].CFrame = HIDDEN
-	end
+	bank.part.CFrame = HIDDEN
 end
 
 ----------------------------------------------------------------------------
@@ -855,8 +863,11 @@ function CreatureSimClient.begin(plan: SpawnGen.Plan)
 	for _ = 1, MAX_ALERT_FX do
 		table.insert(alertFx, buildAlertFx(f))
 	end
-	for _ = 1, MAX_BURROW_BANKS do
-		table.insert(burrowBanks, buildBurrowBank(f))
+	for _ = 1, MAX_CALL_RINGS do
+		table.insert(callRings, buildPhaseRing(f))
+	end
+	for i = 1, MAX_BURROW_BANKS do
+		table.insert(burrowBanks, buildBurrowBank(f, i))
 	end
 	nextAlertFx = 1
 	for _, zp in plan.zones do
@@ -885,6 +896,7 @@ function CreatureSimClient.finish()
 	table.clear(phaseFx)
 	table.clear(phaseRings)
 	table.clear(alertFx)
+	table.clear(callRings)
 	table.clear(burrowBanks)
 	nextAlertFx = 1
 	if predatorMoodOn then
@@ -1485,6 +1497,7 @@ function CreatureSimClient.update(
 		end
 	end
 	local ringUsed = 0
+	local callUsed = 0
 	local bankUsed = 0
 	local anyChasing = false
 	local i = 1
@@ -1772,20 +1785,20 @@ function CreatureSimClient.update(
 				ring.bb.Enabled = true
 			end
 			local showCall = l.callSingLeft > 0 and not l.caught and not l.pending and l.leaving <= 0
-			if showCall and ringUsed < #phaseRings then
+			if showCall and callUsed < #callRings then
 				local su = 1 - l.callSingLeft / CALL_SING_TIME
-				ringUsed += 1
-				local ring = phaseRings[ringUsed]
+				callUsed += 1
+				local ring = callRings[callUsed]
 				local ringSize = 3.5 + 16.5 * su
 				ring.part.CFrame = CFrame.new(ORIGIN.X + l.x, ORIGIN.Y + l.y + bob, ORIGIN.Z)
 				ring.bb.Size = UDim2.fromScale(ringSize, ringSize)
 				ring.stroke.Color = l.def.color:Lerp(WHITE, 0.35)
 				ring.stroke.Transparency = 0.15 + 0.85 * (su * su)
 				ring.bb.Enabled = true
-				if su > 0.25 and ringUsed < #phaseRings then
+				if su > 0.25 and callUsed < #callRings then
 					local su2 = (su - 0.25) / 0.75
-					ringUsed += 1
-					local ring2 = phaseRings[ringUsed]
+					callUsed += 1
+					local ring2 = callRings[callUsed]
 					local ringSize2 = 3.0 + 13.0 * su2
 					ring2.part.CFrame = CFrame.new(ORIGIN.X + l.x, ORIGIN.Y + l.y + bob, ORIGIN.Z)
 					ring2.bb.Size = UDim2.fromScale(ringSize2, ringSize2)
@@ -1813,6 +1826,13 @@ function CreatureSimClient.update(
 	end
 	for rIdx = ringUsed + 1, #phaseRings do
 		local ring = phaseRings[rIdx]
+		if ring.bb.Enabled then
+			ring.bb.Enabled = false
+			ring.part.CFrame = HIDDEN
+		end
+	end
+	for rIdx = callUsed + 1, #callRings do
+		local ring = callRings[rIdx]
 		if ring.bb.Enabled then
 			ring.bb.Enabled = false
 			ring.part.CFrame = HIDDEN
