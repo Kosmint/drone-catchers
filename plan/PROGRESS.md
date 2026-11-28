@@ -63,7 +63,9 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 - [x] Catch validation fix (#71 → PR #79): server and client share `Shared/SpawnWindow` (whole swarm groups per catch); final rejections fly away instead of endless re-pulls; swarm multi-pull no longer refused as "fast". 14/14 real catches accepted in Studio.
 - [x] Phone perf: cached input device, drone lights `Enabled` instead of brightness 0 (#80 → PR #82).
 - [x] Luau unit tests run from `scripts/tests/Run-Tests.ps1` with lune (`rokit install`): SpawnWindow, EpicBlink, Stats specs (#81 → PR #83).
-- [ ] Night bug/perf sweep follow-ups: #72 tow fee on slow phones, #74 Catch Cards after run end, #75 anti-cheat timing/reachability (assigned 2026-11-28); #73 T5 grade cut early, #76/#77 phone perf (next).
+- [x] Night bug/perf sweep follow-ups merged 2026-11-28: battery drains on real time so slow phones are not towed (#72 → PR #93); queued Catch Cards cleared at run end (#74 → PR #86); anti-cheat: catch gap 0.85, zone reachability + peak clamp in `Shared/RunBounds`, Net bucket fix (#75 → PR #85).
+- [ ] Still open: #73 T5 grade cut early, #76/#77 phone perf, #92 luau-lsp strict type errors (186); assigned after the formatting PR #87.
+- [ ] Tooling (2026-11-28): selene + stylua + pinned tools and formatted code (#87), `Checks` workflow on every PR (#88), cloud helper loads the roblox-dev plugin (#89). Local luau-lsp on the lead PC only (outside the repo).
 - [ ] Mobile check of everything (#32, lead): needs a human to pick a phone in the Device Simulator (the MCP can toggle it but not choose a device).
 - [ ] Stage 2 gate (#54): screenshots + summary + night decisions posted 2026-11-28; waiting for 2 of the 3 humans; then delete `ServerStorage.OldScenery`.
 - Open questions for the humans (on #54): sky approval; drone size (~11% of the screen height; bigger = more readable, but moves the beam nozzle); T5 pink screen (lighter since #52). Stage 3: lightning placement (proposal: upper Sunset Heights), skippable re-entry (proposal: no). Stage 3 draft Issues #58–#70 (unassigned).
