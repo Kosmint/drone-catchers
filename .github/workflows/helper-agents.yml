@@ -131,6 +131,7 @@ jobs:
       group: helper-issue-${{ needs.route.outputs.issue }}
       cancel-in-progress: false
     permissions:
+      actions: write # dispatch the Checks workflow on the helper's branch (last step)
       contents: write
       issues: write
       pull-requests: write
@@ -201,6 +202,28 @@ jobs:
             --model ${{ needs.route.outputs.model }}
             --max-turns ${{ vars.HELPER_MAX_TURNS || '80' }}
             --allowedTools "Bash(git:*),Bash(gh:*),Edit,Write,Read,Glob,Grep,Skill,Agent,Task"
+
+      # Pushes made with GITHUB_TOKEN start no pull_request workflows, so the helper's PR would
+      # never get the Checks run. Dispatch it on the branch the helper ended on (if it pushed one).
+      - name: Run Checks on the helper's branch
+        if: always()
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          branch=$(git rev-parse --abbrev-ref HEAD)
+          if [ "$branch" = "HEAD" ] || [ "$branch" = "$DEFAULT_BRANCH" ]; then
+            echo "No helper branch checked out; nothing to check."
+            exit 0
+          fi
+          if ! git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "Branch $branch was not pushed; nothing to check."
+            exit 0
+          fi
+          if gh workflow run checks.yml --ref "$branch"; then
+            echo "Dispatched Checks on $branch"
+          else
+            echo "::warning::Could not dispatch Checks on $branch; the lead runs the checks locally."
+          fi
 
       - name: Report failure on the Issue
         if: failure()
