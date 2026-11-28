@@ -35,6 +35,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
+local Balance = require(Shared.Config.Balance)
 local Mood = require(Shared.Mood)
 local Signal = require(Shared.Util.Signal)
 
@@ -53,8 +54,11 @@ local SETTLE = 0.002 -- weights closer than this to their target snap to it
 
 -- battery triggers (fraction of batteryMax); release a bit above the threshold so the
 -- request itself doesn't flicker either
-local BATTERY_TENSION, BATTERY_TENSION_OFF = 0.25, 0.27
-local BATTERY_DANGER, BATTERY_DANGER_OFF = 0.10, 0.12
+-- same thresholds as the HUD battery colours and the "Battery low" toast (Balance.battery)
+local BATTERY_TENSION = Balance.battery.lowThreshold
+local BATTERY_TENSION_OFF = BATTERY_TENSION + 0.02
+local BATTERY_DANGER = Balance.battery.criticalThreshold
+local BATTERY_DANGER_OFF = BATTERY_DANGER + 0.02
 local HULL_HIT_DANGER = 3.5 -- request seconds after a hit that leaves hull at 1 (+ DOWN_HOLD = ~6 s of Danger)
 local TRIUMPH_SECONDS = 4
 local TRIUMPH_MIN_TIER = 4 -- Legendary

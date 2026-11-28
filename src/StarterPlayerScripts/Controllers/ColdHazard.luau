@@ -473,11 +473,13 @@ local function step(rawDt: number)
 
 	-- Mood hysteresis: Tension above 0.5 while in the cold; released below 0.3, or at once
 	-- when the drone leaves the band (bandFrom - MOOD_EXIT_MARGIN) or recalls home
-	local inCold = not fs.diving and fs.y >= BAND_FROM - MOOD_EXIT_MARGIN
-	if not moodActive and exposure > MOOD_ON and inCold then
+	-- (request only inside the band, release below bandFrom - margin: a 15-stud gap, no re-requests)
+	local inBand = not fs.diving and fs.y >= BAND_FROM
+	local nearBand = not fs.diving and fs.y >= BAND_FROM - MOOD_EXIT_MARGIN
+	if not moodActive and exposure > MOOD_ON and inBand then
 		moodActive = true
 		Mood.request("Cold", "Tension")
-	elseif moodActive and (exposure < MOOD_OFF or not inCold) then
+	elseif moodActive and (exposure < MOOD_OFF or not nearBand) then
 		moodActive = false
 		Mood.release("Cold")
 	end
