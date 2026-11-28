@@ -36,6 +36,10 @@ For each:
 3. Problems: `gh pr review <pr> --request-changes --body "<numbered, concrete list>"`. This wakes
    the helper.
 4. Good: comment `#nobot` + screenshots + step-by-step test steps for the humans, add `lider-onayi`.
+   If you requested changes on this PR earlier, also run
+   `gh pr review <pr> --approve --body "#nobot Re-tested, OK"`: the label doesn't clear an old
+   "Changes requested" review, and that review keeps the merge locked
+   (`gh pr view <pr> --json reviewDecision` must no longer say `CHANGES_REQUESTED`).
    **Never merge.** Any of the three humans may merge it, their own agent's PRs included, so
    reports don't need to say who should merge.
 
