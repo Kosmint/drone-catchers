@@ -56,13 +56,12 @@ assert(showerRewards ~= nil, "Config/Hazards.byId.MeteorShower.rewards must exis
 do
 	local events = { makeEvent(1, "MeteorShower", 30, 60) }
 	local expectedCount = countKeys(showerRewards)
-	for _, sample in
-		{
-			{ t = 30, alt = showerCfg.bandFrom, label = "t0 + bandFrom" },
-			{ t = 45, alt = 300, label = "mid window + mid band" },
-			{ t = 60, alt = showerCfg.bandTo, label = "t1 + bandTo" },
-		}
-	do
+	local samples = {
+		{ t = 30, alt = showerCfg.bandFrom, label = "t0 + bandFrom" },
+		{ t = 45, alt = 300, label = "mid window + mid band" },
+		{ t = 60, alt = showerCfg.bandTo, label = "t1 + bandTo" },
+	}
+	for _, sample in samples do
 		local mults = HazardRewards.modifierMults(events, sample.t, sample.alt)
 		check(countKeys(mults) == expectedCount, sample.label .. ": exact modifier count")
 		for id, want in showerRewards do
@@ -83,14 +82,10 @@ end
 -- altitude below bandFrom / above bandTo -> empty
 do
 	local events = { makeEvent(1, "MeteorShower", 30, 60) }
-	check(
-		isEmpty(HazardRewards.modifierMults(events, 45, showerCfg.bandFrom - 0.001)),
-		"altitude below bandFrom -> empty"
-	)
-	check(
-		isEmpty(HazardRewards.modifierMults(events, 45, showerCfg.bandTo + 0.001)),
-		"altitude above bandTo -> empty"
-	)
+	local below = HazardRewards.modifierMults(events, 45, showerCfg.bandFrom - 0.001)
+	local above = HazardRewards.modifierMults(events, 45, showerCfg.bandTo + 0.001)
+	check(isEmpty(below), "altitude below bandFrom -> empty")
+	check(isEmpty(above), "altitude above bandTo -> empty")
 end
 
 -- hazards without rewards (WindGust, Cold, unknown) -> empty;
@@ -117,10 +112,8 @@ do
 		for id, want in lightningRewards do
 			check(inBand[id] == want, ("Lightning in band: %s == %s"):format(id, tostring(want)))
 		end
-		check(
-			isEmpty(HazardRewards.modifierMults(lEvents, 15, lightningCfg.bandFrom - 1)),
-			"Lightning outside band -> empty"
-		)
+		local outBand = HazardRewards.modifierMults(lEvents, 15, lightningCfg.bandFrom - 1)
+		check(isEmpty(outBand), "Lightning outside band -> empty")
 	end
 end
 
