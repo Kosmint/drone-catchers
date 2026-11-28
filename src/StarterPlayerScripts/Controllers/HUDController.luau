@@ -69,7 +69,6 @@ local bannerFrame: CanvasGroup
 local warningFrame: CanvasGroup
 local refs: { [string]: any } = {}
 
-local mode = "base"
 local altMax = 600
 local chapterId = 1
 
@@ -1635,10 +1634,9 @@ function HUDController.scannerLayer(): Frame
 end
 
 function HUDController.setMode(m: string)
-	mode = m
 	flightFrame.Visible = m == "flight"
 	baseFrame.Visible = m == "base"
-	refs.beam.Visible = m == "flight" and InputController.device() == "touch"
+	refs.beam.Visible = m == "flight" and InputController.hasTouchControls()
 end
 
 function HUDController.fade(to: number, duration: number)
@@ -1866,9 +1864,6 @@ function HUDController.init()
 	InputController.bindButton("Launch", refs.launch)
 	InputController.bindButton("Recall", refs.recall)
 	InputController.bindButton("Beam", refs.beam)
-	InputController.DeviceChanged:Connect(function()
-		HUDController.setMode(mode)
-	end)
 
 	DataController.Loaded:Connect(refreshWallet)
 	DataController.Changed:Connect(function(key)

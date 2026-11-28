@@ -250,7 +250,7 @@ local function onLanded(info: CatchEvents.CatchInfo)
 
 	if cargoColors[run.stats.cargo] then
 		HUDController.toast(
-			if InputController.device() == "touch" then "Cargo full: tap RECALL" else "Cargo full: press R to recall",
+			if InputController.hasTouchControls() then "Cargo full: tap RECALL" else "Cargo full: press R to recall",
 			PEACH
 		)
 	end
@@ -282,7 +282,7 @@ function ExpeditionController.init()
 	CatchEvents.Landed:Connect(onLanded)
 	BeamController.CargoFull:Connect(function()
 		HUDController.toast(
-			if InputController.device() == "touch" then "Cargo full: tap RECALL" else "Cargo full: press R to recall",
+			if InputController.hasTouchControls() then "Cargo full: tap RECALL" else "Cargo full: press R to recall",
 			PEACH
 		)
 	end)
