@@ -7,9 +7,9 @@
 --   * down only after the lower state has held for DOWN_HOLD seconds (no flicker at thresholds);
 --   * Triumph (Mood.triumph) overrides the effects for its seconds, then the smoothed state returns.
 -- Built-in requests (#134: relief comes quickly, a kid shouldn't sit in tense music for minutes):
---   * "Battery": Tension < 25 %, Danger < 10 %, with a HUD warning so the player knows why;
+--   * "Battery": Tension < 25 % (the HUD already shows a low-battery toast), Danger < 10 % (+ a banner);
 --     released while recalling home (FlightController.state.diving, also the #67 re-entry).
---   * "HullHit": Danger for HULL_HIT_DANGER s after a hit that leaves the drone one hit from exploding;
+--   * "HullHit": Danger for ~6 s (HULL_HIT_DANGER + DOWN_HOLD) after a hit that leaves the drone one hit from exploding;
 --     "Hull": then only Tension while hull stays at 1 (Danger again only for a real threat).
 -- Legendary+ catch -> Mood.triumph(4). Everything is released and eased back out at run end.
 --
@@ -55,7 +55,7 @@ local SETTLE = 0.002 -- weights closer than this to their target snap to it
 -- request itself doesn't flicker either
 local BATTERY_TENSION, BATTERY_TENSION_OFF = 0.25, 0.27
 local BATTERY_DANGER, BATTERY_DANGER_OFF = 0.10, 0.12
-local HULL_HIT_DANGER = 6 -- seconds of Danger after a hit that leaves hull at 1
+local HULL_HIT_DANGER = 3.5 -- request seconds after a hit that leaves hull at 1 (+ DOWN_HOLD = ~6 s of Danger)
 local TRIUMPH_SECONDS = 4
 local TRIUMPH_MIN_TIER = 4 -- Legendary
 
@@ -136,14 +136,12 @@ local function updateTriggers()
 			Mood.release("Battery")
 		else
 			Mood.request("Battery", level)
-			-- tell the player why the music got tense (once per level per run)
-			if RANK[level] > RANK[batteryWarned] then
-				batteryWarned = level
-				if level == "Danger" then
-					HUDController.warning("Battery almost empty! Recall now", "danger")
-				else
-					HUDController.warning("Battery low! Head home soon", "info")
-				end
+			-- tell the player why the music got scarier. Below 25 % the HUD already explains it
+			-- (amber battery bar + ExpeditionController's "Battery low: recall soon" toast);
+			-- below 10 % only the bar pulses, so add a banner once per run.
+			if level == "Danger" and batteryWarned ~= "Danger" then
+				batteryWarned = "Danger"
+				HUDController.warning("Battery almost empty! Recall now", "danger")
 			end
 		end
 	end
