@@ -5,7 +5,8 @@ Each stage ends at a **Gate**. A gate passes only when ALL are true:
 2. Playtested in Studio (`start_stop_play`), console has **no errors/warnings from our code**.
 3. Screenshots (`screen_capture`, `video_capture` for motion) of key moments, judged against the quality bar (`03_ART_AND_AUDIO.md` §1).
 4. Works on PC + mobile emulation (from Stage 2 on).
-5. Summary + screenshots in a gate Issue; **at least 2 of the 3 humans approve** (see `AGENTS.md`).
+5. Summary + screenshots in a gate Issue for the humans. No vote is needed: the next stage starts, and
+   their feedback becomes Issues. A human can pause with `dur` (see `AGENTS.md`).
 6. Place saved + backup in `backups/`.
 
 Estimates are guides, not targets. Total ≈ **2.5–3.5 weeks** of focused work. Never rush a gate.
