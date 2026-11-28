@@ -17,7 +17,7 @@ This folder is the team's build bible for the game. Read this file first at the 
 ## Working rules (from the user — follow exactly)
 
 1. **This is a 1–2 week project, not a 1-day rush.** Quality over speed. Never compress stages to "finish faster".
-2. **Stage by stage.** Finish a stage completely → test it in Studio (playtest, screenshots, console clean) → show the humans → only move on when **at least 2 of the 3 humans** (Kosmint, muhammet842, Çağan) approve (see `AGENTS.md`).
+2. **Stage by stage.** Finish a stage completely → test it in Studio (playtest, screenshots, console clean) → post the gate Issue for the humans (Kosmint, muhammet842, Çağan) → move on. No vote is needed; any human can pause with `dur` (see `AGENTS.md`).
 3. **No scuffed models, no boring gameplay.** Greybox (plain parts) is allowed *only* inside a stage as a temporary step to prove gameplay; it must be replaced by finished visuals before that stage's visual gate (or explicitly listed as "replaced in Stage X" in PROGRESS.md).
 4. **It must actually be playable** — every stage ends with something the user can press Play on and enjoy.
 5. **Solo game.** Multiplayer competitive mode is a *maybe-later* idea; keep code modular enough to add it, but don't build it.
@@ -26,7 +26,7 @@ This folder is the team's build bible for the game. Read this file first at the 
 8. Before writing Roblox code in an area, load the matching Roblox skill (`list_roblox_skills` / `get_roblox_skill`) and the matching `roblox-dev:*` skill (security, datastores, performance, ui, architecture, luau-strict-typing). Use Roblox docs (`rbx-docs-search`) instead of memory for any API Claude is unsure about.
 9. Save the place (`save_place`) at the end of every session and copy a backup `.rbxl` into `backups/` at every stage gate (`backups/stageXX_<date>.rbxl`).
 10. **Code backup every session:** export all scripts from Studio into `src/` (same hierarchy, `.luau`), then `git commit` with a short message of what changed. Never end a session with code only inside Studio.
-11. **Never start a stage until the user says "start".**
+11. **Start the next stage when the current one passes its gate checks; stop when a human writes `dur`** (see `AGENTS.md`).
 
 ## Agreed vision in one paragraph
 
