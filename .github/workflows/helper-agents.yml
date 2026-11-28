@@ -144,6 +144,8 @@ jobs:
       - name: Helper App token
         id: app
         if: env.HELPER_APP_ID != ''
+        # a broken App secret must not stop the helper: it falls back to GITHUB_TOKEN below
+        continue-on-error: true
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ secrets.HELPER_APP_ID }} # deprecated input name, but the secret holds the App ID
@@ -152,6 +154,11 @@ jobs:
           permission-contents: write
           permission-issues: write
           permission-pull-requests: write
+
+      - name: Warn when the App token failed
+        if: steps.app.outcome == 'failure'
+        run: |
+          echo "::warning::Helper App token failed, running with GITHUB_TOKEN (PR Checks will need a manual approval). Check the HELPER_APP_ID secret: the App ID digits only, typed by hand (no spaces or invisible characters), and HELPER_APP_PRIVATE_KEY (the whole .pem)."
 
       - uses: actions/checkout@v4
         with:
@@ -255,4 +262,5 @@ jobs:
           ISSUE: ${{ needs.route.outputs.issue }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          gh issue comment "$ISSUE" --body "Cloud Claude helper run failed or ran out of time: $RUN_URL. The lead will look at it."
+          # -R: this step can run before checkout (e.g. the App token failed), so gh has no repo context
+          gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body "Cloud Claude helper run failed or ran out of time: $RUN_URL. The lead will look at it."
