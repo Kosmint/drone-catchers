@@ -29,13 +29,19 @@ local folder: Folder? = nil
 local rng = Random.new(7)
 local clock = 0
 
+local STAR_TWINKLE_INTERVAL = 0.1 -- ~10 Hz
+
 -- screen layers ---------------------------------------------------------------
-type ScreenCard = { part: BasePart, gui: SurfaceGui, depth: number }
+type ScreenCard = { part: BasePart, gui: SurfaceGui, depth: number, lastW: number, lastH: number }
 local gradientCard: ScreenCard? = nil
 local gradient: UIGradient? = nil
 local starCard: ScreenCard? = nil
 type Star = { frame: Frame, x: number, y: number, s: number, tw: number }
 local stars: { Star } = {}
+local starTwinkleAcc = STAR_TWINKLE_INTERVAL
+local lastStarCx = math.huge
+local lastStarAlt = math.huge
+local lastStarAspect = -1
 local sunCard: ScreenCard? = nil
 local sunLabel: ImageLabel? = nil
 local planetCard: ScreenCard? = nil
@@ -104,7 +110,7 @@ end
 -- depth = distance from the camera (studs); all screen cards are thin and face the camera
 local function screenCard(name: string, depth: number, canvas: Vector2): ScreenCard
 	local p = newPart(name, Vector3.new(1, 1, 0.05))
-	return { part = p, gui = newGui(p, canvas), depth = depth }
+	return { part = p, gui = newGui(p, canvas), depth = depth, lastW = -1, lastH = -1 }
 end
 
 -- per-frame camera numbers
@@ -115,7 +121,13 @@ local wUnits = VIEW_UNITS * aspect
 -- place a screen card: centre at demo screen point (sx, sy) (units from the top-left), size in units
 local function placeScreen(c: ScreenCard, sx: number, sy: number, w: number, h: number)
 	local unit = 2 * TAN * c.depth / VIEW_UNITS
-	c.part.Size = Vector3.new(math.min(w * unit, 2040), math.min(h * unit, 2040), 0.05)
+	local sxW = math.min(w * unit, 2040)
+	local sxH = math.min(h * unit, 2040)
+	if math.abs(sxW - c.lastW) > 1e-4 or math.abs(sxH - c.lastH) > 1e-4 then
+		c.part.Size = Vector3.new(sxW, sxH, 0.05)
+		c.lastW = sxW
+		c.lastH = sxH
+	end
 	c.part.CFrame = camCF * CFrame.new((sx - wUnits / 2) * unit, (VIEW_UNITS / 2 - sy) * unit, -c.depth)
 end
 
@@ -269,6 +281,8 @@ function SkyController.finish()
 	end
 	savedCelestial = nil
 	table.clear(stars)
+	starTwinkleAcc = STAR_TWINKLE_INTERVAL
+	lastStarCx, lastStarAlt, lastStarAspect = math.huge, math.huge, -1
 	gradientCard, gradient, starCard = nil, nil, nil
 	sunCard, sunLabel, planetCard, planetLabel = nil, nil, nil, nil
 	moonCard, moonLabel, earthCard = nil, nil, nil
@@ -301,27 +315,60 @@ function SkyController.update(dt: number)
 	-- stars
 	local sa = clamp01((alt - 2900) / 1600)
 	if starCard then
-		starCard.gui.Enabled = sa > 0
-		if sa > 0 then
+		local starsOn = sa > 0
+		if starCard.gui.Enabled ~= starsOn then
+			starCard.gui.Enabled = starsOn
+		end
+		if starsOn then
 			local canvasW = math.floor(1240 * aspect)
 			if starCard.gui.CanvasSize.X ~= canvasW then
 				starCard.gui.CanvasSize = Vector2.new(canvasW, 1240) -- keep the dots square
 			end
 			placeScreen(starCard, wUnits / 2, VIEW_UNITS / 2, wUnits, VIEW_UNITS)
-			for _, s in stars do
-				local x = ((s.x * wUnits - cx * 0.03) % wUnits) / wUnits
-				local y = ((s.y * VIEW_UNITS + alt * 0.03) % VIEW_UNITS) / VIEW_UNITS
-				s.frame.Position = UDim2.fromScale(x, y)
-				s.frame.BackgroundTransparency = 1 - sa * (0.55 + 0.45 * math.sin(clock * 1.5 + s.tw))
+			local starsMoved = math.abs(cx - lastStarCx) > 1e-3
+				or math.abs(alt - lastStarAlt) > 1e-3
+				or math.abs(aspect - lastStarAspect) > 1e-4
+			starTwinkleAcc += dt
+			local twinkleDue = starTwinkleAcc >= STAR_TWINKLE_INTERVAL
+			if twinkleDue then
+				starTwinkleAcc %= STAR_TWINKLE_INTERVAL
 			end
+			if starsMoved then
+				lastStarCx = cx
+				lastStarAlt = alt
+				lastStarAspect = aspect
+			end
+			if starsMoved and twinkleDue then
+				for _, s in stars do
+					local x = ((s.x * wUnits - cx * 0.03) % wUnits) / wUnits
+					local y = ((s.y * VIEW_UNITS + alt * 0.03) % VIEW_UNITS) / VIEW_UNITS
+					s.frame.Position = UDim2.fromScale(x, y)
+					s.frame.BackgroundTransparency = 1 - sa * (0.55 + 0.45 * math.sin(clock * 1.5 + s.tw))
+				end
+			elseif starsMoved then
+				for _, s in stars do
+					local x = ((s.x * wUnits - cx * 0.03) % wUnits) / wUnits
+					local y = ((s.y * VIEW_UNITS + alt * 0.03) % VIEW_UNITS) / VIEW_UNITS
+					s.frame.Position = UDim2.fromScale(x, y)
+				end
+			elseif twinkleDue then
+				for _, s in stars do
+					s.frame.BackgroundTransparency = 1 - sa * (0.55 + 0.45 * math.sin(clock * 1.5 + s.tw))
+				end
+			end
+		else
+			starTwinkleAcc = STAR_TWINKLE_INTERVAL
 		end
 	end
 
 	-- sun glow (upper right, gone by ~35 km)
 	local sunA = clamp01(1 - alt / 3500)
 	if sunCard and sunLabel then
-		sunCard.gui.Enabled = sunA > 0
-		if sunA > 0 then
+		local sunOn = sunA > 0
+		if sunCard.gui.Enabled ~= sunOn then
+			sunCard.gui.Enabled = sunOn
+		end
+		if sunOn then
 			sunLabel.ImageTransparency = 1 - sunA
 			placeScreen(sunCard, wUnits * 0.8, VIEW_UNITS * 0.18, 340, 340)
 		end
@@ -330,8 +377,11 @@ function SkyController.update(dt: number)
 	-- moon (upper left)
 	local ma = clamp01((alt - 3000) / 1200)
 	if moonCard and moonLabel then
-		moonCard.gui.Enabled = ma > 0
-		if ma > 0 then
+		local moonOn = ma > 0
+		if moonCard.gui.Enabled ~= moonOn then
+			moonCard.gui.Enabled = moonOn
+		end
+		if moonOn then
 			moonLabel.ImageTransparency = 1 - ma
 			local r = 26
 			local size = SkyArt.moon.pxW / SkyArt.moon.radiusPx * r
@@ -348,8 +398,11 @@ function SkyController.update(dt: number)
 	-- ringed planet
 	local pa = clamp01((alt - 2600) / 1400)
 	if planetCard and planetLabel then
-		planetCard.gui.Enabled = pa > 0
-		if pa > 0 then
+		local planetOn = pa > 0
+		if planetCard.gui.Enabled ~= planetOn then
+			planetCard.gui.Enabled = planetOn
+		end
+		if planetOn then
 			planetLabel.ImageTransparency = 1 - pa
 			local pl = SkyArt.planet
 			local k = 70 / pl.radiusPx
@@ -366,8 +419,11 @@ function SkyController.update(dt: number)
 	-- Earth curve with its blue rim: sinks and shrinks slightly as the drone climbs
 	local ea = clamp01((alt - 3700) / 900)
 	if earthCard and #earthLabels > 0 then
-		earthCard.gui.Enabled = ea > 0
-		if ea > 0 then
+		local earthOn = ea > 0
+		if earthCard.gui.Enabled ~= earthOn then
+			earthCard.gui.Enabled = earthOn
+		end
+		if earthOn then
 			for _, l in earthLabels do
 				l.ImageTransparency = 1 - ea
 			end
