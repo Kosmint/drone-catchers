@@ -40,8 +40,16 @@ function EpicBlink.plan(seed: number, spawnId: number): BlinkPlan
 	return { count = count, spots = spots }
 end
 
-local function place(angle: number, dist: number, dx: number, dy: number, ux: number, uy: number,
-	zoneFrom: number, zoneTo: number): (number, number)
+local function place(
+	angle: number,
+	dist: number,
+	dx: number,
+	dy: number,
+	ux: number,
+	uy: number,
+	zoneFrom: number,
+	zoneTo: number
+): (number, number)
 	local c, s = math.cos(angle), math.sin(angle)
 	local hw = F.halfWidth - E.edgeMargin
 	local x = math.clamp(dx + (ux * c - uy * s) * dist, -hw, hw)
@@ -52,19 +60,30 @@ end
 -- Where blink `spot` lands, in flight-plane coords. Kept inside the flight band and
 -- the zone band; if clamping pushed it back into the beam cone, the mirrored side and
 -- then "behind" are tried instead.
-function EpicBlink.spot(spot: Spot, droneX: number, droneY: number, creatureX: number, creatureY: number,
-	zoneFrom: number, zoneTo: number): (number, number)
+function EpicBlink.spot(
+	spot: Spot,
+	droneX: number,
+	droneY: number,
+	creatureX: number,
+	creatureY: number,
+	zoneFrom: number,
+	zoneTo: number
+): (number, number)
 	local ax, ay = creatureX - droneX, creatureY - droneY
 	local len = math.sqrt(ax * ax + ay * ay)
 	local ux, uy = 1, 0
-	if len > 0.01 then ux, uy = ax / len, ay / len end
+	if len > 0.01 then
+		ux, uy = ax / len, ay / len
+	end
 	local cosLimit = math.cos(Balance.beam.halfAngle + CONE_MARGIN)
 	local x, y = 0, 0
 	for _, angle in { spot.angle, -spot.angle, math.pi } do
 		x, y = place(angle, spot.dist, droneX, droneY, ux, uy, zoneFrom, zoneTo)
 		local vx, vy = x - droneX, y - droneY
 		local d = math.sqrt(vx * vx + vy * vy)
-		if d > 0.01 and (vx * ux + vy * uy) / d < cosLimit then break end
+		if d > 0.01 and (vx * ux + vy * uy) / d < cosLimit then
+			break
+		end
 	end
 	return x, y
 end

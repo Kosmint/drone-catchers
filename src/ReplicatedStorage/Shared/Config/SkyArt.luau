@@ -29,11 +29,18 @@ SkyArt.moon = { image = "rbxassetid://91573281865447", pxW = 240, pxH = 240, rad
 -- screen height down to fillEnd and shrinks from scaleStart to scaleEnd so the curve looks rounder.
 SkyArt.earth = {
 	images = { "rbxassetid://131693576054567", "rbxassetid://125587510005507" },
-	pxW = 1980, pxH = 607,
-	unitsW = 2642.5, unitsH = 810, topU = 90, radius = 1500,
-	altStart = 3700, altEnd = 6000,
-	fillStart = 0.37, fillEnd = 0.20,
-	scaleStart = 1.0, scaleEnd = 0.72,
+	pxW = 1980,
+	pxH = 607,
+	unitsW = 2642.5,
+	unitsH = 810,
+	topU = 90,
+	radius = 1500,
+	altStart = 3700,
+	altEnd = 6000,
+	fillStart = 0.37,
+	fillEnd = 0.20,
+	scaleStart = 1.0,
+	scaleEnd = 0.72,
 }
 SkyArt.sunGlow = "rbxassetid://72749050278410"
 -- far mountains (demo depth 0.3): 4 tiles of 1300 units from x = -2600, heights +380 .. -340 units
@@ -44,7 +51,11 @@ SkyArt.mountains = {
 		"rbxassetid://130803215536282",
 		"rbxassetid://82375967419236",
 	},
-	x0 = -2600, tileW = 1300, top = 380, bottom = -340, depth = 0.3,
+	x0 = -2600,
+	tileW = 1300,
+	top = 380,
+	bottom = -340,
+	depth = 0.3,
 }
 
 -- demo sky gradient keyframes (altitude in demo units: 10 per stud)

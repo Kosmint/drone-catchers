@@ -7,7 +7,7 @@ export type Zone = {
 	id: string,
 	name: string,
 	from: number, -- studs (bottom of zone in flight space)
-	to: number,   -- studs (top)
+	to: number, -- studs (top)
 	kmFrom: number,
 	kmTo: number,
 	baseValue: number, -- creature value base for this zone
@@ -22,20 +22,56 @@ export type Chapter = {
 
 local chapters: { Chapter } = {
 	{
-		id = 1, name = "Earth", tech = "Chemical",
+		id = 1,
+		name = "Earth",
+		tech = "Chemical",
 		zones = {
 			-- same layers and km as the approved demo (km = demo units / 57); later chapters stretch far higher
 			{ id = "LowSky", name = "Low Sky", from = 0, to = 200, kmFrom = 0, kmTo = 35, baseValue = 10 },
-			{ id = "SunsetHeights", name = "Sunset Heights", from = 200, to = 400, kmFrom = 35, kmTo = 70, baseValue = 25 },
-			{ id = "EdgeOfSpace", name = "Edge of Space", from = 400, to = 600, kmFrom = 70, kmTo = 105, baseValue = 60 },
+			{
+				id = "SunsetHeights",
+				name = "Sunset Heights",
+				from = 200,
+				to = 400,
+				kmFrom = 35,
+				kmTo = 70,
+				baseValue = 25,
+			},
+			{
+				id = "EdgeOfSpace",
+				name = "Edge of Space",
+				from = 400,
+				to = 600,
+				kmFrom = 70,
+				kmTo = 105,
+				baseValue = 60,
+			},
 		},
 	},
 	{
-		id = 2, name = "Near Space", tech = "OrbitalBooster",
+		id = 2,
+		name = "Near Space",
+		tech = "OrbitalBooster",
 		zones = {
 			{ id = "LowOrbit", name = "Low Orbit", from = 0, to = 200, kmFrom = 100, kmTo = 2000, baseValue = 150 },
-			{ id = "MoonApproach", name = "Moon Approach", from = 200, to = 400, kmFrom = 2000, kmTo = 380000, baseValue = 400 },
-			{ id = "AsteroidBelt", name = "Asteroid Belt", from = 400, to = 600, kmFrom = 380000, kmTo = 500000, baseValue = 1000 },
+			{
+				id = "MoonApproach",
+				name = "Moon Approach",
+				from = 200,
+				to = 400,
+				kmFrom = 2000,
+				kmTo = 380000,
+				baseValue = 400,
+			},
+			{
+				id = "AsteroidBelt",
+				name = "Asteroid Belt",
+				from = 400,
+				to = 600,
+				kmFrom = 380000,
+				kmTo = 500000,
+				baseValue = 1000,
+			},
 		},
 	},
 }
@@ -65,7 +101,9 @@ end
 function Chapters.zoneAt(chapterId: number, y: number): Zone
 	local zones = Chapters.get(chapterId).zones
 	for _, z in zones do
-		if y < z.to then return z end
+		if y < z.to then
+			return z
+		end
 	end
 	return zones[#zones]
 end

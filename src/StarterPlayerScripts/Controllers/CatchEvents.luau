@@ -52,7 +52,9 @@ local function asStringList(v: unknown): { string }
 	local out = {}
 	if typeof(v) == "table" then
 		for _, s in v :: { any } do
-			if typeof(s) == "string" then table.insert(out, s) end
+			if typeof(s) == "string" then
+				table.insert(out, s)
+			end
 		end
 	end
 	return out
@@ -109,7 +111,9 @@ local function fakeCatch(rarityId: unknown, modifiers: unknown, size: unknown)
 end
 
 function CatchEvents.init()
-	if not RunService:IsStudio() then return end
+	if not RunService:IsStudio() then
+		return
+	end
 	local folder = ReplicatedStorage:FindFirstChild("DevHooks")
 	if not folder then
 		folder = Instance.new("Folder")

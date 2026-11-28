@@ -120,13 +120,20 @@ local function buildModel(def: Creatures.Creature, rarity: Rarities.Rarity, scal
 		local fin = def.color:Lerp(Color3.new(0, 0, 0), 0.25)
 		for _, p in m:GetDescendants() do
 			if p:IsA("BasePart") then
-				if TINT_PARTS[p.Name] then p.Color = def.color
-				elseif FIN_PARTS[p.Name] then p.Color = fin; p.Transparency = 0.1
-				elseif p.Name == "Belly" then p.Color = def.color:Lerp(Color3.new(1, 1, 1), 0.5) end
+				if TINT_PARTS[p.Name] then
+					p.Color = def.color
+				elseif FIN_PARTS[p.Name] then
+					p.Color = fin
+					p.Transparency = 0.1
+				elseif p.Name == "Belly" then
+					p.Color = def.color:Lerp(Color3.new(1, 1, 1), 0.5)
+				end
 			end
 		end
 		local hl = m:FindFirstChildOfClass("Highlight")
-		if hl then hl.OutlineColor = def.color:Lerp(Color3.new(0, 0, 0), 0.45) end
+		if hl then
+			hl.OutlineColor = def.color:Lerp(Color3.new(0, 0, 0), 0.45)
+		end
 	end
 	m:ScaleTo(scale)
 	local root = m.PrimaryPart :: BasePart
@@ -151,7 +158,9 @@ end
 local function acquire(l: Live)
 	local pool = pools[l.def.id]
 	local m = if pool and #pool > 0 then table.remove(pool) else nil
-	if not m then m = buildModel(l.def, l.rarity, l.scale) end
+	if not m then
+		m = buildModel(l.def, l.rarity, l.scale)
+	end
 	m.Parent = folder
 	l.model = m
 	l.root = m.PrimaryPart
@@ -160,9 +169,15 @@ end
 
 local function release(l: Live)
 	local m = l.model
-	if not m then return end
-	if l.root then l.root.CFrame = HIDDEN end
-	if math.abs(m:GetScale() - l.scale) > 1e-3 then m:ScaleTo(l.scale) end -- undo intake shrink
+	if not m then
+		return
+	end
+	if l.root then
+		l.root.CFrame = HIDDEN
+	end
+	if math.abs(m:GetScale() - l.scale) > 1e-3 then
+		m:ScaleTo(l.scale)
+	end -- undo intake shrink
 	m.Parent = nil
 	pools[l.def.id] = pools[l.def.id] or {}
 	table.insert(pools[l.def.id], m)
@@ -181,24 +196,46 @@ local function activate(s: SpawnGen.Spawn)
 	local rarity = Rarities.byId[def.rarity]
 	local zq = zoneQueues[s.zone]
 	local l: Live = {
-		spawn = s, def = def, rarity = rarity,
-		zoneFrom = zq.from, zoneTo = zq.to,
-		x = s.x, y = s.y,
+		spawn = s,
+		def = def,
+		rarity = rarity,
+		zoneFrom = zq.from,
+		zoneTo = zq.to,
+		x = s.x,
+		y = s.y,
 		vx = (math.sin(s.phase * 3.1) * 3),
-		dartX = 0, dartY = 0,
+		dartX = 0,
+		dartY = 0,
 		ph = s.phase,
 		facing = if math.sin(s.phase * 3.1) >= 0 then 1 else -1,
 		yaw = if math.sin(s.phase * 3.1) >= 0 then YAW_RIGHT else YAW_LEFT,
-		pitch = 0, px = s.x, py = s.y, svx = 0, svy = 0,
-		progress = 0, beamed = false, pending = false, caught = false,
-		intake = 0, intakeFrom = Vector2.zero,
+		pitch = 0,
+		px = s.x,
+		py = s.y,
+		svx = 0,
+		svy = 0,
+		progress = 0,
+		beamed = false,
+		pending = false,
+		caught = false,
+		intake = 0,
+		intakeFrom = Vector2.zero,
 		catchInfo = nil,
 		blink = if EpicBlink.applies(rarity.id) then EpicBlink.plan(runSeed, s.id) else nil,
-		blinksDone = 0, regrab = 0, vanish = 0, appear = 1, blinkToX = 0, blinkToY = 0, blinkScaled = false,
+		blinksDone = 0,
+		regrab = 0,
+		vanish = 0,
+		appear = 1,
+		blinkToX = 0,
+		blinkToY = 0,
+		blinkScaled = false,
 		leaving = 0,
 		revealed = not (def.behavior == "Hidden" and Balance.scanner.hideHidden),
 		scale = scaleFor(rarity),
-		model = nil, root = nil, light = nil, done = false,
+		model = nil,
+		root = nil,
+		light = nil,
+		done = false,
 	}
 	if def.behavior == "Swarm" then
 		local g = groups[s.group]
@@ -218,7 +255,9 @@ end
 -- tracks the same window through Shared/SpawnWindow)
 local function activateNext(zoneId: string)
 	local zq = zoneQueues[zoneId]
-	if not zq then return end
+	if not zq then
+		return
+	end
 	local to = SpawnWindow.advance(zq.queue, zq.nextIndex)
 	for i = zq.nextIndex, to - 1 do
 		activate(zq.queue[i])
@@ -254,7 +293,9 @@ local function buildBlinkFx(parent: Instance): BlinkFx
 end
 
 local function playBlinkFx(fx: BlinkFx?, x: number, y: number, color: Color3)
-	if not fx then return end
+	if not fx then
+		return
+	end
 	fx.part.CFrame = CFrame.new(ORIGIN.X + x, ORIGIN.Y + y, ORIGIN.Z)
 	fx.light.Color = color
 	fx.light.Brightness = 4
@@ -310,17 +351,23 @@ function CreatureSimClient.begin(plan: SpawnGen.Plan)
 end
 
 function CreatureSimClient.finish()
-	for _, l in live do release(l) end
+	for _, l in live do
+		release(l)
+	end
 	table.clear(live)
 	table.clear(groups)
 	table.clear(zoneQueues)
-	if folder then folder:Destroy() end
+	if folder then
+		folder:Destroy()
+	end
 	folder = nil
 	flash, flashLight, flashEmitter, flashLeft = nil, nil, nil, 0
 	table.clear(blinkFx) -- parts die with the folder
 	-- pooled models were parented to nil; drop them so a new run rebuilds cleanly
 	for _, pool in pools do
-		for _, m in pool do m:Destroy() end
+		for _, m in pool do
+			m:Destroy()
+		end
 	end
 	table.clear(pools)
 end
@@ -340,8 +387,12 @@ end
 -- Returns true if it blinked.
 function CreatureSimClient.tryBlink(l: Live, bx: number, by: number): boolean
 	local plan = l.blink
-	if not plan or l.blinksDone >= plan.count or l.pending or l.caught then return false end
-	if l.progress < EB.thresholds[l.blinksDone + 1] then return false end
+	if not plan or l.blinksDone >= plan.count or l.pending or l.caught then
+		return false
+	end
+	if l.progress < EB.thresholds[l.blinksDone + 1] then
+		return false
+	end
 	l.blinksDone += 1
 	l.blinkToX, l.blinkToY = EpicBlink.spot(plan.spots[l.blinksDone], bx, by, l.x, l.y, l.zoneFrom, l.zoneTo)
 	l.progress = EB.keepProgress
@@ -368,7 +419,9 @@ function CreatureSimClient.confirmCatch(l: Live, info: CatchEvents.CatchInfo)
 	l.intake = 0
 	l.intakeFrom = Vector2.new(l.x, l.y)
 	local g = groups[l.spawn.group]
-	if g then g.members -= 1 end
+	if g then
+		g.members -= 1
+	end
 	activateNext(l.spawn.zone)
 end
 
@@ -384,7 +437,9 @@ function CreatureSimClient.rejectCatch(l: Live, reason: string?)
 		l.beamed = false
 		l.vanish, l.appear = 0, 1
 		local g = groups[l.spawn.group]
-		if g then g.members -= 1 end
+		if g then
+			g.members -= 1
+		end
 		return
 	end
 	l.progress = 0.55
@@ -414,7 +469,9 @@ local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number
 		-- Drifter (and fallback): lazy wander
 		l.x += (l.vx + math.cos(l.ph * 0.7) * 2.2) * dt
 		l.y += math.sin(l.ph * 1.1) * 1.8 * dt
-		if math.abs(l.vx) > 0.3 then l.facing = if l.vx > 0 then 1 else -1 end
+		if math.abs(l.vx) > 0.3 then
+			l.facing = if l.vx > 0 then 1 else -1
+		end
 	end
 
 	if b == "Skittish" and l.progress < 0.05 and not l.pending then
@@ -432,15 +489,25 @@ local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number
 		local decay = math.exp(-2.2 * dt)
 		l.dartX *= decay
 		l.dartY *= decay
-		if math.abs(l.dartX) + math.abs(l.dartY) < 0.3 then l.dartX, l.dartY = 0, 0 end
+		if math.abs(l.dartX) + math.abs(l.dartY) < 0.3 then
+			l.dartX, l.dartY = 0, 0
+		end
 	end
 
 	-- stay in the zone band and the flight width
 	local hw = F.halfWidth + 10
-	if l.x > hw then l.vx = -math.abs(l.vx); l.x -= (l.x - hw) * dt
-	elseif l.x < -hw then l.vx = math.abs(l.vx); l.x += (-hw - l.x) * dt end
-	if l.y > l.zoneTo then l.y -= (l.y - l.zoneTo) * 2 * dt
-	elseif l.y < l.zoneFrom then l.y += (l.zoneFrom - l.y) * 2 * dt end
+	if l.x > hw then
+		l.vx = -math.abs(l.vx)
+		l.x -= (l.x - hw) * dt
+	elseif l.x < -hw then
+		l.vx = math.abs(l.vx)
+		l.x += (-hw - l.x) * dt
+	end
+	if l.y > l.zoneTo then
+		l.y -= (l.y - l.zoneTo) * 2 * dt
+	elseif l.y < l.zoneFrom then
+		l.y += (l.zoneFrom - l.y) * 2 * dt
+	end
 end
 
 local function stepGroups(dt: number)
@@ -449,12 +516,24 @@ local function stepGroups(dt: number)
 		g.cx += (g.vx + math.cos(g.ph * 0.5) * 2) * dt
 		g.cy += math.sin(g.ph * 0.8) * 2 * dt
 		local hw = F.halfWidth
-		if g.cx > hw then g.vx = -math.abs(g.vx) elseif g.cx < -hw then g.vx = math.abs(g.vx) end
+		if g.cx > hw then
+			g.vx = -math.abs(g.vx)
+		elseif g.cx < -hw then
+			g.vx = math.abs(g.vx)
+		end
 	end
 end
 
 -- droneX/Y: flight-plane coords; nozzle: world position; camX/Y: camera centre (flight coords)
-function CreatureSimClient.update(dt: number, droneX: number, droneY: number, droneSpeed: number, nozzle: Vector3, camX: number, camY: number)
+function CreatureSimClient.update(
+	dt: number,
+	droneX: number,
+	droneY: number,
+	droneSpeed: number,
+	nozzle: Vector3,
+	camX: number,
+	camY: number
+)
 	stepGroups(dt)
 	-- intake flash decay
 	if flashLeft > 0 and flashLight then
@@ -472,7 +551,9 @@ function CreatureSimClient.update(dt: number, droneX: number, droneY: number, dr
 	local i = 1
 	while i <= #live do
 		local l = live[i]
-		if l.regrab > 0 then l.regrab = math.max(0, l.regrab - dt) end
+		if l.regrab > 0 then
+			l.regrab = math.max(0, l.regrab - dt)
+		end
 		if l.vanish > 0 then
 			-- shrinking out at the old spot; then jump and pop in at the new one
 			l.vanish -= dt
@@ -509,7 +590,9 @@ function CreatureSimClient.update(dt: number, droneX: number, droneY: number, dr
 					flashEmitter:Emit(8)
 				end
 				local info = l.catchInfo
-				if info then CatchEvents.Landed:Fire(info) end
+				if info then
+					CatchEvents.Landed:Fire(info)
+				end
 			end
 		elseif l.leaving > 0 then
 			-- refused for good: fly away from the drone (and a bit up), then gone
@@ -518,7 +601,9 @@ function CreatureSimClient.update(dt: number, droneX: number, droneY: number, dr
 			local d = math.max(0.01, math.sqrt(dx * dx + dy * dy))
 			l.x += dx / d * LEAVE_SPEED * dt
 			l.y += (dy / d * LEAVE_SPEED * 0.75 + 2) * dt
-			if l.leaving <= 0 then l.done = true end
+			if l.leaving <= 0 then
+				l.done = true
+			end
 		elseif not l.pending and l.vanish <= 0 then
 			stepBehaviour(l, dt, droneX, droneY, droneSpeed)
 		end
@@ -532,7 +617,11 @@ function CreatureSimClient.update(dt: number, droneX: number, droneY: number, dr
 
 		-- render only near the camera
 		local near = l.revealed and math.abs(l.x - camX) < VIEW_X and math.abs(l.y - camY) < VIEW_Y
-		if near and not l.model then acquire(l) elseif not near and l.model then release(l) end
+		if near and not l.model then
+			acquire(l)
+		elseif not near and l.model then
+			release(l)
+		end
 		-- 3D heading from the actual motion (behaviour + beam pull), smoothed
 		if dt > 0 then
 			local k = 1 - math.exp(-6 * dt)
@@ -556,7 +645,9 @@ function CreatureSimClient.update(dt: number, droneX: number, droneY: number, dr
 			l.yaw += (targetYaw - l.yaw) * (1 - math.exp(-5 * dt))
 			-- pitch: nose up when rising, down when sinking (beam pull = straining away)
 			local vx, vy = math.abs(l.svx), l.svy
-			if l.beamed or l.pending then vy = -vy end
+			if l.beamed or l.pending then
+				vy = -vy
+			end
 			local targetPitch = math.clamp(math.atan2(vy, math.max(vx, 2)), -MAX_PITCH, MAX_PITCH)
 			l.pitch += (targetPitch - l.pitch) * (1 - math.exp(-5 * dt))
 			-- bank into turns (fast yaw change) + gentle idle roll
@@ -601,7 +692,8 @@ function CreatureSimClient.update(dt: number, droneX: number, droneY: number, dr
 			elseif l.vanish > 0 or l.appear < 1 then
 				-- blink: shrink out, then pop back in with a small overshoot
 				local a = l.appear
-				local b = if l.vanish > 0 then l.vanish / EB.vanishTime
+				local b = if l.vanish > 0
+					then l.vanish / EB.vanishTime
 					else 1 - (1 - a) ^ 3 + 0.3 * math.sin(a * math.pi) * (1 - a)
 				local m = l.model :: Model
 				m:ScaleTo(math.max(0.05, l.scale * b))
@@ -612,7 +704,9 @@ function CreatureSimClient.update(dt: number, droneX: number, droneY: number, dr
 				l.blinkScaled = false
 			end
 			if l.light then
-				l.light.Brightness = (0.6 + l.rarity.rank * 0.35) * (0.75 + 0.25 * math.sin(l.ph * 3)) * (1 + l.progress)
+				l.light.Brightness = (0.6 + l.rarity.rank * 0.35)
+					* (0.75 + 0.25 * math.sin(l.ph * 3))
+					* (1 + l.progress)
 			end
 		end
 		i += 1

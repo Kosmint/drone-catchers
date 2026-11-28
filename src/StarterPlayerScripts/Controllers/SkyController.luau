@@ -122,7 +122,9 @@ end
 -- world layers ------------------------------------------------------------------
 -- a layer with demo parallax factor d sits where perspective scrolls it at d x the flight plane
 local function planeZ(d: number): number
-	if d == 1 then return -1 end -- just behind the drone so it never hides the drone or creatures
+	if d == 1 then
+		return -1
+	end -- just behind the drone so it never hides the drone or creatures
 	return CAM_DIST - CAM_DIST / d
 end
 
@@ -160,7 +162,8 @@ local function buildMountains()
 		local w = m.tileW * k
 		local h = (m.top - m.bottom) * k
 		local p = newPart("Mountains", Vector3.new(w + 0.2, h, 0.05))
-		p.CFrame = CFrame.new(ORIGIN.X + (x0 + m.tileW / 2) * k, ORIGIN.Y + (m.top + m.bottom) / 2 * k, ORIGIN.Z + planeZ(d))
+		p.CFrame =
+			CFrame.new(ORIGIN.X + (x0 + m.tileW / 2) * k, ORIGIN.Y + (m.top + m.bottom) / 2 * k, ORIGIN.Z + planeZ(d))
 		newImage(newGui(p, Vector2.new(1024, 1024 * (m.top - m.bottom) / m.tileW)), image)
 	end
 end
@@ -205,7 +208,10 @@ local function buildScreenLayers()
 		local s = srng:NextNumber(0.6, 1.8)
 		f.Size = UDim2.fromOffset(s * 2.6, s * 2.6)
 		f.Parent = sc.gui
-		table.insert(stars, { frame = f, x = srng:NextNumber(), y = srng:NextNumber(), s = s, tw = srng:NextNumber(0, 6) })
+		table.insert(
+			stars,
+			{ frame = f, x = srng:NextNumber(), y = srng:NextNumber(), s = s, tw = srng:NextNumber(0, 6) }
+		)
 	end
 
 	local sun = screenCard("SunGlow", DEPTH.sun, Vector2.new(256, 256))
@@ -253,10 +259,14 @@ function SkyController.begin()
 end
 
 function SkyController.finish()
-	if folder then folder:Destroy() end
+	if folder then
+		folder:Destroy()
+	end
 	folder = nil
 	local skyObj = Lighting:FindFirstChildOfClass("Sky")
-	if skyObj and savedCelestial ~= nil then skyObj.CelestialBodiesShown = savedCelestial end
+	if skyObj and savedCelestial ~= nil then
+		skyObj.CelestialBodiesShown = savedCelestial
+	end
 	savedCelestial = nil
 	table.clear(stars)
 	gradientCard, gradient, starCard = nil, nil, nil
@@ -267,7 +277,9 @@ end
 
 -- call after the camera moved this frame
 function SkyController.update(dt: number)
-	if not folder then return end
+	if not folder then
+		return
+	end
 	clock += dt
 	local cam = workspace.CurrentCamera
 	camCF = cam.CFrame
@@ -323,8 +335,13 @@ function SkyController.update(dt: number)
 			moonLabel.ImageTransparency = 1 - ma
 			local r = 26
 			local size = SkyArt.moon.pxW / SkyArt.moon.radiusPx * r
-			placeScreen(moonCard, wUnits * 0.3 - cx * 0.015, -- 0.3: clear of the HUD panels (top-left)
-				VIEW_UNITS * 0.2 + (alt - 4300) * 0.015, size, size)
+			placeScreen(
+				moonCard,
+				wUnits * 0.3 - cx * 0.015, -- 0.3: clear of the HUD panels (top-left)
+				VIEW_UNITS * 0.2 + (alt - 4300) * 0.015,
+				size,
+				size
+			)
 		end
 	end
 
@@ -336,7 +353,13 @@ function SkyController.update(dt: number)
 			planetLabel.ImageTransparency = 1 - pa
 			local pl = SkyArt.planet
 			local k = 70 / pl.radiusPx
-			placeScreen(planetCard, wUnits * 0.78 - cx * 0.02, VIEW_UNITS * 0.26 + (alt - 4500) * 0.02, pl.pxW * k, pl.pxH * k)
+			placeScreen(
+				planetCard,
+				wUnits * 0.78 - cx * 0.02,
+				VIEW_UNITS * 0.26 + (alt - 4500) * 0.02,
+				pl.pxW * k,
+				pl.pxH * k
+			)
 		end
 	end
 
@@ -345,7 +368,9 @@ function SkyController.update(dt: number)
 	if earthCard and #earthLabels > 0 then
 		earthCard.gui.Enabled = ea > 0
 		if ea > 0 then
-			for _, l in earthLabels do l.ImageTransparency = 1 - ea end
+			for _, l in earthLabels do
+				l.ImageTransparency = 1 - ea
+			end
 			local e = SkyArt.earth
 			local t = clamp01((alt - e.altStart) / (e.altEnd - e.altStart))
 			local scale = e.scaleStart + (e.scaleEnd - e.scaleStart) * t

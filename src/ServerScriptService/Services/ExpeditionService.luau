@@ -59,7 +59,9 @@ local SWARM_BURST_WINDOW = 0.3
 ----------------------------------------------------------------------------
 local function rollModifiers(chapter: number): { string }
 	-- TODO(Stage 6): Modifier Infuser, potions, events, luck raise the chance
-	if rng:NextNumber() >= math.min(Modifiers.BASE_CHANCE, Modifiers.MAX_CHANCE) then return {} end
+	if rng:NextNumber() >= math.min(Modifiers.BASE_CHANCE, Modifiers.MAX_CHANCE) then
+		return {}
+	end
 	local entries = {}
 	for _, m in Modifiers.list do
 		if m.riftOnly == nil and (m.minChapter == nil or m.minChapter <= chapter) then
@@ -71,9 +73,13 @@ local function rollModifiers(chapter: number): { string }
 end
 
 local function rollSize(): string
-	if not Balance.sizes.enabled then return "Normal" end
+	if not Balance.sizes.enabled then
+		return "Normal"
+	end
 	local entries = {}
-	for _, s in Balance.sizes.list do table.insert(entries, { item = s.id, weight = s.weight }) end
+	for _, s in Balance.sizes.list do
+		table.insert(entries, { item = s.id, weight = s.weight })
+	end
 	return WeightedRandom.pick(rng, entries) or "Normal"
 end
 
@@ -82,7 +88,9 @@ end
 ----------------------------------------------------------------------------
 local function zonePlan(run: Run, zoneId: string): SpawnGen.ZonePlan?
 	for _, zp in run.plan.zones do
-		if zp.zone == zoneId then return zp end
+		if zp.zone == zoneId then
+			return zp
+		end
 	end
 	return nil
 end
@@ -100,7 +108,9 @@ export type Results = {
 -- leaving or timing out still keeps every creature (plan: "never lose everything").
 local function finalize(player: Player, reason: string, peakAltitude: number?): Results?
 	local run = runs[player]
-	if not run then return nil end
+	if not run then
+		return nil
+	end
 	runs[player] = nil
 
 	local elapsed = os.clock() - run.startedAt
@@ -108,7 +118,9 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 	local towed = reason == "battery" or reason == "timeout" or elapsed > batteryLimit
 
 	local total = 0
-	for _, item in run.cargo do total += item.value end
+	for _, item in run.cargo do
+		total += item.value
+	end
 	local fee = if towed then math.floor(total * Balance.economy.towFee) else 0
 
 	local data = DataService.get(player)
@@ -116,7 +128,8 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 		local now = os.time()
 		for _, item in run.cargo do
 			local uid = HttpService:GenerateGUID(false)
-			data.creatures[uid] = { id = item.creature, stage = 1, caughtAt = now, modifiers = item.modifiers, size = item.size }
+			data.creatures[uid] =
+				{ id = item.creature, stage = 1, caughtAt = now, modifiers = item.modifiers, size = item.size }
 			local entry = data.collection[item.creature]
 			if typeof(entry) ~= "table" then
 				entry = { caught = 0, maxStage = 1, firstCaughtAt = now }
@@ -133,7 +146,9 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 		end
 		if fee > 0 then
 			fee = math.min(fee, data.coins) -- never push coins below zero
-			if fee > 0 then DataService.addCoins(player, -fee) end
+			if fee > 0 then
+				DataService.addCoins(player, -fee)
+			end
 		end
 		DataService.changed(player, "creatures")
 		DataService.changed(player, "collection")
@@ -145,7 +160,9 @@ end
 
 local function onRequestLaunch(player: Player, chapterId: unknown)
 	local data = DataService.get(player)
-	if not data then return { ok = false, reason = "loading" } end
+	if not data then
+		return { ok = false, reason = "loading" }
+	end
 	if runs[player] then
 		-- a stale run (client lost it) is closed generously before a new one starts
 		local r = runs[player]
@@ -154,9 +171,13 @@ local function onRequestLaunch(player: Player, chapterId: unknown)
 		end
 		finalize(player, "timeout")
 	end
-	if not Guard.int(chapterId, 1, #Chapters.list) then return { ok = false, reason = "bad chapter" } end
+	if not Guard.int(chapterId, 1, #Chapters.list) then
+		return { ok = false, reason = "bad chapter" }
+	end
 	local chapter = chapterId :: number
-	if chapter > Stats.maxChapter(data) then return { ok = false, reason = "locked" } end
+	if chapter > Stats.maxChapter(data) then
+		return { ok = false, reason = "locked" }
+	end
 
 	local since = os.clock() - (lastLaunch[player] or -math.huge)
 	local cooldown = Balance.launch.cooldownSeconds
@@ -197,11 +218,19 @@ end
 
 local function onReportCatch(player: Player, runId: unknown, spawnId: unknown)
 	local run = runs[player]
-	if not run or runId ~= run.id then return { ok = false, reason = "norun" } end
-	if not Guard.int(spawnId, 1, 100000) then return { ok = false, reason = "bad" } end
+	if not run or runId ~= run.id then
+		return { ok = false, reason = "norun" }
+	end
+	if not Guard.int(spawnId, 1, 100000) then
+		return { ok = false, reason = "bad" }
+	end
 	local spawn = run.plan.byId[spawnId :: number]
-	if not spawn or run.caught[spawn.id] then return { ok = false, reason = "gone" } end
-	if #run.cargo >= run.stats.cargo then return { ok = false, reason = "full" } end
+	if not spawn or run.caught[spawn.id] then
+		return { ok = false, reason = "gone" }
+	end
+	if #run.cargo >= run.stats.cargo then
+		return { ok = false, reason = "full" }
+	end
 
 	-- could this creature really be in the sky yet? (the client activates whole groups,
 	-- one group per catch in the zone; swarmMax = slack for timing)
@@ -215,15 +244,24 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown)
 	local now = os.clock()
 	local creature = Creatures.byId[spawn.creature]
 	local rarity = Rarities.byId[creature.rarity]
-	if now - run.startedAt < 1 then return { ok = false, reason = "early" } end
-	local gap = math.max(Balance.expedition.minCatchGap, rarity.resist / run.stats.beamStrength * Balance.expedition.resistGapFactor)
+	if now - run.startedAt < 1 then
+		return { ok = false, reason = "early" }
+	end
+	local gap = math.max(
+		Balance.expedition.minCatchGap,
+		rarity.resist / run.stats.beamStrength * Balance.expedition.resistGapFactor
+	)
 	-- swarm multi-pull: up to swarmMultiPull members of one group, pulled by the same beam,
 	-- finish together; they need no gap within SWARM_BURST_WINDOW of the burst's first catch
 	local inBurst = spawn.group == run.lastGroup
 		and run.burstCount < Balance.beam.swarmMultiPull
 		and now - run.burstStart <= SWARM_BURST_WINDOW
-	if inBurst then gap = 0 end
-	if now - run.lastCatchAt < gap then return { ok = false, reason = "fast" } end
+	if inBurst then
+		gap = 0
+	end
+	if now - run.lastCatchAt < gap then
+		return { ok = false, reason = "fast" }
+	end
 	if EpicBlink.applies(rarity.id) then
 		-- Epics blink away while pulled (count from the run seed, never from the client):
 		-- the pull can't be shorter than the full pull + lost progress + re-grab delays,
@@ -248,13 +286,18 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown)
 	local modifiers = rollModifiers(run.chapter)
 	local size = rollSize()
 	local value = Stats.creatureValue(spawn.creature, modifiers, size, 1)
-	table.insert(run.cargo, { spawnId = spawn.id, creature = spawn.creature, modifiers = modifiers, size = size, value = value })
+	table.insert(
+		run.cargo,
+		{ spawnId = spawn.id, creature = spawn.creature, modifiers = modifiers, size = size, value = value }
+	)
 	return { ok = true, modifiers = modifiers, size = size, value = value }
 end
 
 local function onEndRun(player: Player, runId: unknown, reason: unknown, peakAltitude: unknown)
 	local run = runs[player]
-	if not run or runId ~= run.id then return nil end
+	if not run or runId ~= run.id then
+		return nil
+	end
 	local why = if reason == "battery" then "battery" else "recall"
 	return finalize(player, why, if Guard.number(peakAltitude, 0, 1e6) then peakAltitude :: number else nil)
 end
@@ -266,7 +309,9 @@ local function registerDebug()
 	local cmds = DebugService.commands
 	cmds.engine = function(player, level)
 		local data = DataService.get(player)
-		if not data or not Guard.int(level, 1, 30) then return "usage: engine <1-30>" end
+		if not data or not Guard.int(level, 1, 30) then
+			return "usage: engine <1-30>"
+		end
 		data.rocket.engine = level
 		DataService.changed(player, "rocket")
 		return "engine = " .. tostring(level) .. " (max altitude " .. tostring(Stats.maxAltitude(data, 1)) .. ")"
@@ -274,9 +319,13 @@ local function registerDebug()
 	-- "drone battery 5"  ->  arg = "battery 5"
 	cmds.drone = function(player, arg)
 		local data = DataService.get(player)
-		if not data or not Guard.string(arg, 32) then return "usage: drone '<stat> <level>'" end
+		if not data or not Guard.string(arg, 32) then
+			return "usage: drone '<stat> <level>'"
+		end
 		local stat, lvl = string.match(arg :: string, "^(%a+)%s+(%d+)$")
-		if not stat or data.drone[stat] == nil then return "unknown stat" end
+		if not stat or data.drone[stat] == nil then
+			return "unknown stat"
+		end
 		data.drone[stat] = math.clamp(tonumber(lvl) or 1, 1, 25)
 		DataService.changed(player, "drone")
 		return stat .. " = " .. tostring(data.drone[stat])
@@ -298,11 +347,15 @@ function ExpeditionService.init()
 
 	-- leaving mid-run: cargo is kept (finalize before the final save)
 	DataService.Releasing:Connect(function(player: Player)
-		if runs[player] then finalize(player, "left") end
+		if runs[player] then
+			finalize(player, "left")
+		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		-- connection order vs DataService is not guaranteed: finalize here too
-		if runs[player] then finalize(player, "left") end
+		if runs[player] then
+			finalize(player, "left")
+		end
 		lastLaunch[player] = nil
 	end)
 end
@@ -313,9 +366,14 @@ function ExpeditionService.start()
 		task.wait(5)
 		local now = os.clock()
 		for player, run in runs do
-			if now - run.startedAt > run.stats.battery + Balance.expedition.deployGrace + Balance.expedition.timeoutExtra then
+			if
+				now - run.startedAt
+				> run.stats.battery + Balance.expedition.deployGrace + Balance.expedition.timeoutExtra
+			then
 				local results = finalize(player, "timeout")
-				if results and player.Parent then Net.fire(player, "RunEnded", results) end
+				if results and player.Parent then
+					Net.fire(player, "RunEnded", results)
+				end
 			end
 		end
 	end

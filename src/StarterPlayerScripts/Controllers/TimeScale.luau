@@ -20,7 +20,9 @@ function TimeScale.pulse(scale: number, seconds: number)
 	scale = math.clamp(scale, 0.05, 1)
 	seconds = math.max(0, seconds)
 	-- keep whichever pulse is stronger right now
-	if left > 0 and current <= scale then return end
+	if left > 0 and current <= scale then
+		return
+	end
 	target, total, left = scale, seconds, seconds
 	current = scale
 end

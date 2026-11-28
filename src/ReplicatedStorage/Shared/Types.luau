@@ -45,7 +45,10 @@ local DEFAULT_PROFILE: PlayerData = {
 	creatures = {},
 	habitat = { slots = 2, placed = {} },
 	collection = {},
-	base = { unlockedStations = { LaunchPad = true, Hangar = true, Habitat = true, Market = true, Storage = true }, expansions = {} },
+	base = {
+		unlockedStations = { LaunchPad = true, Hangar = true, Habitat = true, Market = true, Storage = true },
+		expansions = {},
+	},
 	upgrades = { luckReactor = 0, modifierInfuser = 0, storage = 0 },
 	research = { active = false, done = {} },
 	lab = { evolutions = {}, fusions = {} },
@@ -62,7 +65,9 @@ local DEFAULT_PROFILE: PlayerData = {
 }
 
 local function deepCopy<T>(t: T): T
-	if typeof(t) ~= "table" then return t end
+	if typeof(t) ~= "table" then
+		return t
+	end
 	local out = {}
 	for k, v in t :: any do
 		out[k] = deepCopy(v)

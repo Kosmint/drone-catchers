@@ -45,10 +45,26 @@ export type State = {
 }
 
 local state: State = {
-	active = false, x = 0, y = 0, vx = 0, vy = 0, tilt = 0, t = 0,
-	battery = 1, batteryMax = 1, beaming = false, peak = 0, maxAltitude = 600, chapter = 1,
-	speedMult = 1, zoneId = "", locked = false, diving = false, ceilingWarned = false,
-	batteryFired = false, bounce = 0,
+	active = false,
+	x = 0,
+	y = 0,
+	vx = 0,
+	vy = 0,
+	tilt = 0,
+	t = 0,
+	battery = 1,
+	batteryMax = 1,
+	beaming = false,
+	peak = 0,
+	maxAltitude = 600,
+	chapter = 1,
+	speedMult = 1,
+	zoneId = "",
+	locked = false,
+	diving = false,
+	ceilingWarned = false,
+	batteryFired = false,
+	bounce = 0,
 }
 FlightController.state = state
 
@@ -89,15 +105,21 @@ local ATMOS_PROPS = { "Density", "Offset", "Color", "Decay", "Glare", "Haze" }
 local CC_PROPS = { "Saturation", "Contrast", "Brightness", "TintColor" }
 
 local function snapshot(inst: Instance?, props: { string })
-	if not inst then return end
+	if not inst then
+		return
+	end
 	local t = {}
-	for _, p in props do t[p] = (inst :: any)[p] end
+	for _, p in props do
+		t[p] = (inst :: any)[p]
+	end
 	savedLighting[inst] = t
 end
 
 local function restoreLighting()
 	for inst, props in savedLighting do
-		for p, v in props do (inst :: any)[p] = v end
+		for p, v in props do
+			(inst :: any)[p] = v
+		end
 	end
 	table.clear(savedLighting)
 end
@@ -124,7 +146,9 @@ local function presetAt(chapterId: number, y: number): ZoneLighting.Preset
 	end
 	for i = 1, #zones - 1 do
 		local boundary = zones[i].to
-		if y < boundary - band then return get(zones[i]) end
+		if y < boundary - band then
+			return get(zones[i])
+		end
 		if y <= boundary + band then
 			return lerpPreset(get(zones[i]), get(zones[i + 1]), (y - (boundary - band)) / (2 * band))
 		end
@@ -159,7 +183,9 @@ local function collectFx()
 	table.clear(fxImages)
 	table.clear(scrollers)
 	local space = workspace:FindFirstChild("FlightSpace")
-	if not space then return end
+	if not space then
+		return
+	end
 	for _, d in space:GetDescendants() do
 		if d:IsA("BasePart") and typeof(d:GetAttribute("SkyLockY")) == "number" then
 			table.insert(skyLocks, {
@@ -178,7 +204,10 @@ local function collectFx()
 				base = d.ImageTransparency
 				d:SetAttribute("BaseTransparency", base)
 			end
-			table.insert(fxImages, { label = d, field = fxField(d:GetAttribute("FxLayer") :: string), base = base :: number })
+			table.insert(
+				fxImages,
+				{ label = d, field = fxField(d:GetAttribute("FxLayer") :: string), base = base :: number }
+			)
 			local speed = d:GetAttribute("ScrollSpeed")
 			local card = d:FindFirstAncestorWhichIsA("BasePart")
 			if typeof(speed) == "number" and card then
@@ -250,7 +279,9 @@ function FlightController.dronePosition(): Vector3
 end
 
 function FlightController.nozzleWorld(): Vector3
-	if nozzle then return nozzle.WorldPosition end
+	if nozzle then
+		return nozzle.WorldPosition
+	end
 	return FlightController.dronePosition()
 end
 
@@ -278,7 +309,8 @@ local function spawnModel()
 			i += 1
 			local axis = hub:GetAttribute("SpinAxis")
 			table.insert(rotors, {
-				motor = motor, base = motor.C0,
+				motor = motor,
+				base = motor.C0,
 				axis = if typeof(axis) == "Vector3" then axis else Vector3.yAxis,
 				dir = if i % 2 == 0 then 1 else -1,
 			})
@@ -328,8 +360,12 @@ local function spawnModel()
 		local cap = r:FindFirstChild("Cap")
 		if cap and cap:IsA("BasePart") then
 			local x = (root :: BasePart).CFrame:PointToObjectSpace(cap.Position).X
-			if x < minX then minX, leftCap = x, cap end
-			if x > maxX then maxX, rightCap = x, cap end
+			if x < minX then
+				minX, leftCap = x, cap
+			end
+			if x > maxX then
+				maxX, rightCap = x, cap
+			end
 		end
 	end
 	for _, pair in { { leftCap, NAV_LEFT, 0 }, { rightCap, NAV_RIGHT, 0.5 } } do
@@ -343,7 +379,10 @@ local function spawnModel()
 			pl.Enabled = false
 			pl.Shadows = false
 			pl.Parent = cap
-			table.insert(navLights, { part = cap, light = pl, color = pair[2] :: Color3, phase = pair[3] :: number, lit = true }) -- lit=true forces the first frame to write the dim state
+			table.insert(
+				navLights,
+				{ part = cap, light = pl, color = pair[2] :: Color3, phase = pair[3] :: number, lit = true }
+			) -- lit=true forces the first frame to write the dim state
 		end
 	end
 	deployLeft, navT = DEPLOY_TIME, 0
@@ -353,7 +392,9 @@ local function spawnModel()
 end
 
 local function updateModel(dt: number)
-	if not root then return end
+	if not root then
+		return
+	end
 	state.bounce = math.max(0, state.bounce - dt * 3.2)
 	-- gulp: quick dip as it swallows, then a hop up with a nose-up tilt that settles
 	local e = 1 - state.bounce -- 0..1 since the catch
@@ -385,9 +426,13 @@ local function updateModel(dt: number)
 		local climb = math.clamp(state.vy / maxV, 0, 1)
 		local power = (0.25 + 0.55 * push + 0.3 * climb) * spinUp * (if state.diving then 0.3 else 1)
 		local on = power > 0.01
-		if thrustLight.Enabled ~= on then thrustLight.Enabled = on end
+		if thrustLight.Enabled ~= on then
+			thrustLight.Enabled = on
+		end
 		local b = 0.4 + 2.4 * power
-		if on and math.abs(thrustLight.Brightness - b) > 0.05 then thrustLight.Brightness = b end
+		if on and math.abs(thrustLight.Brightness - b) > 0.05 then
+			thrustLight.Brightness = b
+		end
 		thrustEmitter.Rate = 6 + 54 * power
 	end
 	-- nav lights: short blinks, left and right half a cycle apart; on once deployed halfway
@@ -438,7 +483,9 @@ end
 
 function FlightController.finish()
 	state.active = false
-	if model then model:Destroy() end
+	if model then
+		model:Destroy()
+	end
 	model, root, nozzle = nil, nil, nil
 	table.clear(rotors)
 	table.clear(navLights)
@@ -460,10 +507,14 @@ function FlightController.startDive()
 end
 
 function FlightController.update(dt: number, input: Vector2)
-	if not state.active then return end
+	if not state.active then
+		return
+	end
 	state.t += dt
 	local ix, iy = input.X, input.Y
-	if state.locked then ix, iy = 0, 0 end
+	if state.locked then
+		ix, iy = 0, 0
+	end
 
 	-- thrust + exponential drag (demo feel)
 	local thin = if state.y > F.thinAirAltitude then F.thinAirAccelMult else 1
@@ -551,7 +602,9 @@ function FlightController.updateSky()
 			s.label.Position = UDim2.fromScale(-((scrollT * s.perSec) % s.period), 0)
 		end
 	end
-	if #skyLocks == 0 then return end
+	if #skyLocks == 0 then
+		return
+	end
 	local cam = workspace.CurrentCamera.CFrame.Position
 	for _, s in skyLocks do
 		local x = cam.X + (ORIGIN.X - cam.X) * s.kx
@@ -563,7 +616,9 @@ end
 -- camera target: drone + velocity lead
 function FlightController.cameraTarget(): Vector3
 	local p = FlightController.dronePosition()
-	if state.diving then return p end
+	if state.diving then
+		return p
+	end
 	return p + Vector3.new(state.vx * F.cameraLeadX, state.vy * F.cameraLeadY, 0)
 end
 

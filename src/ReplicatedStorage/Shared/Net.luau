@@ -76,7 +76,9 @@ end
 function Net.init()
 	if IS_SERVER then
 		local folder = ReplicatedStorage:FindFirstChild(FOLDER_NAME)
-		if folder then folder:Destroy() end
+		if folder then
+			folder:Destroy()
+		end
 		folder = Instance.new("Folder")
 		folder.Name = FOLDER_NAME
 		for name, def in DEFINITIONS do
@@ -115,7 +117,9 @@ function Net.on(name: string, handler: (...any) -> ...any)
 	if IS_SERVER then
 		if def.kind == "function" then
 			r.OnServerInvoke = function(player: Player, ...)
-				if not allow(player, name, def) then return nil end
+				if not allow(player, name, def) then
+					return nil
+				end
 				local results = table.pack(pcall(handler, player, ...))
 				if not results[1] then
 					warn("[Net] handler error in " .. name .. ": " .. tostring(results[2]))
@@ -125,9 +129,13 @@ function Net.on(name: string, handler: (...any) -> ...any)
 			end
 		else
 			r.OnServerEvent:Connect(function(player: Player, ...)
-				if not allow(player, name, def) then return end
+				if not allow(player, name, def) then
+					return
+				end
 				local ok, err = pcall(handler, player, ...)
-				if not ok then warn("[Net] handler error in " .. name .. ": " .. tostring(err)) end
+				if not ok then
+					warn("[Net] handler error in " .. name .. ": " .. tostring(err))
+				end
 			end)
 		end
 	else

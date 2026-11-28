@@ -27,16 +27,25 @@ local list: { Modifier } = {
 	{ id = "Prism", name = "Prism", weight = 0.3, mult = 25, color = rgb(255, 130, 220) },
 	{ id = "Nebula", name = "Nebula", weight = 0.08, mult = 50, color = rgb(140, 90, 255), minChapter = 2 },
 	{ id = "Glitched", name = "Glitched", weight = 1, mult = 100, color = rgb(90, 255, 160), riftOnly = "Anomaly" },
-	{ id = "NullTouched", name = "Null-touched", weight = 1, mult = 1000, color = rgb(250, 250, 250), riftOnly = "Null" },
+	{
+		id = "NullTouched",
+		name = "Null-touched",
+		weight = 1,
+		mult = 1000,
+		color = rgb(250, 250, 250),
+		riftOnly = "Null",
+	},
 }
 
 local byId: { [string]: Modifier } = {}
-for _, m in list do byId[m.id] = m end
+for _, m in list do
+	byId[m.id] = m
+end
 
 return {
 	list = list,
 	byId = byId,
 	BASE_CHANCE = 1 / 25, -- chance a catch gets any modifier
-	MAX_CHANCE = 1 / 4,   -- cap after all bonuses
+	MAX_CHANCE = 1 / 4, -- cap after all bonuses
 	DOUBLE_CHANCE = 1 / 50, -- of modified catches, chance of a second modifier (Ch3+)
 }

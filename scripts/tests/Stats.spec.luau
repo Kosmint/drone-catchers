@@ -55,8 +55,10 @@ do
 	check(clamped.beamStrength == Upgrades.drone.beamStrength.value(1), "NaN beamStrength falls back to level 1")
 	check(clamped.beamRange == Upgrades.drone.beamRange.value(1), "non-number beamRange falls back to level 1")
 	check(clamped.cargo == Upgrades.drone.cargo.value(2), "fractional cargo 2.9 floored to level 2")
-	check(clamped.scanner == Upgrades.drone.scanner.value(Upgrades.drone.scanner.maxLevel),
-		"scanner 999 clamped to maxLevel")
+	check(
+		clamped.scanner == Upgrades.drone.scanner.value(Upgrades.drone.scanner.maxLevel),
+		"scanner 999 clamped to maxLevel"
+	)
 	check(clamped.armor == 2, "armor at level 4 == 2")
 end
 
@@ -76,16 +78,23 @@ do
 	local maxEngine = Upgrades.rocket.engine.maxLevel
 
 	check(Stats.maxAltitude(nil, 1) == r1.min, "maxAltitude(nil, 1) == min")
-	check(Stats.maxAltitude({ rocket = { engine = 1, tech = "Chemical" } }, 1) == r1.min,
-		"maxAltitude engine 1 == min")
-	check(Stats.maxAltitude({ rocket = { engine = maxEngine, tech = "Chemical" } }, 1) == r1.max,
-		"maxAltitude max engine == max")
-	check(Stats.maxAltitude({ rocket = { engine = 999, tech = "Chemical" } }, 1) == r1.max,
-		"maxAltitude clamps above maxLevel")
-	check(Stats.maxAltitude({ rocket = { engine = -5, tech = "Chemical" } }, 1) == r1.min,
-		"maxAltitude clamps negative engine")
-	check(Stats.maxAltitude({ rocket = { engine = 0 / 0, tech = "Chemical" } }, 1) == r1.min,
-		"maxAltitude handles NaN engine")
+	check(Stats.maxAltitude({ rocket = { engine = 1, tech = "Chemical" } }, 1) == r1.min, "maxAltitude engine 1 == min")
+	check(
+		Stats.maxAltitude({ rocket = { engine = maxEngine, tech = "Chemical" } }, 1) == r1.max,
+		"maxAltitude max engine == max"
+	)
+	check(
+		Stats.maxAltitude({ rocket = { engine = 999, tech = "Chemical" } }, 1) == r1.max,
+		"maxAltitude clamps above maxLevel"
+	)
+	check(
+		Stats.maxAltitude({ rocket = { engine = -5, tech = "Chemical" } }, 1) == r1.min,
+		"maxAltitude clamps negative engine"
+	)
+	check(
+		Stats.maxAltitude({ rocket = { engine = 0 / 0, tech = "Chemical" } }, 1) == r1.min,
+		"maxAltitude handles NaN engine"
+	)
 
 	local prevAlt = Stats.maxAltitude({ rocket = { engine = 1, tech = "Chemical" } }, 1)
 	for lvl = 2, maxEngine do

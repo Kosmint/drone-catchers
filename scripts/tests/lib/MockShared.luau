@@ -146,10 +146,11 @@ function MockShared.create(): Context
 	end
 
 	loadModule = function(target: any): any
-		assert(type(target) == "table" and type(target._path) == "string",
-			"Expected mock module node, got: " .. tostring(target))
-		assert(type(target._source) == "string",
-			"Mock node is not a module (no source): " .. target._path)
+		assert(
+			type(target) == "table" and type(target._path) == "string",
+			"Expected mock module node, got: " .. tostring(target)
+		)
+		assert(type(target._source) == "string", "Mock node is not a module (no source): " .. target._path)
 		local path = target._path
 		if cache[path] ~= nil then
 			return cache[path]

@@ -51,27 +51,37 @@ function SpawnGen.build(seed: number, chapterId: number, maxAltitude: number, ev
 	local group = 0
 
 	for _, z in Chapters.get(chapterId).zones do
-		if z.from >= maxAltitude then break end
+		if z.from >= maxAltitude then
+			break
+		end
 		local lo = math.max(z.from, Balance.flight.floor) + 6
 		local hi = math.min(z.to, maxAltitude) - 6
-		if hi - lo < 20 then continue end
+		if hi - lo < 20 then
+			continue
+		end
 
 		-- weighted pool (Creatures.byZone keeps config order -> deterministic)
 		local entries = {}
 		for _, c in Creatures.byZone[z.id] or {} do
 			if c.condition == nil or c.condition == eventId then
 				local w = Rarities.spawnWeights[c.rarity] or 0
-				if w > 0 then table.insert(entries, { item = c, weight = w }) end
+				if w > 0 then
+					table.insert(entries, { item = c, weight = w })
+				end
 			end
 		end
-		if #entries == 0 then continue end
+		if #entries == 0 then
+			continue
+		end
 
 		local active = math.max(4, math.floor((hi - lo) / 100 * cfg.perHundredStuds + 0.5))
 		local zp: ZonePlan = { zone = z.id, from = lo, to = hi, active = active, queue = {} }
 		local total = active * cfg.queueFactor
 		while #zp.queue < total do
 			local c = WeightedRandom.pick(rng, entries)
-			if not c then break end
+			if not c then
+				break
+			end
 			local count = if c.behavior == "Swarm" then rng:NextInteger(cfg.swarmMin, cfg.swarmMax) else 1
 			group += 1
 			local gx = rng:NextNumber(-halfWidth, halfWidth)
