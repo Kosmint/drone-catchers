@@ -28,7 +28,6 @@ local TimeScale = require(Controllers.TimeScale)
 local FlightController = require(Controllers.FlightController)
 
 local SPARK_TEX = "rbxasset://textures/particles/sparkles_main.dds"
-local rng = Random.new()
 
 local CelebrationController = {}
 
@@ -38,13 +37,14 @@ local glowFrames: { Frame } = {}
 local grade: ColorCorrectionEffect? = nil
 local gradeGen = 0 -- bumped by every color-grade effect; only the latest one restores
 local glowGen = 0
-local lastCardTier = -1
 
 ----------------------------------------------------------------------------
 -- Screen layer (created once)
 ----------------------------------------------------------------------------
 local function ensureScreen(): ScreenGui
-	if gui and gui.Parent then return gui end
+	if gui and gui.Parent then
+		return gui
+	end
 	local g = Instance.new("ScreenGui")
 	g.Name = "Celebration"
 	g.ResetOnSpawn = false
@@ -65,10 +65,10 @@ local function ensureScreen(): ScreenGui
 	-- screen-edge glow: four edge strips fading toward the centre
 	glowFrames = {}
 	local edges = {
-		{ UDim2.new(1, 0, 0.3, 0), UDim2.fromScale(0, 0), 90 }, -- top
-		{ UDim2.new(1, 0, 0.3, 0), UDim2.fromScale(0, 0.7), 270 }, -- bottom
-		{ UDim2.new(0.18, 0, 1, 0), UDim2.fromScale(0, 0), 0 }, -- left
-		{ UDim2.new(0.18, 0, 1, 0), UDim2.fromScale(0.82, 0), 180 }, -- right
+		{ UDim2.fromScale(1, 0.3), UDim2.fromScale(0, 0), 90 }, -- top
+		{ UDim2.fromScale(1, 0.3), UDim2.fromScale(0, 0.7), 270 }, -- bottom
+		{ UDim2.fromScale(0.18, 1), UDim2.fromScale(0, 0), 0 }, -- left
+		{ UDim2.fromScale(0.18, 1), UDim2.fromScale(0.82, 0), 180 }, -- right
 	}
 	for _, e in edges do
 		local fr = Instance.new("Frame")
@@ -90,7 +90,9 @@ local function ensureScreen(): ScreenGui
 end
 
 local function ensureGrade(): ColorCorrectionEffect
-	if grade and grade.Parent then return grade end
+	if grade and grade.Parent then
+		return grade
+	end
 	local cc = Instance.new("ColorCorrectionEffect")
 	cc.Name = "CelebrationGrade"
 	cc.Enabled = false
@@ -111,8 +113,12 @@ end
 
 local function resetScreen()
 	glowGen += 1
-	if flashFrame then flashFrame.BackgroundTransparency = 1 end
-	for _, fr in glowFrames do fr.BackgroundTransparency = 1 end
+	if flashFrame then
+		flashFrame.BackgroundTransparency = 1
+	end
+	for _, fr in glowFrames do
+		fr.BackgroundTransparency = 1
+	end
 	resetGrade()
 end
 
@@ -121,7 +127,13 @@ local function screenFlash(color: Color3, strength: number, seconds: number)
 	local f = flashFrame :: Frame
 	f.BackgroundColor3 = color
 	f.BackgroundTransparency = 1 - math.clamp(strength * 0.6, 0, 1) * 0.85
-	TweenService:Create(f, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+	TweenService
+		:Create(
+			f,
+			TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ BackgroundTransparency = 1 }
+		)
+		:Play()
 end
 
 local function edgeGlow(color: Color3, strength: number, seconds: number)
@@ -131,10 +143,16 @@ local function edgeGlow(color: Color3, strength: number, seconds: number)
 	for _, fr in glowFrames do
 		fr.BackgroundColor3 = color
 		fr.BackgroundTransparency = 1 - math.clamp(strength, 0, 1)
-		TweenService:Create(fr, TweenInfo.new(seconds, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(
+			fr,
+			TweenInfo.new(seconds, Enum.EasingStyle.Sine, Enum.EasingDirection.In),
+			{ BackgroundTransparency = 1 }
+		):Play()
 	end
 	task.delay(seconds + 0.1, function()
-		if mine == glowGen then resetScreen() end
+		if mine == glowGen then
+			resetScreen()
+		end
 	end)
 end
 
@@ -147,10 +165,15 @@ local function colorGrade(tint: Color3, seconds: number)
 	cc.TintColor = tint
 	cc.Saturation, cc.Contrast, cc.Brightness = 0.2, 0.1, 0
 	TweenService:Create(cc, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-		TintColor = Color3.new(1, 1, 1), Saturation = 0, Contrast = 0, Brightness = 0,
+		TintColor = Color3.new(1, 1, 1),
+		Saturation = 0,
+		Contrast = 0,
+		Brightness = 0,
 	}):Play()
 	task.delay(seconds + 0.05, function()
-		if mine == gradeGen then resetGrade() end -- a newer grade owns the effect otherwise
+		if mine == gradeGen then
+			resetGrade()
+		end -- a newer grade owns the effect otherwise
 	end)
 end
 
@@ -183,7 +206,8 @@ local function lightRays(worldPos: Vector3, color: Color3, seconds: number)
 		grad.Parent = ray
 		-- rays are thin wedges: scale width up to feel like beams
 		TweenService:Create(ray, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			Size = UDim2.fromOffset(60, 1400), BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(60, 1400),
+			BackgroundTransparency = 1,
 		}):Play()
 	end
 	TweenService:Create(holder, TweenInfo.new(seconds, Enum.EasingStyle.Linear), { Rotation = 40 }):Play()
@@ -211,7 +235,14 @@ local function anchorPart(pos: Vector3, life: number): (Part, Attachment)
 	return p, a
 end
 
-local function emitter(parent: Attachment, color: ColorSequence, speed: NumberRange, size: number, life: number, spread: number): ParticleEmitter
+local function emitter(
+	parent: Attachment,
+	color: ColorSequence,
+	speed: NumberRange,
+	size: number,
+	life: number,
+	spread: number
+): ParticleEmitter
 	local e = Instance.new("ParticleEmitter")
 	e.Texture = SPARK_TEX
 	e.Color = color
@@ -221,7 +252,11 @@ local function emitter(parent: Attachment, color: ColorSequence, speed: NumberRa
 	e.Speed = speed
 	e.SpreadAngle = Vector2.new(spread, spread)
 	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, size), NumberSequenceKeypoint.new(1, 0) })
-	e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.7, 0.2), NumberSequenceKeypoint.new(1, 1) })
+	e.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.7, 0.2),
+		NumberSequenceKeypoint.new(1, 1),
+	})
 	e.LightEmission = 1
 	e.Drag = 2
 	e.Parent = parent
@@ -270,7 +305,8 @@ local function lightPulse(pos: Vector3, color: Color3, brightness: number, secon
 	l.Range = 30
 	l.Brightness = brightness
 	l.Parent = a
-	TweenService:Create(l, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Brightness = 0 }):Play()
+	TweenService:Create(l, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Brightness = 0 })
+		:Play()
 end
 
 -- Continuous storm of sparks around the drone for T5.
@@ -281,7 +317,9 @@ local function particleStorm(pos: Vector3, c1: Color3, c2: Color3, seconds: numb
 	e.Enabled = true
 	e.Acceleration = Vector3.new(0, 6, 0)
 	task.delay(seconds, function()
-		if e.Parent then e.Enabled = false end
+		if e.Parent then
+			e.Enabled = false
+		end
 	end)
 end
 
@@ -343,23 +381,35 @@ local function celebrate(info: CatchEvents.CatchInfo)
 			modColor = m.color
 		end
 	end
-	if info.size ~= "Normal" then table.insert(tags, info.size) end
+	if info.size ~= "Normal" then
+		table.insert(tags, info.size)
+	end
 	if tier.toast then
 		local text = string.format("+ %s  ·  %s", info.creature.name, info.rarity.name)
-		if #tags > 0 then text ..= "  [" .. table.concat(tags, ", ") .. "]" end
+		if #tags > 0 then
+			text ..= "  [" .. table.concat(tags, ", ") .. "]"
+		end
 		HUDController.toast(text, modColor or c1, tier.big or modColor ~= nil)
 	end
 
 	-- a modifier always feels at least like a T2 catch
 	local shake = tier.shake
-	if modColor then shake = math.max(shake, Celebrations.forTier(2).shake) end
-	if shake > 0 then CameraController.shake(shake) end
+	if modColor then
+		shake = math.max(shake, Celebrations.forTier(2).shake)
+	end
+	if shake > 0 then
+		CameraController.shake(shake)
+	end
 	local slow = tier.slowmo
-	if slow then TimeScale.pulse(slow.scale, slow.seconds) end
+	if slow then
+		TimeScale.pulse(slow.scale, slow.seconds)
+	end
 
 	-- in-world effect
 	playWorld(tierN, pos, c1, c2)
-	if modColor then burst(pos, modColor, lighten(modColor, 0.5), 12, 20, 0.9, 0.8) end
+	if modColor then
+		burst(pos, modColor, lighten(modColor, 0.5), 12, 20, 0.9, 0.8)
+	end
 
 	-- screen effects
 	if tierN == 2 then
@@ -379,25 +429,24 @@ local function celebrate(info: CatchEvents.CatchInfo)
 	end
 
 	if tier.card then
-		lastCardTier = tierN
 		CatchEvents.CardRequested:Fire(info)
 	end
 end
 
 function CelebrationController.init()
 	CatchEvents.Landed:Connect(celebrate)
-	-- effects end on their own timers; a closed card only clears the marker
-	CatchEvents.CardClosed:Connect(function(info: CatchEvents.CatchInfo)
-		lastCardTier = -1
-	end)
 	-- run end / leaving flight: never leave tinted lighting behind
 	task.defer(function()
 		local ok = pcall(function()
 			workspace.CurrentCamera:GetPropertyChangedSignal("CameraType"):Connect(function()
-				if not CameraController.isFlight() then resetScreen() end
+				if not CameraController.isFlight() then
+					resetScreen()
+				end
 			end)
 		end)
-		if not ok then warn("[CelebrationController] camera hook failed") end
+		if not ok then
+			warn("[CelebrationController] camera hook failed")
+		end
 	end)
 end
 

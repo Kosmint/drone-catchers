@@ -5,11 +5,19 @@ local Guard = {}
 
 -- finite number (rejects NaN and +/-inf)
 function Guard.number(v: unknown, min: number?, max: number?): boolean
-	if typeof(v) ~= "number" then return false end
+	if typeof(v) ~= "number" then
+		return false
+	end
 	local n = v :: number
-	if n ~= n or n == math.huge or n == -math.huge then return false end
-	if min and n < min then return false end
-	if max and n > max then return false end
+	if n ~= n or n == math.huge or n == -math.huge then
+		return false
+	end
+	if min and n < min then
+		return false
+	end
+	if max and n > max then
+		return false
+	end
 	return true
 end
 
@@ -18,7 +26,9 @@ function Guard.int(v: unknown, min: number?, max: number?): boolean
 end
 
 function Guard.string(v: unknown, maxLen: number?): boolean
-	if typeof(v) ~= "string" then return false end
+	if typeof(v) ~= "string" then
+		return false
+	end
 	return #(v :: string) <= (maxLen or 64)
 end
 

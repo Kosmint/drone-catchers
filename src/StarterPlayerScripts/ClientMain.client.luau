@@ -23,7 +23,9 @@ local loaded: { { name: string, mod: any } } = {}
 local seen: { [string]: boolean } = {}
 
 local function load(module: ModuleScript)
-	if seen[module.Name] then return end
+	if seen[module.Name] then
+		return
+	end
 	seen[module.Name] = true
 	local ok, mod = pcall(require, module)
 	if ok then
@@ -35,25 +37,35 @@ end
 
 for _, name in ORDER do
 	local m = Controllers:FindFirstChild(name)
-	if m and m:IsA("ModuleScript") then load(m) end
+	if m and m:IsA("ModuleScript") then
+		load(m)
+	end
 end
 local rest = Controllers:GetChildren()
-table.sort(rest, function(a, b) return a.Name < b.Name end)
+table.sort(rest, function(a, b)
+	return a.Name < b.Name
+end)
 for _, m in rest do
-	if m:IsA("ModuleScript") then load(m) end
+	if m:IsA("ModuleScript") then
+		load(m)
+	end
 end
 
 for _, c in loaded do
 	if typeof(c.mod.init) == "function" then
 		local ok, err = pcall(c.mod.init)
-		if not ok then warn("[ClientMain] " .. c.name .. ".init failed: " .. tostring(err)) end
+		if not ok then
+			warn("[ClientMain] " .. c.name .. ".init failed: " .. tostring(err))
+		end
 	end
 end
 for _, c in loaded do
 	if typeof(c.mod.start) == "function" then
 		task.spawn(function()
 			local ok, err = pcall(c.mod.start)
-			if not ok then warn("[ClientMain] " .. c.name .. ".start failed: " .. tostring(err)) end
+			if not ok then
+				warn("[ClientMain] " .. c.name .. ".start failed: " .. tostring(err))
+			end
 		end)
 	end
 end

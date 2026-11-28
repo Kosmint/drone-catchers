@@ -10,11 +10,15 @@ local Connection = {}
 Connection.__index = Connection
 
 function Connection.Disconnect(self: any)
-	if not self.Connected then return end
+	if not self.Connected then
+		return
+	end
 	self.Connected = false
 	local handlers = self._signal._handlers
 	local i = table.find(handlers, self)
-	if i then table.remove(handlers, i) end
+	if i then
+		table.remove(handlers, i)
+	end
 end
 
 function Signal.new()
@@ -54,7 +58,9 @@ function Signal.Wait(self: any): ...any
 end
 
 function Signal.DisconnectAll(self: any)
-	for _, conn in self._handlers do conn.Connected = false end
+	for _, conn in self._handlers do
+		conn.Connected = false
+	end
 	table.clear(self._handlers)
 end
 

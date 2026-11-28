@@ -49,7 +49,9 @@ end
 do
 	local groups = { 1, 2, 2, 2, 3, 4, 4, 4, 4, 4, 5 }
 	local q: { Entry } = {}
-	for i, g in groups do q[i] = { index = i, group = g } end
+	for i, g in groups do
+		q[i] = { index = i, group = g }
+	end
 	check(SpawnWindow.advance(q, 1) == 2, "single advances by 1")
 	check(SpawnWindow.advance(q, 2) == 5, "swarm of 3 advances by 3")
 	check(SpawnWindow.advance(q, 6) == 11, "swarm of 5 advances by 5")
@@ -71,21 +73,29 @@ do
 		-- client
 		local clientNext = SpawnWindow.initial(q, active)
 		local live: { number } = {}
-		for i = 1, clientNext - 1 do table.insert(live, i) end
+		for i = 1, clientNext - 1 do
+			table.insert(live, i)
+		end
 		-- server
 		local serverNext = SpawnWindow.initial(q, active)
 		local caught = 0
 		while #live > 0 do
 			local pick = rng:NextInteger(1, #live)
 			local index = live[pick]
-			check(SpawnWindow.allows(index, serverNext, SWARM_MAX),
-				("run %d: active spawn %d rejected (window next %d)"):format(run, index, serverNext))
+			check(
+				SpawnWindow.allows(index, serverNext, SWARM_MAX),
+				("run %d: active spawn %d rejected (window next %d)"):format(run, index, serverNext)
+			)
 			-- the old rule (index <= active + caught + swarmMax) for comparison
-			if index > active + caught + SWARM_MAX then oldRuleFailed = true end
+			if index > active + caught + SWARM_MAX then
+				oldRuleFailed = true
+			end
 			-- every spawn the client has out must be inside the window, not just the caught one
 			for _, other in live do
-				check(SpawnWindow.allows(other, serverNext, SWARM_MAX),
-					("run %d: live spawn %d outside window (next %d)"):format(run, other, serverNext))
+				check(
+					SpawnWindow.allows(other, serverNext, SWARM_MAX),
+					("run %d: live spawn %d outside window (next %d)"):format(run, other, serverNext)
+				)
 			end
 			-- accepted: both sides advance one whole group
 			caught += 1
@@ -93,7 +103,9 @@ do
 			table.remove(live, pick)
 			local from = clientNext
 			clientNext = SpawnWindow.advance(q, clientNext)
-			for i = from, clientNext - 1 do table.insert(live, i) end
+			for i = from, clientNext - 1 do
+				table.insert(live, i)
+			end
 			check(serverNext == clientNext, ("run %d: client/server next differ"):format(run))
 		end
 	end

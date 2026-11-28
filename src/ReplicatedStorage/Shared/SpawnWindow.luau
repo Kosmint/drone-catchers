@@ -15,7 +15,9 @@ local SpawnWindow = {}
 -- Returns `nextIndex` unchanged when the queue is used up.
 function SpawnWindow.advance(queue: { Entry }, nextIndex: number): number
 	local s = queue[nextIndex]
-	if not s then return nextIndex end
+	if not s then
+		return nextIndex
+	end
 	local group = s.group
 	local i = nextIndex
 	repeat
@@ -29,7 +31,9 @@ function SpawnWindow.initial(queue: { Entry }, active: number): number
 	local i = 1
 	while i <= active do
 		local n = SpawnWindow.advance(queue, i)
-		if n == i then break end -- queue shorter than `active`
+		if n == i then
+			break
+		end -- queue shorter than `active`
 		i = n
 	end
 	return i

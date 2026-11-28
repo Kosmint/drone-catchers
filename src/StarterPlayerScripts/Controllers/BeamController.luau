@@ -73,9 +73,11 @@ local function buildVisuals(nozzle: Attachment?)
 	f.Parent = workspace:FindFirstChild("FlightSpace") or workspace
 	folder = f
 	local e = anchorPart("BeamEnd", f)
-	local ea = Instance.new("Attachment"); ea.Parent = e
+	local ea = Instance.new("Attachment")
+	ea.Parent = e
 	local tp = anchorPart("Tether", f)
-	local ta = Instance.new("Attachment"); ta.Parent = tp
+	local ta = Instance.new("Attachment")
+	ta.Parent = tp
 	endPart, tetherPart = e, tp
 
 	-- outer glow: wide, saturated, only partly additive so it still shows over white clouds
@@ -211,12 +213,16 @@ local function buildVisuals(nozzle: Attachment?)
 	bar.Position = UDim2.fromOffset(8, 17)
 	bar.Size = UDim2.new(1, -16, 0, 8)
 	bar.Parent = bb
-	local c1 = Instance.new("UICorner"); c1.CornerRadius = UDim.new(1, 0); c1.Parent = bar
+	local c1 = Instance.new("UICorner")
+	c1.CornerRadius = UDim.new(1, 0)
+	c1.Parent = bar
 	local fill = Instance.new("Frame")
 	fill.BorderSizePixel = 0
 	fill.Size = UDim2.fromScale(0, 1)
 	fill.Parent = bar
-	local c2 = Instance.new("UICorner"); c2.CornerRadius = UDim.new(1, 0); c2.Parent = fill
+	local c2 = Instance.new("UICorner")
+	c2.CornerRadius = UDim.new(1, 0)
+	c2.Parent = fill
 	tag, tagFill, tagLabel = bb, fill, label
 
 	nozzleLight = if nozzle then nozzle:FindFirstChildOfClass("PointLight") else nil
@@ -233,12 +239,20 @@ local function requestCatch(l: CreatureSimClient.Live)
 	local runId = run.runId
 	task.spawn(function()
 		local ok, res = pcall(Net.invoke, "ReportCatch", runId, l.spawn.id)
-		if token ~= runToken then return end -- run already over
+		if token ~= runToken then
+			return
+		end -- run already over
 		pendingCount -= 1
 		if ok and typeof(res) == "table" and res.ok then
 			cargoCount += 1
-			local info = CatchEvents.info(l.def, l.rarity, res, cargoCount, run.stats.cargo,
-				Vector3.new(ORIGIN.X + l.x, ORIGIN.Y + l.y, ORIGIN.Z))
+			local info = CatchEvents.info(
+				l.def,
+				l.rarity,
+				res,
+				cargoCount,
+				run.stats.cargo,
+				Vector3.new(ORIGIN.X + l.x, ORIGIN.Y + l.y, ORIGIN.Z)
+			)
 			CreatureSimClient.confirmCatch(l, info)
 			CatchEvents.Caught:Fire(info, l)
 		else
@@ -279,11 +293,15 @@ end
 function BeamController.finish()
 	runToken += 1
 	run = nil
-	if folder then folder:Destroy() end
+	if folder then
+		folder:Destroy()
+	end
 	folder, endPart, tetherPart, wedge, tether, tag, tagFill, tagLabel = nil, nil, nil, nil, nil, nil, nil, nil
 	core, tetherCore, flow, flashPart, flashEmitter = nil, nil, nil, nil, nil
 	flashT, kickT, smoothProg = 0, 0, 0
-	if nozzleLight then nozzleLight.Brightness = 0 end
+	if nozzleLight then
+		nozzleLight.Brightness = 0
+	end
 	nozzleLight = nil
 end
 
@@ -294,7 +312,9 @@ end
 -- held: beam button down; aimPoint: world point or nil (auto-aim)
 -- flight: FlightController.state; nozzle: world position of the beam nozzle
 function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, flight: any, nozzle: Vector3): boolean
-	if not run then return false end
+	if not run then
+		return false
+	end
 	t += dt
 	local stats = run.stats
 	local range = stats.beamRange
@@ -314,7 +334,9 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 	local desired: Vector2? = nil
 	if aimPoint then
 		local v = Vector2.new(aimPoint.X - nozzle.X, aimPoint.Y - nozzle.Y)
-		if v.Magnitude > 0.5 then desired = v.Unit end
+		if v.Magnitude > 0.5 then
+			desired = v.Unit
+		end
 	else
 		-- auto-aim: nearest creature in reach (touch, or gamepad without right stick)
 		local bestD = range * 1.15
@@ -385,7 +407,9 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 			end
 			-- Epic blink: link breaks, it jumps out of the cone (CreatureSimClient.tryBlink)
 			if CreatureSimClient.tryBlink(l, nx, ny) then
-				if l == best then best = nil end
+				if l == best then
+					best = nil
+				end
 				continue
 			end
 			if l.progress >= 1 then

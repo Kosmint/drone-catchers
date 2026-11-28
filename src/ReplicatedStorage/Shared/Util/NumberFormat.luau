@@ -12,7 +12,9 @@ local function letterSuffix(index: number): string
 end
 
 function NumberFormat.short(n: number): string
-	if n ~= n then return "0" end -- NaN guard
+	if n ~= n then
+		return "0"
+	end -- NaN guard
 	local sign = n < 0 and "-" or ""
 	n = math.abs(n)
 	if n < 1000 then
@@ -56,8 +58,12 @@ function NumberFormat.duration(seconds: number): string
 	local h = math.floor(seconds / 3600)
 	local m = math.floor(seconds % 3600 / 60)
 	local s = seconds % 60
-	if h > 0 then return string.format("%dh %dm", h, m) end
-	if m > 0 then return string.format("%dm %ds", m, s) end
+	if h > 0 then
+		return string.format("%dh %dm", h, m)
+	end
+	if m > 0 then
+		return string.format("%dm %ds", m, s)
+	end
 	return string.format("%ds", s)
 end
 

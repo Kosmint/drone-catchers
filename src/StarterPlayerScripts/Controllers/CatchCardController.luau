@@ -24,6 +24,7 @@ local Modifiers = require(Shared.Config.Modifiers)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
 
+local CameraController = require(script.Parent.CameraController)
 local CatchEvents = require(script.Parent.CatchEvents)
 
 local AUTO_CLOSE = 4 -- seconds a card stays up without a tap
@@ -54,6 +55,7 @@ local CatchCardController = {}
 
 local queue: { CatchEvents.CatchInfo } = {}
 local showing = false
+local closeCurrent: (() -> ())? = nil
 
 ----------------------------------------------------------------------------
 -- builders
@@ -61,12 +63,18 @@ local showing = false
 local function make(className: string, props: { [string]: any }, children: { Instance }?): any
 	local inst = Instance.new(className)
 	for k, v in props do
-		if k ~= "Parent" then (inst :: any)[k] = v end
+		if k ~= "Parent" then
+			(inst :: any)[k] = v
+		end
 	end
 	if children then
-		for _, c in children do c.Parent = inst end
+		for _, c in children do
+			c.Parent = inst
+		end
 	end
-	if props.Parent then inst.Parent = props.Parent end
+	if props.Parent then
+		inst.Parent = props.Parent
+	end
 	return inst
 end
 
@@ -105,7 +113,12 @@ local function chip(text: string, color: Color3, filled: boolean, order: number,
 	}, {
 		corner(13),
 		make("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }),
-		make("UIStroke", { Color = color, Thickness = 1.5, Transparency = if filled then 0.6 else 0.1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
+		make("UIStroke", {
+			Color = color,
+			Thickness = 1.5,
+			Transparency = if filled then 0.6 else 0.1,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}),
 	})
 	label({
 		Text = string.upper(text),
@@ -123,14 +136,20 @@ end
 local function cloneCreature(info: CatchEvents.CatchInfo): Model?
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local folder = assets and assets:FindFirstChild("Creatures")
-	if not folder then return nil end
+	if not folder then
+		return nil
+	end
 	local tpl = folder:FindFirstChild(info.creature.id) or folder:FindFirstChild("Placeholder")
-	if not (tpl and tpl:IsA("Model")) then return nil end
+	if not (tpl and tpl:IsA("Model")) then
+		return nil
+	end
 	local m = tpl:Clone()
 	m.Name = info.creature.id
 	-- the viewport only needs the visuals
 	for _, d in m:GetDescendants() do
-		if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("ParticleEmitter") then d:Destroy() end
+		if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("ParticleEmitter") then
+			d:Destroy()
+		end
 	end
 	if tpl.Name == "Placeholder" then
 		local col = info.creature.color
@@ -155,7 +174,9 @@ end
 -- aspect = viewport width / height
 local function fillViewport(vp: ViewportFrame, info: CatchEvents.CatchInfo, trove: any, aspect: number)
 	local m = cloneCreature(info)
-	if not m then return end
+	if not m then
+		return
+	end
 	trove:Add(m)
 	local cam = trove:Add(make("Camera", { FieldOfView = 34, Parent = vp }))
 	vp.CurrentCamera = cam
@@ -185,7 +206,7 @@ end
 ----------------------------------------------------------------------------
 -- the card
 ----------------------------------------------------------------------------
-local function buildCard(info: CatchEvents.CatchInfo, trove: any, onClosed: () -> ())
+local function buildCard(info: CatchEvents.CatchInfo, trove: any, onClosed: () -> ()): () -> ()
 	local playerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	assert(playerGui, "no PlayerGui")
 	local rarity = info.rarity
@@ -223,7 +244,9 @@ local function buildCard(info: CatchEvents.CatchInfo, trove: any, onClosed: () -
 	local uiScale = make("UIScale", { Parent = gui })
 	local function rescale()
 		local cam = workspace.CurrentCamera
-		if not cam then return end
+		if not cam then
+			return
+		end
 		local v = cam.ViewportSize
 		if touch then
 			-- top-right: the bottom must stay above TOUCH_BOTTOM of the screen; this cap beats the 0.5 floor
@@ -244,7 +267,7 @@ local function buildCard(info: CatchEvents.CatchInfo, trove: any, onClosed: () -
 	-- desktop: vertically centred; touch: top-right. Slides in from the right either way.
 	local anchorY = if touch then 0 else 0.5
 	local posY = if touch then TOUCH_TOP else 0.5
-	local shown = UDim2.new(0.97, 0, posY, 0)
+	local shown = UDim2.fromScale(0.97, posY)
 	local hidden = UDim2.new(1, w + 60, posY, 0) -- off the right edge (incl. the T5 halo)
 
 	-- holder slides; the glow (T5) sits behind the card inside it
@@ -310,7 +333,11 @@ local function buildCard(info: CatchEvents.CatchInfo, trove: any, onClosed: () -
 			BackgroundTransparency = 0.88,
 			Size = UDim2.new(1, 40, 1, 40),
 		})
-		tween(borderGrad, TweenInfo.new(2.4, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), { Rotation = 395 })
+		tween(
+			borderGrad,
+			TweenInfo.new(2.4, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
+			{ Rotation = 395 }
+		)
 	end
 
 	-- header + thin cyan accent line
@@ -388,7 +415,7 @@ local function buildCard(info: CatchEvents.CatchInfo, trove: any, onClosed: () -
 		TextScaled = false,
 		TextWrapped = false,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.new(0, 16, 0, y),
+		Position = UDim2.fromOffset(16, y),
 		Size = UDim2.new(1, -32, 0, 34),
 		ZIndex = 3,
 		Parent = card,
@@ -400,7 +427,7 @@ local function buildCard(info: CatchEvents.CatchInfo, trove: any, onClosed: () -
 		Font = FONT,
 		TextSize = 20,
 		TextColor3 = Color3.new(1, 1, 1),
-		Position = UDim2.new(0, 16, 0, y),
+		Position = UDim2.fromOffset(16, y),
 		Size = UDim2.new(1, -32, 0, 24),
 		ZIndex = 3,
 		Parent = card,
@@ -412,7 +439,7 @@ local function buildCard(info: CatchEvents.CatchInfo, trove: any, onClosed: () -
 	local chips = make("Frame", {
 		Name = "Chips",
 		BackgroundTransparency = 1,
-		Position = UDim2.new(0, 12, 0, y),
+		Position = UDim2.fromOffset(12, y),
 		Size = UDim2.new(1, -24, 0, 26),
 		ZIndex = 3,
 		Parent = card,
@@ -437,7 +464,9 @@ local function buildCard(info: CatchEvents.CatchInfo, trove: any, onClosed: () -
 		chip(info.size, C.cyan, false, 100, chips)
 		nChips += 1
 	end
-	if nChips > 0 then y += 32 end
+	if nChips > 0 then
+		y += 32
+	end
 
 	-- coin value (hidden when 0, e.g. FakeCatch)
 	if info.value > 0 then
@@ -447,7 +476,7 @@ local function buildCard(info: CatchEvents.CatchInfo, trove: any, onClosed: () -
 			Font = FONT_BODY,
 			TextSize = 16,
 			TextColor3 = Color3.fromRGB(255, 214, 102),
-			Position = UDim2.new(0, 16, 0, y),
+			Position = UDim2.fromOffset(16, y),
 			Size = UDim2.new(1, -32, 0, 20),
 			ZIndex = 3,
 			Parent = card,
@@ -503,26 +532,36 @@ local function buildCard(info: CatchEvents.CatchInfo, trove: any, onClosed: () -
 			}),
 			Parent = shine,
 		})
-		tween(sweep, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, -1, false, 0.5), { Offset = Vector2.new(1.2, 0) })
+		tween(
+			sweep,
+			TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, -1, false, 0.5),
+			{ Offset = Vector2.new(1.2, 0) }
+		)
 	end
 
 	-- open
 	gui.Parent = playerGui
 	tween(holder, SLIDE_IN, { Position = shown })
-	tween(timer, TweenInfo.new(AUTO_CLOSE, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 3) })
+	tween(timer, TweenInfo.new(AUTO_CLOSE, Enum.EasingStyle.Linear), { Size = UDim2.fromOffset(0, 3) })
 
 	-- close (exactly once)
 	local openedAt = os.clock()
 	local closing = false
 	local function close()
-		if closing then return end
+		if closing then
+			return
+		end
 		closing = true
-		for _, tw in tweens do tw:Cancel() end -- stop the slide-in if it is still running
+		for _, tw in tweens do
+			tw:Cancel()
+		end -- stop the slide-in if it is still running
 		local out = TweenService:Create(holder, SLIDE_OUT, { Position = hidden })
 		trove:Add(out)
 		local done = false
 		local function finish()
-			if done then return end
+			if done then
+				return
+			end
 			done = true
 			trove:Clean()
 			onClosed()
@@ -532,9 +571,12 @@ local function buildCard(info: CatchEvents.CatchInfo, trove: any, onClosed: () -
 		task.delay(SLIDE_OUT.Time + 0.3, finish) -- safety net if Completed never fires
 	end
 	trove:Connect(card.Activated, function()
-		if os.clock() - openedAt >= TAP_GRACE then close() end
+		if os.clock() - openedAt >= TAP_GRACE then
+			close()
+		end
 	end)
 	trove:Add(task.delay(AUTO_CLOSE, close))
+	return close
 end
 
 ----------------------------------------------------------------------------
@@ -546,32 +588,71 @@ local function show(info: CatchEvents.CatchInfo)
 	local trove = Trove.new()
 	local closed = false
 	local function onClosed()
-		if closed then return end
+		if closed then
+			return
+		end
 		closed = true
 		showing = false
+		closeCurrent = nil
 		CatchEvents.CardClosed:Fire(info)
 		pump()
 	end
-	local ok, err = pcall(buildCard, info, trove, onClosed)
+	local ok, result = pcall(buildCard, info, trove, onClosed)
 	if not ok then
 		-- never block the flow: a broken card is cleaned up and counts as closed
-		warn("[CatchCardController] card failed: " .. tostring(err))
+		warn("[CatchCardController] card failed: " .. tostring(result))
 		trove:Clean()
 		onClosed()
+	elseif not closed and typeof(result) == "function" then
+		closeCurrent = result :: () -> ()
 	end
 end
 
 function pump()
-	if showing or #queue == 0 then return end
+	if showing or #queue == 0 then
+		return
+	end
 	showing = true
 	show(table.remove(queue, 1) :: CatchEvents.CatchInfo)
 end
 
+local function clearQueueAndClose()
+	table.clear(queue)
+	if closeCurrent then
+		local close = closeCurrent
+		closeCurrent = nil
+		close()
+	end
+end
+
 function CatchCardController.init()
 	CatchEvents.CardRequested:Connect(function(info: CatchEvents.CatchInfo)
+		if not info.isTest and not CameraController.isFlight() then
+			return
+		end
 		table.insert(queue, info)
 		pump()
 	end)
+
+	-- run end / leaving flight: drop queued cards and slide out any open card
+	local camConn: RBXScriptConnection? = nil
+	local function hookCamera()
+		if camConn then
+			camConn:Disconnect()
+			camConn = nil
+		end
+		local cam = workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		camConn = cam:GetPropertyChangedSignal("CameraType"):Connect(function()
+			if not CameraController.isFlight() then
+				clearQueueAndClose()
+			end
+		end)
+	end
+	hookCamera()
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookCamera)
 end
 
 return CatchCardController

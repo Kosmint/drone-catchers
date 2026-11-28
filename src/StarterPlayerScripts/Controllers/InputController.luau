@@ -26,13 +26,14 @@ local touchStickBinding: InputBinding? = nil
 -- touch thumbstick ---------------------------------------------------------
 local stickGui: ScreenGui? = nil
 local stickBase: Frame? = nil
-local stickKnob: Frame? = nil
 local stickTouch: InputObject? = nil
 local stickOrigin = Vector2.zero
 local STICK_RADIUS = 60
 
 local function setStick(v: Vector2)
-	if touchStickBinding then touchStickBinding:Fire(v) end
+	if touchStickBinding then
+		touchStickBinding:Fire(v)
+	end
 end
 
 local function buildTouchStick()
@@ -58,8 +59,14 @@ local function buildTouchStick()
 	base.BackgroundTransparency = 0.55
 	base.Visible = false
 	base.Parent = gui
-	local c1 = Instance.new("UICorner"); c1.CornerRadius = UDim.new(1, 0); c1.Parent = base
-	local s1 = Instance.new("UIStroke"); s1.Color = Color3.fromRGB(255, 255, 255); s1.Transparency = 0.6; s1.Thickness = 2; s1.Parent = base
+	local c1 = Instance.new("UICorner")
+	c1.CornerRadius = UDim.new(1, 0)
+	c1.Parent = base
+	local s1 = Instance.new("UIStroke")
+	s1.Color = Color3.fromRGB(255, 255, 255)
+	s1.Transparency = 0.6
+	s1.Thickness = 2
+	s1.Parent = base
 
 	local knob = Instance.new("Frame")
 	knob.Name = "Knob"
@@ -69,10 +76,14 @@ local function buildTouchStick()
 	knob.BackgroundColor3 = Color3.fromRGB(255, 179, 138)
 	knob.BackgroundTransparency = 0.15
 	knob.Parent = base
-	local c2 = Instance.new("UICorner"); c2.CornerRadius = UDim.new(1, 0); c2.Parent = knob
+	local c2 = Instance.new("UICorner")
+	c2.CornerRadius = UDim.new(1, 0)
+	c2.Parent = knob
 
 	zone.InputBegan:Connect(function(input: InputObject)
-		if input.UserInputType ~= Enum.UserInputType.Touch or stickTouch then return end
+		if input.UserInputType ~= Enum.UserInputType.Touch or stickTouch then
+			return
+		end
 		stickTouch = input
 		stickOrigin = Vector2.new(input.Position.X, input.Position.Y)
 		base.Position = UDim2.fromOffset(stickOrigin.X, stickOrigin.Y)
@@ -80,16 +91,22 @@ local function buildTouchStick()
 		knob.Position = UDim2.fromScale(0.5, 0.5)
 	end)
 	UserInputService.TouchMoved:Connect(function(input: InputObject)
-		if input ~= stickTouch then return end
+		if input ~= stickTouch then
+			return
+		end
 		local delta = Vector2.new(input.Position.X, input.Position.Y) - stickOrigin
-		if delta.Magnitude > STICK_RADIUS then delta = delta.Unit * STICK_RADIUS end
+		if delta.Magnitude > STICK_RADIUS then
+			delta = delta.Unit * STICK_RADIUS
+		end
 		knob.Position = UDim2.new(0.5, delta.X, 0.5, delta.Y)
 		local v = delta / STICK_RADIUS
 		-- small dead zone, screen Y is down
 		setStick(if v.Magnitude < 0.12 then Vector2.zero else Vector2.new(v.X, -v.Y))
 	end)
 	UserInputService.TouchEnded:Connect(function(input: InputObject)
-		if input ~= stickTouch then return end
+		if input ~= stickTouch then
+			return
+		end
 		stickTouch = nil
 		base.Visible = false
 		setStick(Vector2.zero)
@@ -98,7 +115,6 @@ local function buildTouchStick()
 	gui.Parent = player:WaitForChild("PlayerGui")
 	stickGui = gui
 	stickBase = base
-	stickKnob = knob
 end
 
 ----------------------------------------------------------------------------
@@ -109,12 +125,20 @@ local function computeDevice(): string
 		return (UserInputService :: any).PreferredInput
 	end)
 	if ok and pref then
-		if pref == Enum.PreferredInput.Touch then return "touch" end
-		if pref == Enum.PreferredInput.Gamepad then return "gamepad" end
+		if pref == Enum.PreferredInput.Touch then
+			return "touch"
+		end
+		if pref == Enum.PreferredInput.Gamepad then
+			return "gamepad"
+		end
 		return "mouse"
 	end
-	if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then return "touch" end
-	if UserInputService.GamepadEnabled and not UserInputService.MouseEnabled then return "gamepad" end
+	if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+		return "touch"
+	end
+	if UserInputService.GamepadEnabled and not UserInputService.MouseEnabled then
+		return "gamepad"
+	end
 	return "mouse"
 end
 
@@ -151,7 +175,9 @@ function InputController.setMode(m: string)
 	end
 	if m ~= "flight" then
 		stickTouch = nil
-		if stickBase then stickBase.Visible = false end
+		if stickBase then
+			stickBase.Visible = false
+		end
 		setStick(Vector2.zero)
 	end
 end
@@ -163,13 +189,19 @@ end
 -- Bind a live on-screen button (PlayerGui) to an action's "Touch" binding.
 function InputController.bindButton(actionName: string, button: GuiButton)
 	local binding = InputController.action(actionName):FindFirstChild("Touch") :: InputBinding?
-	if binding then binding.UIButton = button end
+	if binding then
+		binding.UIButton = button
+	end
 end
 
 function InputController.move(): Vector2
 	local v = actions.Move:GetState()
-	if typeof(v) ~= "Vector2" then return Vector2.zero end
-	if v.Magnitude > 1 then v = v.Unit end
+	if typeof(v) ~= "Vector2" then
+		return Vector2.zero
+	end
+	if v.Magnitude > 1 then
+		v = v.Unit
+	end
 	return v
 end
 
@@ -190,12 +222,18 @@ function InputController.aimPoint(from: Vector3): Vector3?
 	elseif dev == "mouse" then
 		local p = actions.Aim:GetState()
 		local cam = workspace.CurrentCamera
-		if typeof(p) ~= "Vector2" or not cam then return nil end
+		if typeof(p) ~= "Vector2" or not cam then
+			return nil
+		end
 		local ray = cam:ViewportPointToRay(p.X, p.Y)
 		local planeZ = Balance.flight.origin.Z
-		if math.abs(ray.Direction.Z) < 1e-4 then return nil end
+		if math.abs(ray.Direction.Z) < 1e-4 then
+			return nil
+		end
 		local t = (planeZ - ray.Origin.Z) / ray.Direction.Z
-		if t <= 0 then return nil end
+		if t <= 0 then
+			return nil
+		end
 		return ray.Origin + ray.Direction * t
 	end
 	return nil -- touch: auto-aim
@@ -210,7 +248,9 @@ function InputController.init()
 		local ctx = inputs:WaitForChild(ctxName) :: InputContext
 		contexts[ctxName] = ctx
 		for _, a in ctx:GetChildren() do
-			if a:IsA("InputAction") then actions[a.Name] = a end
+			if a:IsA("InputAction") then
+				actions[a.Name] = a
+			end
 		end
 	end
 	touchStickBinding = actions.Move:FindFirstChild("TouchStick") :: InputBinding?

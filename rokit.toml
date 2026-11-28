@@ -6,3 +6,6 @@
 [tools]
 rojo = "rojo-rbx/rojo@7.7.1"
 lune = "lune-org/lune@0.10.4"
+selene = "kampfkarren/selene@0.32.0"
+stylua = "johnnymorganz/stylua@2.6.0"
+luau-lsp = "johnnymorganz/luau-lsp@1.70.1"

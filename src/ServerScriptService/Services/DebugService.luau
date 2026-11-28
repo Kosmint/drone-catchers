@@ -13,7 +13,9 @@ local DataService = require(script.Parent.DataService)
 local DebugService = {}
 
 local function isAllowed(player: Player): boolean
-	if RunService:IsStudio() then return true end
+	if RunService:IsStudio() then
+		return true
+	end
 	if game.CreatorType == Enum.CreatorType.User then
 		return player.UserId == game.CreatorId
 	end
@@ -26,13 +28,17 @@ DebugService.commands = commands -- other services register their own QA command
 
 commands.help = function()
 	local names = {}
-	for name in commands do table.insert(names, name) end
+	for name in commands do
+		table.insert(names, name)
+	end
 	table.sort(names)
 	return "commands: " .. table.concat(names, ", ")
 end
 
 commands.coins = function(player, amount)
-	if not Guard.number(amount, -1e15, 1e15) then return "usage: coins <number>" end
+	if not Guard.number(amount, -1e15, 1e15) then
+		return "usage: coins <number>"
+	end
 	local ok = DataService.addCoins(player, amount)
 	local data = DataService.get(player)
 	return ok and ("coins = " .. tostring(data and data.coins)) or "failed"
@@ -49,16 +55,24 @@ end
 
 commands.dump = function(player)
 	local data = DataService.get(player)
-	if not data then return "no data" end
+	if not data then
+		return "no data"
+	end
 	return game:GetService("HttpService"):JSONEncode(data)
 end
 
 function DebugService.init()
 	Net.on("DebugCommand", function(player: Player, name: unknown, arg: unknown)
-		if not isAllowed(player) then return "not allowed" end
-		if not Guard.string(name, 32) then return "bad command" end
+		if not isAllowed(player) then
+			return "not allowed"
+		end
+		if not Guard.string(name, 32) then
+			return "bad command"
+		end
 		local cmd = commands[name :: string]
-		if not cmd then return "unknown command (try 'help')" end
+		if not cmd then
+			return "unknown command (try 'help')"
+		end
 		return cmd(player, arg)
 	end)
 end

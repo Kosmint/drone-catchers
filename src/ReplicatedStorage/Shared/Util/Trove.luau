@@ -46,7 +46,9 @@ function Trove.Clean(self: any)
 	self._items = {}
 	for i = #items, 1, -1 do
 		local ok, err = pcall(cleanup, items[i])
-		if not ok then warn("[Trove] cleanup failed:", err) end
+		if not ok then
+			warn("[Trove] cleanup failed:", err)
+		end
 	end
 end
 

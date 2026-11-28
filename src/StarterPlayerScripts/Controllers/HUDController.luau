@@ -24,18 +24,18 @@ local player = Players.LocalPlayer
 local HUDController = {}
 
 local C = {
-	panel = Color3.fromRGB(11, 18, 32),      -- #0B1220
+	panel = Color3.fromRGB(11, 18, 32), -- #0B1220
 	panelTop = Color3.fromRGB(18, 29, 50),
 	panelBot = Color3.fromRGB(8, 13, 24),
 	inset = Color3.fromRGB(16, 26, 46),
 	track = Color3.fromRGB(22, 34, 56),
 	fg = Color3.fromRGB(237, 244, 255),
 	muted = Color3.fromRGB(142, 164, 200),
-	cyan = Color3.fromRGB(57, 213, 255),     -- #39D5FF (primary accent)
+	cyan = Color3.fromRGB(57, 213, 255), -- #39D5FF (primary accent)
 	cyanDim = Color3.fromRGB(26, 98, 130),
 	cyanDark = Color3.fromRGB(8, 18, 30),
-	amber = Color3.fromRGB(255, 184, 77),    -- caution / low battery / credits
-	danger = Color3.fromRGB(255, 77, 106),   -- critical / hazard / engine limit
+	amber = Color3.fromRGB(255, 184, 77), -- caution / low battery / credits
+	danger = Color3.fromRGB(255, 77, 106), -- critical / hazard / engine limit
 	dangerBg = Color3.fromRGB(40, 12, 22),
 	disabled = Color3.fromRGB(36, 49, 74),
 }
@@ -159,11 +159,45 @@ end
 local function addCornerTicks(parent: Instance, color: Color3, zIndex: number?)
 	local z = zIndex or 3
 	-- top-left L tick
-	make("Frame", { BackgroundColor3 = color, BackgroundTransparency = 0.25, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(10, 2), ZIndex = z, Parent = parent })
-	make("Frame", { BackgroundColor3 = color, BackgroundTransparency = 0.25, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(2, 10), ZIndex = z, Parent = parent })
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(10, 2),
+		ZIndex = z,
+		Parent = parent,
+	})
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(2, 10),
+		ZIndex = z,
+		Parent = parent,
+	})
 	-- bottom-right L tick
-	make("Frame", { BackgroundColor3 = color, BackgroundTransparency = 0.25, BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromScale(1, 1), Size = UDim2.fromOffset(10, 2), ZIndex = z, Parent = parent })
-	make("Frame", { BackgroundColor3 = color, BackgroundTransparency = 0.25, BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromScale(1, 1), Size = UDim2.fromOffset(2, 10), ZIndex = z, Parent = parent })
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(10, 2),
+		ZIndex = z,
+		Parent = parent,
+	})
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(2, 10),
+		ZIndex = z,
+		Parent = parent,
+	})
 end
 
 local function panel(props: { [string]: any }, accent: Color3?, ticks: boolean?): Frame
@@ -215,18 +249,37 @@ end
 
 -- Crisp geometric vector icons (no external image ids needed)
 local function buildBatteryIcon(parent: Instance, pos: UDim2): Frame
-	local holder = make("Frame", { BackgroundTransparency = 1, Position = pos, Size = UDim2.fromOffset(18, 11), Parent = parent })
+	local holder =
+		make("Frame", { BackgroundTransparency = 1, Position = pos, Size = UDim2.fromOffset(18, 11), Parent = parent })
 	local body = make("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(15, 11), Parent = holder }, {
 		corner(2),
 		stroke(C.cyan, 0.15, 1.4),
 	})
-	make("Frame", { Name = "Fill", BackgroundColor3 = C.cyan, BorderSizePixel = 0, Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 1, -4), Parent = body }, { corner(1) })
-	make("Frame", { Name = "Nub", BackgroundColor3 = C.cyan, BorderSizePixel = 0, Position = UDim2.fromOffset(16, 3), Size = UDim2.fromOffset(2, 5), Parent = holder }, { corner(1) })
+	make("Frame", {
+		Name = "Fill",
+		BackgroundColor3 = C.cyan,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(2, 2),
+		Size = UDim2.new(1, -4, 1, -4),
+		Parent = body,
+	}, { corner(1) })
+	make("Frame", {
+		Name = "Nub",
+		BackgroundColor3 = C.cyan,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(16, 3),
+		Size = UDim2.fromOffset(2, 5),
+		Parent = holder,
+	}, { corner(1) })
 	return holder
 end
 
 local function buildHullIcon(parent: Instance, pos: UDim2): Frame
-	local holder = make("Frame", { BackgroundTransparency = 1, Position = pos, Size = UDim2.fromOffset(14, 14), Parent = parent }, { aspect(1) })
+	local holder = make(
+		"Frame",
+		{ BackgroundTransparency = 1, Position = pos, Size = UDim2.fromOffset(14, 14), Parent = parent },
+		{ aspect(1) }
+	)
 	local diamond = make("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
@@ -252,7 +305,11 @@ local function buildHullIcon(parent: Instance, pos: UDim2): Frame
 end
 
 local function buildCargoIcon(parent: Instance, pos: UDim2): Frame
-	local holder = make("Frame", { BackgroundTransparency = 1, Position = pos, Size = UDim2.fromOffset(14, 14), Parent = parent }, { aspect(1) })
+	local holder = make(
+		"Frame",
+		{ BackgroundTransparency = 1, Position = pos, Size = UDim2.fromOffset(14, 14), Parent = parent },
+		{ aspect(1) }
+	)
 	for r = 0, 1 do
 		for c = 0, 1 do
 			make("Frame", {
@@ -1167,12 +1224,16 @@ end
 
 local function setHull(n: number, max: number)
 	local key = n * 100 + max
-	if hullCount == key then return end
+	if hullCount == key then
+		return
+	end
 	hullCount = key
 
 	local holder = refs.hull :: Frame
 	if #hullPips ~= max then
-		for _, p in hullPips do p:Destroy() end
+		for _, p in hullPips do
+			p:Destroy()
+		end
 		table.clear(hullPips)
 		local pipW = math.clamp(math.floor((124 - (max - 1) * 5) / math.max(1, max)), 10, 28)
 		for i = 1, max do
@@ -1200,14 +1261,16 @@ local function setHull(n: number, max: number)
 			st.Transparency = if active then 0.2 else 0.7
 		end
 	end
-	;(refs.hullReadout :: TextLabel).Text = string.format("%d/%d", n, max)
-	;(refs.hullReadout :: TextLabel).TextColor3 = if n <= 1 then C.danger else C.fg
+	(refs.hullReadout :: TextLabel).Text = string.format("%d/%d", n, max);
+	(refs.hullReadout :: TextLabel).TextColor3 = if n <= 1 then C.danger else C.fg
 end
 
 function HUDController.setCargo(colors: { Color3 }, max: number)
 	local holder = refs.cargo :: Frame
 	if #cargoSlots ~= max then
-		for _, s in cargoSlots do s:Destroy() end
+		for _, s in cargoSlots do
+			s:Destroy()
+		end
 		table.clear(cargoSlots)
 		table.clear(cargoDots)
 		table.clear(cargoStrokes)
@@ -1305,8 +1368,8 @@ function HUDController.updateFlight(state: any, t: number)
 
 	local beaming = state.beaming == true
 	if beaming ~= lastBeaming then
-		lastBeaming = beaming
-		;(refs.batDrainTag :: TextLabel).Visible = beaming
+		lastBeaming = beaming;
+		(refs.batDrainTag :: TextLabel).Visible = beaming
 	end
 
 	-- Battery color states from Balance thresholds
@@ -1358,8 +1421,8 @@ function HUDController.updateFlight(state: any, t: number)
 	local km = Chapters.toKm(state.chapter, altY)
 	local kmText = string.format("%.1f km", km)
 	if kmText ~= lastKmText then
-		lastKmText = kmText
-		;(refs.altKm :: TextLabel).Text = kmText
+		lastKmText = kmText;
+		(refs.altKm :: TextLabel).Text = kmText
 	end
 end
 
@@ -1378,8 +1441,8 @@ local function applyZoneLabel(zoneName: string)
 end
 
 function HUDController.zoneBanner(zoneName: string)
-	applyZoneLabel(zoneName)
-	;(refs.bannerName :: TextLabel).Text = string.upper(zoneName)
+	applyZoneLabel(zoneName);
+	(refs.bannerName :: TextLabel).Text = string.upper(zoneName)
 	bannerGen += 1
 	local myGen = bannerGen
 	bannerFrame.GroupTransparency = 1
@@ -1389,7 +1452,9 @@ function HUDController.zoneBanner(zoneName: string)
 		Position = UDim2.new(0.5, 0, 0, 58),
 	}):Play()
 	task.delay(2.4, function()
-		if myGen ~= bannerGen then return end
+		if myGen ~= bannerGen then
+			return
+		end
 		TweenService:Create(bannerFrame, TweenInfo.new(0.75, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
 			GroupTransparency = 1,
 		}):Play()
@@ -1449,7 +1514,9 @@ function HUDController.warning(text: string, level: "info" | "danger")
 	end
 
 	task.delay(2.5, function()
-		if myGen ~= warningGen then return end
+		if myGen ~= warningGen then
+			return
+		end
 		if warningPulseTween then
 			warningPulseTween:Cancel()
 			warningPulseTween = nil
@@ -1513,13 +1580,17 @@ function HUDController.toast(text: string, color: Color3?, big: boolean?)
 		if t.Parent then
 			TweenService:Create(s, FADE_OUT, { Scale = 0 }):Play()
 			task.wait(0.45)
-			if t.Parent then t:Destroy() end
+			if t.Parent then
+				t:Destroy()
+			end
 		end
 	end)
 	-- Keep at most 4 toasts stacked
 	local items = {}
 	for _, c in toastHolder:GetChildren() do
-		if c:IsA("Frame") then table.insert(items, c) end
+		if c:IsA("Frame") then
+			table.insert(items, c)
+		end
 	end
 	if #items > 4 then
 		items[1]:Destroy()
@@ -1546,13 +1617,12 @@ function HUDController.beginFlight(run: any)
 	lastBatPct = -1
 	lastKmText = ""
 	lastBeaming = false
-
-	;(refs.batFill :: Frame).Size = UDim2.fromScale(1, 1)
-	;(refs.batFill :: Frame).BackgroundColor3 = C.cyan
-	;(refs.batTrail :: Frame).Size = UDim2.fromScale(1, 1)
-	;(refs.batPct :: TextLabel).Text = "100%"
-	;(refs.batPct :: TextLabel).TextColor3 = C.cyan
-	;(refs.batDrainTag :: TextLabel).Visible = false
+	(refs.batFill :: Frame).Size = UDim2.fromScale(1, 1);
+	(refs.batFill :: Frame).BackgroundColor3 = C.cyan;
+	(refs.batTrail :: Frame).Size = UDim2.fromScale(1, 1);
+	(refs.batPct :: TextLabel).Text = "100%"
+	(refs.batPct :: TextLabel).TextColor3 = C.cyan;
+	(refs.batDrainTag :: TextLabel).Visible = false
 	local stStroke = refs.statusStroke :: UIStroke?
 	if stStroke then
 		stStroke.Color = C.cyan
@@ -1594,20 +1664,24 @@ end
 
 local function refreshWallet()
 	local data = DataController.get()
-	if not data then return end
-	;(refs.coins :: TextLabel).Text = NumberFormat.short(data.coins or 0) .. " coins"
+	if not data then
+		return
+	end
+	(refs.coins :: TextLabel).Text = NumberFormat.short(data.coins or 0) .. " coins"
 	local n = 0
 	for _ in data.creatures or {} do
 		n += 1
 	end
-	;(refs.owned :: TextLabel).Text = string.format("%d creatures caught", n)
+	(refs.owned :: TextLabel).Text = string.format("%d creatures caught", n)
 end
 
 -- results = server EndRun reply
 function HUDController.showResults(results: any, onContinue: () -> ())
 	local list = refs.resList :: ScrollingFrame
 	for _, c in list:GetChildren() do
-		if not c:IsA("UIListLayout") then c:Destroy() end
+		if not c:IsA("UIListLayout") then
+			c:Destroy()
+		end
 	end
 	local titleLbl = refs.resTitle :: TextLabel
 	titleLbl.Text = if results.towed then "EMERGENCY TOW" else "DRONE RECOVERED"
@@ -1700,9 +1774,16 @@ function HUDController.showResults(results: any, onContinue: () -> ())
 
 	local total = results.total or 0
 	local fee = results.fee or 0
-	;(refs.resTotal :: TextLabel).Text = if results.towed and fee > 0
-		then string.format("Tow fee %s coins. You keep every creature. Cargo value: %s", NumberFormat.short(fee), NumberFormat.short(total))
-		elseif results.towed then string.format("The tow was free this time. You keep every creature. Cargo value: %s", NumberFormat.short(total))
+	(refs.resTotal :: TextLabel).Text = if results.towed and fee > 0
+		then string.format(
+			"Tow fee %s coins. You keep every creature. Cargo value: %s",
+			NumberFormat.short(fee),
+			NumberFormat.short(total)
+		)
+		elseif results.towed then string.format(
+			"The tow was free this time. You keep every creature. Cargo value: %s",
+			NumberFormat.short(total)
+		)
 		else string.format("Cargo value: %s. Your creatures are now at the base.", NumberFormat.short(total))
 
 	resultsFrame.Visible = true
@@ -1713,7 +1794,9 @@ function HUDController.showResults(results: any, onContinue: () -> ())
 
 	local conn: RBXScriptConnection? = nil
 	conn = (refs.resContinue :: TextButton).Activated:Connect(function()
-		if conn then conn:Disconnect() end
+		if conn then
+			conn:Disconnect()
+		end
 		resultsFrame.Visible = false
 		onContinue()
 	end)
@@ -1737,7 +1820,9 @@ function HUDController.init()
 	local uiScale = make("UIScale", { Parent = gui })
 	local function rescale()
 		local cam = workspace.CurrentCamera
-		if not cam then return end
+		if not cam then
+			return
+		end
 		local vp = cam.ViewportSize
 		uiScale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
 	end

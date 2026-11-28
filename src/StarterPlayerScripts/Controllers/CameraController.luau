@@ -41,7 +41,9 @@ end
 
 -- target = drone position + velocity lead (computed by the caller)
 function CameraController.updateFlight(dt: number, target: Vector3)
-	if not inFlight then return end
+	if not inFlight then
+		return
+	end
 	local cam = workspace.CurrentCamera
 	local k = 1 - math.exp(-F.cameraSmoothing * dt)
 	focus = focus:Lerp(target, if dt == 0 then 1 else k)
@@ -66,14 +68,18 @@ function CameraController.shake(amount: number)
 end
 
 function CameraController.exitFlight()
-	if not inFlight then return end
+	if not inFlight then
+		return
+	end
 	inFlight = false
 	local cam = workspace.CurrentCamera
 	cam.FieldOfView = savedFov
 	cam.CameraType = Enum.CameraType.Custom
 	local char = Players.LocalPlayer.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if hum then cam.CameraSubject = hum end
+	if hum then
+		cam.CameraSubject = hum
+	end
 end
 
 function CameraController.isFlight(): boolean

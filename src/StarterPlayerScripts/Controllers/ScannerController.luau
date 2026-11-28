@@ -355,7 +355,9 @@ end
 -- 3D shimmer pool (built once per run on run start, destroyed on cleanup)
 ----------------------------------------------------------------------------
 local function ensureShimmer3D()
-	if fxFolder and fxFolder.Parent then return end
+	if fxFolder and fxFolder.Parent then
+		return
+	end
 	local f = Instance.new("Folder")
 	f.Name = "ScannerFx"
 	f.Parent = workspace:FindFirstChild("FlightSpace") or workspace
@@ -433,8 +435,12 @@ end
 -- Cleanup (run end)
 ----------------------------------------------------------------------------
 local function hideVisuals()
-	if ringFrame then ringFrame.Visible = false end
-	if sweepFrame then sweepFrame.Visible = false end
+	if ringFrame then
+		ringFrame.Visible = false
+	end
+	if sweepFrame then
+		sweepFrame.Visible = false
+	end
 	for _, b in blips do
 		b.root.Visible = false
 	end
@@ -487,11 +493,21 @@ local function exploreAvoid(px: number, py: number, depth: number)
 		end
 		return
 	end
-	if depth <= 0 then return end
-	if hit.x1 >= avoidMinX then exploreAvoid(hit.x1, py, depth - 1) end
-	if hit.x2 <= avoidMaxX then exploreAvoid(hit.x2, py, depth - 1) end
-	if hit.y1 >= avoidMinY then exploreAvoid(px, hit.y1, depth - 1) end
-	if hit.y2 <= avoidMaxY then exploreAvoid(px, hit.y2, depth - 1) end
+	if depth <= 0 then
+		return
+	end
+	if hit.x1 >= avoidMinX then
+		exploreAvoid(hit.x1, py, depth - 1)
+	end
+	if hit.x2 <= avoidMaxX then
+		exploreAvoid(hit.x2, py, depth - 1)
+	end
+	if hit.y1 >= avoidMinY then
+		exploreAvoid(px, hit.y1, depth - 1)
+	end
+	if hit.y2 <= avoidMaxY then
+		exploreAvoid(px, hit.y2, depth - 1)
+	end
 end
 
 local function resolveAvoidHUD(bx: number, by: number): (number, number)
@@ -516,9 +532,13 @@ end
 -- Per-frame update (called from ExpeditionController.stepFlight)
 ----------------------------------------------------------------------------
 function ScannerController.update(dt: number, fs: FlightController.State, run: RunInfo?)
-	if not layer then return end
+	if not layer then
+		return
+	end
 	if not run or not fs or not fs.active then
-		if activeRunId ~= nil then cleanup() end
+		if activeRunId ~= nil then
+			cleanup()
+		end
 		return
 	end
 
@@ -530,15 +550,21 @@ function ScannerController.update(dt: number, fs: FlightController.State, run: R
 	end
 
 	local cam = workspace.CurrentCamera
-	if not cam then return end
+	if not cam then
+		return
+	end
 
 	local fPos = layer.AbsolutePosition
 	local fSize = layer.AbsoluteSize
-	if fSize.X < 1 or fSize.Y < 1 then return end
+	if fSize.X < 1 or fSize.Y < 1 then
+		return
+	end
 
 	local vp = cam.ViewportSize
 	local uiScale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
-	local range: number = if run.stats and typeof(run.stats.scanner) == "number" then run.stats.scanner else DEFAULT_SCANNER_RANGE
+	local range: number = if run.stats and typeof(run.stats.scanner) == "number"
+		then run.stats.scanner
+		else DEFAULT_SCANNER_RANGE
 	local maxBlipDist = range * 2
 	local revealMarginPx = REVEAL_EDGE_STUDS * (vp.Y / VIEW_HEIGHT)
 
@@ -594,12 +620,18 @@ function ScannerController.update(dt: number, fs: FlightController.State, run: R
 	local candCount = 0
 
 	for _, l in creatures do
-		if l.caught or l.done then continue end
+		if l.caught or l.done then
+			continue
+		end
 		local dx = l.x - fs.x
 		local dy = l.y - fs.y
 		local dist = math.sqrt(dx * dx + dy * dy)
-		if dist > maxBlipDist then continue end
-		if not l.revealed and dist > range then continue end
+		if dist > maxBlipDist then
+			continue
+		end
+		if not l.revealed and dist > range then
+			continue
+		end
 
 		local cWorld = Vector3.new(ORIGIN.X + l.x, ORIGIN.Y + l.y, ORIGIN.Z)
 		local cPt = cam:WorldToScreenPoint(cWorld)
@@ -611,8 +643,10 @@ function ScannerController.update(dt: number, fs: FlightController.State, run: R
 		-- even though scanner range (60+ studs) is wider than the camera view.
 		if not l.revealed then
 			local inRevealFrame = cPt.Z > 0
-				and lx >= revealMarginPx and lx <= fSize.X - revealMarginPx
-				and ly >= revealMarginPx and ly <= fSize.Y - revealMarginPx
+				and lx >= revealMarginPx
+				and lx <= fSize.X - revealMarginPx
+				and ly >= revealMarginPx
+				and ly <= fSize.Y - revealMarginPx
 			if inRevealFrame then
 				CreatureSimClient.reveal(l)
 				triggerShimmer(l.x, l.y, l.rarity.color)
@@ -694,11 +728,19 @@ function ScannerController.update(dt: number, fs: FlightController.State, run: R
 	avoidCount = 0
 
 	for _, panel in avoidPanels do
-		if not panel.Visible then continue end
-		if panel.Name == "Beam" and not isTouch then continue end
+		if not panel.Visible then
+			continue
+		end
+		if panel.Name == "Beam" and not isTouch then
+			continue
+		end
 		local pSize = panel.AbsoluteSize
-		if pSize.X < 1 or pSize.Y < 1 then continue end
-		if avoidCount >= MAX_AVOID_RECTS then break end
+		if pSize.X < 1 or pSize.Y < 1 then
+			continue
+		end
+		if avoidCount >= MAX_AVOID_RECTS then
+			break
+		end
 		local pPos = panel.AbsolutePosition
 		local rx1 = pPos.X - fPos.X - blipMargin
 		local ry1 = pPos.Y - fPos.Y - blipMargin
@@ -731,7 +773,9 @@ function ScannerController.update(dt: number, fs: FlightController.State, run: R
 		elseif vy < -1e-4 then
 			t = math.min(t, (avoidMinY - cy) / vy)
 		end
-		if t == math.huge then t = 0 end
+		if t == math.huge then
+			t = 0
+		end
 
 		local bx = math.clamp(cx + vx * t, avoidMinX, avoidMaxX)
 		local by = math.clamp(cy + vy * t, avoidMinY, avoidMaxY)
