@@ -161,7 +161,13 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 	return { runId = run.id, reason = reason, towed = towed, cargo = run.cargo, total = total, fee = fee }
 end
 
-local function onRequestLaunch(player: Player, chapterId: unknown)
+type LaunchReply =
+	{ ok: boolean, runId: number, seed: number, chapter: number, maxAltitude: number, stats: Stats.DroneStats }
+	| { ok: boolean, reason: string, wait: number? }
+
+type CatchReply = { ok: boolean, modifiers: { string }, size: string, value: number } | { ok: boolean, reason: string }
+
+local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 	local data = DataService.get(player)
 	if not data then
 		return { ok = false, reason = "loading" }
@@ -219,7 +225,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown)
 	return { ok = true, runId = run.id, seed = seed, chapter = chapter, maxAltitude = maxAltitude, stats = stats }
 end
 
-local function onReportCatch(player: Player, runId: unknown, spawnId: unknown)
+local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): CatchReply
 	local run = runs[player]
 	if not run or runId ~= run.id then
 		return { ok = false, reason = "norun" }
@@ -297,7 +303,7 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown)
 	return { ok = true, modifiers = modifiers, size = size, value = value }
 end
 
-local function onEndRun(player: Player, runId: unknown, reason: unknown, peakAltitude: unknown)
+local function onEndRun(player: Player, runId: unknown, reason: unknown, peakAltitude: unknown): Results?
 	local run = runs[player]
 	if not run or runId ~= run.id then
 		return nil
