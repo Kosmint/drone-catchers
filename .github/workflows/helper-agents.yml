@@ -134,6 +134,8 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
+    outputs:
+      branch: ${{ steps.branch.outputs.name }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -163,6 +165,13 @@ jobs:
           git -C "$dir" checkout --quiet --detach "$PLUGIN_SHA"
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
 
+      # Same pinned tools as the Checks workflow (rokit.toml): the helper runs lune specs,
+      # selene and stylua itself before pushing, so its PRs come in green.
+      - name: Install tools (rokit.toml)
+        uses: CompeyDev/setup-rokit@1d9390883f7ebce19d48f5b8d006e11d387c92ab # v0.2.1
+        with:
+          cache: "true"
+
       - name: Build prompt
         id: prompt
         env:
@@ -184,6 +193,7 @@ jobs:
             echo "- Branch: ${BRANCH:-none yet}"
             echo "- Trigger: $TRIGGER"
             echo "- Plugin: roblox-dev is installed. Use its skills for Luau work (roblox-security, roblox-performance, luau-strict-typing, roblox-architecture, roblox-ui, roblox-testing, roblox-datastores) and the roblox-dev:roblox-reviewer agent to check your diff before you push."
+            echo "- Tools: stylua, selene and lune are installed. Before every push run \`stylua src scripts\`, then \`selene src scripts/tests\`, then \`lune run scripts/tests/<Name>.spec.luau\` for each spec (one command each); all must pass."
             echo
             # Always read the instructions from main, so a branch can't rewrite its own prompt.
             git show origin/main:.github/agents/helper.md
@@ -200,7 +210,29 @@ jobs:
           claude_args: >-
             --model ${{ needs.route.outputs.model }}
             --max-turns ${{ vars.HELPER_MAX_TURNS || '80' }}
-            --allowedTools "Bash(git:*),Bash(gh:*),Edit,Write,Read,Glob,Grep,Skill,Agent,Task"
+            --allowedTools "Bash(git:*),Bash(gh:*),Bash(stylua:*),Bash(selene:*),Bash(lune run:*),Edit,Write,Read,Glob,Grep,Skill,Agent,Task"
+
+      # Which branch did the helper push? The separate "checks" job below runs Checks on it.
+      - name: Find the helper's branch
+        id: branch
+        if: always()
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          branch=$(git rev-parse --abbrev-ref HEAD)
+          if [ "$branch" = "HEAD" ] || [ "$branch" = "$DEFAULT_BRANCH" ]; then
+            echo "No helper branch checked out; nothing to check."
+            exit 0
+          fi
+          if ! [[ "$branch" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            echo "::warning::Unexpected branch name; not dispatching Checks."
+            exit 0
+          fi
+          if ! git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "Branch $branch was not pushed; nothing to check."
+            exit 0
+          fi
+          echo "name=$branch" >> "$GITHUB_OUTPUT"
 
       - name: Report failure on the Issue
         if: failure()
@@ -209,3 +241,27 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh issue comment "$ISSUE" --body "Cloud Claude helper run failed or ran out of time: $RUN_URL. The lead will look at it."
+
+  # The helper's PRs are opened with GITHUB_TOKEN, and GitHub holds their pull_request
+  # Checks runs for an admin's approval ("action_required"). A workflow_dispatch run needs no
+  # approval, so we dispatch Checks on the helper's branch. Separate job on purpose: only this
+  # job gets actions: write; the job where Claude runs cannot start or cancel workflows.
+  checks:
+    needs: claude
+    if: always() && needs.claude.outputs.branch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch Checks on the helper's branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ needs.claude.outputs.branch }}
+        run: |
+          if gh workflow run checks.yml --ref "$BRANCH"; then
+            echo "Dispatched Checks on $BRANCH"
+          else
+            echo "::warning::Could not dispatch Checks on $BRANCH; the lead runs the checks locally."
+          fi

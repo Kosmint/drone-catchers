@@ -908,11 +908,8 @@ function ScannerController.init()
 		table.insert(shimmerUIs, buildShimmerUI(l, i))
 	end
 
-	-- Cache touch state so update() never polls InputController.device() per frame
-	isTouch = InputController.device() == "touch"
-	InputController.DeviceChanged:Connect(function(dev: string)
-		isTouch = dev == "touch"
-	end)
+	-- Stable per session: the BEAM button is shown on every touch-capable device
+	isTouch = InputController.hasTouchControls()
 
 	-- Cache flight HUD panels for dynamic blip avoidance and hook run-end cleanup
 	local parentFrame = l.Parent

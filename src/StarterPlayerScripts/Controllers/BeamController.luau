@@ -17,9 +17,116 @@ local CatchEvents = require(script.Parent.CatchEvents)
 local B = Balance.beam
 local ORIGIN = Balance.flight.origin
 local BEAM_CYAN = Color3.fromRGB(79, 216, 255)
+local WHITE = Color3.new(1, 1, 1)
 local BEAM_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
+local FLASH_COLOR = ColorSequence.new(WHITE, BEAM_CYAN)
+local COS_HALF = math.cos(B.halfAngle)
+local TAN_HALF = math.tan(B.halfAngle)
 local KICK_TIME = 0.15
 local FLASH_TIME = 0.2
+local STYLE_STEP = 1 / 30 -- throttle continuously varying visual styles to 30 Hz
+local LOCK_STEPS = 20 -- quantized lock steps for ColorSequence / core transparency caches
+local FLICKER_STEPS = 12 -- quantized struggle flicker steps (0..0.6 in 0.05 steps)
+
+type ColorPalette = {
+	flat: ColorSequence,
+	tagText: Color3,
+	core: { [number]: ColorSequence },
+	tetherCore: { [number]: ColorSequence },
+}
+
+-- Reusable sequence / range caches (bounded by rarity count and quantized steps; zero per-frame allocs once warm).
+local colorCache: { [Color3]: ColorPalette } = {}
+local wedgeTransCache: { [number]: NumberSequence } = {}
+local coreTransCache: { [number]: NumberSequence } = {}
+local flatTransCache: { [number]: NumberSequence } = {}
+local flowSpeedCache: { [number]: NumberRange } = {}
+
+local function getPalette(c: Color3): ColorPalette
+	local p = colorCache[c]
+	if not p then
+		p = {
+			flat = ColorSequence.new(c),
+			tagText = c:Lerp(WHITE, 0.35),
+			core = {},
+			tetherCore = {},
+		}
+		colorCache[c] = p
+	end
+	return p
+end
+
+local function getCoreColor(palette: ColorPalette, c: Color3, lockStep: number): ColorSequence
+	local seq = palette.core[lockStep]
+	if not seq then
+		local lockQ = lockStep / LOCK_STEPS
+		seq = ColorSequence.new(c:Lerp(WHITE, 0.35 + 0.4 * lockQ))
+		palette.core[lockStep] = seq
+	end
+	return seq
+end
+
+local function getTetherCoreColor(palette: ColorPalette, c: Color3, lockStep: number): ColorSequence
+	local seq = palette.tetherCore[lockStep]
+	if not seq then
+		local lockQ = lockStep / LOCK_STEPS
+		seq = ColorSequence.new(c:Lerp(WHITE, 0.5 + 0.3 * lockQ))
+		palette.tetherCore[lockStep] = seq
+	end
+	return seq
+end
+
+local function getWedgeTrans(a0: number, a1: number): NumberSequence
+	local q0 = math.floor(a0 * 100 + 0.5)
+	local q1 = math.floor(a1 * 100 + 0.5)
+	local key = q0 * 101 + q1
+	local seq = wedgeTransCache[key]
+	if not seq then
+		seq = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, q0 * 0.01),
+			NumberSequenceKeypoint.new(0.75, q1 * 0.01),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		wedgeTransCache[key] = seq
+	end
+	return seq
+end
+
+local function getCoreTrans(lockStep: number, flickerStep: number): NumberSequence
+	local key = lockStep * 16 + flickerStep
+	local seq = coreTransCache[key]
+	if not seq then
+		local lockQ = lockStep / LOCK_STEPS
+		local flkQ = flickerStep / FLICKER_STEPS * 0.6
+		seq = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, math.clamp(0.15 - 0.1 * lockQ + flkQ, 0, 1)),
+			NumberSequenceKeypoint.new(0.8, math.clamp(0.7 - 0.3 * lockQ + flkQ, 0, 1)),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		coreTransCache[key] = seq
+	end
+	return seq
+end
+
+local function getFlatTrans(alpha: number): NumberSequence
+	local q = math.floor(math.clamp(alpha, 0, 1) * 100 + 0.5)
+	local seq = flatTransCache[q]
+	if not seq then
+		seq = NumberSequence.new(q * 0.01)
+		flatTransCache[q] = seq
+	end
+	return seq
+end
+
+local function getFlowSpeed(speed: number): NumberRange
+	local q = math.max(1, math.floor(speed + 0.5))
+	local r = flowSpeedCache[q]
+	if not r then
+		r = NumberRange.new(q)
+		flowSpeedCache[q] = r
+	end
+	return r
+end
 
 local BeamController = {}
 -- A confirmed catch fires CatchEvents.Caught(info, live) (see CatchEvents).
@@ -53,6 +160,75 @@ local tag: BillboardGui? = nil
 local tagFill: Frame? = nil
 local tagLabel: TextLabel? = nil
 local nozzleLight: PointLight? = nil
+
+-- cached last-written visual state so unchanged properties are skipped (reset on begin/finish)
+local styleTimer = 0
+local kickDirty = false
+local flashDirty = false
+local lastNozzle = Vector3.zero
+local lastActive = false
+local lastShow = false
+local lastBest: CreatureSimClient.Live? = nil
+local lastWedgeColor: ColorSequence? = nil
+local lastWedgeTrans: NumberSequence? = nil
+local lastWedgeWidth1 = -1
+local lastCoreColor: ColorSequence? = nil
+local lastCoreTrans: NumberSequence? = nil
+local lastCoreWidth0 = -1
+local lastCoreWidth1 = -1
+local lastCoreTexSpeed = -1
+local lastTetherColor: ColorSequence? = nil
+local lastTetherTrans: NumberSequence? = nil
+local lastTetherWidth0 = -1
+local lastTetherWidth1 = -1
+local lastTetherCoreColor: ColorSequence? = nil
+local lastTetherCoreTrans: NumberSequence? = nil
+local lastTetherCoreWidth0 = -1
+local lastTetherCoreWidth1 = -1
+local lastTetherCoreTexSpeed = -1
+local lastFlowSpeed: NumberRange? = nil
+local lastFlowRate = -1
+local lastTagProg = -1
+local lastTagColor: Color3? = nil
+local lastTagName = ""
+local lastLightOn = false
+local lastLightColor: Color3? = nil
+local lastLightBrightness = -1
+
+local function resetVisualState()
+	styleTimer = 0
+	kickDirty = false
+	flashDirty = false
+	lastNozzle = Vector3.zero
+	lastActive = false
+	lastShow = false
+	lastBest = nil
+	lastWedgeColor = nil
+	lastWedgeTrans = nil
+	lastWedgeWidth1 = -1
+	lastCoreColor = nil
+	lastCoreTrans = nil
+	lastCoreWidth0 = -1
+	lastCoreWidth1 = -1
+	lastCoreTexSpeed = -1
+	lastTetherColor = nil
+	lastTetherTrans = nil
+	lastTetherWidth0 = -1
+	lastTetherWidth1 = -1
+	lastTetherCoreColor = nil
+	lastTetherCoreTrans = nil
+	lastTetherCoreWidth0 = -1
+	lastTetherCoreWidth1 = -1
+	lastTetherCoreTexSpeed = -1
+	lastFlowSpeed = nil
+	lastFlowRate = -1
+	lastTagProg = -1
+	lastTagColor = nil
+	lastTagName = ""
+	lastLightOn = false
+	lastLightColor = nil
+	lastLightBrightness = -1
+end
 
 local function anchorPart(name: string, parent: Instance): BasePart
 	local p = Instance.new("Part")
@@ -173,6 +349,7 @@ local function buildVisuals(nozzle: Attachment?)
 	local fe = Instance.new("ParticleEmitter")
 	fe.Name = "Snap"
 	fe.Texture = BEAM_TEXTURE
+	fe.Color = FLASH_COLOR
 	fe.Rate = 0
 	fe.Lifetime = NumberRange.new(0.25)
 	fe.Speed = NumberRange.new(0)
@@ -204,7 +381,7 @@ local function buildVisuals(nozzle: Attachment?)
 	label.Size = UDim2.new(1, 0, 0, 14)
 	label.Font = Enum.Font.GothamBold
 	label.TextSize = 13
-	label.TextColor3 = Color3.new(1, 1, 1)
+	label.TextColor3 = WHITE
 	label.TextStrokeTransparency = 0.4
 	label.Parent = bb
 	local bar = Instance.new("Frame")
@@ -226,6 +403,9 @@ local function buildVisuals(nozzle: Attachment?)
 	tag, tagFill, tagLabel = bb, fill, label
 
 	nozzleLight = if nozzle then nozzle:FindFirstChildOfClass("PointLight") else nil
+	if nozzleLight then
+		nozzleLight.Enabled = false
+	end
 end
 
 ----------------------------------------------------------------------------
@@ -267,13 +447,15 @@ end
 
 BeamController.Struggle:Connect(function()
 	kickT = KICK_TIME
+	kickDirty = true
 end)
 
 CatchEvents.Caught:Connect(function()
-	if flashEmitter then
-		flashEmitter.Color = ColorSequence.new(Color3.new(1, 1, 1), BEAM_CYAN)
+	if flashPart and flashEmitter then
+		flashPart.CFrame = CFrame.new(lastNozzle)
 		flashEmitter:Emit(2)
 		flashT = FLASH_TIME
+		flashDirty = true
 	end
 end)
 
@@ -300,9 +482,10 @@ function BeamController.finish()
 	core, tetherCore, flow, flashPart, flashEmitter = nil, nil, nil, nil, nil
 	flashT, kickT, smoothProg = 0, 0, 0
 	if nozzleLight then
-		nozzleLight.Brightness = 0
+		nozzleLight.Enabled = false
 	end
 	nozzleLight = nil
+	resetVisualState()
 end
 
 function BeamController.cargoCount(): number
@@ -315,7 +498,9 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 	if not run then
 		return false
 	end
+	debug.profilebegin("BeamController.update")
 	t += dt
+	lastNozzle = nozzle
 	local stats = run.stats
 	local range = stats.beamRange
 	local full = cargoCount + pendingCount >= stats.cargo
@@ -358,7 +543,6 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 	end
 
 	-- targeting
-	local cosHalf = math.cos(B.halfAngle)
 	local best: CreatureSimClient.Live? = nil
 	local bestD = math.huge
 	if active then
@@ -366,7 +550,7 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 			if CreatureSimClient.isTargetable(l) then
 				local dx, dy = l.x - nx, l.y - ny
 				local d = math.sqrt(dx * dx + dy * dy)
-				if d < range and d > 0.01 and (dx * aimDir.X + dy * aimDir.Y) / d > cosHalf and d < bestD then
+				if d < range and d > 0.01 and (dx * aimDir.X + dy * aimDir.Y) / d > COS_HALF and d < bestD then
 					bestD = d
 					best = l
 				end
@@ -385,7 +569,7 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 		if not inBeam and swarmGroup ~= -1 and l.spawn.group == swarmGroup and swarmPulled < B.swarmMultiPull - 1 then
 			local dx, dy = l.x - nx, l.y - ny
 			local d = math.sqrt(dx * dx + dy * dy)
-			if d < range and d > 0.01 and (dx * aimDir.X + dy * aimDir.Y) / d > cosHalf then
+			if d < range and d > 0.01 and (dx * aimDir.X + dy * aimDir.Y) / d > COS_HALF then
 				inBeam = true
 				swarmPulled += 1
 			end
@@ -428,82 +612,217 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 	kickT = math.max(0, kickT - dt)
 	flashT = math.max(0, flashT - dt)
 	local kick = kickT / KICK_TIME -- 1 -> 0
-	-- struggle: random flicker + wider kick; locked-in look grows with progress
-	local flicker = if kick > 0 then rng:NextNumber(0, 0.6) * kick else 0
 	local lock = smoothProg
+	local show = best ~= nil
+
+	-- throttle continuously varying styles to 30 Hz; flush immediately on state changes
+	styleTimer -= dt
+	local stateChanged = active ~= lastActive or show ~= lastShow or best ~= lastBest or kickDirty or flashDirty
+	local styleDue = stateChanged or styleTimer <= 0
+	if styleDue then
+		styleTimer = STYLE_STEP
+		kickDirty = false
+		flashDirty = false
+	end
+	lastBest = best
+
+	local palette: ColorPalette? = nil
+	local lockStep = 0
+	local flickerStep = 0
+	local flicker = 0
+	if styleDue and (active or show) then
+		palette = getPalette(color)
+		lockStep = math.floor(lock * LOCK_STEPS + 0.5)
+		-- struggle: random flicker + wider kick; locked-in look grows with progress
+		if kick > 0 then
+			local rawFlicker = rng:NextNumber(0, 0.6) * kick
+			flickerStep = math.floor(rawFlicker / 0.6 * FLICKER_STEPS + 0.5)
+			flicker = flickerStep / FLICKER_STEPS * 0.6
+		end
+	end
+
 	if wedge and core and endPart then
-		wedge.Enabled = active
-		core.Enabled = active
+		if active ~= lastActive then
+			wedge.Enabled = active
+			core.Enabled = active
+			lastActive = active
+		end
 		if active then
 			local tip = Vector3.new(nozzle.X + aimDir.X * range, nozzle.Y + aimDir.Y * range, ORIGIN.Z)
 			endPart.CFrame = CFrame.new(tip)
-			local fullW = 2 * range * math.tan(B.halfAngle)
-			local pulse = 0.06 * math.sin(t * 9)
-			wedge.Width1 = fullW * (1 + 0.25 * kick)
-			wedge.Color = ColorSequence.new(color)
-			wedge.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, math.clamp(0.35 - 0.2 * lock + pulse + flicker, 0, 1)),
-				NumberSequenceKeypoint.new(0.75, math.clamp(0.8 - 0.2 * lock + pulse + flicker * 0.5, 0, 1)),
-				NumberSequenceKeypoint.new(1, 1),
-			})
-			-- core: narrow wedge, wider and brighter as the pull locks in
-			core.Width0 = 0.4 + 0.5 * lock
-			core.Width1 = fullW * (0.12 + 0.2 * lock)
-			core.Color = ColorSequence.new(color:Lerp(Color3.new(1, 1, 1), 0.35 + 0.4 * lock))
-			core.TextureSpeed = 2 + 8 * lock
-			core.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, math.clamp(0.15 - 0.1 * lock + flicker, 0, 1)),
-				NumberSequenceKeypoint.new(0.8, math.clamp(0.7 - 0.3 * lock + flicker, 0, 1)),
-				NumberSequenceKeypoint.new(1, 1),
-			})
+			if styleDue and palette then
+				local fullW = 2 * range * TAN_HALF
+				local pulse = 0.06 * math.sin(t * 9)
+				local w1 = fullW * (1 + 0.25 * kick)
+				if math.abs(w1 - lastWedgeWidth1) > 0.01 then
+					wedge.Width1 = w1
+					lastWedgeWidth1 = w1
+				end
+				if palette.flat ~= lastWedgeColor then
+					wedge.Color = palette.flat
+					lastWedgeColor = palette.flat
+				end
+				local a0 = math.clamp(0.35 - 0.2 * lock + pulse + flicker, 0, 1)
+				local a1 = math.clamp(0.8 - 0.2 * lock + pulse + flicker * 0.5, 0, 1)
+				local wTrans = getWedgeTrans(a0, a1)
+				if wTrans ~= lastWedgeTrans then
+					wedge.Transparency = wTrans
+					lastWedgeTrans = wTrans
+				end
+				-- core: narrow wedge, wider and brighter as the pull locks in
+				local cw0 = 0.4 + 0.5 * lock
+				if math.abs(cw0 - lastCoreWidth0) > 0.005 then
+					core.Width0 = cw0
+					lastCoreWidth0 = cw0
+				end
+				local cw1 = fullW * (0.12 + 0.2 * lock)
+				if math.abs(cw1 - lastCoreWidth1) > 0.02 then
+					core.Width1 = cw1
+					lastCoreWidth1 = cw1
+				end
+				local cColor = getCoreColor(palette, color, lockStep)
+				if cColor ~= lastCoreColor then
+					core.Color = cColor
+					lastCoreColor = cColor
+				end
+				local cTexSpeed = 2 + 8 * lock
+				if math.abs(cTexSpeed - lastCoreTexSpeed) > 0.05 then
+					core.TextureSpeed = cTexSpeed
+					lastCoreTexSpeed = cTexSpeed
+				end
+				local cTrans = getCoreTrans(lockStep, flickerStep)
+				if cTrans ~= lastCoreTrans then
+					core.Transparency = cTrans
+					lastCoreTrans = cTrans
+				end
+			end
 		end
 	end
 	if tether and tetherCore and tetherPart and tag and tagFill and tagLabel and flow then
-		local show = best ~= nil
-		tether.Enabled = show
-		tetherCore.Enabled = show
-		tag.Enabled = show
-		flow.Enabled = show
+		if show ~= lastShow then
+			tether.Enabled = show
+			tetherCore.Enabled = show
+			tag.Enabled = show
+			flow.Enabled = show
+			lastShow = show
+		end
 		if best then
 			local target = Vector3.new(ORIGIN.X + best.x, ORIGIN.Y + best.y, ORIGIN.Z)
 			local toNozzle = nozzle - target
 			local dist = toNozzle.Magnitude
 			if dist > 0.05 then
 				tetherPart.CFrame = CFrame.lookAt(target, nozzle)
-				flow.Speed = NumberRange.new(dist / 0.5)
-				flow.Rate = 10 + 40 * lock
 			else
 				tetherPart.CFrame = CFrame.new(target)
-				flow.Rate = 0
 			end
-			local amp = (1 + 1.5 * lock) * (1 + 2 * kick)
-			local speed = 1 + 1.2 * lock
-			tether.Color = ColorSequence.new(color)
-			tether.Width0 = 0.5 + 0.4 * lock
-			tether.Width1 = 1.6 + 0.8 * lock
-			tether.Transparency = NumberSequence.new(math.clamp(0.35 - 0.25 * lock + flicker, 0, 1))
-			tether.CurveSize0 = math.sin(t * 17 * speed) * 1.2 * amp
-			tether.CurveSize1 = math.cos(t * 13 * speed) * 1.2 * amp
-			tetherCore.Color = ColorSequence.new(color:Lerp(Color3.new(1, 1, 1), 0.5 + 0.3 * lock))
-			tetherCore.Width0 = 0.2 + 0.2 * lock
-			tetherCore.Width1 = 0.7 + 0.5 * lock
-			tetherCore.TextureSpeed = 3 + 9 * lock
-			tetherCore.Transparency = NumberSequence.new(math.clamp(0.1 + flicker, 0, 1))
-			tetherCore.CurveSize0 = tether.CurveSize0
-			tetherCore.CurveSize1 = tether.CurveSize1
-			tagFill.Size = UDim2.fromScale(prog, 1)
-			tagFill.BackgroundColor3 = color
-			tagLabel.Text = best.def.name
-			tagLabel.TextColor3 = color:Lerp(Color3.new(1, 1, 1), 0.35)
+			if styleDue and palette then
+				if dist > 0.05 then
+					local spd = getFlowSpeed(dist * 2)
+					if spd ~= lastFlowSpeed then
+						flow.Speed = spd
+						lastFlowSpeed = spd
+					end
+					local rate = 10 + 40 * lock
+					if math.abs(rate - lastFlowRate) > 0.5 then
+						flow.Rate = rate
+						lastFlowRate = rate
+					end
+				elseif lastFlowRate ~= 0 then
+					flow.Rate = 0
+					lastFlowRate = 0
+				end
+				local amp = (1 + 1.5 * lock) * (1 + 2 * kick)
+				local speed = 1 + 1.2 * lock
+				if palette.flat ~= lastTetherColor then
+					tether.Color = palette.flat
+					lastTetherColor = palette.flat
+				end
+				local tw0 = 0.5 + 0.4 * lock
+				if math.abs(tw0 - lastTetherWidth0) > 0.005 then
+					tether.Width0 = tw0
+					lastTetherWidth0 = tw0
+				end
+				local tw1 = 1.6 + 0.8 * lock
+				if math.abs(tw1 - lastTetherWidth1) > 0.01 then
+					tether.Width1 = tw1
+					lastTetherWidth1 = tw1
+				end
+				local tTrans = getFlatTrans(0.35 - 0.25 * lock + flicker)
+				if tTrans ~= lastTetherTrans then
+					tether.Transparency = tTrans
+					lastTetherTrans = tTrans
+				end
+				local curve0 = math.sin(t * 17 * speed) * 1.2 * amp
+				local curve1 = math.cos(t * 13 * speed) * 1.2 * amp
+				tether.CurveSize0 = curve0
+				tether.CurveSize1 = curve1
+				local tcColor = getTetherCoreColor(palette, color, lockStep)
+				if tcColor ~= lastTetherCoreColor then
+					tetherCore.Color = tcColor
+					lastTetherCoreColor = tcColor
+				end
+				local tcw0 = 0.2 + 0.2 * lock
+				if math.abs(tcw0 - lastTetherCoreWidth0) > 0.005 then
+					tetherCore.Width0 = tcw0
+					lastTetherCoreWidth0 = tcw0
+				end
+				local tcw1 = 0.7 + 0.5 * lock
+				if math.abs(tcw1 - lastTetherCoreWidth1) > 0.01 then
+					tetherCore.Width1 = tcw1
+					lastTetherCoreWidth1 = tcw1
+				end
+				local tcTexSpeed = 3 + 9 * lock
+				if math.abs(tcTexSpeed - lastTetherCoreTexSpeed) > 0.05 then
+					tetherCore.TextureSpeed = tcTexSpeed
+					lastTetherCoreTexSpeed = tcTexSpeed
+				end
+				local tcTrans = getFlatTrans(0.1 + flicker)
+				if tcTrans ~= lastTetherCoreTrans then
+					tetherCore.Transparency = tcTrans
+					lastTetherCoreTrans = tcTrans
+				end
+				tetherCore.CurveSize0 = curve0
+				tetherCore.CurveSize1 = curve1
+				local tagProg = math.floor(prog * 200 + 0.5)
+				if tagProg ~= lastTagProg then
+					tagFill.Size = UDim2.fromScale(prog, 1)
+					lastTagProg = tagProg
+				end
+				if color ~= lastTagColor then
+					tagFill.BackgroundColor3 = color
+					tagLabel.TextColor3 = palette.tagText
+					lastTagColor = color
+				end
+				local name = best.def.name
+				if name ~= lastTagName then
+					tagLabel.Text = name
+					lastTagName = name
+				end
+			end
 		end
 	end
-	if flashPart then
-		flashPart.CFrame = CFrame.new(nozzle)
-	end
 	if nozzleLight then
-		nozzleLight.Color = if flashT > 0 then Color3.new(1, 1, 1) else color
-		nozzleLight.Brightness = (if active then 2.5 + 2 * lock else 0) + flashT / FLASH_TIME * 6
+		local lightOn = active or flashT > 0
+		if lightOn ~= lastLightOn then
+			nozzleLight.Enabled = lightOn
+			lastLightOn = lightOn
+		end
+		if lightOn then
+			local lightColor = if flashT > 0 then WHITE else color
+			if lightColor ~= lastLightColor then
+				nozzleLight.Color = lightColor
+				lastLightColor = lightColor
+			end
+			if styleDue then
+				local b = (if active then 2.5 + 2 * lock else 0) + flashT / FLASH_TIME * 6
+				if math.abs(b - lastLightBrightness) > 0.05 then
+					nozzleLight.Brightness = b
+					lastLightBrightness = b
+				end
+			end
+		end
 	end
+	debug.profileend()
 	return active
 end
 

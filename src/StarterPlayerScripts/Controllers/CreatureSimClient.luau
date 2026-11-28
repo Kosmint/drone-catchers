@@ -59,9 +59,10 @@ export type Live = {
 	appear: number, -- 0..1 pop-in after the jump (1 = normal)
 	blinkToX: number,
 	blinkToY: number,
-	blinkScaled: boolean, -- model is currently scaled by the blink effect
 	leaving: number, -- seconds left of the fly-away after the server refused it for good (0 = not leaving)
 	scale: number,
+	appliedScale: number, -- last scale written via Model:ScaleTo
+	lightBrightness: number, -- last Brightness written to RarityGlow
 	model: Model?,
 	root: BasePart?,
 	light: PointLight?,
@@ -88,6 +89,8 @@ local INTAKE_TIME = 0.45 -- seconds from confirmed catch to swallowed
 local FLASH_TIME = 0.22
 local LEAVE_TIME = 0.6 -- fly-away + shrink-out after a final server refusal
 local LEAVE_SPEED = 14
+local SCALE_EPS = 0.01 -- minimum scale delta before calling Model:ScaleTo
+local LIGHT_EPS = 0.05 -- minimum brightness delta before updating RarityGlow
 -- server refusals that can never turn into a catch: let the creature go for good
 local FINAL_REJECT = { inactive = true, gone = true, norun = true, bad = true }
 
@@ -165,6 +168,8 @@ local function acquire(l: Live)
 	l.model = m
 	l.root = m.PrimaryPart
 	l.light = (m.PrimaryPart :: BasePart):FindFirstChild("RarityGlow") :: PointLight?
+	l.appliedScale = l.scale
+	l.lightBrightness = -1
 end
 
 local function release(l: Live)
@@ -175,9 +180,10 @@ local function release(l: Live)
 	if l.root then
 		l.root.CFrame = HIDDEN
 	end
-	if math.abs(m:GetScale() - l.scale) > 1e-3 then
+	if math.abs(l.appliedScale - l.scale) > 1e-3 then
 		m:ScaleTo(l.scale)
-	end -- undo intake shrink
+	end -- undo intake / blink / leave shrink
+	l.appliedScale = l.scale
 	m.Parent = nil
 	pools[l.def.id] = pools[l.def.id] or {}
 	table.insert(pools[l.def.id], m)
@@ -228,10 +234,11 @@ local function activate(s: SpawnGen.Spawn)
 		appear = 1,
 		blinkToX = 0,
 		blinkToY = 0,
-		blinkScaled = false,
 		leaving = 0,
 		revealed = not (def.behavior == "Hidden" and Balance.scanner.hideHidden),
 		scale = scaleFor(rarity),
+		appliedScale = 0,
+		lightBrightness = -1,
 		model = nil,
 		root = nil,
 		light = nil,
@@ -275,6 +282,7 @@ local function buildBlinkFx(parent: Instance): BlinkFx
 	local light = Instance.new("PointLight")
 	light.Range = 14
 	light.Brightness = 0
+	light.Enabled = false
 	light.Shadows = false
 	light.Parent = p
 	local em = Instance.new("ParticleEmitter")
@@ -299,6 +307,7 @@ local function playBlinkFx(fx: BlinkFx?, x: number, y: number, color: Color3)
 	fx.part.CFrame = CFrame.new(ORIGIN.X + x, ORIGIN.Y + y, ORIGIN.Z)
 	fx.light.Color = color
 	fx.light.Brightness = 4
+	fx.light.Enabled = true
 	fx.left = BLINK_FX_TIME
 	fx.emitter.Color = ColorSequence.new(Color3.new(1, 1, 1), color)
 	fx.emitter:Emit(12)
@@ -324,6 +333,7 @@ function CreatureSimClient.begin(plan: SpawnGen.Plan)
 	fl.Color = Color3.fromRGB(255, 244, 200)
 	fl.Range = 16
 	fl.Brightness = 0
+	fl.Enabled = false
 	fl.Shadows = false
 	fl.Parent = fp
 	local em = Instance.new("ParticleEmitter")
@@ -363,13 +373,7 @@ function CreatureSimClient.finish()
 	folder = nil
 	flash, flashLight, flashEmitter, flashLeft = nil, nil, nil, 0
 	table.clear(blinkFx) -- parts die with the folder
-	-- pooled models were parented to nil; drop them so a new run rebuilds cleanly
-	for _, pool in pools do
-		for _, m in pool do
-			m:Destroy()
-		end
-	end
-	table.clear(pools)
+	-- keep pooled models (already parented to nil by release) across runs
 end
 
 function CreatureSimClient.list(): { Live }
@@ -538,14 +542,24 @@ function CreatureSimClient.update(
 	-- intake flash decay
 	if flashLeft > 0 and flashLight then
 		flashLeft = math.max(0, flashLeft - dt)
-		local k = flashLeft / FLASH_TIME
-		flashLight.Brightness = 6 * k * k
+		if flashLeft <= 0 then
+			flashLight.Brightness = 0
+			flashLight.Enabled = false
+		else
+			local k = flashLeft / FLASH_TIME
+			flashLight.Brightness = 6 * k * k
+		end
 	end
 	for _, fx in blinkFx do
 		if fx.left > 0 then
 			fx.left = math.max(0, fx.left - dt)
-			local k = fx.left / BLINK_FX_TIME
-			fx.light.Brightness = 4 * k * k
+			if fx.left <= 0 then
+				fx.light.Brightness = 0
+				fx.light.Enabled = false
+			else
+				local k = fx.left / BLINK_FX_TIME
+				fx.light.Brightness = 4 * k * k
+			end
 		end
 	end
 	local i = 1
@@ -586,6 +600,7 @@ function CreatureSimClient.update(
 				if flash and flashLight and flashEmitter then
 					flash.CFrame = CFrame.new(nozzle)
 					flashLight.Brightness = 6
+					flashLight.Enabled = true
 					flashLeft = FLASH_TIME
 					flashEmitter:Emit(8)
 				end
@@ -680,33 +695,35 @@ function CreatureSimClient.update(
 				* CFrame.Angles(0, l.yaw, 0)
 				* CFrame.Angles(roll + stretchRoll, 0, l.pitch + wobble + stretchPitch)
 			root.CFrame = cf
+			local targetScale = l.scale
+			local snapScale = false
 			if l.caught then
 				-- intake pulse (scale is restored on release)
-				(l.model :: Model):ScaleTo(math.max(0.05, l.scale * shrink))
+				targetScale = math.max(0.05, l.scale * shrink)
 			elseif l.leaving > 0 then
 				-- flying away: shrink out (eased), scale is restored on release
 				local k = l.leaving / LEAVE_TIME
-				local m = l.model :: Model
-				m:ScaleTo(math.max(0.05, l.scale * k * (2 - k)))
-				l.blinkScaled = true
+				targetScale = math.max(0.05, l.scale * k * (2 - k))
 			elseif l.vanish > 0 or l.appear < 1 then
 				-- blink: shrink out, then pop back in with a small overshoot
 				local a = l.appear
 				local b = if l.vanish > 0
 					then l.vanish / EB.vanishTime
 					else 1 - (1 - a) ^ 3 + 0.3 * math.sin(a * math.pi) * (1 - a)
-				local m = l.model :: Model
-				m:ScaleTo(math.max(0.05, l.scale * b))
-				l.blinkScaled = true
-			elseif l.blinkScaled then
-				local m = l.model :: Model
-				m:ScaleTo(l.scale)
-				l.blinkScaled = false
+				targetScale = math.max(0.05, l.scale * b)
+			else
+				snapScale = l.appliedScale ~= l.scale
+			end
+			if snapScale or math.abs(targetScale - l.appliedScale) >= SCALE_EPS then
+				(l.model :: Model):ScaleTo(targetScale)
+				l.appliedScale = targetScale
 			end
 			if l.light then
-				l.light.Brightness = (0.6 + l.rarity.rank * 0.35)
-					* (0.75 + 0.25 * math.sin(l.ph * 3))
-					* (1 + l.progress)
+				local b = (0.6 + l.rarity.rank * 0.35) * (0.75 + 0.25 * math.sin(l.ph * 3)) * (1 + l.progress)
+				if math.abs(b - l.lightBrightness) >= LIGHT_EPS then
+					l.light.Brightness = b
+					l.lightBrightness = b
+				end
 			end
 		end
 		i += 1

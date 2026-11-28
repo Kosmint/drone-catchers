@@ -25,6 +25,7 @@ local SkyController = require(Controllers.SkyController)
 local CatchEvents = require(Controllers.CatchEvents)
 local TimeScale = require(Controllers.TimeScale)
 local ScannerController = require(Controllers.ScannerController)
+local HazardClient = require(Controllers.HazardClient)
 
 local player = Players.LocalPlayer
 local ORIGIN = Balance.flight.origin
@@ -89,6 +90,7 @@ local function stepFlight(rawDt: number)
 	local dt = math.min(rawDt, 1 / 20) * TimeScale.get() -- catch slow motion
 	local fs = FlightController.state
 	FlightController.update(dt, InputController.move(), rawDt) -- physics on dt, battery on real time
+	HazardClient.step(rawDt) -- hazard clock runs on real time, like the server's
 
 	local nozzle = FlightController.nozzleWorld()
 	local aim = InputController.aimPoint(nozzle)
@@ -172,6 +174,7 @@ local function launch()
 	HUDController.fade(1, 0.45)
 
 	FlightController.begin(res)
+	HazardClient.begin(res)
 	SkyController.begin()
 	CreatureSimClient.begin(plan)
 	BeamController.begin(res, FlightController.nozzleAttachment())
@@ -195,6 +198,7 @@ local function finishFlight()
 	BeamController.finish()
 	SkyController.finish()
 	CreatureSimClient.finish()
+	HazardClient.finish()
 	FlightController.finish()
 	CameraController.exitFlight()
 	setCharacterControls(true)
@@ -250,7 +254,7 @@ local function onLanded(info: CatchEvents.CatchInfo)
 
 	if cargoColors[run.stats.cargo] then
 		HUDController.toast(
-			if InputController.device() == "touch" then "Cargo full: tap RECALL" else "Cargo full: press R to recall",
+			if InputController.hasTouchControls() then "Cargo full: tap RECALL" else "Cargo full: press R to recall",
 			PEACH
 		)
 	end
@@ -282,7 +286,7 @@ function ExpeditionController.init()
 	CatchEvents.Landed:Connect(onLanded)
 	BeamController.CargoFull:Connect(function()
 		HUDController.toast(
-			if InputController.device() == "touch" then "Cargo full: tap RECALL" else "Cargo full: press R to recall",
+			if InputController.hasTouchControls() then "Cargo full: tap RECALL" else "Cargo full: press R to recall",
 			PEACH
 		)
 	end)

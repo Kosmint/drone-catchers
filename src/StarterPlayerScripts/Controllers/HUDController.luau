@@ -69,7 +69,6 @@ local bannerFrame: CanvasGroup
 local warningFrame: CanvasGroup
 local refs: { [string]: any } = {}
 
-local mode = "base"
 local altMax = 600
 local chapterId = 1
 
@@ -116,11 +115,12 @@ local function make(className: string, props: { [string]: any }, children: { Ins
 	return inst
 end
 
-local function corner(r: number): UICorner
+-- Return Instance so mixed child lists passed to make() infer as { Instance }.
+local function corner(r: number): Instance
 	return make("UICorner", { CornerRadius = UDim.new(0, r) })
 end
 
-local function stroke(color: Color3, transp: number, thickness: number?): UIStroke
+local function stroke(color: Color3, transp: number, thickness: number?): Instance
 	return make("UIStroke", {
 		Color = color,
 		Transparency = transp,
@@ -129,7 +129,7 @@ local function stroke(color: Color3, transp: number, thickness: number?): UIStro
 	})
 end
 
-local function aspect(ratio: number): UIAspectRatioConstraint
+local function aspect(ratio: number): Instance
 	return make("UIAspectRatioConstraint", { AspectRatio = ratio })
 end
 
@@ -1286,7 +1286,7 @@ function HUDController.setCargo(colors: { Color3 }, max: number)
 				corner(6),
 				aspect(1),
 			})
-			local st = stroke(C.cyanDim, 0.55, 1.3)
+			local st = stroke(C.cyanDim, 0.55, 1.3) :: UIStroke
 			st.Parent = slot
 			local dot = make("Frame", {
 				Name = "Core",
@@ -1635,10 +1635,9 @@ function HUDController.scannerLayer(): Frame
 end
 
 function HUDController.setMode(m: string)
-	mode = m
 	flightFrame.Visible = m == "flight"
 	baseFrame.Visible = m == "base"
-	refs.beam.Visible = m == "flight" and InputController.device() == "touch"
+	refs.beam.Visible = m == "flight" and InputController.hasTouchControls()
 end
 
 function HUDController.fade(to: number, duration: number)
@@ -1866,9 +1865,6 @@ function HUDController.init()
 	InputController.bindButton("Launch", refs.launch)
 	InputController.bindButton("Recall", refs.recall)
 	InputController.bindButton("Beam", refs.beam)
-	InputController.DeviceChanged:Connect(function()
-		HUDController.setMode(mode)
-	end)
 
 	DataController.Loaded:Connect(refreshWallet)
 	DataController.Changed:Connect(function(key)
