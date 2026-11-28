@@ -266,6 +266,9 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	if not run or runId ~= run.id then
 		return { ok = false, reason = "norun" }
 	end
+	if run.hull <= 0 then
+		return { ok = false, reason = "destroyed" } -- the drone exploded: no more catches
+	end
 	if not Guard.int(spawnId, 1, 100000) then
 		return { ok = false, reason = "bad" }
 	end
@@ -349,6 +352,9 @@ local function onHazardHit(player: Player, runId: unknown, hazardId: unknown): H
 	local run = runs[player]
 	if not run or runId ~= run.id then
 		return { ok = false, reason = "norun" }
+	end
+	if run.hull <= 0 then
+		return { ok = false, reason = "destroyed" }
 	end
 	if not Guard.int(hazardId, 1, 100000) then
 		return { ok = false, reason = "bad" }

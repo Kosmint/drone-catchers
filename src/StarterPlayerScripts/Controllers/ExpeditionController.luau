@@ -92,8 +92,12 @@ local function stepFlight(rawDt: number)
 	TimeScale.update(rawDt)
 	local dt = math.min(rawDt, 1 / 20) * TimeScale.get() -- catch slow motion
 	local fs = FlightController.state
-	FlightController.update(dt, InputController.move(), rawDt) -- physics on dt, battery on real time
-	HazardClient.step(rawDt) -- hazard clock runs on real time, like the server's
+	if not phaseIs("exploding") then -- the drone is gone: freeze it under the explosion
+		FlightController.update(dt, InputController.move(), rawDt) -- physics on dt, battery on real time
+	end
+	if phaseIs("flight") then -- no new strikes once the drone recalls or explodes
+		HazardClient.step(rawDt) -- hazard clock runs on real time, like the server's
+	end
 
 	local nozzle = FlightController.nozzleWorld()
 	local aim = InputController.aimPoint(nozzle)
@@ -217,7 +221,8 @@ local function closeRun(reason: string)
 		results = if ok and typeof(res) == "table" then res else nil
 	end
 	if not results then
-		results = { cargo = {}, total = 0, fee = 0, towed = reason == "battery", exploded = reason == "exploded" }
+		-- outcome unknown (the invoke failed): don't claim a capsule result
+		results = { cargo = {}, total = 0, fee = 0, towed = reason == "battery" }
 	end
 
 	finishFlight()
@@ -326,7 +331,13 @@ function ExpeditionController.init()
 	end)
 	Net.on("RunEnded", function(results)
 		forcedResults = results
-		task.spawn(endRun, "battery")
+		-- the server closed the run (timeout); at hull 0 it is an explosion
+		local exploded = typeof(results) == "table" and results.exploded == true
+		if exploded then
+			task.spawn(explode)
+		else
+			task.spawn(endRun, "battery")
+		end
 	end)
 end
 
