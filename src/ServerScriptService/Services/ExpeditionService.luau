@@ -24,6 +24,9 @@ local SpawnGen = require(Shared.SpawnGen)
 local SpawnWindow = require(Shared.SpawnWindow)
 local EpicBlink = require(Shared.EpicBlink)
 local RunBounds = require(Shared.RunBounds)
+local HazardSchedule = require(Shared.HazardSchedule)
+local HazardRules = require(Shared.HazardRules)
+local CatchRules = require(Shared.CatchRules)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 
@@ -44,6 +47,9 @@ type Run = {
 	lastGroup: number,
 	burstStart: number, -- first catch of the current same-group burst (swarm multi-pull)
 	burstCount: number, -- catches in that burst
+	hull: number, -- hull points left (armor stat at launch)
+	hazards: { HazardSchedule.Event }, -- this run's timed hazards (same schedule as the client)
+	hazardHits: HazardRules.HitLog, -- accepted hits per hazard event
 }
 
 local ExpeditionService = {}
@@ -213,6 +219,9 @@ local function onRequestLaunch(player: Player, chapterId: unknown)
 		lastGroup = -1,
 		burstStart = -math.huge,
 		burstCount = 0,
+		hull = stats.armor,
+		hazards = HazardSchedule.build(seed, maxAltitude),
+		hazardHits = {},
 	}
 	runs[player] = run
 	lastLaunch[player] = os.clock()
@@ -254,7 +263,8 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown)
 	if not RunBounds.canReachZone(zp.from, now - run.startedAt, run.stats.speed, run.stats.beamRange) then
 		return { ok = false, reason = "unreachable" }
 	end
-	local gap = RunBounds.minCatchGap(rarity.resist, run.stats.beamStrength)
+	-- Heavy creatures resist longer (Config/Creatures resistMult, #68); same rule as the beam
+	local gap = RunBounds.minCatchGap(CatchRules.resistFor(creature, rarity), run.stats.beamStrength)
 	-- swarm multi-pull: up to swarmMultiPull members of one group, pulled by the same beam,
 	-- finish together; they need no gap within SWARM_BURST_WINDOW of the burst's first catch
 	local inBurst = spawn.group == run.lastGroup
@@ -295,6 +305,31 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown)
 		{ spawnId = spawn.id, creature = spawn.creature, modifiers = modifiers, size = size, value = value }
 	)
 	return { ok = true, modifiers = modifiers, size = size, value = value }
+end
+
+-- Stage 3 contract #58: the client says "hazard #id hit me"; the server checks it against
+-- the run's own schedule (HazardRules) and removes hull. Position can't be checked (no
+-- server flight sim); skipping reports only helps the cheater's own run.
+type HazardReply = { ok: boolean, hull: number, hullMax: number, destroyed: boolean } | { ok: boolean, reason: string }
+
+local function onHazardHit(player: Player, runId: unknown, hazardId: unknown): HazardReply
+	local run = runs[player]
+	if not run or runId ~= run.id then
+		return { ok = false, reason = "norun" }
+	end
+	if not Guard.int(hazardId, 1, 100000) then
+		return { ok = false, reason = "bad" }
+	end
+	local id = hazardId :: number
+	local elapsed = os.clock() - run.startedAt
+	local verdict = HazardRules.canHit(run.hazards, id, elapsed, run.hazardHits)
+	if verdict ~= "ok" then
+		return { ok = false, reason = verdict }
+	end
+	HazardRules.record(run.hazardHits, id, elapsed)
+	run.hull = math.max(0, run.hull - run.hazards[id].damage)
+	-- destroyed = hull 0: the explosion + emergency capsule outcome is #66 (finalize "exploded")
+	return { ok = true, hull = run.hull, hullMax = run.stats.armor, destroyed = run.hull <= 0 }
 end
 
 local function onEndRun(player: Player, runId: unknown, reason: unknown, peakAltitude: unknown)
@@ -347,6 +382,7 @@ function ExpeditionService.init()
 	Net.on("RequestLaunch", onRequestLaunch)
 	Net.on("ReportCatch", onReportCatch)
 	Net.on("EndRun", onEndRun)
+	Net.on("HazardHit", onHazardHit)
 	registerDebug()
 
 	-- leaving mid-run: cargo is kept (finalize before the final save)
