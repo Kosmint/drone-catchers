@@ -22,7 +22,7 @@ function Trove.Extend(self: any)
 	return Trove.Add(self, Trove.new())
 end
 
-local function cleanup(item: any)
+local function cleanup(item: any): unknown
 	local t = typeof(item)
 	if t == "RBXScriptConnection" then
 		item:Disconnect()
@@ -39,6 +39,7 @@ local function cleanup(item: any)
 			item:Disconnect()
 		end
 	end
+	return nil
 end
 
 function Trove.Clean(self: any)

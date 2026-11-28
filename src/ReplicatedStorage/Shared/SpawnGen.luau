@@ -62,11 +62,14 @@ function SpawnGen.build(seed: number, chapterId: number, maxAltitude: number, ev
 
 		-- weighted pool (Creatures.byZone keeps config order -> deterministic)
 		local entries = {}
-		for _, c in Creatures.byZone[z.id] or {} do
-			if c.condition == nil or c.condition == eventId then
-				local w = Rarities.spawnWeights[c.rarity] or 0
-				if w > 0 then
-					table.insert(entries, { item = c, weight = w })
+		local zoneCreatures: { Creatures.Creature }? = Creatures.byZone[z.id]
+		if zoneCreatures then
+			for _, c in zoneCreatures do
+				if c.condition == nil or c.condition == eventId then
+					local w = Rarities.spawnWeights[c.rarity] or 0
+					if w > 0 then
+						table.insert(entries, { item = c, weight = w })
+					end
 				end
 			end
 		end

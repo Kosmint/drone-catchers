@@ -6,6 +6,13 @@ Signal.__index = Signal
 
 export type Connection = { Connected: boolean, Disconnect: (self: Connection) -> () }
 
+type InternalConnection = {
+	Connected: boolean,
+	Disconnect: (self: any) -> (),
+	_signal: any,
+	_fn: (...any) -> (),
+}
+
 local Connection = {}
 Connection.__index = Connection
 
@@ -22,7 +29,7 @@ function Connection.Disconnect(self: any)
 end
 
 function Signal.new()
-	return setmetatable({ _handlers = {} :: { any } }, Signal)
+	return setmetatable({ _handlers = {} :: { InternalConnection } }, Signal)
 end
 
 function Signal.Connect(self: any, fn: (...any) -> ()): Connection
@@ -42,7 +49,8 @@ end
 
 function Signal.Fire(self: any, ...: any)
 	-- iterate a snapshot so handlers may disconnect while firing
-	for _, conn in table.clone(self._handlers) do
+	local handlers: { InternalConnection } = self._handlers
+	for _, conn in table.clone(handlers) do
 		if conn.Connected then
 			task.spawn(conn._fn, ...)
 		end
@@ -58,10 +66,11 @@ function Signal.Wait(self: any): ...any
 end
 
 function Signal.DisconnectAll(self: any)
-	for _, conn in self._handlers do
+	local handlers: { InternalConnection } = self._handlers
+	for _, conn in handlers do
 		conn.Connected = false
 	end
-	table.clear(self._handlers)
+	table.clear(handlers)
 end
 
 Signal.Destroy = Signal.DisconnectAll

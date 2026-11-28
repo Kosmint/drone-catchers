@@ -98,6 +98,7 @@ local NAV_PERIOD = 1.1 -- seconds per blink cycle
 local NAV_ON = 0.14 -- seconds lit per cycle
 local DEPLOY_TIME = 0.8
 type NavLight = { part: BasePart, light: PointLight, color: Color3, phase: number, lit: boolean }
+type NavSpec = { part: BasePart?, color: Color3, phase: number }
 local navLights: { NavLight } = {}
 local thrustLight: PointLight? = nil
 local thrustEmitter: ParticleEmitter? = nil
@@ -381,21 +382,23 @@ local function spawnModel()
 			end
 		end
 	end
-	for _, pair in { { leftCap, NAV_LEFT, 0 }, { rightCap, NAV_RIGHT, 0.5 } } do
-		local cap = pair[1] :: BasePart?
+	local navSpecs: { NavSpec } = {
+		{ part = leftCap, color = NAV_LEFT, phase = 0 },
+		{ part = rightCap, color = NAV_RIGHT, phase = 0.5 },
+	}
+	for _, spec in navSpecs do
+		local cap = spec.part
 		if cap then
 			cap.Material = Enum.Material.Neon
 			local pl = Instance.new("PointLight")
-			pl.Color = pair[2] :: Color3
+			pl.Color = spec.color
 			pl.Range = 5
 			pl.Brightness = 3
 			pl.Enabled = false
 			pl.Shadows = false
 			pl.Parent = cap
-			table.insert(
-				navLights,
-				{ part = cap, light = pl, color = pair[2] :: Color3, phase = pair[3] :: number, lit = true }
-			) -- lit=true forces the first frame to write the dim state
+			-- lit=true forces the first frame to write the dim state
+			table.insert(navLights, { part = cap, light = pl, color = spec.color, phase = spec.phase, lit = true })
 		end
 	end
 	deployLeft, navT = DEPLOY_TIME, 0
