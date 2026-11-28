@@ -6,7 +6,11 @@
 --   * up at once (Calm -> Tension -> Danger);
 --   * down only after the lower state has held for DOWN_HOLD seconds (no flicker at thresholds);
 --   * Triumph (Mood.triumph) overrides the effects for its seconds, then the smoothed state returns.
--- Built-in requests: "Battery" (Tension < 25 %, Danger < 10 %), "Hull" (Danger one hit from exploding),
+-- Built-in requests (#134: relief comes quickly, a kid shouldn't sit in tense music for minutes):
+--   * "Battery": Tension < 25 %, Danger < 10 %, with a HUD warning so the player knows why;
+--     released while recalling home (FlightController.state.diving, also the #67 re-entry).
+--   * "HullHit": Danger for HULL_HIT_DANGER s after a hit that leaves the drone one hit from exploding;
+--     "Hull": then only Tension while hull stays at 1 (Danger again only for a real threat).
 -- Legendary+ catch -> Mood.triumph(4). Everything is released and eased back out at run end.
 --
 -- Effects (eased ~0.6 s, flight only): MoodGrade ColorCorrection on the camera (on top of the zone CC,
@@ -22,6 +26,8 @@
 --   game.ReplicatedStorage.DevHooks.Mood:Fire("Danger", 6)    -- request for 6 s (nil = until "Calm")
 --   game.ReplicatedStorage.DevHooks.Mood:Fire("Triumph", 4)
 --   game.ReplicatedStorage.DevHooks.Mood:Fire("Calm")         -- release the dev request
+--   game.ReplicatedStorage.DevHooks.MoodState:Invoke()         -- { state, triumph, sources = { Cold = "Tension", ... } }
+-- (Mood lives on the client, so the server's DebugCommand "dump" can't see it; use MoodState.)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -36,6 +42,7 @@ local Controllers = script.Parent
 local CatchEvents = require(Controllers.CatchEvents)
 local CameraController = require(Controllers.CameraController)
 local FlightController = require(Controllers.FlightController)
+local HUDController = require(Controllers.HUDController)
 
 local MoodController = {}
 MoodController.Changed = Signal.new() -- (state: Mood.State, triumph: boolean)
@@ -48,6 +55,7 @@ local SETTLE = 0.002 -- weights closer than this to their target snap to it
 -- request itself doesn't flicker either
 local BATTERY_TENSION, BATTERY_TENSION_OFF = 0.25, 0.27
 local BATTERY_DANGER, BATTERY_DANGER_OFF = 0.10, 0.12
+local HULL_HIT_DANGER = 6 -- seconds of Danger after a hit that leaves hull at 1
 local TRIUMPH_SECONDS = 4
 local TRIUMPH_MIN_TIER = 4 -- Legendary
 
@@ -64,7 +72,9 @@ local triumphOn = false
 local lowerSince: number? = nil -- when raw first dropped below `smoothed`
 local lowerPeak: Mood.State = "Calm" -- highest raw state seen while below
 local batteryLevel: Mood.State = "Calm" -- current "Battery" request (with release margin)
-local hullDanger = false -- current "Hull" request
+local hullLowOn = false -- current "Hull" (Tension) request
+local lastHull = -1 -- hull seen last frame (-1 = no run yet)
+local batteryWarned: Mood.State = "Calm" -- highest battery warning shown this run
 
 function MoodController.current(): Mood.State
 	return smoothed
@@ -110,12 +120,13 @@ local function updateTriggers()
 	local s = FlightController.state
 	local frac = if s.batteryMax > 0 then s.battery / s.batteryMax else 1
 	local level: Mood.State = batteryLevel
-	if frac < BATTERY_DANGER then
+	-- recalling home: the player already did the right thing, let them relax
+	if s.diving or (level ~= "Calm" and frac >= BATTERY_TENSION_OFF) then
+		level = "Calm"
+	elseif frac < BATTERY_DANGER then
 		level = "Danger"
 	elseif frac < BATTERY_TENSION then
 		level = if level == "Danger" and frac < BATTERY_DANGER_OFF then "Danger" else "Tension"
-	elseif level ~= "Calm" and frac >= BATTERY_TENSION_OFF then
-		level = "Calm"
 	elseif level == "Danger" then
 		level = "Tension"
 	end
@@ -125,15 +136,29 @@ local function updateTriggers()
 			Mood.release("Battery")
 		else
 			Mood.request("Battery", level)
+			-- tell the player why the music got tense (once per level per run)
+			if RANK[level] > RANK[batteryWarned] then
+				batteryWarned = level
+				if level == "Danger" then
+					HUDController.warning("Battery almost empty! Recall now", "danger")
+				else
+					HUDController.warning("Battery low! Head home soon", "info")
+				end
+			end
 		end
 	end
 
-	-- request/release only when it changes (no new request table every frame)
-	local hullLow = s.hullMax > 1 and s.hull <= 1
-	if hullLow ~= hullDanger then
-		hullDanger = hullLow
+	-- hull: a hit that leaves one hit to spare -> short Danger, then only Tension.
+	-- Request/release only when something changes (no new request table every frame).
+	local hullLow = s.hullMax > 1 and s.hull <= 1 and s.hull > 0
+	if lastHull >= 0 and s.hull < lastHull and hullLow then
+		Mood.request("HullHit", "Danger", HULL_HIT_DANGER)
+	end
+	lastHull = s.hull
+	if hullLow ~= hullLowOn then
+		hullLowOn = hullLow
 		if hullLow then
-			Mood.request("Hull", "Danger")
+			Mood.request("Hull", "Tension")
 		else
 			Mood.release("Hull")
 		end
@@ -142,9 +167,12 @@ end
 
 local function releaseTriggers()
 	batteryLevel = "Calm"
-	hullDanger = false
+	batteryWarned = "Calm"
+	hullLowOn = false
+	lastHull = -1
 	Mood.release("Battery")
 	Mood.release("Hull")
+	Mood.release("HullHit")
 end
 
 ----------------------------------------------------------------------------
@@ -503,6 +531,13 @@ function MoodController.init()
 		end
 	end)
 	ev.Parent = folder
+
+	local stateFn = Instance.new("BindableFunction")
+	stateFn.Name = "MoodState"
+	stateFn.OnInvoke = function()
+		return { state = smoothed, triumph = triumphOn, sources = Mood.sources() }
+	end
+	stateFn.Parent = folder
 end
 
 function MoodController.start()

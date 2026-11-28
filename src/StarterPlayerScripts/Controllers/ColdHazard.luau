@@ -5,7 +5,7 @@
 -- Effects: ice-blue frost overlay creeping from the four corners then along the edges
 -- (behind HUD, clear centre) with crystal shards & sparkles, battery drain multiplier
 -- up to 1.5x via FlightController.setDrainMult, one-time info warning at 0.3 exposure,
--- and Mood.request("Cold", "Tension") above 0.5 (released < 0.3).
+-- and Mood.request("Cold", "Tension") above 0.5 (released < 0.3, or at once below the band, #134).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -31,6 +31,9 @@ local FALL_RATE = 1 / 10 -- clears ~2x faster than max rise rate below the band
 local WARN_THRESHOLD = 0.3
 local MOOD_ON = 0.5
 local MOOD_OFF = 0.3
+-- #134: the tension ends as soon as the drone is this far below the band (or recalling),
+-- even while the frost is still melting, so the music calms ~4 s after leaving the cold
+local MOOD_EXIT_MARGIN = 15
 local MAX_DRAIN_BONUS = 0.5 -- up to 1.5x battery drain at full exposure
 
 local MAX_EDGE_ALPHA = 0.76 -- ~0.75 right at the screen edge at full exposure
@@ -468,11 +471,13 @@ local function step(rawDt: number)
 		HUDController.warning("Brrr! It's freezing up here", "info")
 	end
 
-	-- Mood hysteresis: Tension above 0.5, released below 0.3
-	if not moodActive and exposure > MOOD_ON then
+	-- Mood hysteresis: Tension above 0.5 while in the cold; released below 0.3, or at once
+	-- when the drone leaves the band (bandFrom - MOOD_EXIT_MARGIN) or recalls home
+	local inCold = not fs.diving and fs.y >= BAND_FROM - MOOD_EXIT_MARGIN
+	if not moodActive and exposure > MOOD_ON and inCold then
 		moodActive = true
 		Mood.request("Cold", "Tension")
-	elseif moodActive and exposure < MOOD_OFF then
+	elseif moodActive and (exposure < MOOD_OFF or not inCold) then
 		moodActive = false
 		Mood.release("Cold")
 	end
