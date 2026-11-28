@@ -1,6 +1,7 @@
 --!strict
 -- ExpeditionController: the client side of a run.
 --   base --Launch--> launching --server ok--> flight --Recall/battery--> returning --> results --> base
+--                                              flight --hull 0--> exploding --> results (#66)
 -- Owns the single per-frame flight loop so update order is explicit:
 --   drone sim -> beam -> camera -> creatures (render culling uses the camera) -> HUD.
 -- Stage 1: no rocket yet (Stage 4); launch = fade into the sky with a drone deploy.
@@ -26,6 +27,8 @@ local CatchEvents = require(Controllers.CatchEvents)
 local TimeScale = require(Controllers.TimeScale)
 local ScannerController = require(Controllers.ScannerController)
 local HazardClient = require(Controllers.HazardClient)
+local HazardEvents = require(Controllers.HazardEvents)
+local ExplosionFx = require(Controllers.ExplosionFx)
 
 local player = Players.LocalPlayer
 local ORIGIN = Balance.flight.origin
@@ -35,7 +38,7 @@ local DANGER = Color3.fromRGB(255, 90, 110)
 
 local ExpeditionController = {}
 
-local phase = "base" -- base | launching | flight | returning | results
+local phase = "base" -- base | launching | flight | returning | exploding | results
 local run: any = nil
 local cargoColors: { Color3 } = {}
 local loopConn: RBXScriptConnection? = nil
@@ -89,8 +92,12 @@ local function stepFlight(rawDt: number)
 	TimeScale.update(rawDt)
 	local dt = math.min(rawDt, 1 / 20) * TimeScale.get() -- catch slow motion
 	local fs = FlightController.state
-	FlightController.update(dt, InputController.move(), rawDt) -- physics on dt, battery on real time
-	HazardClient.step(rawDt) -- hazard clock runs on real time, like the server's
+	if not phaseIs("exploding") then -- the drone is gone: freeze it under the explosion
+		FlightController.update(dt, InputController.move(), rawDt) -- physics on dt, battery on real time
+	end
+	if phaseIs("flight") then -- no new strikes once the drone recalls or explodes
+		HazardClient.step(rawDt) -- hazard clock runs on real time, like the server's
+	end
 
 	local nozzle = FlightController.nozzleWorld()
 	local aim = InputController.aimPoint(nozzle)
@@ -204,6 +211,31 @@ local function finishFlight()
 	setCharacterControls(true)
 end
 
+-- Fade out, ask the server for the results (unless it already sent them), back to the base.
+local function closeRun(reason: string)
+	HUDController.fade(1, 0.5)
+
+	local results = forcedResults
+	if not results then
+		local ok, res = pcall(Net.invoke, "EndRun", run.runId, reason, FlightController.state.peak)
+		results = if ok and typeof(res) == "table" then res else nil
+	end
+	if not results then
+		-- outcome unknown (the invoke failed): don't claim a capsule result
+		results = { cargo = {}, total = 0, fee = 0, towed = reason == "battery" }
+	end
+
+	finishFlight()
+	HUDController.setMode("base")
+	phase = "results"
+	HUDController.fade(0, 0.5)
+	HUDController.showResults(results, function()
+		phase = "base"
+		InputController.setMode("base")
+		refreshLaunchButton()
+	end)
+end
+
 local function endRun(reason: string)
 	if not phaseIs("flight") then
 		return
@@ -217,26 +249,25 @@ local function endRun(reason: string)
 		HUDController.toast("Recalling drone", CYAN)
 	end
 	task.wait(1.1)
-	HUDController.fade(1, 0.5)
+	closeRun(reason)
+end
 
-	local results = forcedResults
-	if not results then
-		local ok, res = pcall(Net.invoke, "EndRun", run.runId, reason, FlightController.state.peak)
-		results = if ok and typeof(res) == "table" then res else nil
+-- Hull 0 (server-confirmed through HazardEvents.HullChanged): controls off, the drone pops
+-- and the emergency capsule streaks home; the server decides what the capsule saved.
+local function explode()
+	if not phaseIs("flight") then
+		return
 	end
-	if not results then
-		results = { cargo = {}, total = 0, fee = 0, towed = reason == "battery" }
-	end
-
-	finishFlight()
-	HUDController.setMode("base")
-	phase = "results"
-	HUDController.fade(0, 0.5)
-	HUDController.showResults(results, function()
-		phase = "base"
-		InputController.setMode("base")
-		refreshLaunchButton()
-	end)
+	phase = "exploding" -- not "flight": the beam switches off, Recall/battery are ignored
+	InputController.setMode("none")
+	local fs = FlightController.state
+	fs.locked = true
+	fs.vx, fs.vy = 0, 0
+	local nozzle = FlightController.nozzleAttachment()
+	local model = nozzle and nozzle:FindFirstAncestorOfClass("Model")
+	HUDController.toast("Hull broken: emergency capsule!", DANGER, true)
+	task.wait(ExplosionFx.play(FlightController.dronePosition(), model))
+	closeRun("exploded")
 end
 
 ----------------------------------------------------------------------------
@@ -293,9 +324,20 @@ function ExpeditionController.init()
 	BeamController.Struggle:Connect(function()
 		CameraController.shake(0.08)
 	end)
+	HazardEvents.HullChanged:Connect(function(hull: number)
+		if hull <= 0 and phaseIs("flight") then
+			task.spawn(explode)
+		end
+	end)
 	Net.on("RunEnded", function(results)
 		forcedResults = results
-		task.spawn(endRun, "battery")
+		-- the server closed the run (timeout); at hull 0 it is an explosion
+		local exploded = typeof(results) == "table" and results.exploded == true
+		if exploded then
+			task.spawn(explode)
+		else
+			task.spawn(endRun, "battery")
+		end
 	end)
 end
 

@@ -80,6 +80,7 @@ FlightController.state = state
 type Push = { ax: number, ay: number, untilT: number? }
 local pushes: { [string]: Push } = {}
 local PUSH_DRAG = 2.2 -- push velocity fades out like air drag once the push stops
+local drainMults: { [string]: number } = {}
 
 -- drone model ---------------------------------------------------------------
 type Rotor = { motor: Motor6D, base: CFrame, axis: Vector3, dir: number }
@@ -484,6 +485,7 @@ function FlightController.begin(run: any)
 	state.hull, state.hullMax = run.stats.armor, run.stats.armor
 	state.pvx, state.pvy = 0, 0
 	table.clear(pushes)
+	table.clear(drainMults)
 
 	atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
 	colorCorrection = Lighting:FindFirstChildOfClass("ColorCorrectionEffect")
@@ -503,6 +505,7 @@ end
 function FlightController.finish()
 	state.active = false
 	table.clear(pushes)
+	table.clear(drainMults)
 	state.pvx, state.pvy = 0, 0
 	if model then
 		model:Destroy()
@@ -542,6 +545,15 @@ end
 function FlightController.setHull(hull: number, hullMax: number)
 	state.hull = math.max(0, hull)
 	state.hullMax = math.max(1, hullMax)
+end
+
+-- External battery drain multipliers (e.g. ColdHazard). Product of all active entries.
+function FlightController.setDrainMult(id: string, mult: number)
+	drainMults[id] = mult
+end
+
+function FlightController.clearDrainMult(id: string)
+	drainMults[id] = nil
 end
 
 -- Return trip (basic, Stage 3 makes the real re-entry): controls off, dive down.
@@ -625,7 +637,11 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 	-- battery (real time via batteryDt so low FPS / TimeScale don't drift vs server)
 	if not state.diving then
 		local drainDt = batteryDt or dt
-		state.battery -= drainDt * (if state.beaming then Balance.beam.batteryDrainMult else 1)
+		local drainMult = if state.beaming then Balance.beam.batteryDrainMult else 1
+		for _, mult in drainMults do
+			drainMult *= mult
+		end
+		state.battery -= drainDt * drainMult
 		if state.battery <= 0 then
 			state.battery = 0
 			if not state.batteryFired then
