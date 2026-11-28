@@ -32,7 +32,10 @@ end
 do
 	local rng = newRng(1)
 	check(WeightedRandom.pick(rng, {}) == nil, "pick: empty list -> nil")
-	check(WeightedRandom.pick(rng, { { item = "a", weight = 0 }, { item = "b", weight = 0 } }) == nil, "pick: all zero -> nil")
+	check(
+		WeightedRandom.pick(rng, { { item = "a", weight = 0 }, { item = "b", weight = 0 } }) == nil,
+		"pick: all zero -> nil"
+	)
 	check(WeightedRandom.pick(rng, { { item = "a", weight = -3 } }) == nil, "pick: negative weight -> nil")
 	check(WeightedRandom.pickMap(rng, {}) == nil, "pickMap: empty -> nil")
 end

@@ -56,7 +56,10 @@ check(plan.seed == 12345, "build: plan keeps the seed")
 -- determinism
 do
 	check(samePlan(plan, SpawnGen.build(12345, 1, MAX_ALT)), "same input -> identical plan")
-	check(samePlan(SpawnGen.build(777, 1, 400), SpawnGen.build(777, 1, 400)), "same input (seed 777, alt 400) -> identical")
+	check(
+		samePlan(SpawnGen.build(777, 1, 400), SpawnGen.build(777, 1, 400)),
+		"same input (seed 777, alt 400) -> identical"
+	)
 	check(not samePlan(plan, SpawnGen.build(54321, 1, MAX_ALT)), "different seed -> different plan")
 	check(not samePlan(plan, SpawnGen.build(12346, 1, MAX_ALT)), "adjacent seed -> different plan")
 end
@@ -101,7 +104,10 @@ do
 			if f == nil then
 				first[s.group] = s
 			else
-				check(f.x == s.x and f.y == s.y and f.creature == s.creature, ("group %d shares position/creature"):format(s.group))
+				check(
+					f.x == s.x and f.y == s.y and f.creature == s.creature,
+					("group %d shares position/creature"):format(s.group)
+				)
 			end
 		end
 	end
