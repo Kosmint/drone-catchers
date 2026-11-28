@@ -82,7 +82,7 @@ local function stepFlight(rawDt: number)
 	TimeScale.update(rawDt)
 	local dt = math.min(rawDt, 1 / 20) * TimeScale.get() -- catch slow motion
 	local fs = FlightController.state
-	FlightController.update(dt, InputController.move())
+	FlightController.update(dt, InputController.move(), rawDt) -- physics on dt, battery on real time
 
 	local nozzle = FlightController.nozzleWorld()
 	local aim = InputController.aimPoint(nozzle)
