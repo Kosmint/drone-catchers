@@ -10,10 +10,8 @@ on:
   pull_request:
   push:
     branches: [main]
-  # The cloud Claude helper's PRs come from GITHUB_TOKEN, and GitHub holds their pull_request
-  # runs for an admin's approval ("action_required"). helper-agents.yml dispatches this
-  # workflow on the helper's branch instead (workflow_dispatch needs no approval); the run
-  # shows on the PR's head commit.
+  # Manual reruns (Actions tab or `gh workflow run checks.yml --ref <branch>`). Note: a dispatched
+  # run is NOT attached to a PR, so it never satisfies the PR's required "luau" check.
   workflow_dispatch:
 
 permissions:
