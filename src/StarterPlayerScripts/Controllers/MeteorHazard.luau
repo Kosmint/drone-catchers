@@ -1164,13 +1164,10 @@ local function step(rawDt: number)
 			local showerElapsed = HazardClient.clock() - event.t0
 			while nextPlanIdx <= #plans and plans[nextPlanIdx].telegraphAt <= showerElapsed do
 				local plan = plans[nextPlanIdx]
-				if not inZoneNow then
-					nextPlanIdx += 1
-				elseif beginMeteor(plan) then
-					nextPlanIdx += 1
-				else
+				if inZoneNow and not beginMeteor(plan) then
 					break
 				end
+				nextPlanIdx += 1
 			end
 		end
 	end
