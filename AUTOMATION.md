@@ -110,6 +110,14 @@ and adds the arguments itself. Changing the label takes effect on the next run.
 2. Secret `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`, Kosmint's subscription).
 3. Variable `AUTOMATION_ENABLED` = `true`. Optional: `HELPER_CLAUDE_MODEL`,
    `HELPER_CLAUDE_MODEL_STRONG`, `HELPER_MAX_TURNS`.
+4. **Helper GitHub App** (done 2026-11-28): secrets `HELPER_APP_ID` + `HELPER_APP_PRIVATE_KEY`. The App is
+   installed on this repo only, webhook off; permissions Contents, Issues, Pull requests (read/write),
+   Checks, Commit statuses, Metadata (read), **no Workflows**. The cloud helper mints a 1-hour token
+   per run (`actions/create-github-app-token`), so its commits, comments and PRs appear as
+   `<app-slug>[bot]` and their `pull_request` Checks start **without** "Approve workflows to run".
+   Without the secrets it falls back to `GITHUB_TOKEN` (`github-actions[bot]`, Checks need approval).
+   The bot is not in the team list, so its own comments never wake a helper.
+   Rotate: generate a new private key in the App settings, update the secret, delete the old key.
 
 The Gemini API-key secrets are no longer used: delete `GEMINI_API_KEY_KOSMINT` and
 `GEMINI_API_KEY_CAGAN`, and delete the keys in Google AI Studio.
