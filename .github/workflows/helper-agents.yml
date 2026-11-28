@@ -147,6 +147,22 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+      # roblox-dev plugin (Luau skills + roblox-reviewer agent). Third-party code
+      # (github.com/ivar-anon/roblox-dev, MIT), so it is pinned to a reviewed commit:
+      # skills and one agent only, no hooks or MCP servers. The action only accepts
+      # unpinned "https://...git" marketplace URLs, so we clone the pinned commit into
+      # RUNNER_TEMP (outside the repo checkout) and pass it as a local marketplace.
+      # To update: review the new commit, then change PLUGIN_SHA.
+      - name: Fetch roblox-dev plugin (pinned)
+        id: plugin
+        env:
+          PLUGIN_SHA: c73640a28e014411d146b86ace88edef8c8b4142
+        run: |
+          dir="$RUNNER_TEMP/roblox-dev"
+          git clone --quiet https://github.com/ivar-anon/roblox-dev.git "$dir"
+          git -C "$dir" checkout --quiet --detach "$PLUGIN_SHA"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
       - name: Build prompt
         id: prompt
         env:
@@ -167,6 +183,7 @@ jobs:
             echo "- Pull request: ${PR:-none yet}"
             echo "- Branch: ${BRANCH:-none yet}"
             echo "- Trigger: $TRIGGER"
+            echo "- Plugin: roblox-dev is installed. Use its skills for Luau work (roblox-security, roblox-performance, luau-strict-typing, roblox-architecture, roblox-ui, roblox-testing, roblox-datastores) and the roblox-dev:roblox-reviewer agent to check your diff before you push."
             echo
             # Always read the instructions from main, so a branch can't rewrite its own prompt.
             git show origin/main:.github/agents/helper.md
@@ -178,10 +195,12 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
           prompt: ${{ steps.prompt.outputs.text }}
+          plugin_marketplaces: ${{ steps.plugin.outputs.dir }}
+          plugins: roblox-dev@roblox-dev
           claude_args: >-
             --model ${{ needs.route.outputs.model }}
             --max-turns ${{ vars.HELPER_MAX_TURNS || '80' }}
-            --allowedTools "Bash(git:*),Bash(gh:*),Edit,Write,Read,Glob,Grep"
+            --allowedTools "Bash(git:*),Bash(gh:*),Edit,Write,Read,Glob,Grep,Skill,Agent,Task"
 
       - name: Report failure on the Issue
         if: failure()
