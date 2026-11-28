@@ -1,6 +1,8 @@
 # PROGRESS
 
-**Current stage:** Stage 2 — Flight Visuals Ch1 + Catch Presentation (started 2026-11-24)
+**Current stage:** Stage 3 — Mood, Hazards Ch1, Return Trip, Soundscape (started 2026-11-28)
+
+**Stage 2:** closed 2026-11-28 (gate #54; since PR #107 stages move on without a human vote, the lead's recommendations were taken as the gate decisions).
 
 ## Stage 1 gate feedback (user, 2026-11-24) — APPROVED, "continue with the second phase"
 Liked: drone movement (lean, propellers, floor bounce), battery system, zones changing as you climb, launch/lounge flow.
@@ -22,7 +24,7 @@ User: scrap the painted sky, the 3D clouds and the whole Storm Layer; copy the a
 - [x] ZoneLighting: no atmosphere, CC sat +0.28 / contrast +0.12 (undoes tone-mapper wash-out so the flat art shows demo colours). Deploy altitude 30 → **165 studs** (demo drops the drone at 1650 units).
 - [x] Deviation from the demo: depth-1 clouds sit 1 stud *behind* the drone plane (in the demo they could hide the drone).
 - [x] StormController deleted. Old scenery (painted sky, Clouds3D, Storm3D, SkyFX) parked in `ServerStorage.OldScenery` (`*_scrapped2`) — delete after the user approves the new look.
-- [ ] User approval of the demo-style sky (screenshots: deploy / Sunset Heights / Edge of Space).
+- [x] Demo-style sky accepted at the Stage 2 gate (#54, 2026-11-28).
 - [x] Earth redrawn (#30): faceted low-poly globe (ocean, original continents, polar ice, cloud streaks) in 2 tiles of 990×607 px instead of the demo wedges; colours pre-toned for the Edge of Space colour correction. Merged 2026-11-27 (muhammet842); confirm at the Stage 2 gate. Ground hills/base from the demo not ported (user earlier: no green ground).
 
 ## Stage 2 checklist (older items below the reset are superseded where they mention painted/3D clouds or the Storm Layer)
@@ -41,10 +43,10 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 - [x] Cloud sea rebuilt as 10 thin parallax bands (no visible layer seams when climbing).
 - [x] Low Sky floating clouds = real 3D clusters (approved cloud mesh, cream tint) in `FlightSpace.Chapter1.Clouds3D` (user: must be 3D, not painted cards).
 - [x] Storm Layer (user reference: dark grey storm clouds; sunset/orange version rejected): volumetric-style painted grey-teal layers + overhead ceiling (`PaintedStorm`), grey mist bands scrolling, rain; **StormController**: lightning flash every 4–10 s (double flicker, cards brighten, bolt sprite, small shake); 30% of flashes back-light a giant **sky-whale** silhouette gliding behind the clouds.
-- [ ] Storm: sound + lightning strike hazard (Stage 3); whale silhouette could get a nicer second pass.
-- [ ] Edge of Space painted set (deep gradient, curved atmosphere glow line, cloud deck far below) — currently plain dark sky + stars
-- [ ] Sun glow / lens flare overlay; painted floating clouds near the action plane; painted-layer transitions between zones
-- [ ] 3D low-poly Earth curve at Edge of Space (may become part of the painted Edge set)
+- [x] ~~Storm: sound + lightning strike hazard~~ → moved to Stage 3 (#62, storm cells in upper Sunset Heights); whale silhouette → Stage 3 soundscape (#70).
+- [x] ~~Edge of Space painted set~~ superseded by the demo reset (demo sky + 2D Earth).
+- [x] ~~Sun glow / lens flare / painted layers~~ superseded by the demo reset.
+- [x] ~~3D low-poly Earth~~ superseded: 2D low-poly Earth (#30, #42).
 ### Stage 2 — catch presentation + polish (2026-11-27, through helper Issues; contract #21)
 - [x] Catch contract (#21): `CatchEvents` (Caught / Landed / CardRequested / CardClosed), `Config/Celebrations`, `TimeScale`, Studio test hook `ReplicatedStorage.DevHooks.FakeCatch:Fire(<rarity>, {mods}, size)`.
 - [x] Beam VFX (#22 → PR #25): rarity-tinted glow + bright core, intensity by pull progress, energy tether with flowing particles, struggle flicker, catch-snap flash, creature lean/wobble.
@@ -64,11 +66,12 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 - [x] Phone perf: cached input device, drone lights `Enabled` instead of brightness 0 (#80 → PR #82).
 - [x] Luau unit tests run from `scripts/tests/Run-Tests.ps1` with lune (`rokit install`): SpawnWindow, EpicBlink, Stats specs (#81 → PR #83).
 - [x] Night bug/perf sweep follow-ups merged 2026-11-28: battery drains on real time so slow phones are not towed (#72 → PR #93); queued Catch Cards cleared at run end (#74 → PR #86); anti-cheat: catch gap 0.85, zone reachability + peak clamp in `Shared/RunBounds`, Net bucket fix (#75 → PR #85).
-- [ ] Still open: #73 T5 grade cut early, #76/#77 phone perf, #92 luau-lsp strict type errors (186); assigned after the formatting PR #87.
-- [ ] Tooling (2026-11-28): selene + stylua + pinned tools and formatted code (#87), `Checks` workflow on every PR (#88), cloud helper loads the roblox-dev plugin (#89). Local luau-lsp on the lead PC only (outside the repo).
-- [ ] Mobile check of everything (#32, lead): needs a human to pick a phone in the Device Simulator (the MCP can toggle it but not choose a device).
-- [ ] Stage 2 gate (#54): screenshots + summary + night decisions posted 2026-11-28; waiting for 2 of the 3 humans; then delete `ServerStorage.OldScenery`.
-- Open questions for the humans (on #54): sky approval; drone size (~11% of the screen height; bigger = more readable, but moves the beam nozzle); T5 pink screen (lighter since #52). Stage 3: lightning placement (proposal: upper Sunset Heights), skippable re-entry (proposal: no). Stage 3 draft Issues #58–#70 (unassigned).
+- [x] T5 grade no longer cut early (#73 → PR #96); beam perf (#76 → PR #98); sky/creature perf, pools kept between runs (#77 → PR #99); touch BEAM button + thumbstick no longer flicker (#100 → PR #101).
+- [ ] Carried into Stage 3 as side work: #92 luau-lsp strict type errors (Types I #102, Types II #103/PR #106, the rest after); more lune specs (#104/PR #105).
+- [x] Tooling (2026-11-28): selene + stylua + pinned tools and formatted code (#87), `Checks` workflow on every PR (#94; #88 landed on the wrong branch), Checks dispatched for cloud-helper PRs (#97), cloud helper loads the roblox-dev plugin (#89). Local luau-lsp on the lead PC only (outside the repo).
+- [x] Mobile check (#32): phone simulator (landscape 750×381, `TouchEnabled`) used for the PR tests of #98, #99 and #101 — HUD, beam, scanner blips, Edge sky, BEAM button and thumbstick.
+- [x] Stage 2 gate (#54) closed 2026-11-28 with the lead's decisions (see #54). `ServerStorage.OldScenery` deleted in Studio (backup: place version 86; deletion saved as version 87).
+- Gate decisions (#54): sky OK as is; drone size unchanged (~11% of the screen height); T5 colour shift OK as lightened in #52; Stage 3 lightning in the upper half of Sunset Heights; Recall descent not skippable.
 - Scenery is ~1,150 static parts (no shadows). Watch mobile perf in Stage 14.
 - [x] Rojo live-sync on (#12): Rojo 7.7.1 (`rokit.toml`), plugin 7.7.1, `servePlaceIds` locked to this place, `.luau` at LF. First connect changed nothing (33 scripts hash-identical before and after). From now on `src/` is the source of truth; only the lead syncs (see `AGENTS.md`).
 **Last session:** 2026-11-28 (night, lead autonomous): gate #54 opened; PRs #49 #52 #53 #56 #57 #78 #79 #82 #83 tested (PC) and merged in the morning; bug/perf sweep → #71–#77; Stage 3 drafts #58–#70.
@@ -184,7 +187,6 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 ## Placeholders to replace (track greybox here)
 - All 12 creatures use one tinted Cloud Puff model (`Assets.Creatures.Placeholder`) → final models **Stage 6** (`Assets.Creatures.<Id>` is picked up automatically).
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
-- HUD is temporary → final Mission Control HUD **Stage 2**.
 - Launch = fade to the sky (no rocket) → rocket + launch sequence **Stage 4**. Return = short dive + fade → re-entry **Stage 3**.
 - `Workspace.StyleTest` reference scene still sits above the spawn (visible from the base) → remove/move when the base is built (**Stage 5**).
 
