@@ -66,7 +66,9 @@ local function withRetry(attempts: number, label: string, fn: () -> any): (boole
 	local lastErr: any = nil
 	for attempt = 1, attempts do
 		local ok, result = pcall(fn)
-		if ok then return true, result end
+		if ok then
+			return true, result
+		end
 		lastErr = result
 		warn(string.format("[DataService] %s attempt %d/%d failed: %s", label, attempt, attempts, tostring(result)))
 		if attempt < attempts then
@@ -78,10 +80,14 @@ local function withRetry(attempts: number, label: string, fn: () -> any): (boole
 end
 
 local function migrate(data: any): any
-	if typeof(data.version) ~= "number" then data.version = 1 end
+	if typeof(data.version) ~= "number" then
+		data.version = 1
+	end
 	while data.version < CURRENT_VERSION do
 		local step = MIGRATIONS[data.version]
-		if not step then error("missing migration from v" .. data.version) end
+		if not step then
+			error("missing migration from v" .. data.version)
+		end
 		data = step(data)
 		data.version += 1
 	end
@@ -106,15 +112,22 @@ local function tryLoad(key: string): (LoadResult, any)
 	local ok, err = withRetry(4, "load " .. key, function()
 		lockedElsewhere = false
 		loaded = nil
-		;(store :: DataStore):UpdateAsync(key, function(old: any)
+		(store :: DataStore):UpdateAsync(key, function(old: any)
 			local now = os.time()
 			if old ~= nil then
 				local lock = old.lock
 				-- Studio only (separate store): a lock left by an earlier Studio playtest is
 				-- never live, because stopping a playtest can cut the final save short.
-				local studioLeftover = IS_STUDIO and typeof(lock) == "table" and typeof(lock.job) == "string"
+				local studioLeftover = IS_STUDIO
+					and typeof(lock) == "table"
+					and typeof(lock.job) == "string"
 					and string.sub(lock.job, 1, 7) == "studio-"
-				if typeof(lock) == "table" and lock.job ~= SERVER_ID and not studioLeftover and now - (lock.time or 0) < LOCK_STALE_SECONDS then
+				if
+					typeof(lock) == "table"
+					and lock.job ~= SERVER_ID
+					and not studioLeftover
+					and now - (lock.time or 0) < LOCK_STALE_SECONDS
+				then
 					lockedElsewhere = true
 					return nil -- abort write
 				end
@@ -129,8 +142,12 @@ local function tryLoad(key: string): (LoadResult, any)
 			return data
 		end)
 	end)
-	if not ok then return "error", err end
-	if lockedElsewhere then return "locked", nil end
+	if not ok then
+		return "error", err
+	end
+	if lockedElsewhere then
+		return "locked", nil
+	end
 	return "ok", loaded
 end
 
@@ -143,17 +160,26 @@ local function onPlayerAdded(player: Player)
 	local result, data
 	for attempt = 1, LOCK_RETRIES do
 		result, data = tryLoad(key)
-		if result ~= "locked" then break end
+		if result ~= "locked" then
+			break
+		end
 		-- another server may be finishing its final save; give it time
-		if attempt < LOCK_RETRIES then task.wait(LOCK_RETRY_WAIT) end
-		if not player.Parent then return end
+		if attempt < LOCK_RETRIES then
+			task.wait(LOCK_RETRY_WAIT)
+		end
+		if not player.Parent then
+			return
+		end
 	end
 	if not player.Parent then
 		-- left while loading: release the lock we may have taken
 		if result == "ok" then
 			pcall(function()
 				(store :: DataStore):UpdateAsync(key, function(old: any)
-					if old and old.lock and old.lock.job == SERVER_ID then old.lock = nil; return old end
+					if old and old.lock and old.lock.job == SERVER_ID then
+						old.lock = nil
+						return old
+					end
 					return nil
 				end)
 			end)
@@ -171,7 +197,11 @@ local function onPlayerAdded(player: Player)
 	data.lock = nil -- lock lives only in the stored copy
 	-- random first offset staggers autosaves across players
 	profiles[player] = {
-		data = data, key = key, loadedAt = os.time(), released = false, saving = false,
+		data = data,
+		key = key,
+		loadedAt = os.time(),
+		released = false,
+		saving = false,
 		nextSave = os.clock() + AUTOSAVE * (0.5 + math.random() * 0.5),
 	}
 	Net.fire(player, "DataSnapshot", clientView(data))
@@ -184,16 +214,22 @@ end
 -- release = true clears the lock (player leaving / server closing)
 local function save(player: Player, release: boolean): boolean
 	local profile = profiles[player]
-	if not profile or profile.released or not store then return false end
+	if not profile or profile.released or not store then
+		return false
+	end
 	-- wait for an in-flight save so we never interleave writes
 	local waited = 0
 	while profile.saving and waited < 30 do
 		task.wait(0.25)
 		waited += 0.25
 	end
-	if profile.released then return false end
+	if profile.released then
+		return false
+	end
 	profile.saving = true
-	if release then profile.released = true end
+	if release then
+		profile.released = true
+	end
 
 	local now = os.time()
 	profile.data.lastOnline = now
@@ -204,7 +240,7 @@ local function save(player: Player, release: boolean): boolean
 	local stolen = false
 	local ok = withRetry(if release then 5 else 3, "save " .. profile.key, function()
 		stolen = false
-		;(store :: DataStore):UpdateAsync(profile.key, function(old: any)
+		(store :: DataStore):UpdateAsync(profile.key, function(old: any)
 			if old and typeof(old.lock) == "table" and old.lock.job ~= SERVER_ID then
 				stolen = true
 				return nil -- someone else owns this profile now; don't overwrite
@@ -228,7 +264,9 @@ end
 
 local function onPlayerRemoving(player: Player)
 	local profile = profiles[player]
-	if not profile then return end
+	if not profile then
+		return
+	end
 	DataService.Releasing:Fire(player, profile.data)
 	save(player, true)
 	profiles[player] = nil
@@ -246,7 +284,9 @@ end
 function DataService.waitFor(player: Player, timeout: number?): Types.PlayerData?
 	local start = os.clock()
 	while player.Parent and not profiles[player] do
-		if timeout and os.clock() - start > timeout then return nil end
+		if timeout and os.clock() - start > timeout then
+			return nil
+		end
 		task.wait(0.1)
 	end
 	return DataService.get(player)
@@ -255,14 +295,18 @@ end
 -- Tell the client a top-level key changed (call after mutating data[key]).
 function DataService.changed(player: Player, key: string)
 	local data = DataService.get(player)
-	if not data or key == "purchases" then return end
+	if not data or key == "purchases" then
+		return
+	end
 	Net.fire(player, "DataChanged", key, (data :: any)[key])
 end
 
 -- Convenience: set a top-level key and replicate it.
 function DataService.set(player: Player, key: string, value: any)
 	local data = DataService.get(player)
-	if not data then return end
+	if not data then
+		return
+	end
 	(data :: any)[key] = value
 	DataService.changed(player, key)
 end
@@ -270,10 +314,16 @@ end
 -- Add coins (negative to spend). Returns false if it would go below zero.
 function DataService.addCoins(player: Player, amount: number): boolean
 	local data = DataService.get(player)
-	if not data or amount ~= amount or math.abs(amount) == math.huge then return false end
-	if data.coins + amount < 0 then return false end
+	if not data or amount ~= amount or math.abs(amount) == math.huge then
+		return false
+	end
+	if data.coins + amount < 0 then
+		return false
+	end
 	data.coins += amount
-	if amount > 0 then data.stats.coinsEarned = (data.stats.coinsEarned or 0) + amount end
+	if amount > 0 then
+		data.stats.coinsEarned = (data.stats.coinsEarned or 0) + amount
+	end
 	DataService.changed(player, "coins")
 	DataService.changed(player, "stats")
 	return true
@@ -282,7 +332,9 @@ end
 -- Debug/QA only: replace the profile with a fresh default (keeps the lock owner).
 function DataService.resetForDebug(player: Player)
 	local profile = profiles[player]
-	if not profile then return end
+	if not profile then
+		return
+	end
 	profile.data = Types.deepCopy(Types.DEFAULT_PROFILE)
 	Net.fire(player, "DataSnapshot", clientView(profile.data))
 end
@@ -306,12 +358,16 @@ function DataService.init()
 
 	Net.on("RequestSnapshot", function(player: Player)
 		local data = DataService.get(player)
-		if data then Net.fire(player, "DataSnapshot", clientView(data)) end
+		if data then
+			Net.fire(player, "DataSnapshot", clientView(data))
+		end
 	end)
 
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
-	for _, p in Players:GetPlayers() do task.spawn(onPlayerAdded, p) end
+	for _, p in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, p)
+	end
 
 	game:BindToClose(function()
 		local pending = 0
@@ -325,7 +381,9 @@ function DataService.init()
 		end
 		local limit = if IS_STUDIO then 5 else 25
 		local start = os.clock()
-		while pending > 0 and os.clock() - start < limit do task.wait(0.1) end
+		while pending > 0 and os.clock() - start < limit do
+			task.wait(0.1)
+		end
 	end)
 end
 

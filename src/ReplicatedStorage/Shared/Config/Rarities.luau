@@ -18,10 +18,28 @@ export type Rarity = {
 local list: { Rarity } = {}
 local byId: { [string]: Rarity } = {}
 
-local function add(id: string, name: string, color: Color3, color2: Color3?, resist: number, mult: number, tier: number, chapter: number?, rift: string?)
+local function add(
+	id: string,
+	name: string,
+	color: Color3,
+	color2: Color3?,
+	resist: number,
+	mult: number,
+	tier: number,
+	chapter: number?,
+	rift: string?
+)
 	local r: Rarity = {
-		id = id, name = name, rank = #list + 1, color = color, color2 = color2,
-		resist = resist, mult = mult, tier = tier, chapter = chapter, rift = rift,
+		id = id,
+		name = name,
+		rank = #list + 1,
+		color = color,
+		color2 = color2,
+		resist = resist,
+		mult = mult,
+		tier = tier,
+		chapter = chapter,
+		rift = rift,
 	}
 	table.insert(list, r)
 	byId[id] = r
@@ -61,7 +79,12 @@ add("Null", "Null", rgb(0, 0, 0), rgb(255, 255, 255), 15, 2e9, 10, nil, "Null")
 
 -- spawn weights for normal flight (rarities above Legendary come from chapter configs)
 local SPAWN_WEIGHTS: { [string]: number } = {
-	Common = 60, Uncommon = 25, Rare = 10, Epic = 4, Legendary = 0.9, Mythic = 0.1,
+	Common = 60,
+	Uncommon = 25,
+	Rare = 10,
+	Epic = 4,
+	Legendary = 0.9,
+	Mythic = 0.1,
 }
 
 return {

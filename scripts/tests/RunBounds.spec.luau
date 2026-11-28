@@ -42,7 +42,9 @@ local function simulateClimb(speedMult: number, seconds: number, dt: number): { 
 		vy *= math.exp(-F.drag * dt)
 		vy += math.sin(t * F.bobFrequency) * F.bobAmplitude * dt
 		local maxV = F.maxSpeed * speedMult
-		if vy > maxV then vy = maxV end
+		if vy > maxV then
+			vy = maxV
+		end
 		y += vy * dt
 		heights[i] = y
 	end
@@ -58,7 +60,16 @@ do
 			for i, y in heights do
 				local t = i * dt
 				if y > RunBounds.maxReach(t, mult) then
-					check(false, ("speed %d dt %.3f: real climb %.1f above bound %.1f at %.2f s"):format(lvl, dt, y, RunBounds.maxReach(t, mult), t))
+					check(
+						false,
+						("speed %d dt %.3f: real climb %.1f above bound %.1f at %.2f s"):format(
+							lvl,
+							dt,
+							y,
+							RunBounds.maxReach(t, mult),
+							t
+						)
+					)
 					break
 				end
 			end
@@ -75,8 +86,10 @@ do
 			local heights = simulateClimb(mult, 60, dt)
 			for i, y in heights do
 				if y + r >= EDGE_FROM then
-					check(RunBounds.canReachZone(EDGE_FROM, i * dt, mult, r),
-						("speed %d range %d: legit Edge catch at %.2f s rejected"):format(sl, rl, i * dt))
+					check(
+						RunBounds.canReachZone(EDGE_FROM, i * dt, mult, r),
+						("speed %d range %d: legit Edge catch at %.2f s rejected"):format(sl, rl, i * dt)
+					)
 					break
 				end
 			end
@@ -88,7 +101,10 @@ end
 do
 	local mult, r = speed.value(speed.maxLevel), range.value(range.maxLevel)
 	check(not RunBounds.canReachZone(EDGE_FROM, 1, mult, r), "Edge catch 1 s after launch rejected (max stats)")
-	check(not RunBounds.canReachZone(EDGE_FROM, 3, speed.value(1), range.value(1)), "Edge catch 3 s after launch rejected (base stats)")
+	check(
+		not RunBounds.canReachZone(EDGE_FROM, 3, speed.value(1), range.value(1)),
+		"Edge catch 3 s after launch rejected (base stats)"
+	)
 	check(not RunBounds.canReachZone(EDGE_FROM, 0, mult, r), "Edge catch at t=0 rejected")
 	-- Low Sky and Sunset Heights start inside deploy reach
 	check(RunBounds.canReachZone(6, 1, speed.value(1), range.value(1)), "Low Sky reachable at once")
@@ -125,7 +141,10 @@ do
 		local pull = rarity.resist / maxStrength
 		local gap = RunBounds.minCatchGap(rarity.resist, maxStrength)
 		check(gap <= math.max(E.minCatchGap, pull), ("%s: gap %.3f above legit pull %.3f"):format(rarity.id, gap, pull))
-		check(gap >= pull * 0.8 or gap == E.minCatchGap, ("%s: gap %.3f too loose vs pull %.3f"):format(rarity.id, gap, pull))
+		check(
+			gap >= pull * 0.8 or gap == E.minCatchGap,
+			("%s: gap %.3f too loose vs pull %.3f"):format(rarity.id, gap, pull)
+		)
 	end
 	check(E.resistGapFactor >= 0.8 and E.resistGapFactor < 1, "resistGapFactor in [0.8, 1)")
 	-- a script pulling twice as fast is rejected (Rare at base strength: pull 2 s)

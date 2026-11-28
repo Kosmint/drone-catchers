@@ -8,14 +8,20 @@ export type Entry<T> = { item: T, weight: number }
 function WeightedRandom.pick<T>(rng: Random, entries: { Entry<T> }): T?
 	local total = 0
 	for _, e in entries do
-		if e.weight > 0 then total += e.weight end
+		if e.weight > 0 then
+			total += e.weight
+		end
 	end
-	if total <= 0 then return nil end
+	if total <= 0 then
+		return nil
+	end
 	local roll = rng:NextNumber() * total
 	for _, e in entries do
 		if e.weight > 0 then
 			roll -= e.weight
-			if roll <= 0 then return e.item end
+			if roll <= 0 then
+				return e.item
+			end
 		end
 	end
 	return entries[#entries].item -- float edge case
@@ -25,10 +31,14 @@ end
 -- deterministic for a given seed (map iteration order is not guaranteed).
 function WeightedRandom.pickMap(rng: Random, map: { [string]: number }): string?
 	local keys = {}
-	for k in map do table.insert(keys, k) end
+	for k in map do
+		table.insert(keys, k)
+	end
 	table.sort(keys)
 	local entries = {}
-	for _, k in keys do table.insert(entries, { item = k, weight = map[k] }) end
+	for _, k in keys do
+		table.insert(entries, { item = k, weight = map[k] })
+	end
 	return WeightedRandom.pick(rng, entries)
 end
 

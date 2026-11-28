@@ -24,7 +24,9 @@ local Stats = {}
 
 local function levelOf(t: any, key: string, maxLevel: number): number
 	local l = if typeof(t) == "table" then t[key] else nil
-	if typeof(l) ~= "number" or l ~= l then return 1 end
+	if typeof(l) ~= "number" or l ~= l then
+		return 1
+	end
 	return math.clamp(math.floor(l), 1, maxLevel)
 end
 
@@ -41,7 +43,9 @@ end
 function Stats.maxChapter(data: any): number
 	local tech = data and data.rocket and data.rocket.tech
 	for i = #Chapters.list, 1, -1 do
-		if Chapters.list[i].tech == tech then return i end
+		if Chapters.list[i].tech == tech then
+			return i
+		end
 	end
 	return 1
 end
@@ -50,7 +54,9 @@ end
 -- Engine levels belong to the player's current tech; lower chapters are fully open.
 function Stats.maxAltitude(data: any, chapterId: number): number
 	local range = Balance.rocket.altitude[chapterId] or Balance.rocket.altitude[1]
-	if chapterId < Stats.maxChapter(data) then return range.max end
+	if chapterId < Stats.maxChapter(data) then
+		return range.max
+	end
 	local u = Upgrades.rocket.engine
 	local engine = levelOf(data and data.rocket, "engine", u.maxLevel)
 	local t = (engine - 1) / (u.maxLevel - 1)
@@ -59,7 +65,9 @@ end
 
 function Stats.sizeMult(sizeId: string?): number
 	for _, s in Balance.sizes.list do
-		if s.id == sizeId then return s.mult end
+		if s.id == sizeId then
+			return s.mult
+		end
 	end
 	return 1
 end
@@ -68,7 +76,9 @@ end
 -- zoneBase × rarityMult × stageMult × modifier mults × size mult.
 function Stats.creatureValue(creatureId: string, modifiers: { string }?, sizeId: string?, stage: number?): number
 	local c = Creatures.byId[creatureId]
-	if not c then return 0 end
+	if not c then
+		return 0
+	end
 	local zone = Chapters.zoneById[c.zone]
 	local rarity = Rarities.byId[c.rarity]
 	local value = (zone and zone.baseValue or 10) * (rarity and rarity.mult or 1)
@@ -76,7 +86,9 @@ function Stats.creatureValue(creatureId: string, modifiers: { string }?, sizeId:
 	if modifiers then
 		for _, id in modifiers do
 			local m = Modifiers.byId[id]
-			if m then value *= m.mult end
+			if m then
+				value *= m.mult
+			end
 		end
 	end
 	value *= Stats.sizeMult(sizeId)

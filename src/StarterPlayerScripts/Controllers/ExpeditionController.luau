@@ -50,7 +50,9 @@ local function setCharacterControls(enabled: boolean)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not hum then return end
+	if not hum then
+		return
+	end
 	if not enabled then
 		if not savedMove then
 			savedMove = { walk = hum.WalkSpeed, jump = hum.JumpHeight, jumpPower = hum.JumpPower }
@@ -58,7 +60,9 @@ local function setCharacterControls(enabled: boolean)
 		hum.WalkSpeed = 0
 		hum.JumpHeight = 0
 		hum.JumpPower = 0
-		if hrp then hrp.Anchored = true end
+		if hrp then
+			hrp.Anchored = true
+		end
 	else
 		local s = savedMove
 		if s then
@@ -67,7 +71,9 @@ local function setCharacterControls(enabled: boolean)
 			hum.JumpPower = s.jumpPower
 		end
 		savedMove = nil
-		if hrp then hrp.Anchored = false end
+		if hrp then
+			hrp.Anchored = false
+		end
 	end
 end
 
@@ -119,7 +125,9 @@ end
 -- launch / end
 ----------------------------------------------------------------------------
 local function refreshLaunchButton()
-	if not phaseIs("base") then return end
+	if not phaseIs("base") then
+		return
+	end
 	local left = cooldownUntil - os.clock()
 	if left > 0 then
 		HUDController.setLaunch(false, string.format("REFUELLING  %ds", math.ceil(left)))
@@ -129,7 +137,9 @@ local function refreshLaunchButton()
 end
 
 local function launch()
-	if not phaseIs("base") then return end
+	if not phaseIs("base") then
+		return
+	end
 	if os.clock() < cooldownUntil then
 		HUDController.toast("The rocket is still refuelling", PEACH)
 		return
@@ -177,7 +187,9 @@ local function launch()
 end
 
 local function finishFlight()
-	if loopConn then loopConn:Disconnect() end
+	if loopConn then
+		loopConn:Disconnect()
+	end
 	loopConn = nil
 	TimeScale.reset()
 	BeamController.finish()
@@ -189,7 +201,9 @@ local function finishFlight()
 end
 
 local function endRun(reason: string)
-	if not phaseIs("flight") then return end
+	if not phaseIs("flight") then
+		return
+	end
 	phase = "returning"
 	InputController.setMode("none")
 	FlightController.startDive()
@@ -227,13 +241,18 @@ end
 -- A caught creature reached the drone: fill the cargo slot and bounce the drone.
 -- The toast, shake and celebration are CelebrationController's (CatchEvents.Landed).
 local function onLanded(info: CatchEvents.CatchInfo)
-	if info.isTest or not run or not (phaseIs("flight") or phaseIs("returning")) then return end
+	if info.isTest or not run or not (phaseIs("flight") or phaseIs("returning")) then
+		return
+	end
 	table.insert(cargoColors, info.rarity.color)
 	HUDController.setCargo(cargoColors, run.stats.cargo)
 	FlightController.bounce()
 
 	if cargoColors[run.stats.cargo] then
-		HUDController.toast(if InputController.device() == "touch" then "Cargo full: tap RECALL" else "Cargo full: press R to recall", PEACH)
+		HUDController.toast(
+			if InputController.device() == "touch" then "Cargo full: tap RECALL" else "Cargo full: press R to recall",
+			PEACH
+		)
 	end
 end
 
@@ -262,7 +281,10 @@ function ExpeditionController.init()
 	end)
 	CatchEvents.Landed:Connect(onLanded)
 	BeamController.CargoFull:Connect(function()
-		HUDController.toast(if InputController.device() == "touch" then "Cargo full: tap RECALL" else "Cargo full: press R to recall", PEACH)
+		HUDController.toast(
+			if InputController.device() == "touch" then "Cargo full: tap RECALL" else "Cargo full: press R to recall",
+			PEACH
+		)
 	end)
 	BeamController.Struggle:Connect(function()
 		CameraController.shake(0.08)
