@@ -6,7 +6,7 @@
 --   AudioController.play("WindGust", { position = v, volume = 0.8, pitch = 1.1 }) -- 3D
 --
 -- Music: not in flight -> Audio.music.base; in flight -> Audio.music[zoneId][mood].
--- The mood is read in currentMood() only; MoodController (#59) will replace that function.
+-- The mood is read in currentMood() only (MoodController.current(), smoothed).
 -- Volumes follow DataController.get().settings (musicVolume -> Music + Ambience, sfxVolume -> SFX + UI).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -15,11 +15,11 @@ local SoundService = game:GetService("SoundService")
 
 local Shared = ReplicatedStorage.Shared
 local Audio = require(Shared.Config.Audio)
-local Mood = require(Shared.Mood)
 
 local Controllers = script.Parent
 local DataController = require(Controllers.DataController)
 local FlightController = require(Controllers.FlightController)
+local MoodController = require(Controllers.MoodController)
 
 local AudioController = {}
 
@@ -202,9 +202,9 @@ end
 ----------------------------------------------------------------------------
 -- mood, zone, volumes
 ----------------------------------------------------------------------------
--- The one place that reads the mood. MoodController (#59) replaces this with its smoothed mood.
+-- The one place that reads the mood: MoodController's smoothed state (hysteresis, #59).
 local function currentMood(): string
-	local state = Mood.evaluate(os.clock())
+	local state = MoodController.current()
 	if state == "Danger" then
 		return "danger"
 	elseif state == "Tension" then
