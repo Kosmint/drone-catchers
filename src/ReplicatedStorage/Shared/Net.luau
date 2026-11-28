@@ -148,7 +148,8 @@ function Net.on(name: string, handler: (...any) -> ...any)
 	end
 end
 
-function Net.fire(target: any, name: string, ...: any)
+-- Server calls Net.fire(player, name, ...); client calls Net.fire(name, ...).
+function Net.fire(target: any, name: any, ...: any)
 	if IS_SERVER then
 		-- Net.fire(player, name, ...)
 		get(name):FireClient(target, ...)
