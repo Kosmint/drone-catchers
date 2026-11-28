@@ -3,6 +3,7 @@
 --  RequestLaunch(chapterId)        -> run { runId, seed, chapter, maxAltitude, stats }
 --  ReportCatch(runId, spawnId)     -> { modifiers, size, value } (server rolls both)
 --  EndRun(runId, reason, peakAlt)  -> results; cargo moves into the inventory
+--                                     (hull 0 = exploded: the capsule saves half, #66)
 -- The client simulates flight; the server validates every catch against the same
 -- deterministic spawn plan (SpawnGen) and plausible timings.
 
@@ -27,6 +28,7 @@ local RunBounds = require(Shared.RunBounds)
 local HazardSchedule = require(Shared.HazardSchedule)
 local HazardRules = require(Shared.HazardRules)
 local CatchRules = require(Shared.CatchRules)
+local CapsuleRules = require(Shared.CapsuleRules)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 
@@ -109,10 +111,15 @@ export type Results = {
 	cargo: { CargoItem },
 	total: number,
 	fee: number,
+	exploded: boolean,
+	lost: { CargoItem }, -- creatures lost in the explosion (empty otherwise)
+	saved: number?, -- spawnId the capsule always saves (the rarest), exploded runs only
 }
 
 -- Moves cargo into the inventory and closes the run. Generous by design:
 -- leaving or timing out still keeps every creature (plan: "never lose everything").
+-- Hull 0 (server-tracked, never the client's word) = exploded: the emergency capsule
+-- brings back only CapsuleRules.keep's half (the rarest always), and there is no tow fee.
 local function finalize(player: Player, reason: string, peakAltitude: number?): Results?
 	local run = runs[player]
 	if not run then
@@ -121,11 +128,21 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 	runs[player] = nil
 
 	local elapsed = os.clock() - run.startedAt
+	local exploded = run.hull <= 0
 	local batteryLimit = run.stats.battery + Balance.expedition.deployGrace + Balance.expedition.batteryGrace
-	local towed = reason == "battery" or reason == "timeout" or elapsed > batteryLimit
+	local towed = not exploded and (reason == "battery" or reason == "timeout" or elapsed > batteryLimit)
+
+	local cargo, lost = run.cargo, {}
+	local saved: number? = nil
+	if exploded then
+		local rarest = CapsuleRules.rarestIndex(run.cargo)
+		saved = if rarest then run.cargo[rarest].spawnId else nil
+		cargo, lost = CapsuleRules.keep(run.cargo, Balance.economy.explodeKeepFraction, rng)
+		reason = "exploded"
+	end
 
 	local total = 0
-	for _, item in run.cargo do
+	for _, item in cargo do
 		total += item.value
 	end
 	local fee = if towed then math.floor(total * Balance.economy.towFee) else 0
@@ -133,7 +150,7 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 	local data = DataService.get(player)
 	if data then
 		local now = os.time()
-		for _, item in run.cargo do
+		for _, item in cargo do
 			local uid = HttpService:GenerateGUID(false)
 			data.creatures[uid] =
 				{ id = item.creature, stage = 1, caughtAt = now, modifiers = item.modifiers, size = item.size }
@@ -146,7 +163,7 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 		end
 		local st = data.stats
 		st.totalRuns = (st.totalRuns or 0) + 1
-		st.totalCatches = (st.totalCatches or 0) + #run.cargo
+		st.totalCatches = (st.totalCatches or 0) + #cargo
 		if Guard.number(peakAltitude, 0, 1e6) then
 			-- capped by the rocket limit and by how high the drone can have flown in this time
 			local peak = RunBounds.clampPeak(peakAltitude :: number, elapsed, run.stats.speed, run.maxAltitude)
@@ -164,7 +181,17 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 		DataService.changed(player, "stats")
 	end
 
-	return { runId = run.id, reason = reason, towed = towed, cargo = run.cargo, total = total, fee = fee }
+	return {
+		runId = run.id,
+		reason = reason,
+		towed = towed,
+		cargo = cargo,
+		total = total,
+		fee = fee,
+		exploded = exploded,
+		lost = lost,
+		saved = saved,
+	}
 end
 
 type LaunchReply =
@@ -334,7 +361,8 @@ local function onHazardHit(player: Player, runId: unknown, hazardId: unknown): H
 	end
 	HazardRules.record(run.hazardHits, id, elapsed)
 	run.hull = math.max(0, run.hull - run.hazards[id].damage)
-	-- destroyed = hull 0: the explosion + emergency capsule outcome is #66 (finalize "exploded")
+	-- destroyed = hull 0: the client plays the explosion and ends the run; finalize then
+	-- applies the emergency capsule (#66) whatever reason the client sends
 	return { ok = true, hull = run.hull, hullMax = run.stats.armor, destroyed = run.hull <= 0 }
 end
 
@@ -343,7 +371,11 @@ local function onEndRun(player: Player, runId: unknown, reason: unknown, peakAlt
 	if not run or runId ~= run.id then
 		return nil
 	end
-	local why = if reason == "battery" then "battery" else "recall"
+	-- "exploded" only counts at hull 0 (finalize forces it there anyway); otherwise a recall
+	local why = if reason == "battery"
+		then "battery"
+		elseif reason == "exploded" and run.hull <= 0 then "exploded"
+		else "recall"
 	return finalize(player, why, if Guard.number(peakAltitude, 0, 1e6) then peakAltitude :: number else nil)
 end
 
