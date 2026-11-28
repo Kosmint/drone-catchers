@@ -111,14 +111,18 @@ local function resetGrade()
 	end
 end
 
-local function resetScreen()
+local function resetGlow()
 	glowGen += 1
-	if flashFrame then
-		flashFrame.BackgroundTransparency = 1
-	end
 	for _, fr in glowFrames do
 		fr.BackgroundTransparency = 1
 	end
+end
+
+local function resetScreen()
+	if flashFrame then
+		flashFrame.BackgroundTransparency = 1
+	end
+	resetGlow()
 	resetGrade()
 end
 
@@ -151,7 +155,7 @@ local function edgeGlow(color: Color3, strength: number, seconds: number)
 	end
 	task.delay(seconds + 0.1, function()
 		if mine == glowGen then
-			resetScreen()
+			resetGlow() -- the grade and flash keep their own timers
 		end
 	end)
 end
