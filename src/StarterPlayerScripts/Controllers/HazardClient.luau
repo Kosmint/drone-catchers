@@ -27,6 +27,7 @@ local phase: { [number]: Phase } = {}
 local clock = 0 -- seconds since the launch reply (the server counts from RequestLaunch)
 local nextIdx = 1 -- first event that isn't done yet (events are sorted by t0)
 local pendingHit: { [number]: boolean } = {}
+local pendingPredatorHit: { [number]: boolean } = {}
 local maxTelegraph = 0
 for _, h in Hazards.list do
 	maxTelegraph = math.max(maxTelegraph, h.telegraph)
@@ -37,6 +38,7 @@ function HazardClient.begin(run: { runId: number, seed: number, maxAltitude: num
 	events = HazardSchedule.build(run.seed, run.maxAltitude)
 	table.clear(phase)
 	table.clear(pendingHit)
+	table.clear(pendingPredatorHit)
 	clock = 0
 	nextIdx = 1
 	Mood.reset()
@@ -49,6 +51,7 @@ function HazardClient.finish()
 	table.clear(events)
 	table.clear(phase)
 	table.clear(pendingHit)
+	table.clear(pendingPredatorHit)
 	Mood.reset()
 end
 
@@ -123,6 +126,27 @@ function HazardClient.hit(event: HazardSchedule.Event)
 		HazardEvents.HullChanged:Fire(hull, hullMax, event)
 		-- res.destroyed: hull reached 0. The explosion + capsule flow is #66; until then the
 		-- run simply goes on at 0 hull.
+	end)
+end
+
+-- An Aggressive predator bumped the drone (#64). Async: the server validates and
+-- answers; one request per spawn at a time. Returns immediately.
+function HazardClient.predatorHit(spawnId: number)
+	local id = runId
+	if not id or pendingPredatorHit[spawnId] then
+		return
+	end
+	pendingPredatorHit[spawnId] = true
+	task.spawn(function()
+		local ok, res = pcall(Net.invoke, "PredatorHit", id, spawnId)
+		pendingPredatorHit[spawnId] = nil
+		if runId ~= id or not ok or typeof(res) ~= "table" or not res.ok then
+			return
+		end
+		local hull = tonumber(res.hull) or 0
+		local hullMax = tonumber(res.hullMax) or hull
+		FlightController.setHull(hull, hullMax)
+		HazardEvents.HullChanged:Fire(hull, hullMax, nil)
 	end)
 end
 

@@ -29,6 +29,7 @@ local DEFINITIONS: { [string]: Def } = {
 	ReportCatch = { kind = "function", rate = 8, burst = 12 },
 	EndRun = { kind = "function", rate = 1, burst = 3 },
 	HazardHit = { kind = "function", rate = 4, burst = 6 }, -- Stage 3 contract #58
+	PredatorHit = { kind = "function", rate = 2, burst = 3 }, -- Stage 3 sky predators #64
 }
 
 local FOLDER_NAME = "Remotes"

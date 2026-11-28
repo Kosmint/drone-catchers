@@ -19,7 +19,10 @@ local SpawnGen = require(Shared.SpawnGen)
 local SpawnWindow = require(Shared.SpawnWindow)
 local EpicBlink = require(Shared.EpicBlink)
 local PhaserRhythm = require(Shared.PhaserRhythm)
+local Mood = require(Shared.Mood)
 local CatchEvents = require(script.Parent.CatchEvents)
+local HazardClient = require(script.Parent.HazardClient)
+local AudioController = require(script.Parent.AudioController)
 
 local F = Balance.flight
 local S = Balance.spawns
@@ -78,6 +81,12 @@ export type Live = {
 	mimicWiggleLeft: number, -- seconds left of current wiggle tell
 	mimicWiggleCount: number,
 	mimicRevealPop: number, -- 0..1 reveal pop-in animation
+	aggroState: string, -- "" (non-aggressive) | "idle" | "telegraph" | "chase" | "backoff"
+	aggroTimer: number, -- seconds left in telegraph / chase / backoff
+	aggroDirX: number, -- normalized chase/backoff heading
+	aggroDirY: number,
+	aggroGlow: number, -- 0..1 red telegraph/chase glow intensity
+	appliedAggroGlow: number, -- last glow written to model parts
 	leaving: number, -- seconds left of the fly-away after the server refused it for good (0 = not leaving)
 	scale: number,
 	appliedScale: number, -- last scale written via Model:ScaleTo
@@ -134,6 +143,20 @@ local MIMIC_REGRAB_DELAY = 0.2
 local MIMIC_WIGGLE_TIME = 0.34
 local MIMIC_DISGUISE_SCALE = 0.86
 local MIMIC_REVEAL_POP_TIME = 0.28
+local AGGRO_RADIUS = 14
+local AGGRO_GIVEUP_RADIUS = 30
+local AGGRO_TELEGRAPH_TIME = 0.6
+local AGGRO_CHASE_TIME = 6
+local AGGRO_CHASE_SPEED = 30 -- drone top speed is 43
+local AGGRO_TURN_RATE = 2.6 -- rad/s turn-rate limit (dodgeable)
+local AGGRO_HIT_RADIUS = 2.5
+local AGGRO_COOLDOWN = 2
+local AGGRO_BACKOFF_SPEED = 14
+local AGGRO_GLOW_EPS = 0.04
+local AGGRO_GLOW_COLOR = Color3.fromRGB(255, 72, 64)
+local AGGRO_ALERT_COLOR = Color3.fromRGB(255, 92, 82)
+local ALERT_GOLD_STROKE = Color3.fromRGB(255, 224, 96)
+local ALERT_GOLD_TEXT = Color3.fromRGB(255, 232, 110)
 -- server refusals that can never turn into a catch: let the creature go for good
 local FINAL_REJECT = { inactive = true, gone = true, norun = true, bad = true }
 
@@ -166,6 +189,7 @@ local MAX_PHASE_RINGS = 4
 local MAX_ALERT_FX = 3
 local ALERT_FX_TIME = 0.7
 local runSeed = 0
+local predatorMoodOn = false
 
 ----------------------------------------------------------------------------
 -- models (pooled)
@@ -294,6 +318,40 @@ local function applyAlpha(l: Live, alpha: number)
 	l.appliedAlpha = clamped
 end
 
+local function applyAggroGlow(l: Live, glow: number)
+	local m = l.model
+	if not m then
+		return
+	end
+	local meta = modelMeta[m]
+	if not meta then
+		return
+	end
+	local clamped = math.clamp(glow, 0, 1)
+	for _, pv in meta.parts do
+		if clamped <= 0 then
+			pv.part.Color = pv.baseColor
+		else
+			local isEye = string.find(pv.part.Name, "Eye") ~= nil
+			pv.part.Color = pv.baseColor:Lerp(AGGRO_GLOW_COLOR, if isEye then clamped else clamped * 0.55)
+		end
+	end
+	local hl = meta.highlight
+	if hl then
+		if clamped <= 0 then
+			hl.OutlineColor = meta.baseOutlineColor
+			hl.OutlineTransparency = meta.baseOutlineTrans
+		else
+			hl.OutlineColor = meta.baseOutlineColor:Lerp(AGGRO_GLOW_COLOR, clamped)
+			hl.OutlineTransparency = meta.baseOutlineTrans * (1 - clamped)
+		end
+	end
+	if l.light then
+		l.light.Color = if clamped <= 0 then l.rarity.color else l.rarity.color:Lerp(AGGRO_GLOW_COLOR, clamped)
+	end
+	l.appliedAggroGlow = clamped
+end
+
 local function acquire(l: Live)
 	local pool = pools[l.def.id]
 	local m = if pool and #pool > 0 then table.remove(pool) else nil
@@ -307,11 +365,15 @@ local function acquire(l: Live)
 	l.appliedScale = l.scale
 	l.appliedAlpha = 1
 	l.appliedDisguise = false
+	l.appliedAggroGlow = 0
 	l.lightBrightness = -1
 	if l.mimicState == "disguised" then
 		applyDisguise(l, true)
 	elseif l.light then
 		l.light.Enabled = l.phaserAlpha > 0.02
+	end
+	if l.aggroGlow > 0 then
+		applyAggroGlow(l, l.aggroGlow)
 	end
 	if l.phaserAlpha < 1 then
 		applyAlpha(l, l.phaserAlpha)
@@ -332,6 +394,9 @@ local function release(l: Live)
 	l.appliedScale = l.scale
 	if l.appliedDisguise then
 		applyDisguise(l, false)
+	end
+	if l.appliedAggroGlow > 0 then
+		applyAggroGlow(l, 0)
 	end
 	if l.appliedAlpha < 1 then
 		applyAlpha(l, 1)
@@ -374,6 +439,8 @@ local function activate(s: SpawnGen.Spawn)
 	end
 	local mimicState = if def.behavior == "Mimic" then "disguised" else ""
 	local mimicWiggleNext = 3 + ((s.phase * 1.37) % 1) * 2 -- deterministic 3..5 s
+	local aggroState = if def.behavior == "Aggressive" then "idle" else ""
+	local initFacing = if math.sin(s.phase * 3.1) >= 0 then 1 else -1
 	local l: Live = {
 		spawn = s,
 		def = def,
@@ -386,8 +453,8 @@ local function activate(s: SpawnGen.Spawn)
 		dartX = 0,
 		dartY = 0,
 		ph = s.phase,
-		facing = if math.sin(s.phase * 3.1) >= 0 then 1 else -1,
-		yaw = if math.sin(s.phase * 3.1) >= 0 then YAW_RIGHT else YAW_LEFT,
+		facing = initFacing,
+		yaw = if initFacing >= 0 then YAW_RIGHT else YAW_LEFT,
 		pitch = 0,
 		px = s.x,
 		py = s.y,
@@ -422,6 +489,12 @@ local function activate(s: SpawnGen.Spawn)
 		mimicWiggleLeft = 0,
 		mimicWiggleCount = 0,
 		mimicRevealPop = 1,
+		aggroState = aggroState,
+		aggroTimer = 0,
+		aggroDirX = initFacing,
+		aggroDirY = 0,
+		aggroGlow = 0,
+		appliedAggroGlow = 0,
 		leaving = 0,
 		revealed = not (def.behavior == "Hidden" and Balance.scanner.hideHidden),
 		scale = scaleFor(rarity),
@@ -578,7 +651,7 @@ local function buildAlertFx(parent: Instance): AlertFx
 	return { part = p, bb = bb, bg = bg, stroke = st, label = lbl, x = 0, y = 0, left = 0 }
 end
 
-local function playAlertFx(x: number, y: number)
+local function playAlertFx(x: number, y: number, accent: Color3?)
 	if #alertFx == 0 then
 		return
 	end
@@ -590,7 +663,9 @@ local function playAlertFx(x: number, y: number)
 	fx.part.CFrame = CFrame.new(ORIGIN.X + x, ORIGIN.Y + y, ORIGIN.Z)
 	fx.bb.Size = UDim2.fromOffset(22, 22)
 	fx.bg.BackgroundTransparency = 0.12
+	fx.stroke.Color = accent or ALERT_GOLD_STROKE
 	fx.stroke.Transparency = 0
+	fx.label.TextColor3 = if accent then accent:Lerp(WHITE, 0.25) else ALERT_GOLD_TEXT
 	fx.label.TextTransparency = 0
 	fx.bb.Enabled = true
 end
@@ -667,6 +742,10 @@ function CreatureSimClient.finish()
 	table.clear(phaseRings)
 	table.clear(alertFx)
 	nextAlertFx = 1
+	if predatorMoodOn then
+		predatorMoodOn = false
+		Mood.release("Predator")
+	end
 	-- keep pooled models (already parented to nil by release) across runs
 end
 
@@ -722,6 +801,13 @@ function CreatureSimClient.confirmCatch(l: Live, info: CatchEvents.CatchInfo)
 			applyDisguise(l, false)
 		end
 	end
+	if l.aggroState ~= "" then
+		l.aggroState = "idle"
+		l.aggroGlow = 0
+		if l.model and l.appliedAggroGlow > 0 then
+			applyAggroGlow(l, 0)
+		end
+	end
 	l.catchInfo = info
 	l.intake = 0
 	l.intakeFrom = Vector2.new(l.x, l.y)
@@ -746,6 +832,10 @@ function CreatureSimClient.rejectCatch(l: Live, reason: string?)
 		l.phaserTargetable = true
 		l.phaserAlpha = 1
 		l.phaserTell = 0
+		if l.aggroState ~= "" then
+			l.aggroState = "idle"
+			l.aggroGlow = 0
+		end
 		local g = groups[l.spawn.group]
 		if g then
 			g.members -= 1
@@ -868,6 +958,92 @@ local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number
 			l.y += math.sin(l.ph * 1.1) * 1.8 * dt
 			if math.abs(l.vx) > 0.3 then
 				l.facing = if l.vx > 0 then 1 else -1
+			end
+		end
+	elseif b == "Aggressive" then
+		local dx, dy = droneX - l.x, droneY - l.y
+		local dist = math.sqrt(dx * dx + dy * dy)
+		if l.aggroState == "telegraph" then
+			-- grumpy wind-up before the charge: glow red and face the drone
+			l.aggroTimer -= dt
+			l.aggroGlow = math.min(1, l.aggroGlow + dt / 0.2)
+			if dist > 0.01 then
+				l.aggroDirX, l.aggroDirY = dx / dist, dy / dist
+			end
+			l.facing = if dx >= 0 then 1 else -1
+			if l.aggroTimer <= 0 then
+				l.aggroState = "chase"
+				l.aggroTimer = AGGRO_CHASE_TIME
+			end
+		elseif l.aggroState == "chase" then
+			l.aggroTimer -= dt
+			l.aggroGlow = 1
+			if l.aggroTimer <= 0 or dist > AGGRO_GIVEUP_RADIUS then
+				if dist > AGGRO_GIVEUP_RADIUS then
+					l.aggroState = "idle"
+				else
+					l.aggroState = "backoff"
+					l.aggroTimer = AGGRO_COOLDOWN
+					if dist > 0.01 then
+						l.aggroDirX, l.aggroDirY = -dx / dist, -dy / dist
+					else
+						l.aggroDirX, l.aggroDirY = -l.facing, 0.25
+					end
+				end
+			elseif dist <= AGGRO_HIT_RADIUS then
+				HazardClient.predatorHit(l.spawn.id)
+				l.aggroState = "backoff"
+				l.aggroTimer = AGGRO_COOLDOWN
+				if dist > 0.01 then
+					l.aggroDirX, l.aggroDirY = -dx / dist, -dy / dist
+				else
+					l.aggroDirX, l.aggroDirY = -l.facing, 0.25
+				end
+			else
+				local curAng = math.atan2(l.aggroDirY, l.aggroDirX)
+				local desAng = math.atan2(dy, dx)
+				local diff = (desAng - curAng + math.pi) % TWO_PI - math.pi
+				local maxTurn = AGGRO_TURN_RATE * dt
+				local newAng = curAng + math.clamp(diff, -maxTurn, maxTurn)
+				l.aggroDirX, l.aggroDirY = math.cos(newAng), math.sin(newAng)
+				local beamSlow = if l.beamed then 0.45 else 1
+				l.x += l.aggroDirX * AGGRO_CHASE_SPEED * beamSlow * dt
+				l.y += l.aggroDirY * AGGRO_CHASE_SPEED * beamSlow * dt
+				if math.abs(l.aggroDirX) > 0.1 then
+					l.facing = if l.aggroDirX >= 0 then 1 else -1
+				end
+			end
+		elseif l.aggroState == "backoff" then
+			l.aggroTimer = math.max(0, l.aggroTimer - dt)
+			l.aggroGlow = math.max(0, l.aggroGlow - dt * 2.5)
+			local frac = l.aggroTimer / AGGRO_COOLDOWN
+			l.x += l.aggroDirX * AGGRO_BACKOFF_SPEED * frac * dt
+			l.y += l.aggroDirY * AGGRO_BACKOFF_SPEED * frac * dt
+			if math.abs(l.aggroDirX) > 0.1 then
+				l.facing = if l.aggroDirX >= 0 then 1 else -1
+			end
+			if l.aggroTimer <= 0 then
+				l.aggroState = "idle"
+			end
+		else
+			-- idle wander until the drone enters aggro radius
+			l.aggroGlow = math.max(0, l.aggroGlow - dt * 3)
+			l.x += (l.vx + math.cos(l.ph * 0.7) * 2.2) * dt
+			l.y += math.sin(l.ph * 1.1) * 1.8 * dt
+			if math.abs(l.vx) > 0.3 then
+				l.facing = if l.vx > 0 then 1 else -1
+			end
+			if dist <= AGGRO_RADIUS then
+				l.aggroState = "telegraph"
+				l.aggroTimer = AGGRO_TELEGRAPH_TIME
+				if dist > 0.01 then
+					l.aggroDirX, l.aggroDirY = dx / dist, dy / dist
+				else
+					l.aggroDirX, l.aggroDirY = l.facing, 0
+				end
+				l.facing = if dx >= 0 then 1 else -1
+				playAlertFx(l.x, l.y, AGGRO_ALERT_COLOR)
+				AudioController.play("Warning")
 			end
 		end
 	else
@@ -993,6 +1169,7 @@ function CreatureSimClient.update(
 		end
 	end
 	local ringUsed = 0
+	local anyChasing = false
 	local i = 1
 	while i <= #live do
 		local l = live[i]
@@ -1086,6 +1263,9 @@ function CreatureSimClient.update(
 			live[#live] = nil
 			continue
 		end
+		if not l.caught and l.leaving <= 0 and l.aggroState == "chase" then
+			anyChasing = true
+		end
 
 		-- render only near the camera (and not while phased out)
 		local near = l.revealed
@@ -1144,6 +1324,8 @@ function CreatureSimClient.update(
 			if l.mimicState == "disguised" and l.mimicWiggleLeft > 0 then
 				local wu = 1 - l.mimicWiggleLeft / MIMIC_WIGGLE_TIME
 				wiggleRoll = math.sin(wu * math.pi * 6) * 0.42 * (1 - wu * 0.3)
+			elseif l.aggroState == "telegraph" then
+				wiggleRoll = math.sin(l.ph * 42) * 0.2
 			end
 			local roll = idleRoll + wiggleRoll + math.clamp((targetYaw - l.yaw) * 0.25, -0.35, 0.35)
 			-- squash & stretch: bulge back first, stretch while flying in, squash at the intake
@@ -1209,6 +1391,9 @@ function CreatureSimClient.update(
 				local basePop = MIMIC_DISGUISE_SCALE + (1 - MIMIC_DISGUISE_SCALE) * pop
 				local kPop = basePop + 0.16 * math.sin(pop * math.pi)
 				targetScale = math.max(0.05, l.scale * kPop)
+			elseif l.aggroState == "telegraph" then
+				local tu = 1 - math.clamp(l.aggroTimer / AGGRO_TELEGRAPH_TIME, 0, 1)
+				targetScale = math.max(0.05, l.scale * (1 + 0.14 * math.sin(tu * math.pi)))
 			else
 				snapScale = l.appliedScale ~= l.scale
 			end
@@ -1219,6 +1404,16 @@ function CreatureSimClient.update(
 			local alphaDiff = math.abs(l.phaserAlpha - l.appliedAlpha)
 			if alphaDiff >= ALPHA_EPS or (l.phaserAlpha >= 1 and l.appliedAlpha < 1) then
 				applyAlpha(l, l.phaserAlpha)
+			end
+			if l.aggroState ~= "" then
+				local glowDiff = math.abs(l.aggroGlow - l.appliedAggroGlow)
+				if
+					glowDiff >= AGGRO_GLOW_EPS
+					or (l.aggroGlow <= 0 and l.appliedAggroGlow > 0)
+					or (l.aggroGlow >= 1 and l.appliedAggroGlow < 1)
+				then
+					applyAggroGlow(l, l.aggroGlow)
+				end
 			end
 			local showTell = l.phaserTell > 0 and not l.caught and not l.pending and l.leaving <= 0
 			if showTell and ringUsed < #phaseRings then
@@ -1238,7 +1433,7 @@ function CreatureSimClient.update(
 				end
 				if on then
 					local baseBright = (0.6 + l.rarity.rank * 0.35) * (0.75 + 0.25 * math.sin(l.ph * 3))
-					local pulse = baseBright * (1 + l.progress) * l.phaserAlpha
+					local pulse = baseBright * (1 + l.progress) * (1 + 0.6 * l.aggroGlow) * l.phaserAlpha
 					if math.abs(pulse - l.lightBrightness) >= LIGHT_EPS then
 						l.light.Brightness = pulse
 						l.lightBrightness = pulse
@@ -1254,6 +1449,13 @@ function CreatureSimClient.update(
 			ring.bb.Enabled = false
 			ring.part.CFrame = HIDDEN
 		end
+	end
+	if anyChasing and not predatorMoodOn then
+		predatorMoodOn = true
+		Mood.request("Predator", "Danger")
+	elseif not anyChasing and predatorMoodOn then
+		predatorMoodOn = false
+		Mood.release("Predator")
 	end
 end
 
