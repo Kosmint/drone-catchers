@@ -1368,13 +1368,13 @@ local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number
 							local ax, ay = awayX / dd, awayY / dd
 							local towardDrone = -(ux * ax + uy * ay)
 							if towardDrone > 0 then
-								local tx, ty = -ay, ax
-								if tx * ux + ty * uy < 0 then
-									tx, ty = ay, -ax
+								local sx, sy = -ay, ax -- sidestep direction, tangent to the drone
+								if sx * ux + sy * uy < 0 then
+									sx, sy = ay, -ax
 								end
 								local w = (1 - dd / CALL_DRONE_AVOID_RADIUS) * 1.6
-								ux += tx * w
-								uy += ty * w
+								ux += sx * w
+								uy += sy * w
 							end
 							if dd < CALL_DRONE_PUSH_RADIUS then
 								local push = (1 - dd / CALL_DRONE_PUSH_RADIUS) * 2.2
