@@ -39,6 +39,16 @@ local list: { Creature } = {
 		lore = "Schools of them ride the morning wind.",
 	},
 	{
+		id = "ChimeLark",
+		color = rgb(176, 168, 255),
+		name = "Chime Lark",
+		zone = "LowSky",
+		rarity = "Common",
+		behavior = "Caller",
+		boost = { family = "Luck", stat = "scannerRange", amount = 0.02 },
+		lore = "Sings a bright sky chime that calls its friends over for a chat.",
+	},
+	{
 		id = "SkySkipper",
 		color = rgb(255, 210, 122),
 		name = "Sky Skipper",
@@ -98,6 +108,16 @@ local list: { Creature } = {
 		behavior = "Drifter",
 		boost = { family = "Protection", stat = "batteryOnCatch", amount = 0.01 },
 		lore = "Glides on the heat rising off sunset clouds.",
+	},
+	{
+		id = "PuffMole",
+		color = rgb(255, 222, 128),
+		name = "Puff Mole",
+		zone = "SunsetHeights",
+		rarity = "Uncommon",
+		behavior = "Burrower",
+		boost = { family = "Money", stat = "income", amount = 0.03 },
+		lore = "Tucks itself into cozy sunset clouds and pops out to say hello.",
 	},
 	{
 		id = "AmberKite",
