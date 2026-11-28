@@ -1,0 +1,147 @@
+--!strict
+-- Unit tests for Shared/HazardSchedule + Shared/HazardRules (Stage 3 contract #58).
+-- Run from the repo root:  lune run scripts/tests/HazardSchedule.spec.luau
+-- Exits with code 1 if a test fails.
+
+local process = require("@lune/process")
+local MockShared = require("./lib/MockShared")
+
+local mock = MockShared.create()
+local Shared = mock.Shared
+local Hazards = mock.require(Shared.Config.Hazards)
+local HazardSchedule = mock.require(Shared.HazardSchedule)
+local HazardRules = mock.require(Shared.HazardRules)
+
+local failures = 0
+local function check(cond: boolean, msg: string)
+	if not cond then
+		failures += 1
+		print("FAIL: " .. msg)
+	end
+end
+
+local function same(a: { any }, b: { any }): boolean
+	if #a ~= #b then
+		return false
+	end
+	for i = 1, #a do
+		local x, y = a[i], b[i]
+		if x.kind ~= y.kind or x.t0 ~= y.t0 or x.t1 ~= y.t1 or x.x ~= y.x or x.y ~= y.y or x.id ~= y.id then
+			return false
+		end
+	end
+	return true
+end
+
+-- determinism: client and server build the same schedule from the same seed
+do
+	local a = HazardSchedule.build(4242, 600)
+	local b = HazardSchedule.build(4242, 600)
+	check(#a > 0, "a full-height run has hazards")
+	check(same(a, b), "same seed -> identical schedule")
+	check(not same(a, HazardSchedule.build(4243, 600)), "different seed -> different schedule")
+end
+
+-- shape: sorted by t0, ids = positions, windows valid, inside the horizon, inside the band
+do
+	for seed = 1, 60 do
+		local events = HazardSchedule.build(seed, 600)
+		local lastT0 = -math.huge
+		for i, e in events do
+			local h = Hazards.byId[e.kind]
+			check(e.id == i, ("seed %d: id %d at index %d"):format(seed, e.id, i))
+			check(e.t0 >= lastT0, ("seed %d: sorted by t0"):format(seed))
+			lastT0 = e.t0
+			check(e.t1 >= e.t0 and e.warnAt <= e.t0, ("seed %d event %d: window order"):format(seed, i))
+			check(math.abs((e.t0 - e.warnAt) - h.telegraph) < 1e-9, ("seed %d event %d: telegraph"):format(seed, i))
+			check(e.t0 >= (h.firstAfter or 0), ("seed %d event %d: not before firstAfter"):format(seed, i))
+			check(e.warnAt < Hazards.horizon, ("seed %d event %d: inside horizon"):format(seed, i))
+			check(e.y >= h.bandFrom and e.y <= h.bandTo, ("seed %d event %d: inside its band"):format(seed, i))
+			check(not h.continuous, ("seed %d: continuous hazards are not scheduled"):format(seed))
+		end
+	end
+end
+
+-- gate decision: lightning only in the upper half of Sunset Heights, with a 1.5 s warning
+do
+	local h = Hazards.byId.Lightning
+	check(h.bandFrom == 300 and h.bandTo == 400, "lightning band = upper Sunset Heights (300-400)")
+	check(h.telegraph >= 1.5, "lightning telegraph >= 1.5 s (design)")
+end
+
+-- the rocket limit cuts bands: a Low-Sky-only rocket gets no lightning or meteors
+do
+	local events = HazardSchedule.build(77, 190)
+	for _, e in events do
+		check(e.kind == "WindGust", "maxAltitude 190: only Low Sky hazards, got " .. e.kind)
+		check(e.y <= 190, "maxAltitude 190: events below the limit")
+	end
+end
+
+-- activeAt / rewardsAt
+do
+	local events = HazardSchedule.build(9, 600)
+	local lightning
+	for _, e in events do
+		if e.kind == "Lightning" then
+			lightning = e
+			break
+		end
+	end
+	check(lightning ~= nil, "seed 9 has a lightning strike")
+	if lightning then
+		local mid = (lightning.t0 + lightning.t1) / 2
+		local found = false
+		for _, e in HazardSchedule.activeAt(events, mid) do
+			if e.id == lightning.id then
+				found = true
+			end
+		end
+		check(found, "activeAt finds the strike inside its window")
+		check(#HazardSchedule.activeAt(events, lightning.t1 + 50, "Lightning") <= 1, "activeAt filters by kind")
+		local rewards = HazardSchedule.rewardsAt(events, mid)
+		check((rewards.Electric or 1) >= 5, "rewardsAt: Electric x5 during lightning")
+	end
+end
+
+-- HazardRules.canHit: server validation of a reported hit
+do
+	local events = HazardSchedule.build(9, 600)
+	local strike, gust, shower
+	for _, e in events do
+		if e.kind == "Lightning" and not strike then
+			strike = e
+		elseif e.kind == "WindGust" and not gust then
+			gust = e
+		elseif e.kind == "MeteorShower" and not shower then
+			shower = e
+		end
+	end
+	assert(strike and gust and shower, "seed 9 needs all three kinds")
+	local hits = {}
+	check(HazardRules.canHit(events, 99999, strike.t0, hits) == "unknown", "unknown id")
+	check(HazardRules.canHit(events, gust.id, gust.t0, hits) == "harmless", "wind deals no damage")
+	check(HazardRules.canHit(events, strike.id, strike.t0 - 2, hits) == "early", "too early")
+	check(HazardRules.canHit(events, strike.id, strike.t1 + 10, hits) == "late", "too late")
+	check(HazardRules.canHit(events, strike.id, strike.t0 + 0.1, hits) == "ok", "inside the window")
+	check(
+		HazardRules.canHit(events, strike.id, strike.t1 + Hazards.hitSlackLate - 0.1, hits) == "ok",
+		"late report inside the latency slack"
+	)
+	HazardRules.record(hits, strike.id, strike.t0 + 0.1)
+	check(HazardRules.canHit(events, strike.id, strike.t0 + 0.2, hits) == "spent", "a strike hits once")
+	-- a meteor shower may hit several times, with a gap
+	local t = shower.t0 + 1
+	check(HazardRules.canHit(events, shower.id, t, hits) == "ok", "shower hit 1")
+	HazardRules.record(hits, shower.id, t)
+	check(HazardRules.canHit(events, shower.id, t + 0.5, hits) == "tooSoon", "shower hit gap")
+	HazardRules.record(hits, shower.id, t + 2)
+	HazardRules.record(hits, shower.id, t + 4)
+	check(HazardRules.canHit(events, shower.id, t + 6, hits) == "spent", "shower max 3 hits")
+end
+
+if failures > 0 then
+	print(("%d test(s) failed"):format(failures))
+	process.exit(1)
+end
+print("HazardSchedule: all tests passed")
