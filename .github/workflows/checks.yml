@@ -10,9 +10,10 @@ on:
   pull_request:
   push:
     branches: [main]
-  # The cloud Claude helper pushes with GITHUB_TOKEN, and GitHub starts no pull_request run
-  # for those pushes. helper-agents.yml dispatches this workflow on the helper's branch
-  # instead (workflow_dispatch is allowed with GITHUB_TOKEN); the run shows on the PR's commit.
+  # The cloud Claude helper's PRs come from GITHUB_TOKEN, and GitHub holds their pull_request
+  # runs for an admin's approval ("action_required"). helper-agents.yml dispatches this
+  # workflow on the helper's branch instead (workflow_dispatch needs no approval); the run
+  # shows on the PR's head commit.
   workflow_dispatch:
 
 permissions:
