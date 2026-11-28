@@ -99,6 +99,12 @@ export type Live = {
 	burrowTargetable: boolean,
 	burrowAlpha: number,
 	burrowPeekU: number, -- 0..1 progress inside peek tell
+	callNext: number, -- seconds until next Caller song
+	callSingLeft: number, -- seconds left in current song (>0 = singing)
+	callCount: number, -- deterministic counter for next song interval
+	callGatherLeft: number, -- seconds left drifting toward a Caller
+	callTargetX: number,
+	callTargetY: number,
 	leaving: number, -- seconds left of the fly-away after the server refused it for good (0 = not leaving)
 	scale: number,
 	appliedScale: number, -- last scale written via Model:ScaleTo
@@ -177,6 +183,14 @@ local BURROW_HIDE_Y = -1.0
 local BURROW_BANK_COLOR_MAIN = Color3.fromRGB(252, 232, 220)
 local BURROW_BANK_COLOR_SIDE = Color3.fromRGB(246, 214, 206)
 local MAX_BURROW_BANKS = 12
+local CALL_SING_TIME = 1.0
+local CALL_ATTRACT_RADIUS = 25
+local CALL_GATHER_TIME = 3.0
+local CALL_GATHER_SPEED = 6
+local CALL_STOP_DIST = 3.5
+local CALL_DRONE_AVOID_RADIUS = 7.5
+local CALL_DRONE_PUSH_RADIUS = 5.0
+local CALL_AUDIO_RADIUS = 50
 -- server refusals that can never turn into a catch: let the creature go for good
 local FINAL_REJECT = { inactive = true, gone = true, norun = true, bad = true }
 
@@ -506,6 +520,8 @@ local function activate(s: SpawnGen.Spawn)
 			initY = burrowHomeY + BURROW_SHOW_Y
 		end
 	end
+	local callPeriod = 6 + ((s.phase * 1.73) % 1) * 3 -- deterministic 6..9 s
+	local callNext = 1.5 + ((s.phase * 2.41) % 1) * (callPeriod - 1.5)
 	local initFacing = if math.sin(s.phase * 3.1) >= 0 then 1 else -1
 	local l: Live = {
 		spawn = s,
@@ -570,6 +586,12 @@ local function activate(s: SpawnGen.Spawn)
 		burrowTargetable = burrowTargetable,
 		burrowAlpha = burrowAlpha,
 		burrowPeekU = burrowPeekU,
+		callNext = callNext,
+		callSingLeft = 0,
+		callCount = 0,
+		callGatherLeft = 0,
+		callTargetX = s.x,
+		callTargetY = initY,
 		leaving = 0,
 		revealed = not (def.behavior == "Hidden" and Balance.scanner.hideHidden),
 		scale = scaleFor(rarity),
@@ -930,6 +952,8 @@ function CreatureSimClient.confirmCatch(l: Live, info: CatchEvents.CatchInfo)
 	if l.burrowState ~= "" then
 		l.burrowState = "shown"
 	end
+	l.callSingLeft = 0
+	l.callGatherLeft = 0
 	if l.mimicState == "disguised" then
 		l.mimicState = "skittish"
 		if l.model then
@@ -973,6 +997,8 @@ function CreatureSimClient.rejectCatch(l: Live, reason: string?)
 		if l.burrowState ~= "" then
 			l.burrowState = "shown"
 		end
+		l.callSingLeft = 0
+		l.callGatherLeft = 0
 		if l.aggroState ~= "" then
 			l.aggroState = "idle"
 			l.aggroGlow = 0
@@ -1014,6 +1040,28 @@ local function revealMimic(l: Live, droneX: number, droneY: number)
 	end
 	playAlertFx(l.x, l.y)
 	playBlinkFx(phaseFx[1], l.x, l.y, l.rarity.color)
+end
+
+local function attractSameKind(caller: Live)
+	local cid = caller.def.id
+	local rSq = CALL_ATTRACT_RADIUS * CALL_ATTRACT_RADIUS
+	for _, other in live do
+		if
+			other ~= caller
+			and other.def.id == cid
+			and not other.caught
+			and not other.pending
+			and other.leaving <= 0
+		then
+			local dx = caller.x - other.x
+			local dy = caller.y - other.y
+			if dx * dx + dy * dy <= rSq then
+				other.callTargetX = caller.x
+				other.callTargetY = caller.y
+				other.callGatherLeft = CALL_GATHER_TIME
+			end
+		end
+	end
 end
 
 local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number, droneSpeed: number)
@@ -1239,6 +1287,79 @@ local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number
 				local k = 1 - math.exp(-4.5 * dt)
 				l.x += (tx - l.x) * k
 				l.y += (ty - l.y) * k
+			end
+		end
+	elseif b == "Caller" then
+		if l.callSingLeft > 0 then
+			l.callSingLeft = math.max(0, l.callSingLeft - dt)
+			-- stops and sings in place (expanding ring + bob handled in render)
+		else
+			if not l.beamed then
+				l.callNext -= dt
+				if l.callNext <= 0 then
+					l.callSingLeft = CALL_SING_TIME
+					l.callCount += 1
+					l.callNext = 6 + ((l.callCount * 1.6180339 + l.spawn.phase) % 1) * 3
+					l.callGatherLeft = 0
+					attractSameKind(l)
+					local ddx, ddy = l.x - droneX, l.y - droneY
+					if ddx * ddx + ddy * ddy <= CALL_AUDIO_RADIUS * CALL_AUDIO_RADIUS then
+						AudioController.play("CreatureCall", {
+							position = Vector3.new(ORIGIN.X + l.x, ORIGIN.Y + l.y, ORIGIN.Z),
+						})
+					end
+				end
+			end
+			if l.callSingLeft <= 0 then
+				if l.callGatherLeft > 0 and not l.beamed then
+					l.callGatherLeft = math.max(0, l.callGatherLeft - dt)
+					local gx = l.callTargetX - l.x
+					local gy = l.callTargetY - l.y
+					local gd = math.sqrt(gx * gx + gy * gy)
+					if gd > CALL_STOP_DIST then
+						local ux, uy = gx / gd, gy / gd
+						-- steer around the drone so gathering creatures never drift through it
+						local awayX = l.x - droneX
+						local awayY = l.y - droneY
+						local dd = math.sqrt(awayX * awayX + awayY * awayY)
+						if dd > 0.01 and dd < CALL_DRONE_AVOID_RADIUS then
+							local ax, ay = awayX / dd, awayY / dd
+							local towardDrone = -(ux * ax + uy * ay)
+							if towardDrone > 0 then
+								local tx, ty = -ay, ax
+								if tx * ux + ty * uy < 0 then
+									tx, ty = ay, -ax
+								end
+								local w = (1 - dd / CALL_DRONE_AVOID_RADIUS) * 1.6
+								ux += tx * w
+								uy += ty * w
+							end
+							if dd < CALL_DRONE_PUSH_RADIUS then
+								local push = (1 - dd / CALL_DRONE_PUSH_RADIUS) * 2.2
+								ux += ax * push
+								uy += ay * push
+							end
+							local ulen = math.sqrt(ux * ux + uy * uy)
+							if ulen > 0.01 then
+								ux, uy = ux / ulen, uy / ulen
+							end
+						end
+						l.x += ux * CALL_GATHER_SPEED * dt
+						l.y += uy * CALL_GATHER_SPEED * dt
+						if math.abs(ux) > 0.1 then
+							l.facing = if ux >= 0 then 1 else -1
+						end
+					else
+						l.callGatherLeft = 0
+					end
+				else
+					-- normal gentle wander between calls
+					l.x += (l.vx + math.cos(l.ph * 0.7) * 2.2) * dt
+					l.y += math.sin(l.ph * 1.1) * 1.8 * dt
+					if math.abs(l.vx) > 0.3 then
+						l.facing = if l.vx > 0 then 1 else -1
+					end
+				end
 			end
 		end
 	else
@@ -1542,6 +1663,9 @@ function CreatureSimClient.update(
 				wiggleRoll = math.sin(l.ph * 42) * 0.2
 			elseif l.burrowState == "peek" then
 				wiggleRoll = math.sin(l.burrowPeekU * math.pi * 6) * 0.32
+			elseif l.callSingLeft > 0 then
+				local su = 1 - l.callSingLeft / CALL_SING_TIME
+				wiggleRoll = math.sin(su * math.pi * 4) * 0.14
 			end
 			local roll = idleRoll + wiggleRoll + math.clamp((targetYaw - l.yaw) * 0.25, -0.35, 0.35)
 			-- squash & stretch: bulge back first, stretch while flying in, squash at the intake
@@ -1612,6 +1736,9 @@ function CreatureSimClient.update(
 				targetScale = math.max(0.05, l.scale * (1 + 0.14 * math.sin(tu * math.pi)))
 			elseif l.burrowState == "peek" then
 				targetScale = math.max(0.05, l.scale * (0.82 + 0.18 * l.burrowPeekU))
+			elseif l.callSingLeft > 0 then
+				local su = 1 - l.callSingLeft / CALL_SING_TIME
+				targetScale = math.max(0.05, l.scale * (1 + 0.1 * math.sin(su * math.pi * 4)))
 			else
 				snapScale = l.appliedScale ~= l.scale
 			end
@@ -1643,6 +1770,29 @@ function CreatureSimClient.update(
 				ring.stroke.Color = l.rarity.color:Lerp(WHITE, 0.45)
 				ring.stroke.Transparency = 1 - math.sin(l.phaserTell * math.pi) * 0.85
 				ring.bb.Enabled = true
+			end
+			local showCall = l.callSingLeft > 0 and not l.caught and not l.pending and l.leaving <= 0
+			if showCall and ringUsed < #phaseRings then
+				local su = 1 - l.callSingLeft / CALL_SING_TIME
+				ringUsed += 1
+				local ring = phaseRings[ringUsed]
+				local ringSize = 3.5 + 16.5 * su
+				ring.part.CFrame = CFrame.new(ORIGIN.X + l.x, ORIGIN.Y + l.y + bob, ORIGIN.Z)
+				ring.bb.Size = UDim2.fromScale(ringSize, ringSize)
+				ring.stroke.Color = l.def.color:Lerp(WHITE, 0.35)
+				ring.stroke.Transparency = 0.15 + 0.85 * (su * su)
+				ring.bb.Enabled = true
+				if su > 0.25 and ringUsed < #phaseRings then
+					local su2 = (su - 0.25) / 0.75
+					ringUsed += 1
+					local ring2 = phaseRings[ringUsed]
+					local ringSize2 = 3.0 + 13.0 * su2
+					ring2.part.CFrame = CFrame.new(ORIGIN.X + l.x, ORIGIN.Y + l.y + bob, ORIGIN.Z)
+					ring2.bb.Size = UDim2.fromScale(ringSize2, ringSize2)
+					ring2.stroke.Color = l.def.color:Lerp(WHITE, 0.55)
+					ring2.stroke.Transparency = 0.25 + 0.75 * (su2 * su2)
+					ring2.bb.Enabled = true
+				end
 			end
 			if l.light and l.mimicState ~= "disguised" then
 				local on = renderAlpha > 0.02
