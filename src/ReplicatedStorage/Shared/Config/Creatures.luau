@@ -110,6 +110,17 @@ local list: { Creature } = {
 		lore = "Rides the golden edge of the clouds.",
 	},
 	{
+		id = "CinderSnout",
+		color = rgb(242, 102, 84),
+		name = "Cinder Snout",
+		zone = "SunsetHeights",
+		rarity = "Rare",
+		behavior = "Aggressive",
+		resistMult = 1.5,
+		boost = { family = "Protection", stat = "armor", amount = 0.05 },
+		lore = "A grumpy sunset puffer that bonks any drone invading its favourite cloud.",
+	},
+	{
 		id = "DuskManta",
 		color = rgb(143, 111, 214),
 		name = "Dusk Manta",

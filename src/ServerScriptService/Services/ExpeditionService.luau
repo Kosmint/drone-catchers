@@ -52,6 +52,7 @@ type Run = {
 	hull: number, -- hull points left (armor stat at launch)
 	hazards: { HazardSchedule.Event }, -- this run's timed hazards (same schedule as the client)
 	hazardHits: HazardRules.HitLog, -- accepted hits per hazard event
+	predatorHits: { [number]: number }, -- last accepted predator bump time per spawnId
 }
 
 local ExpeditionService = {}
@@ -62,6 +63,7 @@ local rng = Random.new()
 local nextRunId = 0
 -- swarm members pulled together by one beam finish within this many seconds of each other
 local SWARM_BURST_WINDOW = 0.3
+local PREDATOR_COOLDOWN = 2 -- minimum seconds between bumps from the same Aggressive spawn
 
 ----------------------------------------------------------------------------
 -- rolls (server RNG only)
@@ -255,6 +257,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		hull = stats.armor,
 		hazards = HazardSchedule.build(seed, maxAltitude),
 		hazardHits = {},
+		predatorHits = {},
 	}
 	runs[player] = run
 	lastLaunch[player] = os.clock()
@@ -372,6 +375,43 @@ local function onHazardHit(player: Player, runId: unknown, hazardId: unknown): H
 	return { ok = true, hull = run.hull, hullMax = run.stats.armor, destroyed = run.hull <= 0 }
 end
 
+-- Stage 3 (#64): the client says an Aggressive predator spawn bumped the drone.
+-- Validates spawn existence, Aggressive behaviour, active window, per-spawn cooldown
+-- and remaining hull. Position can't be checked (no server flight sim, as with HazardHit).
+local function onPredatorHit(player: Player, runId: unknown, spawnId: unknown): HazardReply
+	local run = runs[player]
+	if not run or runId ~= run.id then
+		return { ok = false, reason = "norun" }
+	end
+	if run.hull <= 0 then
+		return { ok = false, reason = "destroyed" }
+	end
+	if not Guard.int(spawnId, 1, 100000) then
+		return { ok = false, reason = "bad" }
+	end
+	local spawn = run.plan.byId[spawnId :: number]
+	if not spawn or run.caught[spawn.id] then
+		return { ok = false, reason = "gone" }
+	end
+	local creature = Creatures.byId[spawn.creature]
+	if not creature or creature.behavior ~= "Aggressive" then
+		return { ok = false, reason = "notpredator" }
+	end
+	local zp = zonePlan(run, spawn.zone)
+	local nextIndex = run.nextIndex[spawn.zone]
+	if not zp or not nextIndex or not SpawnWindow.allows(spawn.index, nextIndex, Balance.spawns.swarmMax) then
+		return { ok = false, reason = "inactive" }
+	end
+	local now = os.clock()
+	local last = run.predatorHits[spawn.id]
+	if last and now - last < PREDATOR_COOLDOWN then
+		return { ok = false, reason = "cooldown" }
+	end
+	run.predatorHits[spawn.id] = now
+	run.hull = math.max(0, run.hull - 1)
+	return { ok = true, hull = run.hull, hullMax = run.stats.armor, destroyed = run.hull <= 0 }
+end
+
 local function onEndRun(player: Player, runId: unknown, reason: unknown, peakAltitude: unknown): Results?
 	local run = runs[player]
 	if not run or runId ~= run.id then
@@ -427,6 +467,7 @@ function ExpeditionService.init()
 	Net.on("ReportCatch", onReportCatch)
 	Net.on("EndRun", onEndRun)
 	Net.on("HazardHit", onHazardHit)
+	Net.on("PredatorHit", onPredatorHit)
 	registerDebug()
 
 	-- leaving mid-run: cargo is kept (finalize before the final save)
