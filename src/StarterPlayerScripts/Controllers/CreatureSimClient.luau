@@ -5,7 +5,10 @@
 -- centre), Hidden (revealed by scanner), Phaser (deterministic phase rhythm +
 -- shimmer tell + nearby teleport), Heavy (slow, sagging, heavier wobble), and
 -- Mimic (disguised as a small cloud with wiggle tells; reveals, pops "!" and
--- bolts on beam touch or close approach, then turns Skittish).
+-- bolts on beam touch or close approach, then turns Skittish), Aggressive
+-- (telegraphs then chases), Burrower (hides in a puffy cloud bank, peeks, then
+-- emerges), and Caller (sings an expanding ring that gathers nearby same-kind
+-- creatures).
 -- Epic creatures blink away while being pulled (Shared/EpicBlink, Balance.epicBlink).
 -- Models are pooled per creature id and only exist near the camera.
 
@@ -87,6 +90,15 @@ export type Live = {
 	aggroDirY: number,
 	aggroGlow: number, -- 0..1 red telegraph/chase glow intensity
 	appliedAggroGlow: number, -- last glow written to model parts
+	burrowHomeX: number, -- Burrower cloud bank home position
+	burrowHomeY: number,
+	burrowTime: number, -- elapsed cycle time
+	burrowHiddenDur: number,
+	burrowShownDur: number,
+	burrowState: string, -- "" (non-burrower) | "hidden" | "peek" | "shown"
+	burrowTargetable: boolean,
+	burrowAlpha: number,
+	burrowPeekU: number, -- 0..1 progress inside peek tell
 	leaving: number, -- seconds left of the fly-away after the server refused it for good (0 = not leaving)
 	scale: number,
 	appliedScale: number, -- last scale written via Model:ScaleTo
@@ -157,6 +169,14 @@ local AGGRO_GLOW_COLOR = Color3.fromRGB(255, 72, 64)
 local AGGRO_ALERT_COLOR = Color3.fromRGB(255, 92, 82)
 local ALERT_GOLD_STROKE = Color3.fromRGB(255, 224, 96)
 local ALERT_GOLD_TEXT = Color3.fromRGB(255, 232, 110)
+local BURROW_PEEK_TIME = 0.5
+local BURROW_SHOW_Y = 2.6
+local BURROW_PEEK_Y0 = -0.5
+local BURROW_PEEK_Y1 = 1.1
+local BURROW_HIDE_Y = -1.0
+local BURROW_BANK_COLOR_MAIN = Color3.fromRGB(252, 232, 220)
+local BURROW_BANK_COLOR_SIDE = Color3.fromRGB(246, 214, 206)
+local MAX_BURROW_BANKS = 12
 -- server refusals that can never turn into a catch: let the creature go for good
 local FINAL_REJECT = { inactive = true, gone = true, norun = true, bad = true }
 
@@ -179,13 +199,19 @@ type AlertFx = {
 	y: number,
 	left: number,
 }
+type BurrowBank = {
+	parts: { BasePart },
+	offsets: { Vector3 },
+	active: boolean,
+}
 local blinkFx: { BlinkFx } = {}
 local phaseFx: { BlinkFx } = {}
 local phaseRings: { PhaseRing } = {}
 local alertFx: { AlertFx } = {}
+local burrowBanks: { BurrowBank } = {}
 local nextAlertFx = 1
 local BLINK_FX_TIME = 0.3
-local MAX_PHASE_RINGS = 4
+local MAX_PHASE_RINGS = 10
 local MAX_ALERT_FX = 3
 local ALERT_FX_TIME = 0.7
 local runSeed = 0
@@ -367,16 +393,17 @@ local function acquire(l: Live)
 	l.appliedDisguise = false
 	l.appliedAggroGlow = 0
 	l.lightBrightness = -1
+	local initAlpha = l.phaserAlpha * l.burrowAlpha
 	if l.mimicState == "disguised" then
 		applyDisguise(l, true)
 	elseif l.light then
-		l.light.Enabled = l.phaserAlpha > 0.02
+		l.light.Enabled = initAlpha > 0.02
 	end
 	if l.aggroGlow > 0 then
 		applyAggroGlow(l, l.aggroGlow)
 	end
-	if l.phaserAlpha < 1 then
-		applyAlpha(l, l.phaserAlpha)
+	if initAlpha < 1 then
+		applyAlpha(l, initAlpha)
 	end
 end
 
@@ -417,6 +444,18 @@ local function scaleFor(r: Rarities.Rarity): number
 	return 0.72 + (r.rank - 1) * 0.06 -- placeholder ~5.7 studs (≈ drone size); rarer = slightly bigger
 end
 
+local function sampleBurrow(hiddenDur: number, shownDur: number, t: number): (string, number)
+	local period = hiddenDur + BURROW_PEEK_TIME + shownDur
+	local localT = t % period
+	if localT < hiddenDur then
+		return "hidden", 0
+	elseif localT < hiddenDur + BURROW_PEEK_TIME then
+		return "peek", math.clamp((localT - hiddenDur) / BURROW_PEEK_TIME, 0, 1)
+	else
+		return "shown", 0
+	end
+end
+
 local function activate(s: SpawnGen.Spawn)
 	local def = Creatures.byId[s.creature]
 	local rarity = Rarities.byId[def.rarity]
@@ -440,6 +479,33 @@ local function activate(s: SpawnGen.Spawn)
 	local mimicState = if def.behavior == "Mimic" then "disguised" else ""
 	local mimicWiggleNext = 3 + ((s.phase * 1.37) % 1) * 2 -- deterministic 3..5 s
 	local aggroState = if def.behavior == "Aggressive" then "idle" else ""
+	local burrowHomeX = s.x
+	local burrowHomeY = math.clamp(s.y, zq.from + 2, math.max(zq.from + 2, zq.to - 3.5))
+	local burrowHiddenDur = 2.5 + ((s.phase * 1.37) % 1) * 1.0 -- deterministic 2.5..3.5 s
+	local burrowShownDur = 2.0 + ((s.phase * 2.19) % 1) * 0.5 -- deterministic 2.0..2.5 s
+	local burrowPeriod = burrowHiddenDur + BURROW_PEEK_TIME + burrowShownDur
+	local burrowTime = ((s.phase * 0.73) % 1) * burrowPeriod
+	local burrowState = ""
+	local burrowTargetable = true
+	local burrowAlpha = 1
+	local burrowPeekU = 0
+	local initY = s.y
+	if def.behavior == "Burrower" then
+		local st, pu = sampleBurrow(burrowHiddenDur, burrowShownDur, burrowTime)
+		burrowState = st
+		burrowPeekU = pu
+		burrowTargetable = st == "shown"
+		if st == "hidden" then
+			burrowAlpha = 0
+			initY = burrowHomeY + BURROW_HIDE_Y
+		elseif st == "peek" then
+			burrowAlpha = 0.3 + 0.7 * pu
+			initY = burrowHomeY + BURROW_PEEK_Y0 + (BURROW_PEEK_Y1 - BURROW_PEEK_Y0) * pu
+		else
+			burrowAlpha = 1
+			initY = burrowHomeY + BURROW_SHOW_Y
+		end
+	end
 	local initFacing = if math.sin(s.phase * 3.1) >= 0 then 1 else -1
 	local l: Live = {
 		spawn = s,
@@ -448,7 +514,7 @@ local function activate(s: SpawnGen.Spawn)
 		zoneFrom = zq.from,
 		zoneTo = zq.to,
 		x = s.x,
-		y = s.y,
+		y = initY,
 		vx = (math.sin(s.phase * 3.1) * 3),
 		dartX = 0,
 		dartY = 0,
@@ -495,6 +561,15 @@ local function activate(s: SpawnGen.Spawn)
 		aggroDirY = 0,
 		aggroGlow = 0,
 		appliedAggroGlow = 0,
+		burrowHomeX = burrowHomeX,
+		burrowHomeY = burrowHomeY,
+		burrowTime = burrowTime,
+		burrowHiddenDur = burrowHiddenDur,
+		burrowShownDur = burrowShownDur,
+		burrowState = burrowState,
+		burrowTargetable = burrowTargetable,
+		burrowAlpha = burrowAlpha,
+		burrowPeekU = burrowPeekU,
 		leaving = 0,
 		revealed = not (def.behavior == "Hidden" and Balance.scanner.hideHidden),
 		scale = scaleFor(rarity),
@@ -670,6 +745,50 @@ local function playAlertFx(x: number, y: number, accent: Color3?)
 	fx.bb.Enabled = true
 end
 
+local BURROW_BANK_PUFFS: { { size: Vector3, offset: Vector3, color: Color3 } } = {
+	{ size = Vector3.new(4.4, 3.2, 3.0), offset = Vector3.new(0, -1.0, 1.5), color = BURROW_BANK_COLOR_MAIN },
+	{ size = Vector3.new(3.2, 2.5, 2.5), offset = Vector3.new(-2.0, -1.2, 1.6), color = BURROW_BANK_COLOR_SIDE },
+	{ size = Vector3.new(3.2, 2.5, 2.5), offset = Vector3.new(2.0, -1.2, 1.6), color = BURROW_BANK_COLOR_SIDE },
+	{ size = Vector3.new(3.6, 2.2, 2.4), offset = Vector3.new(0.25, -1.45, 1.95), color = BURROW_BANK_COLOR_MAIN },
+}
+
+local function buildBurrowBank(parent: Instance): BurrowBank
+	local parts: { BasePart } = {}
+	local offsets: { Vector3 } = {}
+	for idx, spec in BURROW_BANK_PUFFS do
+		local p = Instance.new("Part")
+		p.Name = "BurrowPuff" .. idx
+		p.Shape = Enum.PartType.Ball
+		p.Material = Enum.Material.SmoothPlastic
+		p.Color = spec.color
+		p.Size = spec.size
+		p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+		p.CFrame = HIDDEN
+		p.Parent = parent
+		table.insert(parts, p)
+		table.insert(offsets, spec.offset)
+	end
+	return { parts = parts, offsets = offsets, active = false }
+end
+
+local function placeBurrowBank(bank: BurrowBank, wx: number, wy: number, wz: number)
+	bank.active = true
+	for j = 1, #bank.parts do
+		local off = bank.offsets[j]
+		bank.parts[j].CFrame = CFrame.new(wx + off.X, wy + off.Y, wz + off.Z)
+	end
+end
+
+local function hideBurrowBank(bank: BurrowBank)
+	if not bank.active then
+		return
+	end
+	bank.active = false
+	for j = 1, #bank.parts do
+		bank.parts[j].CFrame = HIDDEN
+	end
+end
+
 ----------------------------------------------------------------------------
 -- API
 ----------------------------------------------------------------------------
@@ -714,6 +833,9 @@ function CreatureSimClient.begin(plan: SpawnGen.Plan)
 	for _ = 1, MAX_ALERT_FX do
 		table.insert(alertFx, buildAlertFx(f))
 	end
+	for _ = 1, MAX_BURROW_BANKS do
+		table.insert(burrowBanks, buildBurrowBank(f))
+	end
 	nextAlertFx = 1
 	for _, zp in plan.zones do
 		zoneQueues[zp.zone] = { queue = zp.queue, nextIndex = 1, from = zp.from, to = zp.to }
@@ -741,6 +863,7 @@ function CreatureSimClient.finish()
 	table.clear(phaseFx)
 	table.clear(phaseRings)
 	table.clear(alertFx)
+	table.clear(burrowBanks)
 	nextAlertFx = 1
 	if predatorMoodOn then
 		predatorMoodOn = false
@@ -755,7 +878,13 @@ end
 
 -- Can the beam (and auto-aim) target it right now?
 function CreatureSimClient.isTargetable(l: Live): boolean
-	return l.revealed and l.phaserTargetable and not l.caught and not l.pending and l.regrab <= 0 and l.leaving <= 0
+	return l.revealed
+		and l.phaserTargetable
+		and l.burrowTargetable
+		and not l.caught
+		and not l.pending
+		and l.regrab <= 0
+		and l.leaving <= 0
 end
 
 -- Called by the beam after it adds progress. An Epic that crosses its next blink
@@ -795,6 +924,12 @@ function CreatureSimClient.confirmCatch(l: Live, info: CatchEvents.CatchInfo)
 	l.phaserTargetable = true
 	l.phaserAlpha = 1
 	l.phaserTell = 0
+	l.burrowTargetable = true
+	l.burrowAlpha = 1
+	l.burrowPeekU = 0
+	if l.burrowState ~= "" then
+		l.burrowState = "shown"
+	end
 	if l.mimicState == "disguised" then
 		l.mimicState = "skittish"
 		if l.model then
@@ -832,6 +967,12 @@ function CreatureSimClient.rejectCatch(l: Live, reason: string?)
 		l.phaserTargetable = true
 		l.phaserAlpha = 1
 		l.phaserTell = 0
+		l.burrowTargetable = true
+		l.burrowAlpha = 1
+		l.burrowPeekU = 0
+		if l.burrowState ~= "" then
+			l.burrowState = "shown"
+		end
 		if l.aggroState ~= "" then
 			l.aggroState = "idle"
 			l.aggroGlow = 0
@@ -1046,6 +1187,60 @@ local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number
 				AudioController.play("Warning")
 			end
 		end
+	elseif b == "Burrower" then
+		local prevState = l.burrowState
+		local period = l.burrowHiddenDur + BURROW_PEEK_TIME + l.burrowShownDur
+		local pulling = l.beamed or l.progress > 0.01
+		if prevState == "shown" and pulling then
+			-- keep it out until the beam pull finishes (no unfair escape mid-catch)
+			local localT = l.burrowTime % period
+			local holdMax = period - 0.1
+			if localT < holdMax then
+				l.burrowTime += math.min(dt, holdMax - localT)
+			end
+		else
+			l.burrowTime += dt
+		end
+		local st, pu = sampleBurrow(l.burrowHiddenDur, l.burrowShownDur, l.burrowTime)
+		l.burrowState = st
+		l.burrowPeekU = pu
+		l.burrowTargetable = st == "shown"
+		local ddx, ddy = l.burrowHomeX - droneX, l.burrowHomeY - droneY
+		local nearDrone = ddx * ddx + ddy * ddy <= 60 * 60
+		if st == "hidden" then
+			l.burrowAlpha = 0
+			l.beamed = false
+			if prevState ~= "hidden" then
+				l.x = l.burrowHomeX
+				l.y = l.burrowHomeY + BURROW_HIDE_Y
+				l.px, l.py = l.x, l.y
+				l.svx, l.svy = 0, 0
+				if nearDrone then
+					playBlinkFx(phaseFx[2], l.burrowHomeX, l.burrowHomeY + 0.5, CLOUD_BODY)
+				end
+			end
+		elseif st == "peek" then
+			l.burrowAlpha = 0.3 + 0.7 * pu
+			l.x = l.burrowHomeX
+			l.y = l.burrowHomeY + BURROW_PEEK_Y0 + (BURROW_PEEK_Y1 - BURROW_PEEK_Y0) * pu
+			l.facing = if droneX >= l.x then 1 else -1
+			if prevState == "hidden" then
+				l.px, l.py = l.x, l.y
+				l.svx, l.svy = 0, 0
+				if nearDrone then
+					playBlinkFx(phaseFx[1], l.burrowHomeX, l.burrowHomeY + 0.5, CLOUD_BODY)
+				end
+			end
+		else
+			l.burrowAlpha = 1
+			if not l.beamed then
+				local tx = l.burrowHomeX + math.sin(l.ph * 1.4) * 1.3
+				local ty = l.burrowHomeY + BURROW_SHOW_Y + math.cos(l.ph * 1.8) * 0.45
+				local k = 1 - math.exp(-4.5 * dt)
+				l.x += (tx - l.x) * k
+				l.y += (ty - l.y) * k
+			end
+		end
 	else
 		-- Drifter (and fallback): lazy wander
 		l.x += (l.vx + math.cos(l.ph * 0.7) * 2.2) * dt
@@ -1169,6 +1364,7 @@ function CreatureSimClient.update(
 		end
 	end
 	local ringUsed = 0
+	local bankUsed = 0
 	local anyChasing = false
 	local i = 1
 	while i <= #live do
@@ -1266,10 +1462,28 @@ function CreatureSimClient.update(
 		if not l.caught and l.leaving <= 0 and l.aggroState == "chase" then
 			anyChasing = true
 		end
+		if l.burrowState ~= "" and not l.caught and l.leaving <= 0 then
+			if
+				bankUsed < #burrowBanks
+				and math.abs(l.burrowHomeX - camX) < VIEW_X
+				and math.abs(l.burrowHomeY - camY) < VIEW_Y
+			then
+				bankUsed += 1
+				local bankBob = math.sin(l.ph * 1.6) * 0.22
+				local peekJiggle = if l.burrowState == "peek" then math.sin(l.burrowPeekU * math.pi * 6) * 0.22 else 0
+				placeBurrowBank(
+					burrowBanks[bankUsed],
+					ORIGIN.X + l.burrowHomeX + peekJiggle,
+					ORIGIN.Y + l.burrowHomeY + bankBob,
+					ORIGIN.Z
+				)
+			end
+		end
 
-		-- render only near the camera (and not while phased out)
+		-- render only near the camera (and not while phased out or burrowed)
+		local renderAlpha = l.phaserAlpha * l.burrowAlpha
 		local near = l.revealed
-			and l.phaserAlpha > 0.01
+			and renderAlpha > 0.01
 			and math.abs(l.x - camX) < VIEW_X
 			and math.abs(l.y - camY) < VIEW_Y
 		if near and not l.model then
@@ -1326,6 +1540,8 @@ function CreatureSimClient.update(
 				wiggleRoll = math.sin(wu * math.pi * 6) * 0.42 * (1 - wu * 0.3)
 			elseif l.aggroState == "telegraph" then
 				wiggleRoll = math.sin(l.ph * 42) * 0.2
+			elseif l.burrowState == "peek" then
+				wiggleRoll = math.sin(l.burrowPeekU * math.pi * 6) * 0.32
 			end
 			local roll = idleRoll + wiggleRoll + math.clamp((targetYaw - l.yaw) * 0.25, -0.35, 0.35)
 			-- squash & stretch: bulge back first, stretch while flying in, squash at the intake
@@ -1394,6 +1610,8 @@ function CreatureSimClient.update(
 			elseif l.aggroState == "telegraph" then
 				local tu = 1 - math.clamp(l.aggroTimer / AGGRO_TELEGRAPH_TIME, 0, 1)
 				targetScale = math.max(0.05, l.scale * (1 + 0.14 * math.sin(tu * math.pi)))
+			elseif l.burrowState == "peek" then
+				targetScale = math.max(0.05, l.scale * (0.82 + 0.18 * l.burrowPeekU))
 			else
 				snapScale = l.appliedScale ~= l.scale
 			end
@@ -1401,9 +1619,9 @@ function CreatureSimClient.update(
 				(l.model :: Model):ScaleTo(targetScale)
 				l.appliedScale = targetScale
 			end
-			local alphaDiff = math.abs(l.phaserAlpha - l.appliedAlpha)
-			if alphaDiff >= ALPHA_EPS or (l.phaserAlpha >= 1 and l.appliedAlpha < 1) then
-				applyAlpha(l, l.phaserAlpha)
+			local alphaDiff = math.abs(renderAlpha - l.appliedAlpha)
+			if alphaDiff >= ALPHA_EPS or (renderAlpha >= 1 and l.appliedAlpha < 1) then
+				applyAlpha(l, renderAlpha)
 			end
 			if l.aggroState ~= "" then
 				local glowDiff = math.abs(l.aggroGlow - l.appliedAggroGlow)
@@ -1427,13 +1645,13 @@ function CreatureSimClient.update(
 				ring.bb.Enabled = true
 			end
 			if l.light and l.mimicState ~= "disguised" then
-				local on = l.phaserAlpha > 0.02
+				local on = renderAlpha > 0.02
 				if l.light.Enabled ~= on then
 					l.light.Enabled = on
 				end
 				if on then
 					local baseBright = (0.6 + l.rarity.rank * 0.35) * (0.75 + 0.25 * math.sin(l.ph * 3))
-					local pulse = baseBright * (1 + l.progress) * (1 + 0.6 * l.aggroGlow) * l.phaserAlpha
+					local pulse = baseBright * (1 + l.progress) * (1 + 0.6 * l.aggroGlow) * renderAlpha
 					if math.abs(pulse - l.lightBrightness) >= LIGHT_EPS then
 						l.light.Brightness = pulse
 						l.lightBrightness = pulse
@@ -1449,6 +1667,9 @@ function CreatureSimClient.update(
 			ring.bb.Enabled = false
 			ring.part.CFrame = HIDDEN
 		end
+	end
+	for bIdx = bankUsed + 1, #burrowBanks do
+		hideBurrowBank(burrowBanks[bIdx])
 	end
 	if anyChasing and not predatorMoodOn then
 		predatorMoodOn = true
