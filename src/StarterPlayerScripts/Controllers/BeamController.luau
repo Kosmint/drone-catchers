@@ -576,7 +576,7 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 		end
 		l.beamed = inBeam
 		if inBeam then
-			l.progress += dt * stats.beamStrength / l.rarity.resist
+			l.progress += dt * stats.beamStrength / (l.rarity.resist * (l.def.resistMult or 1))
 			local dx, dy = nx - l.x, ny - l.y
 			local d = math.max(0.01, math.sqrt(dx * dx + dy * dy))
 			local pull = B.pullSpeed * l.progress * dt

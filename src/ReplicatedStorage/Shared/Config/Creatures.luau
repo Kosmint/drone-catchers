@@ -8,6 +8,7 @@ export type Creature = {
 	zone: string,
 	rarity: string,
 	behavior: string,
+	resistMult: number?, -- multiplier on rarity resistance (e.g. Heavy)
 	boost: Boost,
 	condition: string?, -- sky event required to spawn
 	lore: string,
@@ -66,6 +67,16 @@ local list: { Creature } = {
 		behavior = "Skittish",
 		boost = { family = "Luck", stat = "luck", amount = 0.02 },
 		lore = "A ring of light follows it everywhere.",
+	},
+	{
+		id = "NimbusWink",
+		color = rgb(255, 142, 178),
+		name = "Nimbus Wink",
+		zone = "LowSky",
+		rarity = "Rare",
+		behavior = "Mimic",
+		boost = { family = "Luck", stat = "scannerRange", amount = 0.03 },
+		lore = "Pretends to be a harmless cloud until you get too close.",
 	},
 	-- Sunset Heights (from the approved demo)
 	{
@@ -136,6 +147,7 @@ local list: { Creature } = {
 		zone = "EdgeOfSpace",
 		rarity = "Epic",
 		behavior = "Heavy",
+		resistMult = 2,
 		boost = { family = "Time", stat = "evolveTime", amount = 0.05 },
 		lore = "Slow, cold, and incredibly heavy.",
 	},
