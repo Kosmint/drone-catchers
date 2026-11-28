@@ -2,7 +2,7 @@
 -- CelebrationController: plays the rarity celebration when a catch lands (T0..T5,
 -- Config/Celebrations, plan/02_CONTENT.md §1b).
 -- Input: CatchEvents.Landed. Outputs: CatchEvents.CardRequested, HUDController.toast,
--- CameraController.shake, TimeScale.pulse. Sounds: tier.sound slots stay empty (Stage 3).
+-- CameraController.shake, TimeScale.pulse. Sounds: AudioController.play(tier.sound).
 --
 -- T0 pop | T1 pop + sparkles | T2 ring burst + flash | T3 burst + purple edge glow + camera punch
 -- T4 slow-mo + golden rays + flash | T5 slow-mo + color-grade shift + particle storm.
@@ -22,6 +22,7 @@ local Modifiers = require(Shared.Config.Modifiers)
 
 local Controllers = script.Parent
 local CatchEvents = require(Controllers.CatchEvents)
+local AudioController = require(Controllers.AudioController)
 local CameraController = require(Controllers.CameraController)
 local HUDController = require(Controllers.HUDController)
 local TimeScale = require(Controllers.TimeScale)
@@ -376,6 +377,8 @@ local function celebrate(info: CatchEvents.CatchInfo)
 	local pos = if info.isTest then info.worldPos else FlightController.nozzleWorld()
 	local c1 = info.rarity.color
 	local c2 = info.rarity.color2 or lighten(c1, 0.45)
+
+	AudioController.play(tier.sound)
 
 	-- toast text: "+ Name · Rarity [Modifier, Size]"
 	local tags = {}

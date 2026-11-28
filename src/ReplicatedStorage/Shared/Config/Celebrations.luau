@@ -8,7 +8,7 @@
 --   flash  : screen flash strength 0..1 (0 = none)
 --   slowmo : { scale, seconds } world slow motion via TimeScale.pulse, or nil
 --   card   : request the Catch Card (CatchEvents.CardRequested)
---   sound  : sound id for the tier, or nil (audio arrives in Stage 3; placeholder slot)
+--   sound  : Config/Audio sfx key played for the tier (AudioController.play)
 export type Tier = {
 	toast: boolean,
 	big: boolean,
@@ -21,10 +21,10 @@ export type Tier = {
 
 -- T3+ show the Catch Card instead of the toast (card = true, toast = false).
 local tiers: { [number]: Tier } = {
-	[0] = { toast = true, big = false, shake = 0.06, flash = 0, slowmo = nil, card = false, sound = nil },
-	[1] = { toast = true, big = false, shake = 0.1, flash = 0, slowmo = nil, card = false, sound = nil },
-	[2] = { toast = true, big = false, shake = 0.2, flash = 0.15, slowmo = nil, card = false, sound = nil },
-	[3] = { toast = false, big = true, shake = 0.35, flash = 0.3, slowmo = nil, card = true, sound = nil },
+	[0] = { toast = true, big = false, shake = 0.06, flash = 0, slowmo = nil, card = false, sound = "CatchT0" },
+	[1] = { toast = true, big = false, shake = 0.1, flash = 0, slowmo = nil, card = false, sound = "CatchT1" },
+	[2] = { toast = true, big = false, shake = 0.2, flash = 0.15, slowmo = nil, card = false, sound = "CatchT2" },
+	[3] = { toast = false, big = true, shake = 0.35, flash = 0.3, slowmo = nil, card = true, sound = "CatchT3" },
 	[4] = {
 		toast = false,
 		big = true,
@@ -32,7 +32,7 @@ local tiers: { [number]: Tier } = {
 		flash = 0.5,
 		slowmo = { scale = 0.25, seconds = 0.4 },
 		card = true,
-		sound = nil,
+		sound = "CatchT4",
 	},
 	[5] = {
 		toast = false,
@@ -41,7 +41,7 @@ local tiers: { [number]: Tier } = {
 		flash = 0.7,
 		slowmo = { scale = 0.2, seconds = 0.8 },
 		card = true,
-		sound = nil,
+		sound = "CatchT5",
 	},
 }
 
