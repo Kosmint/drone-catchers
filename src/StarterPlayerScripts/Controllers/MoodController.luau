@@ -17,7 +17,8 @@
 --   MoodController.triumph()   -> boolean
 --   MoodController.Changed     -> Signal (state, triumph)
 --
--- Studio only: ReplicatedStorage.DevHooks.Mood (BindableEvent), e.g. from the command bar:
+-- Studio only: ReplicatedStorage.DevHooks.Mood (client-side BindableEvent). During Play, switch the
+-- command bar to the Client context (or use the MCP's Client datamodel), e.g.:
 --   game.ReplicatedStorage.DevHooks.Mood:Fire("Danger", 6)    -- request for 6 s (nil = until "Calm")
 --   game.ReplicatedStorage.DevHooks.Mood:Fire("Triumph", 4)
 --   game.ReplicatedStorage.DevHooks.Mood:Fire("Calm")         -- release the dev request
@@ -63,6 +64,7 @@ local triumphOn = false
 local lowerSince: number? = nil -- when raw first dropped below `smoothed`
 local lowerPeak: Mood.State = "Calm" -- highest raw state seen while below
 local batteryLevel: Mood.State = "Calm" -- current "Battery" request (with release margin)
+local hullDanger = false -- current "Hull" request
 
 function MoodController.current(): Mood.State
 	return smoothed
@@ -92,7 +94,7 @@ local function stepState(raw: Mood.State, now: number): Mood.State
 		return smoothed
 	end
 	-- held long enough: step down to the highest state seen meanwhile, then keep watching
-	local nextState = lowerPeak
+	local nextState: Mood.State = lowerPeak
 	if RANK[raw] < RANK[nextState] then
 		lowerSince, lowerPeak = now, raw
 	else
@@ -126,15 +128,21 @@ local function updateTriggers()
 		end
 	end
 
-	if s.hullMax > 1 and s.hull <= 1 then
-		Mood.request("Hull", "Danger")
-	else
-		Mood.release("Hull")
+	-- request/release only when it changes (no new request table every frame)
+	local hullLow = s.hullMax > 1 and s.hull <= 1
+	if hullLow ~= hullDanger then
+		hullDanger = hullLow
+		if hullLow then
+			Mood.request("Hull", "Danger")
+		else
+			Mood.release("Hull")
+		end
 	end
 end
 
 local function releaseTriggers()
 	batteryLevel = "Calm"
+	hullDanger = false
 	Mood.release("Battery")
 	Mood.release("Hull")
 end
@@ -309,14 +317,13 @@ local function ensureGrade(): ColorCorrectionEffect?
 	if not cam then
 		return nil
 	end
-	local cc = grade
-	if not cc then
+	if not grade then
 		local made = Instance.new("ColorCorrectionEffect")
 		made.Name = "MoodGrade"
 		made.Enabled = false
-		cc = made
 		grade = made
 	end
+	local cc = grade :: ColorCorrectionEffect
 	if cc.Parent ~= cam then
 		cc.Parent = cam
 	end
@@ -337,6 +344,7 @@ end
 ----------------------------------------------------------------------------
 local wTension, wDanger, wTriumph = 0, 0, 0
 local lastFov = 0
+local lastT, lastD, lastG = -1, -1, -1 -- weights last written to the grade / vignette / gold glow
 local pulseT = 0
 local effectsIdle = true -- everything at rest (nothing to write each frame)
 
@@ -370,8 +378,13 @@ local function applyEffects(dt: number, visual: Mood.State, triumphing: boolean,
 	wDanger = ease(wDanger, tDanger, k)
 	wTriumph = ease(wTriumph, tTriumph, k)
 
+	-- grade, vignette and gold glow only change while the weights move; once settled, skip them
+	-- (only the danger pulse animates every frame)
+	local weightsMoved = wTension ~= lastT or wDanger ~= lastD or wTriumph ~= lastG
+	lastT, lastD, lastG = wTension, wDanger, wTriumph
+
 	-- colour grade
-	local cc = ensureGrade()
+	local cc = if weightsMoved then ensureGrade() else nil
 	if cc then
 		local any = wTension + wDanger + wTriumph > 0
 		cc.Enabled = any
@@ -389,7 +402,9 @@ local function applyEffects(dt: number, visual: Mood.State, triumphing: boolean,
 
 	-- vignette (tension light, danger stronger; triumph keeps a whisper of it while fading)
 	ensureScreen()
-	setEdges(vignette, VIGNETTE_TENSION * wTension + VIGNETTE_DANGER * wDanger)
+	if weightsMoved then
+		setEdges(vignette, VIGNETTE_TENSION * wTension + VIGNETTE_DANGER * wDanger)
+	end
 
 	-- slow danger pulse: a smooth sine, never a fast flash
 	if wDanger > 0 then
@@ -402,7 +417,9 @@ local function applyEffects(dt: number, visual: Mood.State, triumphing: boolean,
 	end
 
 	-- triumph: golden edge glow
-	setEdges(gold, GOLD_MAX * wTriumph)
+	if weightsMoved then
+		setEdges(gold, GOLD_MAX * wTriumph)
+	end
 
 	-- FOV (only write when it moved)
 	local fov = DANGER_FOV * wDanger
@@ -444,7 +461,7 @@ local function step(dt: number)
 		if triumphing and not triumphOn then
 			sparkleBurst()
 		end
-		setState(stepState(raw, now), triumphing)
+		setState(stepState(raw :: Mood.State, now), triumphing)
 	else
 		setState("Calm", false)
 	end
@@ -478,7 +495,7 @@ function MoodController.init()
 		if state == "Triumph" then
 			Mood.triumph(secs or TRIUMPH_SECONDS)
 		elseif state == "Tension" or state == "Danger" then
-			Mood.request("Dev", state, secs)
+			Mood.request("Dev", state :: Mood.State, secs)
 		elseif state == "Calm" or state == nil then
 			Mood.release("Dev")
 		else

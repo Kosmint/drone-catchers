@@ -53,6 +53,25 @@ commands.save = function(player)
 	return DataService.saveNow(player) and "saved" or "save failed"
 end
 
+-- setting shake <true|false>: flip a profile setting (Studio/owner only, like every debug command).
+-- Used to test the camera-shake off switch until a settings UI exists.
+commands.setting = function(player, arg)
+	if type(arg) ~= "string" then
+		return "usage: setting shake <true|false>"
+	end
+	local key, value = string.match(arg, "^(%a+)%s+(%a+)$")
+	if key ~= "shake" or (value ~= "true" and value ~= "false") then
+		return "usage: setting shake <true|false>"
+	end
+	local data = DataService.get(player)
+	if not data then
+		return "no data"
+	end
+	data.settings.shake = value == "true"
+	DataService.changed(player, "settings")
+	return "settings.shake = " .. value
+end
+
 commands.dump = function(player)
 	local data = DataService.get(player)
 	if not data then
