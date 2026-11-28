@@ -1,8 +1,11 @@
 --!strict
 -- CreatureSimClient: simulates and renders the run's creatures from the shared
--- deterministic spawn plan. Behaviours in Stage 1: Drifter, Skittish (darts away
--- from a fast-approaching drone, like a fish), Swarm (schools; members orbit a
--- moving centre). Others fall back to Drifter until Stage 3.
+-- deterministic spawn plan. Behaviours: Drifter, Skittish (darts away from a
+-- fast-approaching drone, like a fish), Swarm (schools; members orbit a moving
+-- centre), Hidden (revealed by scanner), Phaser (deterministic phase rhythm +
+-- shimmer tell + nearby teleport), Heavy (slow, sagging, heavier wobble), and
+-- Mimic (disguised as a small cloud with wiggle tells; reveals, pops "!" and
+-- bolts on beam touch or close approach, then turns Skittish).
 -- Epic creatures blink away while being pulled (Shared/EpicBlink, Balance.epicBlink).
 -- Models are pooled per creature id and only exist near the camera.
 
@@ -15,6 +18,7 @@ local Rarities = require(Shared.Config.Rarities)
 local SpawnGen = require(Shared.SpawnGen)
 local SpawnWindow = require(Shared.SpawnWindow)
 local EpicBlink = require(Shared.EpicBlink)
+local PhaserRhythm = require(Shared.PhaserRhythm)
 local CatchEvents = require(script.Parent.CatchEvents)
 
 local F = Balance.flight
@@ -59,9 +63,26 @@ export type Live = {
 	appear: number, -- 0..1 pop-in after the jump (1 = normal)
 	blinkToX: number,
 	blinkToY: number,
+	phaser: PhaserRhythm.Schedule?, -- Phaser only: deterministic phase schedule
+	phaserTime: number,
+	phaserJump: number,
+	phaserState: PhaserRhythm.PhaseState,
+	phaserAlpha: number,
+	phaserTargetable: boolean,
+	phaserTell: number,
+	mimicState: string, -- "" (non-mimic) | "disguised" | "bolting" | "skittish"
+	mimicBolt: number, -- seconds left of fast escape after reveal
+	mimicBoltX: number,
+	mimicBoltY: number,
+	mimicWiggleNext: number, -- seconds until next disguised wiggle tell
+	mimicWiggleLeft: number, -- seconds left of current wiggle tell
+	mimicWiggleCount: number,
+	mimicRevealPop: number, -- 0..1 reveal pop-in animation
 	leaving: number, -- seconds left of the fly-away after the server refused it for good (0 = not leaving)
 	scale: number,
 	appliedScale: number, -- last scale written via Model:ScaleTo
+	appliedAlpha: number, -- last fade alpha written to model parts
+	appliedDisguise: boolean, -- true when model currently shows Mimic cloud disguise
 	lightBrightness: number, -- last Brightness written to RarityGlow
 	model: Model?,
 	root: BasePart?,
@@ -70,11 +91,19 @@ export type Live = {
 }
 
 type Group = { cx: number, cy: number, vx: number, ph: number, members: number }
+type PartVisual = { part: BasePart, baseColor: Color3, baseTrans: number, disguiseColor: Color3 }
+type ModelMeta = {
+	parts: { PartVisual },
+	highlight: Highlight?,
+	baseOutlineColor: Color3,
+	baseOutlineTrans: number,
+}
 
 local live: { Live } = {}
 local groups: { [number]: Group } = {}
 local zoneQueues: { [string]: { queue: { SpawnGen.Spawn }, nextIndex: number, from: number, to: number } } = {}
 local pools: { [string]: { Model } } = {}
+local modelMeta: { [Model]: ModelMeta } = {}
 local folder: Folder? = nil
 
 local VIEW_X = 75 -- studs from camera centre where models exist
@@ -90,7 +119,21 @@ local FLASH_TIME = 0.22
 local LEAVE_TIME = 0.6 -- fly-away + shrink-out after a final server refusal
 local LEAVE_SPEED = 14
 local SCALE_EPS = 0.01 -- minimum scale delta before calling Model:ScaleTo
+local ALPHA_EPS = 0.02 -- minimum fade alpha delta before updating part transparencies
 local LIGHT_EPS = 0.05 -- minimum brightness delta before updating RarityGlow
+local WHITE = Color3.new(1, 1, 1)
+local CLOUD_BODY = Color3.fromRGB(244, 247, 252)
+local CLOUD_FIN = Color3.fromRGB(224, 232, 244)
+local CLOUD_BELLY = Color3.fromRGB(252, 253, 255)
+local CLOUD_OUTLINE = Color3.fromRGB(165, 178, 198)
+local CLOUD_OUTLINE_TRANS = 0.55
+local MIMIC_REVEAL_RADIUS = 8
+local MIMIC_BOLT_TIME = 1.5
+local MIMIC_BOLT_SPEED = 27
+local MIMIC_REGRAB_DELAY = 0.2
+local MIMIC_WIGGLE_TIME = 0.34
+local MIMIC_DISGUISE_SCALE = 0.86
+local MIMIC_REVEAL_POP_TIME = 0.28
 -- server refusals that can never turn into a catch: let the creature go for good
 local FINAL_REJECT = { inactive = true, gone = true, norun = true, bad = true }
 
@@ -100,10 +143,28 @@ local flashLight: PointLight? = nil
 local flashEmitter: ParticleEmitter? = nil
 local flashLeft = 0
 
--- blink effects: two parts per run (vanish spot, appear spot), reused for every blink
+-- blink / phase / alert effects: pooled per run, reused across creatures
 type BlinkFx = { part: BasePart, light: PointLight, emitter: ParticleEmitter, left: number }
+type PhaseRing = { part: BasePart, bb: BillboardGui, stroke: UIStroke }
+type AlertFx = {
+	part: BasePart,
+	bb: BillboardGui,
+	bg: Frame,
+	stroke: UIStroke,
+	label: TextLabel,
+	x: number,
+	y: number,
+	left: number,
+}
 local blinkFx: { BlinkFx } = {}
+local phaseFx: { BlinkFx } = {}
+local phaseRings: { PhaseRing } = {}
+local alertFx: { AlertFx } = {}
+local nextAlertFx = 1
 local BLINK_FX_TIME = 0.3
+local MAX_PHASE_RINGS = 4
+local MAX_ALERT_FX = 3
+local ALERT_FX_TIME = 0.7
 local runSeed = 0
 
 ----------------------------------------------------------------------------
@@ -155,7 +216,82 @@ local function buildModel(def: Creatures.Creature, rarity: Rarities.Rarity, scal
 			hl.OutlineTransparency = 0.25
 		end
 	end
+	local parts: { PartVisual } = {}
+	for _, p in m:GetDescendants() do
+		if p:IsA("BasePart") then
+			local disguiseColor = CLOUD_BODY
+			if FIN_PARTS[p.Name] then
+				disguiseColor = CLOUD_FIN
+			elseif p.Name == "Belly" then
+				disguiseColor = CLOUD_BELLY
+			end
+			table.insert(parts, {
+				part = p,
+				baseColor = p.Color,
+				baseTrans = p.Transparency,
+				disguiseColor = disguiseColor,
+			})
+		end
+	end
+	local modelHl = m:FindFirstChildOfClass("Highlight")
+	modelMeta[m] = {
+		parts = parts,
+		highlight = modelHl,
+		baseOutlineColor = if modelHl then modelHl.OutlineColor else Color3.new(0, 0, 0),
+		baseOutlineTrans = if modelHl then modelHl.OutlineTransparency else 0,
+	}
 	return m
+end
+
+local function applyDisguise(l: Live, disguised: boolean)
+	local m = l.model
+	if not m then
+		return
+	end
+	local meta = modelMeta[m]
+	if not meta then
+		return
+	end
+	for _, pv in meta.parts do
+		pv.part.Color = if disguised then pv.disguiseColor else pv.baseColor
+	end
+	local hl = meta.highlight
+	if hl then
+		hl.OutlineColor = if disguised then CLOUD_OUTLINE else meta.baseOutlineColor
+		hl.OutlineTransparency = if disguised then CLOUD_OUTLINE_TRANS else meta.baseOutlineTrans
+	end
+	if l.light then
+		if disguised then
+			l.light.Brightness = 0
+			l.light.Enabled = false
+			l.lightBrightness = 0
+		else
+			l.light.Enabled = true
+			l.lightBrightness = -1
+		end
+	end
+	l.appliedDisguise = disguised
+end
+
+local function applyAlpha(l: Live, alpha: number)
+	local m = l.model
+	if not m then
+		return
+	end
+	local meta = modelMeta[m]
+	if not meta then
+		return
+	end
+	local clamped = math.clamp(alpha, 0, 1)
+	for _, pv in meta.parts do
+		pv.part.Transparency = pv.baseTrans + (1 - pv.baseTrans) * (1 - clamped)
+	end
+	local hl = meta.highlight
+	if hl then
+		local baseTrans = if l.appliedDisguise then CLOUD_OUTLINE_TRANS else meta.baseOutlineTrans
+		hl.OutlineTransparency = baseTrans + (1 - baseTrans) * (1 - clamped)
+	end
+	l.appliedAlpha = clamped
 end
 
 local function acquire(l: Live)
@@ -169,7 +305,17 @@ local function acquire(l: Live)
 	l.root = m.PrimaryPart
 	l.light = (m.PrimaryPart :: BasePart):FindFirstChild("RarityGlow") :: PointLight?
 	l.appliedScale = l.scale
+	l.appliedAlpha = 1
+	l.appliedDisguise = false
 	l.lightBrightness = -1
+	if l.mimicState == "disguised" then
+		applyDisguise(l, true)
+	elseif l.light then
+		l.light.Enabled = l.phaserAlpha > 0.02
+	end
+	if l.phaserAlpha < 1 then
+		applyAlpha(l, l.phaserAlpha)
+	end
 end
 
 local function release(l: Live)
@@ -184,6 +330,15 @@ local function release(l: Live)
 		m:ScaleTo(l.scale)
 	end -- undo intake / blink / leave shrink
 	l.appliedScale = l.scale
+	if l.appliedDisguise then
+		applyDisguise(l, false)
+	end
+	if l.appliedAlpha < 1 then
+		applyAlpha(l, 1)
+	end
+	if l.light then
+		l.light.Enabled = true
+	end
 	m.Parent = nil
 	pools[l.def.id] = pools[l.def.id] or {}
 	table.insert(pools[l.def.id], m)
@@ -201,6 +356,24 @@ local function activate(s: SpawnGen.Spawn)
 	local def = Creatures.byId[s.creature]
 	local rarity = Rarities.byId[def.rarity]
 	local zq = zoneQueues[s.zone]
+	local phaserSched: PhaserRhythm.Schedule? = nil
+	local phaserState: PhaserRhythm.PhaseState = "visible"
+	local phaserAlpha = 1
+	local phaserTargetable = true
+	local phaserTell = 0
+	local phaserJump = 0
+	if PhaserRhythm.applies(def.behavior) then
+		local sched = PhaserRhythm.schedule(runSeed, s.id)
+		local first = PhaserRhythm.sample(sched, 0)
+		phaserSched = sched
+		phaserState = first.state
+		phaserAlpha = first.alpha
+		phaserTargetable = first.targetable
+		phaserTell = first.tell
+		phaserJump = first.jumpIndex
+	end
+	local mimicState = if def.behavior == "Mimic" then "disguised" else ""
+	local mimicWiggleNext = 3 + ((s.phase * 1.37) % 1) * 2 -- deterministic 3..5 s
 	local l: Live = {
 		spawn = s,
 		def = def,
@@ -234,10 +407,27 @@ local function activate(s: SpawnGen.Spawn)
 		appear = 1,
 		blinkToX = 0,
 		blinkToY = 0,
+		phaser = phaserSched,
+		phaserTime = 0,
+		phaserJump = phaserJump,
+		phaserState = phaserState,
+		phaserAlpha = phaserAlpha,
+		phaserTargetable = phaserTargetable,
+		phaserTell = phaserTell,
+		mimicState = mimicState,
+		mimicBolt = 0,
+		mimicBoltX = 1,
+		mimicBoltY = 0,
+		mimicWiggleNext = mimicWiggleNext,
+		mimicWiggleLeft = 0,
+		mimicWiggleCount = 0,
+		mimicRevealPop = 1,
 		leaving = 0,
 		revealed = not (def.behavior == "Hidden" and Balance.scanner.hideHidden),
 		scale = scaleFor(rarity),
 		appliedScale = 0,
+		appliedAlpha = 1,
+		appliedDisguise = false,
 		lightBrightness = -1,
 		model = nil,
 		root = nil,
@@ -313,6 +503,98 @@ local function playBlinkFx(fx: BlinkFx?, x: number, y: number, color: Color3)
 	fx.emitter:Emit(12)
 end
 
+local function buildPhaseRing(parent: Instance): PhaseRing
+	local p = Instance.new("Part")
+	p.Name = "PhaseRing"
+	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+	p.Transparency = 1
+	p.Size = Vector3.one * 0.5
+	p.CFrame = HIDDEN
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "Ring"
+	bb.Size = UDim2.fromScale(6, 6)
+	bb.AlwaysOnTop = true
+	bb.LightInfluence = 0
+	bb.Enabled = false
+	bb.Adornee = p
+	bb.Parent = p
+	local f = Instance.new("Frame")
+	f.Size = UDim2.fromScale(1, 1)
+	f.BackgroundTransparency = 1
+	f.BorderSizePixel = 0
+	f.Parent = bb
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0.5, 0)
+	c.Parent = f
+	local st = Instance.new("UIStroke")
+	st.Color = WHITE
+	st.Thickness = 4
+	st.Transparency = 0.2
+	st.Parent = f
+	p.Parent = parent
+	return { part = p, bb = bb, stroke = st }
+end
+
+local function buildAlertFx(parent: Instance): AlertFx
+	local p = Instance.new("Part")
+	p.Name = "MimicAlert"
+	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+	p.Transparency = 1
+	p.Size = Vector3.one * 0.5
+	p.CFrame = HIDDEN
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "Alert"
+	bb.Size = UDim2.fromOffset(36, 36)
+	bb.StudsOffsetWorldSpace = Vector3.new(0, 4.2, 0)
+	bb.AlwaysOnTop = true
+	bb.LightInfluence = 0
+	bb.Enabled = false
+	bb.Adornee = p
+	bb.Parent = p
+	local bg = Instance.new("Frame")
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Color3.fromRGB(18, 24, 42)
+	bg.BackgroundTransparency = 0.12
+	bg.BorderSizePixel = 0
+	bg.Parent = bb
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0.5, 0)
+	c.Parent = bg
+	local st = Instance.new("UIStroke")
+	st.Color = Color3.fromRGB(255, 224, 96)
+	st.Thickness = 2.5
+	st.Transparency = 0
+	st.Parent = bg
+	local lbl = Instance.new("TextLabel")
+	lbl.BackgroundTransparency = 1
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.Font = Enum.Font.GothamBlack
+	lbl.Text = "!"
+	lbl.TextSize = 24
+	lbl.TextColor3 = Color3.fromRGB(255, 232, 110)
+	lbl.TextStrokeTransparency = 0.35
+	lbl.Parent = bg
+	p.Parent = parent
+	return { part = p, bb = bb, bg = bg, stroke = st, label = lbl, x = 0, y = 0, left = 0 }
+end
+
+local function playAlertFx(x: number, y: number)
+	if #alertFx == 0 then
+		return
+	end
+	local fx = alertFx[nextAlertFx]
+	nextAlertFx = (nextAlertFx % #alertFx) + 1
+	fx.x = x
+	fx.y = y
+	fx.left = ALERT_FX_TIME
+	fx.part.CFrame = CFrame.new(ORIGIN.X + x, ORIGIN.Y + y, ORIGIN.Z)
+	fx.bb.Size = UDim2.fromOffset(22, 22)
+	fx.bg.BackgroundTransparency = 0.12
+	fx.stroke.Transparency = 0
+	fx.label.TextTransparency = 0
+	fx.bb.Enabled = true
+end
+
 ----------------------------------------------------------------------------
 -- API
 ----------------------------------------------------------------------------
@@ -350,6 +632,14 @@ function CreatureSimClient.begin(plan: SpawnGen.Plan)
 	fp.Parent = f
 	flash, flashLight, flashEmitter, flashLeft = fp, fl, em, 0
 	blinkFx = { buildBlinkFx(f), buildBlinkFx(f) }
+	phaseFx = { buildBlinkFx(f), buildBlinkFx(f) }
+	for _ = 1, MAX_PHASE_RINGS do
+		table.insert(phaseRings, buildPhaseRing(f))
+	end
+	for _ = 1, MAX_ALERT_FX do
+		table.insert(alertFx, buildAlertFx(f))
+	end
+	nextAlertFx = 1
 	for _, zp in plan.zones do
 		zoneQueues[zp.zone] = { queue = zp.queue, nextIndex = 1, from = zp.from, to = zp.to }
 		-- activate `active` entries (a swarm straddling the limit comes in whole), same as the server
@@ -373,6 +663,10 @@ function CreatureSimClient.finish()
 	folder = nil
 	flash, flashLight, flashEmitter, flashLeft = nil, nil, nil, 0
 	table.clear(blinkFx) -- parts die with the folder
+	table.clear(phaseFx)
+	table.clear(phaseRings)
+	table.clear(alertFx)
+	nextAlertFx = 1
 	-- keep pooled models (already parented to nil by release) across runs
 end
 
@@ -382,7 +676,7 @@ end
 
 -- Can the beam (and auto-aim) target it right now?
 function CreatureSimClient.isTargetable(l: Live): boolean
-	return l.revealed and not l.caught and not l.pending and l.regrab <= 0 and l.leaving <= 0
+	return l.revealed and l.phaserTargetable and not l.caught and not l.pending and l.regrab <= 0 and l.leaving <= 0
 end
 
 -- Called by the beam after it adds progress. An Epic that crosses its next blink
@@ -419,6 +713,15 @@ function CreatureSimClient.confirmCatch(l: Live, info: CatchEvents.CatchInfo)
 	l.caught = true
 	l.pending = false
 	l.revealed = true
+	l.phaserTargetable = true
+	l.phaserAlpha = 1
+	l.phaserTell = 0
+	if l.mimicState == "disguised" then
+		l.mimicState = "skittish"
+		if l.model then
+			applyDisguise(l, false)
+		end
+	end
 	l.catchInfo = info
 	l.intake = 0
 	l.intakeFrom = Vector2.new(l.x, l.y)
@@ -440,6 +743,9 @@ function CreatureSimClient.rejectCatch(l: Live, reason: string?)
 		l.progress = 0
 		l.beamed = false
 		l.vanish, l.appear = 0, 1
+		l.phaserTargetable = true
+		l.phaserAlpha = 1
+		l.phaserTell = 0
 		local g = groups[l.spawn.group]
 		if g then
 			g.members -= 1
@@ -452,6 +758,33 @@ end
 ----------------------------------------------------------------------------
 -- simulation
 ----------------------------------------------------------------------------
+local function revealMimic(l: Live, droneX: number, droneY: number)
+	l.mimicState = "bolting"
+	l.mimicBolt = MIMIC_BOLT_TIME
+	l.mimicWiggleLeft = 0
+	l.mimicRevealPop = 0
+	-- beam touch triggers reveal and breaks the initial frame's lock so it visibly bolts away
+	l.progress = 0
+	l.beamed = false
+	l.regrab = math.max(l.regrab, MIMIC_REGRAB_DELAY)
+	local dx = l.x - droneX
+	local dy = l.y - droneY
+	local dist = math.sqrt(dx * dx + dy * dy)
+	if dist > 0.01 then
+		l.mimicBoltX = dx / dist
+		l.mimicBoltY = dy / dist
+	else
+		l.mimicBoltX = l.facing
+		l.mimicBoltY = 0.25
+	end
+	l.facing = if l.mimicBoltX >= 0 then 1 else -1
+	if l.model then
+		applyDisguise(l, false)
+	end
+	playAlertFx(l.x, l.y)
+	playBlinkFx(phaseFx[1], l.x, l.y, l.rarity.color)
+end
+
 local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number, droneSpeed: number)
 	local b = l.def.behavior
 	l.ph += dt
@@ -469,6 +802,74 @@ local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number
 			end
 			l.facing = if g.vx >= 0 then 1 else -1
 		end
+	elseif b == "Heavy" then
+		-- Heavy: ~40% slower drift with a sluggish, weighted cadence
+		l.x += (l.vx * 0.6 + math.cos(l.ph * 0.45) * 1.3) * dt
+		l.y += math.sin(l.ph * 0.65) * 1.1 * dt
+		if math.abs(l.vx) > 0.3 then
+			l.facing = if l.vx > 0 then 1 else -1
+		end
+	elseif b == "Mimic" then
+		if l.mimicState == "disguised" then
+			local mdx = l.x - droneX
+			local mdy = l.y - droneY
+			if l.beamed or (mdx * mdx + mdy * mdy) <= MIMIC_REVEAL_RADIUS * MIMIC_REVEAL_RADIUS then
+				revealMimic(l, droneX, droneY)
+			end
+		end
+		if l.mimicState == "disguised" then
+			-- slow cloud drift + periodic wiggle tell every 3..5 s
+			l.x += (l.vx * 0.55 + math.cos(l.ph * 0.5) * 1.1) * dt
+			l.y += math.sin(l.ph * 0.7) * 0.8 * dt
+			if math.abs(l.vx) > 0.3 then
+				l.facing = if l.vx > 0 then 1 else -1
+			end
+			if l.mimicWiggleLeft > 0 then
+				l.mimicWiggleLeft = math.max(0, l.mimicWiggleLeft - dt)
+			else
+				l.mimicWiggleNext -= dt
+				if l.mimicWiggleNext <= 0 then
+					l.mimicWiggleLeft = MIMIC_WIGGLE_TIME
+					l.mimicWiggleCount += 1
+					l.mimicWiggleNext = 3 + ((l.mimicWiggleCount * 1.6180339 + l.spawn.phase) % 1) * 2
+				end
+			end
+		elseif l.mimicState == "bolting" then
+			l.mimicBolt = math.max(0, l.mimicBolt - dt)
+			l.mimicRevealPop = math.min(1, l.mimicRevealPop + dt / MIMIC_REVEAL_POP_TIME)
+			local bdx = l.x - droneX
+			local bdy = l.y - droneY
+			local bd = math.sqrt(bdx * bdx + bdy * bdy)
+			if bd > 0.01 then
+				local blend = 1 - math.exp(-4 * dt)
+				local ux = l.mimicBoltX + (bdx / bd - l.mimicBoltX) * blend
+				local uy = l.mimicBoltY + (bdy / bd - l.mimicBoltY) * blend
+				local ulen = math.sqrt(ux * ux + uy * uy)
+				if ulen > 0.01 then
+					l.mimicBoltX, l.mimicBoltY = ux / ulen, uy / ulen
+				end
+			end
+			local frac = l.mimicBolt / MIMIC_BOLT_TIME
+			local beamSlow = if l.beamed then 0.35 else 1
+			local boltSpd = MIMIC_BOLT_SPEED * (0.6 + 0.4 * frac) * beamSlow
+			local weave = math.sin(l.ph * 14) * 3.5 * frac
+			l.x += (l.mimicBoltX * boltSpd - l.mimicBoltY * weave) * dt
+			l.y += (l.mimicBoltY * boltSpd * 0.8 + l.mimicBoltX * weave) * dt
+			if math.abs(l.mimicBoltX) > 0.1 then
+				l.facing = if l.mimicBoltX >= 0 then 1 else -1
+			end
+			if l.mimicBolt <= 0 then
+				l.mimicState = "skittish"
+			end
+		else
+			-- post-bolt Mimic: normal wander + Skittish dart below
+			l.mimicRevealPop = math.min(1, l.mimicRevealPop + dt / MIMIC_REVEAL_POP_TIME)
+			l.x += (l.vx + math.cos(l.ph * 0.7) * 2.2) * dt
+			l.y += math.sin(l.ph * 1.1) * 1.8 * dt
+			if math.abs(l.vx) > 0.3 then
+				l.facing = if l.vx > 0 then 1 else -1
+			end
+		end
 	else
 		-- Drifter (and fallback): lazy wander
 		l.x += (l.vx + math.cos(l.ph * 0.7) * 2.2) * dt
@@ -478,7 +879,8 @@ local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number
 		end
 	end
 
-	if b == "Skittish" and l.progress < 0.05 and not l.pending then
+	local isSkittish = b == "Skittish" or (b == "Mimic" and l.mimicState == "skittish")
+	if isSkittish and l.progress < 0.05 and not l.pending then
 		local dx, dy = l.x - droneX, l.y - droneY
 		local d = math.sqrt(dx * dx + dy * dy)
 		if d < S.skittishRadius and d > 0.01 and droneSpeed > S.skittishTriggerSpeed then
@@ -528,6 +930,21 @@ local function stepGroups(dt: number)
 	end
 end
 
+local function stepBlinkFxList(list: { BlinkFx }, dt: number)
+	for _, fx in list do
+		if fx.left > 0 then
+			fx.left = math.max(0, fx.left - dt)
+			if fx.left <= 0 then
+				fx.light.Brightness = 0
+				fx.light.Enabled = false
+			else
+				local k = fx.left / BLINK_FX_TIME
+				fx.light.Brightness = 4 * k * k
+			end
+		end
+	end
+end
+
 -- droneX/Y: flight-plane coords; nozzle: world position; camX/Y: camera centre (flight coords)
 function CreatureSimClient.update(
 	dt: number,
@@ -550,23 +967,63 @@ function CreatureSimClient.update(
 			flashLight.Brightness = 6 * k * k
 		end
 	end
-	for _, fx in blinkFx do
+	stepBlinkFxList(blinkFx, dt)
+	stepBlinkFxList(phaseFx, dt)
+	for _, fx in alertFx do
 		if fx.left > 0 then
 			fx.left = math.max(0, fx.left - dt)
 			if fx.left <= 0 then
-				fx.light.Brightness = 0
-				fx.light.Enabled = false
+				fx.bb.Enabled = false
+				fx.part.CFrame = HIDDEN
 			else
-				local k = fx.left / BLINK_FX_TIME
-				fx.light.Brightness = 4 * k * k
+				local u = 1 - fx.left / ALERT_FX_TIME
+				local rise = 2.4 * (1 - (1 - u) * (1 - u))
+				fx.part.CFrame = CFrame.new(ORIGIN.X + fx.x, ORIGIN.Y + fx.y + rise, ORIGIN.Z)
+				local popScale = 1.2 - 0.2 * math.min(1, (u - 0.2) / 0.2)
+				if u < 0.2 then
+					popScale = 0.6 + 0.6 * (u / 0.2)
+				end
+				local px = math.floor(36 * popScale + 0.5)
+				fx.bb.Size = UDim2.fromOffset(px, px)
+				local fade = if u > 0.65 then (u - 0.65) / 0.35 else 0
+				fx.bg.BackgroundTransparency = 0.12 + 0.88 * fade
+				fx.stroke.Transparency = fade
+				fx.label.TextTransparency = fade
 			end
 		end
 	end
+	local ringUsed = 0
 	local i = 1
 	while i <= #live do
 		local l = live[i]
 		if l.regrab > 0 then
 			l.regrab = math.max(0, l.regrab - dt)
+		end
+		local sched = l.phaser
+		if sched and not l.caught and not l.pending and l.leaving <= 0 then
+			l.phaserTime += dt
+			local prevState = l.phaserState
+			local sample = PhaserRhythm.sample(sched, l.phaserTime)
+			l.phaserState = sample.state
+			l.phaserAlpha = sample.alpha
+			l.phaserTargetable = sample.targetable
+			l.phaserTell = sample.tell
+			if prevState == "visible" and sample.state == "fadeOut" then
+				l.beamed = false
+				if l.model then
+					playBlinkFx(phaseFx[1], l.x, l.y, l.rarity.color)
+				end
+			end
+			if sample.jumpIndex > l.phaserJump then
+				l.phaserJump = sample.jumpIndex
+				local jumpX, jumpY = PhaserRhythm.jumpTarget(sched, sample.jumpIndex, l.x, l.y, l.zoneFrom, l.zoneTo)
+				l.x, l.y = jumpX, jumpY
+				l.px, l.py = jumpX, jumpY -- no velocity spike from the phase jump
+				l.svx, l.svy = 0, 0
+				if math.abs(l.x - camX) < VIEW_X and math.abs(l.y - camY) < VIEW_Y then
+					playBlinkFx(phaseFx[2], l.x, l.y, l.rarity.color)
+				end
+			end
 		end
 		if l.vanish > 0 then
 			-- shrinking out at the old spot; then jump and pop in at the new one
@@ -619,7 +1076,7 @@ function CreatureSimClient.update(
 			if l.leaving <= 0 then
 				l.done = true
 			end
-		elseif not l.pending and l.vanish <= 0 then
+		elseif not l.pending and l.vanish <= 0 and l.phaserState ~= "phased" then
 			stepBehaviour(l, dt, droneX, droneY, droneSpeed)
 		end
 
@@ -630,8 +1087,11 @@ function CreatureSimClient.update(
 			continue
 		end
 
-		-- render only near the camera
-		local near = l.revealed and math.abs(l.x - camX) < VIEW_X and math.abs(l.y - camY) < VIEW_Y
+		-- render only near the camera (and not while phased out)
+		local near = l.revealed
+			and l.phaserAlpha > 0.01
+			and math.abs(l.x - camX) < VIEW_X
+			and math.abs(l.y - camY) < VIEW_Y
 		if near and not l.model then
 			acquire(l)
 		elseif not near and l.model then
@@ -647,6 +1107,8 @@ function CreatureSimClient.update(
 
 		local root = l.root
 		if root then
+			local isHeavy = l.def.behavior == "Heavy"
+			local turnRate = if isHeavy then 2.5 else 5
 			-- facing: follow horizontal motion (hysteresis); while pulled it strains AWAY from the drone
 			if l.beamed or l.pending then
 				l.facing = if droneX >= l.x then -1 else 1
@@ -657,17 +1119,33 @@ function CreatureSimClient.update(
 			end
 			-- yaw passes through the camera side (-pi/2) when turning, so it turns toward us
 			local targetYaw = if l.facing >= 0 then YAW_RIGHT else YAW_LEFT
-			l.yaw += (targetYaw - l.yaw) * (1 - math.exp(-5 * dt))
+			l.yaw += (targetYaw - l.yaw) * (1 - math.exp(-turnRate * dt))
 			-- pitch: nose up when rising, down when sinking (beam pull = straining away)
 			local vx, vy = math.abs(l.svx), l.svy
 			if l.beamed or l.pending then
 				vy = -vy
 			end
 			local targetPitch = math.clamp(math.atan2(vy, math.max(vx, 2)), -MAX_PITCH, MAX_PITCH)
-			l.pitch += (targetPitch - l.pitch) * (1 - math.exp(-5 * dt))
-			-- bank into turns (fast yaw change) + gentle idle roll
+			if isHeavy then
+				targetPitch = math.clamp(targetPitch - 0.16, -MAX_PITCH, MAX_PITCH)
+			end
+			l.pitch += (targetPitch - l.pitch) * (1 - math.exp(-turnRate * dt))
+			-- bank into turns (fast yaw change) + gentle idle roll (Heavy sags, disguised Mimic wiggles)
 			local bob = math.sin(l.ph * 2.2) * 0.25
-			local roll = math.sin(l.ph * 1.6) * 0.06 + math.clamp((targetYaw - l.yaw) * 0.25, -0.35, 0.35)
+			local idleRoll = math.sin(l.ph * 1.6) * 0.06
+			if isHeavy then
+				bob = math.sin(l.ph * 1.15) * 0.32 - 0.16 * math.abs(math.sin(l.ph * 0.575))
+				idleRoll = math.sin(l.ph * 0.85) * 0.09
+			elseif l.mimicState == "disguised" then
+				bob = math.sin(l.ph * 1.4) * 0.15
+				idleRoll = math.sin(l.ph * 1.1) * 0.03
+			end
+			local wiggleRoll = 0
+			if l.mimicState == "disguised" and l.mimicWiggleLeft > 0 then
+				local wu = 1 - l.mimicWiggleLeft / MIMIC_WIGGLE_TIME
+				wiggleRoll = math.sin(wu * math.pi * 6) * 0.42 * (1 - wu * 0.3)
+			end
+			local roll = idleRoll + wiggleRoll + math.clamp((targetYaw - l.yaw) * 0.25, -0.35, 0.35)
 			-- squash & stretch: bulge back first, stretch while flying in, squash at the intake
 			local shrink = 1
 			local stretchPitch, stretchRoll = 0, 0
@@ -683,17 +1161,23 @@ function CreatureSimClient.update(
 				stretchPitch = math.sin(u * math.pi) * 0.5
 				stretchRoll = u * u * 5
 			end
-			-- beamed: faster, bigger wobble as the pull locks in + a small lean toward the drone
+			-- beamed: faster, bigger wobble as the pull locks in (Heavy = slower, heavier heave)
 			local wobble = 0
+			local heavyRoll = 0
 			if l.beamed then
 				local pr = math.clamp(l.progress, 0, 1)
 				local lean = math.clamp(math.atan2(droneY - l.y, math.max(math.abs(droneX - l.x), 2)), -0.6, 0.6)
-				wobble = math.sin(l.ph * (30 + 25 * pr)) * (0.04 + 0.08 * pr) * pr + lean * 0.25 * pr
+				if isHeavy then
+					wobble = math.sin(l.ph * (10 + 8 * pr)) * (0.09 + 0.14 * pr) * pr + lean * 0.1 * pr - 0.14 * pr
+					heavyRoll = math.cos(l.ph * (9 + 7 * pr)) * (0.08 + 0.12 * pr) * pr
+				else
+					wobble = math.sin(l.ph * (30 + 25 * pr)) * (0.04 + 0.08 * pr) * pr + lean * 0.25 * pr
+				end
 			end
 			local cf = CFrame.new(ORIGIN.X + l.x, ORIGIN.Y + l.y + bob, ORIGIN.Z)
 				* CAM_PITCH
 				* CFrame.Angles(0, l.yaw, 0)
-				* CFrame.Angles(roll + stretchRoll, 0, l.pitch + wobble + stretchPitch)
+				* CFrame.Angles(roll + heavyRoll + stretchRoll, 0, l.pitch + wobble + stretchPitch)
 			root.CFrame = cf
 			local targetScale = l.scale
 			local snapScale = false
@@ -711,6 +1195,20 @@ function CreatureSimClient.update(
 					then l.vanish / EB.vanishTime
 					else 1 - (1 - a) ^ 3 + 0.3 * math.sin(a * math.pi) * (1 - a)
 				targetScale = math.max(0.05, l.scale * b)
+			elseif l.phaserAlpha < 1 then
+				targetScale = math.max(0.05, l.scale * (0.85 + 0.15 * l.phaserAlpha))
+			elseif l.mimicState == "disguised" then
+				local wigScale = 1
+				if l.mimicWiggleLeft > 0 then
+					local wu = 1 - l.mimicWiggleLeft / MIMIC_WIGGLE_TIME
+					wigScale = 1 + 0.12 * math.sin(wu * math.pi * 2)
+				end
+				targetScale = math.max(0.05, l.scale * MIMIC_DISGUISE_SCALE * wigScale)
+			elseif l.mimicState ~= "" and l.mimicRevealPop < 1 then
+				local pop = l.mimicRevealPop
+				local basePop = MIMIC_DISGUISE_SCALE + (1 - MIMIC_DISGUISE_SCALE) * pop
+				local kPop = basePop + 0.16 * math.sin(pop * math.pi)
+				targetScale = math.max(0.05, l.scale * kPop)
 			else
 				snapScale = l.appliedScale ~= l.scale
 			end
@@ -718,15 +1216,44 @@ function CreatureSimClient.update(
 				(l.model :: Model):ScaleTo(targetScale)
 				l.appliedScale = targetScale
 			end
-			if l.light then
-				local b = (0.6 + l.rarity.rank * 0.35) * (0.75 + 0.25 * math.sin(l.ph * 3)) * (1 + l.progress)
-				if math.abs(b - l.lightBrightness) >= LIGHT_EPS then
-					l.light.Brightness = b
-					l.lightBrightness = b
+			local alphaDiff = math.abs(l.phaserAlpha - l.appliedAlpha)
+			if alphaDiff >= ALPHA_EPS or (l.phaserAlpha >= 1 and l.appliedAlpha < 1) then
+				applyAlpha(l, l.phaserAlpha)
+			end
+			local showTell = l.phaserTell > 0 and not l.caught and not l.pending and l.leaving <= 0
+			if showTell and ringUsed < #phaseRings then
+				ringUsed += 1
+				local ring = phaseRings[ringUsed]
+				local ringSize = 9.2 - 3.6 * l.phaserTell
+				ring.part.CFrame = CFrame.new(ORIGIN.X + l.x, ORIGIN.Y + l.y + bob, ORIGIN.Z)
+				ring.bb.Size = UDim2.fromScale(ringSize, ringSize)
+				ring.stroke.Color = l.rarity.color:Lerp(WHITE, 0.45)
+				ring.stroke.Transparency = 1 - math.sin(l.phaserTell * math.pi) * 0.85
+				ring.bb.Enabled = true
+			end
+			if l.light and l.mimicState ~= "disguised" then
+				local on = l.phaserAlpha > 0.02
+				if l.light.Enabled ~= on then
+					l.light.Enabled = on
+				end
+				if on then
+					local baseBright = (0.6 + l.rarity.rank * 0.35) * (0.75 + 0.25 * math.sin(l.ph * 3))
+					local pulse = baseBright * (1 + l.progress) * l.phaserAlpha
+					if math.abs(pulse - l.lightBrightness) >= LIGHT_EPS then
+						l.light.Brightness = pulse
+						l.lightBrightness = pulse
+					end
 				end
 			end
 		end
 		i += 1
+	end
+	for rIdx = ringUsed + 1, #phaseRings do
+		local ring = phaseRings[rIdx]
+		if ring.bb.Enabled then
+			ring.bb.Enabled = false
+			ring.part.CFrame = HIDDEN
+		end
 	end
 end
 
