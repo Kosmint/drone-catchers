@@ -8,6 +8,8 @@
 -- Music: not in flight -> Audio.music.base; in flight -> Audio.music[zoneId][mood].
 -- The mood is read in currentMood() only (MoodController.current(), smoothed).
 -- Volumes follow DataController.get().settings (musicVolume -> Music + Ambience, sfxVolume -> SFX + UI).
+-- Triumph (#134): the music ducks while MoodController.triumph() is on and "TriumphSting" plays once,
+-- so a Legendary catch feels like a celebration even while the run is tense.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -26,10 +28,14 @@ local AudioController = {}
 local FADE_SECONDS = 1.5
 local MAX_SFX_VOICES = 24
 local SFX_BUSY_TIMEOUT = 30 -- a voice whose Ended never fired is reused after this
+local TRIUMPH_DUCK = 0.35 -- music volume factor during a triumph
+local DUCK_RATE = 3 -- volume factor change per second (in ~0.2 s, out ~0.2 s)
 
 export type PlayOptions = { position: Vector3?, volume: number?, pitch: number? }
 
 local groups: { [string]: SoundGroup } = {}
+local musicVolume = 0.7 -- from settings; groups.Music.Volume = musicVolume * duck
+local duck = 1
 
 ----------------------------------------------------------------------------
 -- fading layers (music, ambience): two voices so the old track fades while the new one fades in
@@ -218,7 +224,8 @@ local function applyVolumes()
 	local settings = if data then data.settings else nil
 	local musicVol = math.clamp(if settings and settings.musicVolume then settings.musicVolume else 0.7, 0, 1)
 	local sfxVol = math.clamp(if settings and settings.sfxVolume then settings.sfxVolume else 0.8, 0, 1)
-	groups.Music.Volume = musicVol
+	musicVolume = musicVol
+	groups.Music.Volume = musicVol * duck
 	groups.Ambience.Volume = musicVol
 	groups.SFX.Volume = sfxVol
 	groups.UI.Volume = sfxVol
@@ -238,6 +245,14 @@ local function tick(dt: number)
 	end
 	updateLayer(music, dt)
 	updateLayer(ambience, dt)
+
+	local duckTarget = if state.active and MoodController.triumph() then TRIUMPH_DUCK else 1
+	if duck ~= duckTarget then
+		duck = if duck < duckTarget
+			then math.min(duckTarget, duck + DUCK_RATE * dt)
+			else math.max(duckTarget, duck - DUCK_RATE * dt)
+		groups.Music.Volume = musicVolume * duck
+	end
 end
 
 function AudioController.init()
@@ -261,6 +276,14 @@ function AudioController.init()
 		end
 	end)
 	DataController.Loaded:Connect(applyVolumes)
+	local wasTriumph = false
+	MoodController.Changed:Connect(function(_state, triumph: boolean)
+		-- Changed also fires when the state moves during a triumph: play on the rising edge only
+		if triumph and not wasTriumph and FlightController.state.active then
+			AudioController.play("TriumphSting")
+		end
+		wasTriumph = triumph
+	end)
 end
 
 function AudioController.start()

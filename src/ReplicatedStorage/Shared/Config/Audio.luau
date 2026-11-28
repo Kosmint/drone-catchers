@@ -58,6 +58,7 @@ Audio.sfx = {
 	CatchT3 = { id = "rbxassetid://9038467993" },
 	CatchT4 = { id = "rbxassetid://9038467993" },
 	CatchT5 = { id = "rbxassetid://9038469500" },
+	TriumphSting = { id = "" }, -- short fanfare over the ducked music on a Legendary+ catch (#134; pick in #118)
 	-- UI
 	Click = { id = "", volume = 0.5 },
 	Warning = { id = "" },
