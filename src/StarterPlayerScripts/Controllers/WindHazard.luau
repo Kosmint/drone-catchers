@@ -92,9 +92,9 @@ end
 
 local function clampDir(dx: number, dy: number, sign: number, y: number, top: number): (number, number)
 	local clampedY = math.clamp(dy, -MAX_DIR_Y, MAX_DIR_Y)
-	if y <= FLOOR_Y + FLOOR_MARGIN and clampedY < 0 then
-		clampedY = 0
-	elseif y >= top - CEILING_MARGIN and clampedY > 0 then
+	local nearFloor = y <= FLOOR_Y + FLOOR_MARGIN and clampedY < 0
+	local nearCeiling = y >= top - CEILING_MARGIN and clampedY > 0
+	if nearFloor or nearCeiling then
 		clampedY = 0
 	end
 	local signX = if dx < 0 then -1 elseif dx > 0 then 1 else sign
