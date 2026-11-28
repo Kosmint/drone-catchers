@@ -42,10 +42,19 @@ local VIEW_HEIGHT = Balance.flight.viewHeight
 
 local HIT_RADIUS = 2.0
 local HIT_RADIUS_SQ = HIT_RADIUS * HIT_RADIUS
+local SAFE_CLEARANCE = HIT_RADIUS + 2.0 -- min perpendicular distance during warm-up & for random meteors
 local NEAR_MISS_RADIUS = 6.0
 local NEAR_MISS_RADIUS_SQ = NEAR_MISS_RADIUS * NEAR_MISS_RADIUS
+local NEAR_MISS_BAND_MIN = 3.0
+local NEAR_MISS_BAND_MAX = 5.0
+local DANGER_OFFSET_MAX = HIT_RADIUS * 0.65 -- stays inside HIT_RADIUS even with idle drone bob
 
-local PATH_TELEGRAPH_TIME = 0.45 -- brief glowing sightline before each meteor streaks across
+local WARMUP_DURATION = 3.0 -- first 3 s stay outside SAFE_CLEARANCE so kids can read the shower first
+local PATH_TELEGRAPH_TIME = 0.45 -- brief glowing sightline for non-danger meteors
+local DANGER_PATH_TELEGRAPH_TIME = 0.8 -- longer sightline for meteors aimed inside HIT_RADIUS
+local DANGER_AIMED_FIRST = 3 -- 3rd post-warmup aimed meteor (~10-13 s into the shower)
+local DANGER_AIMED_EVERY = 6 -- 1 danger meteor per 6 post-warmup aimed (~1 per 30 s shower)
+local HIT_GAP_CLIENT = HIT_GAP + 0.35 -- slack over server hitGap to avoid arrival-time jitter
 local METEOR_POOL_SIZE = 8
 local RING_POOL_SIZE = 6
 local IMPACT_POOL_SIZE = 3
@@ -63,6 +72,7 @@ local CORE_COLOR = Color3.fromRGB(255, 253, 238)
 local HALO_COLOR = Color3.fromRGB(255, 212, 74)
 local ORANGE_COLOR = Color3.fromRGB(255, 132, 42)
 local PATH_COLOR = Color3.fromRGB(255, 192, 84)
+local DANGER_PATH_COLOR = Color3.fromRGB(255, 96, 68)
 local RING_OUTER_COLOR = Color3.fromRGB(255, 198, 78)
 local RING_INNER_COLOR = Color3.fromRGB(255, 248, 210)
 local HIT_RING_COLOR = Color3.fromRGB(255, 128, 56)
@@ -122,6 +132,8 @@ local SIDE_GLOW_ALPHA = NumberSequence.new({
 	NumberSequenceKeypoint.new(1, 1),
 })
 
+type MeteorMode = "random" | "nearMiss" | "danger"
+
 type MeteorPlan = {
 	telegraphAt: number,
 	launchAt: number,
@@ -129,7 +141,9 @@ type MeteorPlan = {
 	angleRad: number,
 	fracX: number,
 	fracY: number,
-	nearDrone: boolean,
+	mode: MeteorMode,
+	perpOffset: number,
+	perpSign: number,
 	radius: number,
 }
 
@@ -155,6 +169,7 @@ type MeteorSlot = {
 	dirY: number,
 	rotCF: CFrame,
 	radius: number,
+	isDanger: boolean,
 	telegraphLeft: number,
 	telegraphTotal: number,
 	flyElapsed: number,
@@ -467,6 +482,7 @@ local function ensureWorldPool()
 			dirY = 0,
 			rotCF = CFrame.identity,
 			radius = 1.4,
+			isDanger = false,
 			telegraphLeft = 0,
 			telegraphTotal = PATH_TELEGRAPH_TIME,
 			flyElapsed = 0,
@@ -587,9 +603,9 @@ local function destroyWorldPool()
 	table.clear(impactPool)
 end
 
-local function parkAllMeteors()
+local function parkTelegraphMeteors()
 	for _, slot in meteorPool do
-		if slot.state ~= "idle" then
+		if slot.state == "telegraph" then
 			parkMeteor(slot)
 		end
 	end
@@ -673,22 +689,57 @@ local function buildPlans(event: HazardEvents.Event)
 	local duration = math.max(1, event.t1 - event.t0)
 	local t = 0.35
 	local idx = 0
-	while t < duration - 1.2 do
-		idx += 1
-		local nearDrone = idx % 3 == 0
+	local postWarmupAimIdx = 0
+	while t < duration do
 		local flightTime = rng:NextNumber(1.5, 2.5)
+		if t + flightTime > duration - 0.1 then
+			break
+		end
+		idx += 1
+		local isWarmup = t < WARMUP_DURATION
+		local isAimed = idx % 3 == 0
 		local angleRad = math.rad(rng:NextNumber(22, 40))
-		local fracX = if nearDrone then rng:NextNumber(-0.1, 0.1) else rng:NextNumber(-0.36, 0.36)
-		local fracY = if nearDrone then rng:NextNumber(-0.1, 0.1) else rng:NextNumber(-0.34, 0.34)
+		local perpSign = if rng:NextInteger(0, 1) == 0 then -1 else 1
 		local radius = rng:NextNumber(1.15, 1.75)
+
+		local mode: MeteorMode = "random"
+		local fracX = 0
+		local fracY = 0
+		local perpOffset = 0
+		local telegraphTime = PATH_TELEGRAPH_TIME
+
+		if isAimed then
+			if isWarmup then
+				mode = "nearMiss"
+				perpOffset = perpSign * rng:NextNumber(SAFE_CLEARANCE, NEAR_MISS_BAND_MAX)
+			else
+				postWarmupAimIdx += 1
+				local isDanger = postWarmupAimIdx >= DANGER_AIMED_FIRST
+					and (postWarmupAimIdx - DANGER_AIMED_FIRST) % DANGER_AIMED_EVERY == 0
+				if isDanger then
+					mode = "danger"
+					perpOffset = rng:NextNumber(-DANGER_OFFSET_MAX, DANGER_OFFSET_MAX)
+					telegraphTime = DANGER_PATH_TELEGRAPH_TIME
+				else
+					mode = "nearMiss"
+					perpOffset = perpSign * rng:NextNumber(NEAR_MISS_BAND_MIN, NEAR_MISS_BAND_MAX)
+				end
+			end
+		else
+			fracX = rng:NextNumber(-0.36, 0.36)
+			fracY = rng:NextNumber(-0.34, 0.34)
+		end
+
 		table.insert(plans, {
-			telegraphAt = math.max(0, t - PATH_TELEGRAPH_TIME),
+			telegraphAt = math.max(0, t - telegraphTime),
 			launchAt = t,
 			flightTime = flightTime,
 			angleRad = angleRad,
 			fracX = fracX,
 			fracY = fracY,
-			nearDrone = nearDrone,
+			mode = mode,
+			perpOffset = perpOffset,
+			perpSign = perpSign,
 			radius = radius,
 		})
 		t += rng:NextNumber(0.8, 1.4)
@@ -705,25 +756,44 @@ local function acquireMeteorSlot(): MeteorSlot?
 	return nil
 end
 
-local function beginMeteor(plan: MeteorPlan)
+local function beginMeteor(plan: MeteorPlan): boolean
 	local slot = acquireMeteorSlot()
 	if not slot then
-		return
+		return false
 	end
 
 	local fs = FlightController.state
 	local viewX, viewY, viewW, viewH = visibleView()
 	local dirX = -fromSide * math.cos(plan.angleRad)
 	local dirY = -math.sin(plan.angleRad)
+	local perpX = -dirY
+	local perpY = dirX
 
-	local aimX = if plan.nearDrone then fs.x + plan.fracX * viewW else viewX + plan.fracX * viewW
-	local aimY = if plan.nearDrone then fs.y + plan.fracY * viewH else viewY + plan.fracY * viewH
+	local aimX: number
+	local aimY: number
+	if plan.mode == "random" then
+		aimX = viewX + plan.fracX * viewW
+		aimY = viewY + plan.fracY * viewH
+		-- Random meteors never hit a still drone: shift out to >= HIT_RADIUS + 2 along perpendicular
+		local signedPerp = (aimX - fs.x) * perpX + (aimY - fs.y) * perpY
+		local absPerp = math.abs(signedPerp)
+		if absPerp < SAFE_CLEARANCE then
+			local pushSign = if absPerp <= 1e-4 then plan.perpSign elseif signedPerp >= 0 then 1 else -1
+			local shift = SAFE_CLEARANCE - absPerp
+			aimX += perpX * pushSign * shift
+			aimY += perpY * pushSign * shift
+		end
+	else
+		aimX = fs.x + perpX * plan.perpOffset
+		aimY = fs.y + perpY * plan.perpOffset
+	end
 
 	local halfSpan = math.clamp(viewW * 0.56, 56, 72)
 	local startX = aimX - dirX * halfSpan
 	local startY = aimY - dirY * halfSpan
 	local endX = aimX + dirX * halfSpan
 	local endY = aimY + dirY * halfSpan
+	local isDanger = plan.mode == "danger"
 
 	slot.startX = startX
 	slot.startY = startY
@@ -735,6 +805,7 @@ local function beginMeteor(plan: MeteorPlan)
 	slot.dirY = dirY
 	slot.rotCF = CFrame.lookAt(Vector3.zero, Vector3.new(dirX, dirY, 0))
 	slot.radius = plan.radius
+	slot.isDanger = isDanger
 	slot.telegraphTotal = math.max(0.05, plan.launchAt - plan.telegraphAt)
 	slot.telegraphLeft = slot.telegraphTotal
 	slot.flyElapsed = 0
@@ -747,9 +818,10 @@ local function beginMeteor(plan: MeteorPlan)
 	slot.closestY = aimY
 
 	local rotZ = math.atan2(dirY, dirX)
-	slot.line.Size = Vector3.new(halfSpan * 2, 0.24, 0.08)
+	slot.line.Color = if isDanger then DANGER_PATH_COLOR else PATH_COLOR
+	slot.line.Size = Vector3.new(halfSpan * 2, if isDanger then 0.34 else 0.24, 0.08)
 	slot.line.CFrame = CFrame.new(ORIGIN.X + aimX, ORIGIN.Y + aimY, ORIGIN.Z - 0.6) * CFrame.Angles(0, 0, rotZ)
-	slot.line.Transparency = 0.9
+	slot.line.Transparency = if isDanger then 0.85 else 0.9
 
 	slot.head.Transparency = 1
 	slot.halo.Transparency = 1
@@ -757,6 +829,7 @@ local function beginMeteor(plan: MeteorPlan)
 	slot.trailOuter.Enabled = false
 	slot.sparks.Enabled = false
 	slot.state = "telegraph"
+	return true
 end
 
 local function launchMeteor(slot: MeteorSlot)
@@ -799,10 +872,9 @@ end
 
 local function triggerDirectHit(event: HazardEvents.Event, slot: MeteorSlot, x: number, y: number): boolean
 	local now = HazardClient.clock()
-	if hitsDealt >= MAX_HITS or (now - lastHitAt) < HIT_GAP then
+	if hitsDealt >= MAX_HITS or (now - lastHitAt) < HIT_GAP_CLIENT then
 		return false
 	end
-	hitsDealt += 1
 	lastHitAt = now
 
 	local worldPos = FlightController.toWorld(x, y)
@@ -840,6 +912,8 @@ local function checkMeteorProximity(slot: MeteorSlot, currX: number, currY: numb
 		slot.nearMissTriggered = true
 		if triggerDirectHit(event, slot, closeX, closeY) then
 			parkMeteor(slot)
+		else
+			triggerNearMiss(event, closeX, closeY)
 		end
 		return
 	end
@@ -855,7 +929,7 @@ local function checkMeteorProximity(slot: MeteorSlot, currX: number, currY: numb
 
 	if slot.wasInsideNear then
 		local passed = (currX - dx) * slot.dirX + (currY - dy) * slot.dirY >= 0
-		if passed or distSq > slot.minDistSq + 0.25 then
+		if passed then
 			slot.nearMissTriggered = true
 			triggerNearMiss(event, slot.closestX, slot.closestY)
 		end
@@ -915,6 +989,12 @@ local function onStrike(event: HazardEvents.Event)
 	end
 end
 
+local function onHullChanged(_hull: number, _hullMax: number, event: HazardEvents.Event?)
+	if event and activeEvent and event.id == activeEvent.id then
+		hitsDealt += 1
+	end
+end
+
 local function onEnded(event: HazardEvents.Event)
 	if event.kind ~= "MeteorShower" then
 		return
@@ -926,7 +1006,7 @@ local function onEnded(event: HazardEvents.Event)
 	eventPhase = "none"
 	table.clear(plans)
 	nextPlanIdx = 1
-	parkAllMeteors()
+	parkTelegraphMeteors()
 	setMood("none")
 end
 
@@ -1084,9 +1164,12 @@ local function step(rawDt: number)
 			local showerElapsed = HazardClient.clock() - event.t0
 			while nextPlanIdx <= #plans and plans[nextPlanIdx].telegraphAt <= showerElapsed do
 				local plan = plans[nextPlanIdx]
-				nextPlanIdx += 1
-				if inZoneNow then
-					beginMeteor(plan)
+				if not inZoneNow then
+					nextPlanIdx += 1
+				elseif beginMeteor(plan) then
+					nextPlanIdx += 1
+				else
+					break
 				end
 			end
 		end
@@ -1097,7 +1180,8 @@ local function step(rawDt: number)
 		if slot.state == "telegraph" then
 			slot.telegraphLeft -= moveDt
 			local p = 1 - math.clamp(slot.telegraphLeft / slot.telegraphTotal, 0, 1)
-			slot.line.Transparency = 0.9 - 0.28 * math.sin(p * math.pi)
+			local pulse = math.sin(p * math.pi)
+			slot.line.Transparency = if slot.isDanger then 0.85 - 0.45 * pulse else 0.9 - 0.28 * pulse
 			if slot.telegraphLeft <= 0 then
 				launchMeteor(slot)
 			end
@@ -1148,6 +1232,7 @@ function MeteorHazard.init()
 	HazardEvents.Telegraph:Connect(onTelegraph)
 	HazardEvents.Strike:Connect(onStrike)
 	HazardEvents.Ended:Connect(onEnded)
+	HazardEvents.HullChanged:Connect(onHullChanged)
 	RunService.Heartbeat:Connect(step)
 end
 
