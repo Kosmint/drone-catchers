@@ -135,17 +135,49 @@ jobs:
       issues: write
       pull-requests: write
     env:
-      GH_TOKEN: ${{ github.token }}
+      # Helper GitHub App (installed by Kosmint, 2026-11-28; AUTOMATION.md). With it, the helper's
+      # pushes and PRs come from "<app-slug>[bot]", so their pull_request Checks run without the
+      # "Approve workflows to run" step that GITHUB_TOKEN-made PRs need. No App secrets -> the old
+      # GITHUB_TOKEN path (github-actions[bot]) still works.
+      HELPER_APP_ID: ${{ secrets.HELPER_APP_ID }}
     steps:
+      - name: Helper App token
+        id: app
+        if: env.HELPER_APP_ID != ''
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.HELPER_APP_ID }} # deprecated input name, but the secret holds the App ID
+          private-key: ${{ secrets.HELPER_APP_PRIVATE_KEY }}
+          # least privilege for this run (the App itself has no Workflows permission)
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.route.outputs.branch || github.event.repository.default_branch }}
           fetch-depth: 0
+          token: ${{ steps.app.outputs.token || github.token }}
 
+      # Commit author = the token's bot, so pushes/commits match the account that opens the PR.
       - name: Git identity
+        id: bot
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$APP_SLUG" ]; then
+            name="${APP_SLUG}[bot]"
+            id=$(gh api "users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          else
+            name="github-actions[bot]"
+            id=41898282
+          fi
+          git config user.name "$name"
+          git config user.email "${id}+${name}@users.noreply.github.com"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "Helper runs as $name ($id)"
 
       # roblox-dev plugin (Luau skills + roblox-reviewer agent). Third-party code
       # (github.com/ivar-anon/roblox-dev, MIT), so it is pinned to a reviewed commit:
@@ -179,6 +211,7 @@ jobs:
           PR: ${{ needs.route.outputs.pr }}
           BRANCH: ${{ needs.route.outputs.branch }}
           TRIGGER: ${{ needs.route.outputs.trigger }}
+          BOT: ${{ steps.bot.outputs.name }}
         run: |
           {
             echo 'text<<PROMPT_EOF'
@@ -190,6 +223,7 @@ jobs:
             echo "- Pull request: ${PR:-none yet}"
             echo "- Branch: ${BRANCH:-none yet}"
             echo "- Trigger: $TRIGGER"
+            echo "- GitHub identity: $BOT (your gh commands, commits, comments and PRs appear under this name)"
             echo "- Plugin: roblox-dev is installed. Use its skills for Luau work (roblox-security, roblox-performance, luau-strict-typing, roblox-architecture, roblox-ui, roblox-testing, roblox-datastores) and the roblox-dev:roblox-reviewer agent to check your diff before you push."
             echo "- Tools: stylua, selene and lune are installed. Before every push run \`stylua src scripts\`, then \`selene src scripts/tests\`, then \`lune run scripts/tests/<Name>.spec.luau\` for each spec (one command each); all must pass."
             echo
@@ -199,9 +233,13 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - uses: anthropics/claude-code-action@v1
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          github_token: ${{ github.token }}
+          github_token: ${{ steps.app.outputs.token || github.token }}
+          bot_name: ${{ steps.bot.outputs.name }}
+          bot_id: ${{ steps.bot.outputs.id }}
           prompt: ${{ steps.prompt.outputs.text }}
           plugin_marketplaces: ${{ steps.plugin.outputs.dir }}
           plugins: roblox-dev@roblox-dev
@@ -213,6 +251,7 @@ jobs:
       - name: Report failure on the Issue
         if: failure()
         env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           ISSUE: ${{ needs.route.outputs.issue }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |

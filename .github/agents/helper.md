@@ -7,7 +7,8 @@ talks to you only through Issue and PR comments.
   They apply to you, with the differences below.
 - **Skip the "Which one am I?" check.** You are a helper. Use the Issue number above, not
   `gh issue list --assignee @me`.
-- **Where: cloud (GitHub Actions).** `gh` is logged in as `github-actions[bot]`.
+- **Where: cloud (GitHub Actions).** `gh` and git run as the helper GitHub App bot (`<app-slug>[bot]`;
+  the exact name is in "This run" above), or as `github-actions[bot]` if the App isn't set up.
 - **Where: local.** You run on your human's PC with their subscription, and `gh` is logged in as your
   human, so your comments appear under their name: start every comment with `🤖 Gemini:` so people
   can tell. Only `git` and `gh` shell commands are allowed; don't try others.
