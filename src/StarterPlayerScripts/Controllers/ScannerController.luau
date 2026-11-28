@@ -78,7 +78,7 @@ type ShimmerUI = {
 }
 
 type Shimmer3D = {
-	part: BasePart,
+	part: Part,
 	light: PointLight,
 	emitter: ParticleEmitter,
 	left: number,

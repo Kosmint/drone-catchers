@@ -78,7 +78,8 @@ local function make(className: string, props: { [string]: any }, children: { Ins
 	return inst
 end
 
-local function corner(r: number): UICorner
+-- Return Instance so child lists passed to make() infer as { Instance }.
+local function corner(r: number): Instance
 	return make("UICorner", { CornerRadius = UDim.new(0, r) })
 end
 
