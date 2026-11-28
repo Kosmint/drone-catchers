@@ -155,6 +155,12 @@ function InputController.device(): string
 	return cachedDevice or refreshDevice()
 end
 
+-- Stable for the whole session: true on any touch-capable device, whatever the
+-- last input was. Use for control visibility/layout; use device() for prompts.
+function InputController.hasTouchControls(): boolean
+	return UserInputService.TouchEnabled
+end
+
 ----------------------------------------------------------------------------
 -- API
 ----------------------------------------------------------------------------
@@ -171,7 +177,7 @@ function InputController.setMode(m: string)
 	contexts.FlightContext.Enabled = m == "flight"
 	contexts.BaseContext.Enabled = m == "base"
 	if stickGui then
-		stickGui.Enabled = m == "flight" and InputController.device() == "touch"
+		stickGui.Enabled = m == "flight" and InputController.hasTouchControls()
 	end
 	if m ~= "flight" then
 		stickTouch = nil
