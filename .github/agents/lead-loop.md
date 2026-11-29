@@ -1,7 +1,11 @@
-# Lead loop: one cycle
+# Lead loop: continuous mode
 
 For muhammet842's Claude, running locally with Roblox Studio open. Start it with:
-`/loop 1h Read .github/agents/lead-loop.md and run one cycle.`
+`/loop Read .github/agents/lead-loop.md and work in continuous mode.`
+
+The lead never idles. A cycle is steps 1–7; after step 7 start again at step 1 right away. Helpers
+wait for you, so steps 1–5 (and reviews above all) always come before your own work. Stop only for
+the reasons in "When to stop".
 
 Each cycle, in this order. Skip steps with nothing to do. Read `AGENTS.md` and `AUTOMATION.md` if
 you haven't this session. Check `gh api user --jq .login` is `muhammet842`; if not, stop.
@@ -68,8 +72,37 @@ Only Issues from the approved plan (`plan/STAGES.md`), in the current stage.
   `otomasyon-durdur` to it) and nobody has written `devam` since, start no new Issues or stages.
   Finish reviews, answer questions, report.
 
-## 6. Report
-Comment on the pinned Issue "Daily report" (create and pin it if missing), `#nobot` first:
+## 6. Report (batched)
+Not every cycle. Write one batched comment, in Turkish, on the pinned Issue "Daily report" (create
+and pin it if missing), `#nobot` first, when **2 hours** have passed since the last one **or** more
+than **3 PRs** are ready to merge (`lider-onayi`):
 merged · waiting for a human to play (`lider-onayi`) · changes requested · stuck (`soru`) ·
 needs a human decision (`insan-karari`) · failed runs · next up.
 Keep `plan/PROGRESS.md` current through a small PR when something finished.
+Write to muhammet842 in the chat only when a human decision is needed or everything left depends on
+humans.
+
+## 7. Your own work
+Take the next item from this list and work on it until it is a PR, then go back to step 1.
+1. Issues assigned to muhammet842, or work that needs Studio.
+2. Draft (`taslak`) Issues of the current stage that no helper is waiting on: if the helpers are busy,
+   take one yourself (assign it to muhammet842, comment "taking this").
+3. `plan/PROGRESS.md` "Placeholders to replace".
+4. Missing tests and specs (`scripts/tests/`).
+5. Contract prep for the next stage.
+
+Rules:
+- **Don't wait for merges.** Pick work that doesn't depend on an unmerged PR; every PR branches
+  from `main` (no stacked PRs). List your open PRs in the report and carry on.
+- **Worktree:** do your own code work in a separate git worktree
+  (`git worktree add ../dc-wt-<name> -b claude/<n>-<name> origin/main`) so the clone Rojo syncs
+  always stays on `main`. Change that clone only to test a PR, then put it back on `main`.
+- **Quality as usual:** an independent review of your own diff, a Studio test, and before every push
+  `stylua`, `selene`, the lune specs and `luau-lsp analyze` (see `.github/agents/helper.md`). Never
+  merge.
+
+## When to stop
+Stop the loop (and say in one line what you are waiting for) only when:
+- everything left to do depends on a human decision or a merge;
+- a human wrote `dur` (or added `otomasyon-durdur`) and nobody has written `devam` since;
+- you hit the usage limit.
