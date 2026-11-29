@@ -3,13 +3,14 @@
 -- equip / unequip calls.
 --   * At the base: every player's companions follow them (smooth damped follow beside the
 --     shoulder, gentle bob, facing where they walk). Read from the character attribute
---     "Companions" (comma-separated creature ids, set by the server), so no remote is needed.
+--     "Companions" (comma-separated "<creatureId>:<stage>", set by the server), so no remote is
+--     needed. Each clone gets its stage look (CreatureLook.apply) and stage size (scaleFor).
 --     Other players' companions render only within Config/Companions.view.baseRadius studs.
 --   * In flight: your own companions float beside the drone on the 2.5D plane, behind and above
 --     it and a little behind the plane, so they never cover the beam.
 --   * Base HUD chip ("Buddy 1/1 · +1% income"); the equip button lives on the Storage card
 --     (StorageController calls CompanionController.toggle).
--- Models are pooled per creature id (Assets.Creatures[id], else the tinted Placeholder).
+-- Models are pooled per creature id + stage (Assets.Creatures[id], else the tinted Placeholder).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,6 +18,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local BoostRules = require(Shared.BoostRules)
+local CreatureLook = require(Shared.CreatureLook)
 local Companions = require(Shared.Config.Companions)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
@@ -39,7 +41,7 @@ local V = Companions.view
 local ATTRIBUTE = "Companions"
 local FOLDER_NAME = "Companions"
 local HIDDEN = CFrame.new(0, -10000, 0)
-local POOL_MAX = 4 -- spare models kept per creature id
+local POOL_MAX = 4 -- spare models kept per creature id + stage
 local FOLLOW_K = 7 -- damping rate of the base follow
 local FLIGHT_K = 9
 local TURN_K = 6
@@ -73,9 +75,9 @@ local C = {
 }
 
 type Pet = {
-	id: string,
+	key: string, -- pool key "<id>:<stage>"
 	model: Model,
-	unitScale: number, -- model scale that makes the longest side 1 stud
+	unitScale: number, -- model scale that makes the longest side 1 stud, times the stage size
 	pos: Vector3,
 	yaw: number,
 	mode: string, -- "base" | "flight" (scale + snap on change)
@@ -193,7 +195,7 @@ local function ensureFolder(): Folder
 	return nf
 end
 
-local function buildModel(def: Creatures.Creature): Model?
+local function buildModel(def: Creatures.Creature, stage: number): Model?
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local creatures = assets and assets:FindFirstChild("Creatures")
 	local tpl = creatures and (creatures:FindFirstChild(def.id) or creatures:FindFirstChild("Placeholder"))
@@ -201,6 +203,7 @@ local function buildModel(def: Creatures.Creature): Model?
 		return nil
 	end
 	local m = tpl:Clone()
+	CreatureLook.apply(m, stage) -- drop the Stage2/Stage3 folders above this creature's stage
 	m.Name = "Companion_" .. def.id
 	local first: BasePart? = nil
 	for _, d in m:GetDescendants() do
@@ -253,16 +256,19 @@ local function buildModel(def: Creatures.Creature): Model?
 	return m
 end
 
-local function acquire(id: string): Pet?
-	local pool = pools[id]
+type Entry = { id: string, stage: number }
+
+local function acquire(entry: Entry): Pet?
+	local key = entry.id .. ":" .. entry.stage
+	local pool = pools[key]
 	if pool and #pool > 0 then
 		return table.remove(pool)
 	end
-	local def = Creatures.byId[id]
+	local def = Creatures.byId[entry.id]
 	if not def then
 		return nil
 	end
-	local m = buildModel(def)
+	local m = buildModel(def, entry.stage)
 	if not m then
 		return nil
 	end
@@ -287,7 +293,7 @@ local function acquire(id: string): Pet?
 	local badge = Instance.new("BillboardGui")
 	badge.Name = "BuddyBadge"
 	badge.Size = UDim2.fromOffset(V.badgeSize, V.badgeSize)
-	badge.StudsOffsetWorldSpace = Vector3.new(0, 2.2, 0) -- above the head at flightScale
+	badge.StudsOffsetWorldSpace = Vector3.new(0, 2.2 * CreatureLook.scaleFor(entry.stage), 0) -- above the head at flightScale
 	badge.AlwaysOnTop = true
 	badge.LightInfluence = 0
 	badge.Enabled = false
@@ -307,9 +313,10 @@ local function acquire(id: string): Pet?
 	m:PivotTo(HIDDEN)
 	m.Parent = ensureFolder()
 	return {
-		id = id,
+		key = key,
 		model = m,
-		unitScale = m:GetScale() / longest,
+		-- the stage size stacks on the companion size, like the aquarium creatures
+		unitScale = m:GetScale() / longest * CreatureLook.scaleFor(entry.stage),
 		pos = HIDDEN.Position,
 		yaw = 0,
 		mode = "",
@@ -322,10 +329,10 @@ local function acquire(id: string): Pet?
 end
 
 local function release(pet: Pet)
-	local pool = pools[pet.id]
+	local pool = pools[pet.key]
 	if not pool then
 		pool = {}
-		pools[pet.id] = pool
+		pools[pet.key] = pool
 	end
 	if #pool >= POOL_MAX then
 		pet.model:Destroy()
@@ -347,17 +354,19 @@ local function clearRec(rec: Rec)
 	rec.sig = ""
 end
 
-local function parseIds(value: any): { string }
-	local out: { string } = {}
+-- "<id>:<stage>" entries (a bare "<id>" = stage 1); unknown ids skipped, stage clamped to 1..3
+local function parseEntries(value: any): { Entry }
+	local out: { Entry } = {}
 	if type(value) ~= "string" or #value > 200 then
 		return out
 	end
-	for id in string.gmatch(value, "[^,]+") do
+	for item in string.gmatch(value, "[^,]+") do
 		if #out >= Companions.slots.max then
 			break
 		end
-		if Creatures.byId[id] then
-			table.insert(out, id)
+		local id, stageText = string.match(item, "^(%w+):?(%d*)$")
+		if id and Creatures.byId[id] then
+			table.insert(out, { id = id, stage = CreatureLook.clampStage(tonumber(stageText)) })
 		end
 	end
 	return out
@@ -371,8 +380,8 @@ local function syncRec(rec: Rec, value: string)
 	end
 	clearRec(rec)
 	rec.sig = value
-	for _, id in parseIds(value) do
-		local pet = acquire(id)
+	for _, entry in parseEntries(value) do
+		local pet = acquire(entry)
 		if pet then
 			table.insert(rec.pets, pet)
 		end

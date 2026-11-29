@@ -18,8 +18,9 @@
 --   data.companions.slots. A creature may be placed in the aquarium AND be a companion (the same
 --   creature); EconomyService refuses to sell an equipped one. The bonus adds into the aquarium
 --   totals under the same caps (BoostRules.totalsWith): income live, runs snapshot at launch.
---   Replication: character attribute "Companions" = comma-separated creature ids (species), so
---   every client renders everyone's companions without a remote.
+--   Replication: character attribute "Companions" = comma-separated "<creatureId>:<stage>"
+--   (e.g. "DuskManta:1,CloudPuff:3"), so every client renders everyone's companions with their
+--   stage look (CreatureLook) without a remote.
 --
 -- API: CreatureService.totals(player) -> BoostRules.Totals   (aquarium + companions right now)
 --      CreatureService.equipped(player) -> { string }          equipped uids (cleaned)
@@ -38,6 +39,7 @@ local Boosts = require(Shared.Config.Boosts)
 local BoostRules = require(Shared.BoostRules)
 local Companions = require(Shared.Config.Companions)
 local Creatures = require(Shared.Config.Creatures)
+local CreatureLook = require(Shared.CreatureLook)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 
@@ -94,7 +96,7 @@ local function cleanEquipped(data: any): ({ string }, boolean)
 	return clean, changed
 end
 
--- character attribute "Companions" = comma-separated creature ids of the equipped companions
+-- character attribute "Companions" = comma-separated "<creatureId>:<stage>" of the equipped companions
 local function replicate(player: Player)
 	local character = player.Character
 	local data = DataService.get(player)
@@ -105,7 +107,7 @@ local function replicate(player: Player)
 	for _, uid in (cleanEquipped(data)) do
 		local owned = data.creatures[uid]
 		if owned and Creatures.byId[owned.id] then
-			table.insert(ids, owned.id)
+			table.insert(ids, owned.id .. ":" .. tostring(CreatureLook.clampStage(owned.stage)))
 		end
 	end
 	local value = table.concat(ids, ",")
