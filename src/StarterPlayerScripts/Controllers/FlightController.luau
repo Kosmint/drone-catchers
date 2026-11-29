@@ -12,6 +12,7 @@ local Balance = require(Shared.Config.Balance)
 local Chapters = require(Shared.Config.Chapters)
 local ZoneLighting = require(Shared.Config.ZoneLighting)
 local Signal = require(Shared.Util.Signal)
+local CatchEvents = require(script.Parent.CatchEvents)
 
 local F = Balance.flight
 local RE = Balance.reentry
@@ -33,6 +34,7 @@ export type State = {
 	t: number,
 	battery: number, -- seconds left
 	batteryMax: number,
+	batteryOnCatch: number, -- fraction of batteryMax given back per confirmed catch (aquarium boost, #208)
 	beaming: boolean,
 	peak: number,
 	maxAltitude: number,
@@ -63,6 +65,7 @@ local state: State = {
 	t = 0,
 	battery = 1,
 	batteryMax = 1,
+	batteryOnCatch = 0,
 	beaming = false,
 	peak = 0,
 	maxAltitude = 600,
@@ -543,6 +546,8 @@ function FlightController.begin(run: any)
 	state.speedMult = run.stats.speed
 	state.batteryMax = run.stats.battery
 	state.battery = run.stats.battery
+	local back = tonumber(run.batteryOnCatch) or 0
+	state.batteryOnCatch = if back == back then math.clamp(back, 0, 1) else 0
 	state.x, state.y = 0, F.deployAltitude
 	state.vx, state.vy = 0, F.deploySpeed
 	state.tilt, state.t, state.peak = 0, 0, state.y
@@ -617,6 +622,21 @@ function FlightController.setHull(hull: number, hullMax: number)
 	state.hull = math.max(0, hull)
 	state.hullMax = math.max(1, hullMax)
 end
+
+-- Battery back (#208): the server confirmed a catch and grew the run's battery allowance by
+-- batteryOnCatch x batteryMax seconds (ExpeditionService); the bar gets the same, never above max.
+function FlightController.addBattery(seconds: number)
+	if not state.active or state.batteryFired or seconds ~= seconds or seconds <= 0 then
+		return
+	end
+	state.battery = math.min(state.batteryMax, state.battery + seconds)
+end
+
+CatchEvents.Caught:Connect(function(info: CatchEvents.CatchInfo)
+	if not info.isTest and state.batteryOnCatch > 0 then
+		FlightController.addBattery(state.batteryOnCatch * state.batteryMax)
+	end
+end)
 
 -- External battery drain multipliers (e.g. ColdHazard). Product of all active entries.
 function FlightController.setDrainMult(id: string, mult: number)

@@ -1,13 +1,21 @@
 --!strict
 -- ExpeditionService: server authority over a run (plan/01_ARCHITECTURE.md §3).
---  RequestLaunch(chapterId)        -> run { runId, seed, chapter, maxAltitude, stats, minigame }
+--  RequestLaunch(chapterId)        -> run { runId, seed, chapter, maxAltitude, stats, minigame,
+--                                           luck, cooldown, batteryOnCatch }
 --  ReportLaunchTiming(runId, pressAt?) -> { grade, maxAltitude, battery } (once; Stage 4 #150)
---  ReportCatch(runId, spawnId)     -> { modifiers, size, value } (server rolls both)
+--  ReportCatch(runId, spawnId)     -> { modifiers, size, value, battery } (server rolls both;
+--                                     battery = the run's battery allowance after battery back)
 --                                     (spawnId > EventSpawns.ID_OFFSET = sky-event spawn, #142)
 --  EndRun(runId, reason, peakAlt)  -> results; cargo moves into the inventory
 --                                     (hull 0 = exploded: the capsule saves half, #66)
 -- The client simulates flight; the server validates every catch against the same
 -- deterministic spawn plan (SpawnGen) and plausible timings.
+--
+-- Aquarium boosts (Stage 6 #208, Shared/BoostRules) are snapshotted at launch: effective drone
+-- stats (speed, scanner, armor), luck (spawn plan rarity weights, sent to the client so both
+-- build the same plan), modifier chance (Modifier Infuser), battery back per catch and the
+-- launch cooldown before the next launch. Placing/removing creatures mid-run changes nothing
+-- until the next launch.
 
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
@@ -35,8 +43,10 @@ local EventSpawns = require(Shared.EventSpawns)
 local HazardRewards = require(Shared.HazardRewards)
 local CatchRules = require(Shared.CatchRules)
 local CapsuleRules = require(Shared.CapsuleRules)
+local BoostRules = require(Shared.BoostRules)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
+local CreatureService = require(script.Parent.CreatureService)
 
 type CargoItem = { spawnId: number, creature: string, modifiers: { string }, size: string, value: number }
 
@@ -66,12 +76,18 @@ type Run = {
 	minigameAt: number, -- os.clock() when the client's bar starts (launch reply + countdown)
 	graded: boolean,
 	launchReply: { ok: boolean, grade: string?, maxAltitude: number?, battery: number? }?, -- repeated on a retry
+	-- aquarium boosts snapshotted at launch (#208)
+	luck: number, -- spawn plan rarity weights (BoostRules.luck)
+	modifierChance: number, -- chance a catch rolls a modifier (BoostRules.modifierChance)
+	batteryOnCatch: number, -- fraction of the max battery given back per accepted catch
+	batteryMax: number, -- the max battery that fraction is taken from (after the launch grade)
 }
 
 local ExpeditionService = {}
 
 local runs: { [Player]: Run } = {}
 local lastLaunch: { [Player]: number } = {}
+local launchCooldown: { [Player]: number } = {} -- cooldown after the last launch (boosts at that launch)
 local rng = Random.new()
 local nextRunId = 0
 -- swarm members pulled together by one beam finish within this many seconds of each other
@@ -83,9 +99,9 @@ local RETURN_CATCH_GRACE = 1
 ----------------------------------------------------------------------------
 -- rolls (server RNG only)
 ----------------------------------------------------------------------------
-local function rollModifiers(chapter: number, mults: { [string]: number }): { string }
-	-- TODO(Stage 6): Modifier Infuser, potions, events, luck raise the chance
-	if rng:NextNumber() >= math.min(Modifiers.BASE_CHANCE, Modifiers.MAX_CHANCE) then
+local function rollModifiers(chapter: number, chance: number, mults: { [string]: number }): { string }
+	-- chance = BoostRules.modifierChance (Modifier Infuser, #208); potions/events hook in later
+	if rng:NextNumber() >= math.min(chance, Modifiers.MAX_CHANCE) then
 		return {}
 	end
 	local entries = {}
@@ -242,10 +258,15 @@ type LaunchReply =
 		maxAltitude: number,
 		stats: Stats.DroneStats,
 		minigame: LaunchRules.Params,
+		luck: number,
+		cooldown: number,
+		batteryOnCatch: number,
 	}
 	| { ok: boolean, reason: string, wait: number? }
 
-type CatchReply = { ok: boolean, modifiers: { string }, size: string, value: number } | { ok: boolean, reason: string }
+type CatchReply =
+	{ ok: boolean, modifiers: { string }, size: string, value: number, battery: number }
+	| { ok: boolean, reason: string }
 
 local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 	local data = DataService.get(player)
@@ -268,17 +289,28 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		return { ok = false, reason = "locked" }
 	end
 
+	-- the cooldown the client was told at the last launch (boosts at that launch)
 	local since = os.clock() - (lastLaunch[player] or -math.huge)
-	local cooldown = Balance.launch.cooldownSeconds
+	local cooldown = launchCooldown[player] or Balance.launch.cooldownSeconds
 	if since < cooldown then
 		return { ok = false, reason = "cooldown", wait = math.ceil(cooldown - since) }
 	end
 
+	-- aquarium boosts, snapshotted for this run (#208)
+	local totals = CreatureService.totals(player)
+	local upgrades = if typeof(data.upgrades) == "table" then data.upgrades else {}
+	local function level(id: string): number
+		local v = upgrades[id]
+		return if type(v) == "number" and v == v then v else 0
+	end
+	local luck = BoostRules.luck(level("luckReactor"), totals)
+	local nextCooldown = BoostRules.launchCooldown(totals)
+
 	nextRunId += 1
 	local seed = rng:NextInteger(1, 2 ^ 31 - 2)
-	local stats = Stats.drone(data)
+	local stats: Stats.DroneStats = BoostRules.droneStats(Stats.drone(data) :: any, totals) :: any
 	local maxAltitude = Stats.maxAltitude(data, chapter)
-	local plan = SpawnGen.build(seed, chapter, maxAltitude)
+	local plan = SpawnGen.build(seed, chapter, maxAltitude, nil, luck)
 	local nextIndex: { [string]: number } = {}
 	for _, zp in plan.zones do
 		-- same deploy activation as CreatureSimClient.begin
@@ -309,24 +341,32 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		minigame = minigame,
 		minigameAt = os.clock() + Rocket.countdownSeconds,
 		graded = false,
+		luck = luck,
+		modifierChance = BoostRules.modifierChance(level("modifierInfuser")),
+		batteryOnCatch = BoostRules.batteryOnCatch(totals),
+		batteryMax = stats.battery,
 	}
 	runs[player] = run
 	lastLaunch[player] = os.clock()
+	launchCooldown[player] = nextCooldown
 	return {
 		ok = true,
 		runId = run.id,
 		seed = seed,
 		chapter = chapter,
 		maxAltitude = maxAltitude,
-		stats = stats,
+		stats = table.clone(stats),
 		minigame = minigame,
+		luck = luck,
+		cooldown = nextCooldown,
+		batteryOnCatch = run.batteryOnCatch,
 	}
 end
 
 -- (Re)build the run's deterministic world for its max altitude: spawn plan, zone windows and
 -- hazard schedule. Called again when the launch grade changes the max altitude, before deploy.
 local function rebuildWorld(run: Run)
-	run.plan = SpawnGen.build(run.seed, run.chapter, run.maxAltitude)
+	run.plan = SpawnGen.build(run.seed, run.chapter, run.maxAltitude, nil, run.luck)
 	table.clear(run.nextIndex)
 	for _, zp in run.plan.zones do
 		run.nextIndex[zp.zone] = SpawnWindow.initial(zp.queue, zp.active)
@@ -377,6 +417,7 @@ local function onReportLaunchTiming(
 		rebuildWorld(run) -- nothing was caught or hit yet (launching() refused it)
 	end
 	run.stats.battery = battery
+	run.batteryMax = battery -- battery back per catch is a fraction of this (the client's bar max)
 	-- the run clock starts when the drone deploys (never later than the minigame could end)
 	run.startedAt = math.min(now, deadline) + Rocket.ascentSeconds
 	run.graded = true
@@ -494,14 +535,19 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	end
 
 	local mults = HazardRewards.modifierMults(run.hazards, now - run.startedAt, spawn.y)
-	local modifiers = rollModifiers(run.chapter, mults)
+	local modifiers = rollModifiers(run.chapter, run.modifierChance, mults)
 	local size = rollSize()
 	local value = Stats.creatureValue(spawn.creature, modifiers, size, 1)
 	table.insert(
 		run.cargo,
 		{ spawnId = spawn.id, creature = spawn.creature, modifiers = modifiers, size = size, value = value }
 	)
-	return { ok = true, modifiers = modifiers, size = size, value = value }
+	-- battery back (#208): the allowance grows by the same seconds the client adds to its bar
+	-- (FlightController.addBattery), so the tow check stays in line with the client's battery
+	if run.batteryOnCatch > 0 then
+		run.stats.battery += run.batteryOnCatch * run.batteryMax
+	end
+	return { ok = true, modifiers = modifiers, size = size, value = value, battery = run.stats.battery }
 end
 
 -- Stage 3 contract #58: the client says "hazard #id hit me"; the server checks it against
@@ -632,6 +678,7 @@ local function registerDebug()
 	end
 	cmds.cooldown = function(player)
 		lastLaunch[player] = nil
+		launchCooldown[player] = nil
 		return "launch cooldown cleared"
 	end
 end
@@ -661,6 +708,7 @@ function ExpeditionService.init()
 			finalize(player, "left")
 		end
 		lastLaunch[player] = nil
+		launchCooldown[player] = nil
 	end)
 end
 

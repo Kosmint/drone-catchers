@@ -297,6 +297,69 @@ do
 	check(d3.coins == 0 and #fired == 0, "clock skew (lastOnline in the future): nothing")
 end
 
+----------------------------------------------------------------------------
+-- aquarium boosts (#208): sell x sellMult, offline cap via offlineCapSeconds, placed list trimmed
+----------------------------------------------------------------------------
+local function creatureWithBoost(stat: string): string?
+	for _, c in Creatures.list do
+		if c.boost and c.boost.stat == stat and c.condition == nil then
+			return c.id
+		end
+	end
+	return nil
+end
+
+do
+	local BoostRules = mock.require(mock.Shared.BoostRules)
+	local seller = creatureWithBoost("sellPrice")
+	check(seller ~= nil, "a creature with a sellPrice boost exists")
+	local player = { Parent = true }
+	local data = {
+		coins = 0,
+		creatures = { s = { id = seller :: string, stage = 1 }, x = { id = Creatures.list[1].id, stage = 1 } },
+		habitat = { slots = 2, placed = {} },
+		upgrades = {},
+		lastOnline = 0,
+	}
+	profiles[player] = data
+	local board = EconomyService.board()
+	local plain = EconomyService.sellValue(player, "x")
+	check(plain == EconomyRules.sellPrice(data.creatures.x, board), "no boost placed: plain price")
+	data.habitat.placed = { "s" }
+	local totals = BoostRules.totals(data.creatures, data.habitat.placed, 2)
+	local mult = BoostRules.sellMult(totals)
+	check(mult > 1, "the sellPrice creature raises the sell multiplier")
+	check(
+		EconomyService.sellValue(player, "x") == EconomyRules.sellPrice(data.creatures.x, board, mult),
+		"placed sellPrice boost: price x sellMult"
+	)
+	data.habitat.slots = 0
+	check(EconomyService.sellValue(player, "x") == plain, "no slots: the boost doesn't count")
+end
+
+do
+	local BoostRules = mock.require(mock.Shared.BoostRules)
+	local onLoaded = loadedHandlers[1]
+	local timeBoost = creatureWithBoost("offlineCap")
+	check(timeBoost ~= nil, "a creature with an offlineCap boost exists")
+	local player = { Parent = true }
+	local data = {
+		coins = 0,
+		creatures = { t = { id = timeBoost :: string, stage = 4 } },
+		habitat = { slots = 2, placed = { "t" } },
+		upgrades = {},
+		lastOnline = os.time() - 100 * 3600, -- far longer than any cap
+	}
+	profiles[player] = data
+	local ips = EconomyRules.incomePerSecond(data.creatures, data.habitat.placed)
+	local totals = BoostRules.totals(data.creatures, data.habitat.placed, 2)
+	local capS = BoostRules.offlineCapSeconds(totals)
+	check(capS > Balance.economy.offlineCapSeconds, "offlineCap boost raises the cap")
+	onLoaded(player, data)
+	local expected = EconomyRules.offlineEarnings(100 * 3600, ips * BoostRules.incomeMult(totals), capS)
+	check(data.coins == expected and expected > 0, "offline earnings use the boosted cap")
+end
+
 print(string.format("EconomyService.spec: %d passed, %d failed", passed, failures))
 if failures > 0 then
 	process.exit(1)
