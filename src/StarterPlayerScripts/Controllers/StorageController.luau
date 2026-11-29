@@ -1,0 +1,1543 @@
+--!strict
+-- StorageController (Stage 5 #177): Storage Vault station UI + base capacity chip
+-- (plan/00_GAME_DESIGN.md §5, plan/02_CONTENT.md §3 Storage).
+-- Walk up to the player's Storage station -> ProximityPrompt -> Mission Control panel:
+--   * Capacity bar (count / cap), amber at >= 80%, red when full
+--   * Storage capacity upgrade row (Config/Upgrades.base.storage -> BuyUpgrade("base", "storage"))
+--   * Read-only browse grid sorted by rarity then value, with rarity filter & "Sell at the Market" hint
+--   * Full-storage overflow notice (Config/Base.overflow)
+-- Also maintains its own compact base chip ("Storage 47/50") when >= 80% full at the base.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage.Shared
+local Base = require(Shared.Config.Base)
+local Creatures = require(Shared.Config.Creatures)
+local Modifiers = require(Shared.Config.Modifiers)
+local Rarities = require(Shared.Config.Rarities)
+local Upgrades = require(Shared.Config.Upgrades)
+local EconomyRules = require(Shared.EconomyRules)
+local Net = require(Shared.Net)
+local Stats = require(Shared.Stats)
+local NumberFormat = require(Shared.Util.NumberFormat)
+local Trove = require(Shared.Util.Trove)
+
+local Controllers = script.Parent
+local BaseEvents = require(Controllers.BaseEvents)
+local DataController = require(Controllers.DataController)
+local ExpeditionController = require(Controllers.ExpeditionController)
+local FlightController = require(Controllers.FlightController)
+local LaunchEvents = require(Controllers.LaunchEvents)
+
+local player = Players.LocalPlayer
+
+local StorageController = {}
+
+local STATION_ID = "Storage"
+local STATION = Base.stationById[STATION_ID]
+local WARN_RATIO = 0.8
+
+-- Mission Control palette (matches HUDController / LaunchConsoleController / HangarController)
+local C = {
+	panel = Color3.fromRGB(11, 18, 32),
+	panelTop = Color3.fromRGB(18, 29, 50),
+	panelBot = Color3.fromRGB(8, 13, 24),
+	inset = Color3.fromRGB(16, 26, 46),
+	track = Color3.fromRGB(22, 34, 56),
+	fg = Color3.fromRGB(237, 244, 255),
+	muted = Color3.fromRGB(142, 164, 200),
+	cyan = Color3.fromRGB(57, 213, 255),
+	cyanDark = Color3.fromRGB(8, 18, 30),
+	amber = Color3.fromRGB(255, 184, 77),
+	danger = Color3.fromRGB(255, 77, 106),
+	success = Color3.fromRGB(102, 212, 156),
+	disabled = Color3.fromRGB(36, 49, 74),
+}
+
+local FONT = Enum.Font.GothamBold
+local FONT_HEAVY = Enum.Font.GothamBlack
+local FONT_BODY = Enum.Font.GothamMedium
+
+local POP = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local BAR_TWEEN = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local FLASH_OUT = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+type BuyResult = {
+	ok: boolean,
+	level: number?,
+	cost: number?,
+	reason: string?,
+}
+
+type CreatureEntry = {
+	uid: string,
+	id: string,
+	name: string,
+	rarityId: string,
+	rarityName: string,
+	rarityRank: number,
+	rarityColor: Color3,
+	bodyColor: Color3,
+	value: number,
+	stage: number,
+	size: string,
+	modifiers: { string },
+	inHabitat: boolean,
+}
+
+-- Panel state
+local gui: ScreenGui? = nil
+local guiTrove: any = nil
+local cardScale: UIScale? = nil
+local coinsLabel: TextLabel? = nil
+local capCountLabel: TextLabel? = nil
+local capNoteLabel: TextLabel? = nil
+local capCardStroke: UIStroke? = nil
+local capFill: Frame? = nil
+local upgradeFrame: Frame? = nil
+local upgradeStroke: UIStroke? = nil
+local upgradeScale: UIScale? = nil
+local upgradeLevelLabel: TextLabel? = nil
+local upgradeStatLabel: TextLabel? = nil
+local upgradeCostLabel: TextLabel? = nil
+local upgradeButton: TextButton? = nil
+local filterScroll: ScrollingFrame? = nil
+local statusLabel: TextLabel? = nil
+local hintLabel: TextLabel? = nil
+local gridScroll: ScrollingFrame? = nil
+local emptyLabel: TextLabel? = nil
+local filterButtons: { Instance } = {}
+local gridCards: { Instance } = {}
+
+-- Base chip state (separate ScreenGui)
+local chipGui: ScreenGui? = nil
+local chipTrove: any = nil
+local chipFrame: Frame? = nil
+local chipStroke: UIStroke? = nil
+local chipDot: Frame? = nil
+local chipText: TextLabel? = nil
+
+-- Interaction state
+local prompts: { ProximityPrompt } = {}
+local isOpen = false
+local isBuying = false
+local selectedRarity = "All"
+local statusGen = 0
+
+----------------------------------------------------------------------------
+-- Helpers
+----------------------------------------------------------------------------
+local function make(className: string, props: { [string]: any }, children: { Instance }?): any
+	local inst = Instance.new(className)
+	for k, v in props do
+		if k ~= "Parent" then
+			(inst :: any)[k] = v
+		end
+	end
+	if children then
+		for _, c in children do
+			c.Parent = inst
+		end
+	end
+	if props.Parent then
+		inst.Parent = props.Parent
+	end
+	return inst
+end
+
+local function corner(r: number): Instance
+	return make("UICorner", { CornerRadius = UDim.new(0, r) })
+end
+
+local function stroke(color: Color3, transp: number, thickness: number?): Instance
+	return make("UIStroke", {
+		Color = color,
+		Transparency = transp,
+		Thickness = thickness or 1,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	})
+end
+
+local function addTopSheen(parent: Instance, color: Color3, zIndex: number)
+	local bar = make("Frame", {
+		Name = "AccentLine",
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.2,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(8, 0),
+		Size = UDim2.new(1, -16, 0, 2),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+	make("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.15, 0.15),
+			NumberSequenceKeypoint.new(0.85, 0.15),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Parent = bar,
+	})
+end
+
+local function addCornerTicks(parent: Instance, color: Color3, zIndex: number)
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(10, 2),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(2, 10),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(10, 2),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(2, 10),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+end
+
+local function makeLabel(props: { [string]: any }): TextLabel
+	props.BackgroundTransparency = 1
+	props.Font = props.Font or FONT
+	props.TextColor3 = props.TextColor3 or C.fg
+	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
+	return make("TextLabel", props)
+end
+
+local function bindUiScale(sg: ScreenGui, trove: any)
+	local uiScale: UIScale = make("UIScale", { Parent = sg })
+	local camConn: RBXScriptConnection? = nil
+	local function rescale()
+		local cam = workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		local vp = cam.ViewportSize
+		uiScale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
+	end
+	local function bindCamera()
+		if camConn then
+			camConn:Disconnect()
+			camConn = nil
+		end
+		local cam = workspace.CurrentCamera
+		if cam then
+			camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+		end
+		rescale()
+	end
+	trove:Add(function()
+		if camConn then
+			camConn:Disconnect()
+			camConn = nil
+		end
+	end)
+	trove:Connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
+	bindCamera()
+end
+
+local function isAtBase(): boolean
+	return ExpeditionController.isAtBase() and not FlightController.state.active
+end
+
+local function friendlyReason(reason: string?): string
+	if reason == "coins" then
+		return "Not enough coins"
+	elseif reason == "max" then
+		return "MAX"
+	elseif reason == "busy" then
+		return "Land first"
+	elseif reason == "locked" then
+		return "Station locked"
+	end
+	return "Unavailable"
+end
+
+local function storageCounts(data: any): (number, number)
+	if not data then
+		return 0, math.floor(Upgrades.base.storage.value(0))
+	end
+	local creatures = if typeof(data.creatures) == "table" then data.creatures else {}
+	local count = EconomyRules.creatureCount(creatures)
+	local cap = math.max(1, EconomyRules.storageCap(data))
+	return count, cap
+end
+
+local function fillColor(count: number, cap: number): Color3
+	if count >= cap then
+		return C.danger
+	elseif count / cap >= WARN_RATIO then
+		return C.amber
+	end
+	return C.cyan
+end
+
+local function setStatus(text: string, color: Color3, resetAfter: number?)
+	local lbl = statusLabel
+	if not lbl then
+		return
+	end
+	statusGen += 1
+	local gen = statusGen
+	lbl.Text = text
+	lbl.TextColor3 = color
+	if resetAfter and resetAfter > 0 then
+		task.delay(resetAfter, function()
+			if statusGen == gen and statusLabel then
+				statusLabel.Text = "Read-only vault · Sell at the Market"
+				statusLabel.TextColor3 = C.muted
+			end
+		end)
+	end
+end
+
+local function flashUpgradeRow()
+	local row = upgradeFrame
+	local scale = upgradeScale
+	if scale then
+		scale.Scale = 0.96
+		TweenService:Create(scale, POP, { Scale = 1 }):Play()
+	end
+	if row then
+		row.BackgroundColor3 = Color3.fromRGB(28, 64, 92)
+		TweenService:Create(row, FLASH_OUT, { BackgroundColor3 = C.inset }):Play()
+	end
+end
+
+----------------------------------------------------------------------------
+-- Base Storage Chip (own ScreenGui, visible at base when >= 80% full)
+----------------------------------------------------------------------------
+local function buildChipGui(): ScreenGui
+	if chipTrove then
+		chipTrove:Clean()
+	end
+	local trove = Trove.new()
+	chipTrove = trove
+
+	local pg = player:WaitForChild("PlayerGui")
+	local sg: ScreenGui = make("ScreenGui", {
+		Name = "StorageChipUI",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = false,
+		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = 4,
+		Enabled = false,
+	})
+	trove:Add(sg)
+	bindUiScale(sg, trove)
+
+	-- Positioned below HUDController's top-right Wallet (Wallet is at y=12, h=88 -> bottom 100)
+	local chip: Frame = make("Frame", {
+		Name = "StorageChip",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -16, 0, 108),
+		Size = UDim2.fromOffset(204, 40),
+		BackgroundColor3 = C.panel,
+		BackgroundTransparency = 0.14,
+		BorderSizePixel = 0,
+		ZIndex = 2,
+		Parent = sg,
+	}, {
+		corner(8),
+		make("UIGradient", {
+			Rotation = 90,
+			Color = ColorSequence.new(C.panelTop, C.panelBot),
+		}),
+	})
+	local st: UIStroke = make("UIStroke", {
+		Color = C.amber,
+		Transparency = 0.25,
+		Thickness = 1.6,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = chip,
+	})
+	local dot: Frame = make("Frame", {
+		Name = "Dot",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 12, 0.5, 0),
+		Size = UDim2.fromOffset(10, 10),
+		BackgroundColor3 = C.amber,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+		Parent = chip,
+	}, {
+		make("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	})
+	local txt = makeLabel({
+		Name = "Label",
+		Text = "Storage 0/50",
+		Font = FONT_HEAVY,
+		TextSize = 15,
+		TextColor3 = C.amber,
+		Position = UDim2.fromOffset(30, 0),
+		Size = UDim2.new(1, -38, 1, 0),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 3,
+		Parent = chip,
+	})
+
+	chipFrame = chip
+	chipStroke = st
+	chipDot = dot
+	chipText = txt
+
+	sg.Parent = pg
+	return sg
+end
+
+local function refreshChip()
+	local data = DataController.get()
+	local count, cap = storageCounts(data)
+	local ratio = count / cap
+	local show = isAtBase() and data ~= nil and ratio >= WARN_RATIO
+
+	if not show then
+		if chipGui then
+			chipGui.Enabled = false
+		end
+		return
+	end
+
+	local existing = chipGui
+	local sg: ScreenGui = if existing and existing.Parent then existing else buildChipGui()
+	chipGui = sg
+
+	local col = fillColor(count, cap)
+	if chipText then
+		chipText.Text = string.format("Storage %d/%d", count, cap)
+		chipText.TextColor3 = col
+	end
+	if chipStroke then
+		chipStroke.Color = col
+	end
+	if chipDot then
+		chipDot.BackgroundColor3 = col
+	end
+	if chipFrame then
+		chipFrame.Visible = true
+	end
+	sg.Enabled = true
+end
+
+----------------------------------------------------------------------------
+-- Creature list & browse grid
+----------------------------------------------------------------------------
+local function collectCreatures(data: any): { CreatureEntry }
+	local out: { CreatureEntry } = {}
+	if not data or typeof(data.creatures) ~= "table" then
+		return out
+	end
+
+	local inHabitat: { [string]: boolean } = {}
+	if typeof(data.habitat) == "table" and typeof(data.habitat.placed) == "table" then
+		for _, uid in data.habitat.placed do
+			if typeof(uid) == "string" then
+				inHabitat[uid] = true
+			end
+		end
+	end
+
+	for uid, owned in data.creatures do
+		if typeof(uid) == "string" and typeof(owned) == "table" and typeof(owned.id) == "string" then
+			local def = Creatures.byId[owned.id]
+			local rarId = if def then def.rarity else "Common"
+			local rar = Rarities.byId[rarId]
+			local mods: { string } = if typeof(owned.modifiers) == "table" then owned.modifiers else {}
+			local sizeStr = if typeof(owned.size) == "string" then owned.size else "Normal"
+			local stageNum = if typeof(owned.stage) == "number" then owned.stage else 1
+			local value = Stats.creatureValue(owned.id, mods, sizeStr, stageNum)
+
+			table.insert(out, {
+				uid = uid,
+				id = owned.id,
+				name = if def then def.name else owned.id,
+				rarityId = rarId,
+				rarityName = if rar then rar.name else rarId,
+				rarityRank = if rar then rar.rank else 0,
+				rarityColor = if rar then rar.color else C.muted,
+				bodyColor = if def then def.color else C.fg,
+				value = value,
+				stage = stageNum,
+				size = sizeStr,
+				modifiers = mods,
+				inHabitat = inHabitat[uid] == true,
+			})
+		end
+	end
+
+	-- Sort by rarity (highest rank first), then value (highest first), then name, then uid
+	table.sort(out, function(a: CreatureEntry, b: CreatureEntry): boolean
+		if a.rarityRank ~= b.rarityRank then
+			return a.rarityRank > b.rarityRank
+		end
+		if a.value ~= b.value then
+			return a.value > b.value
+		end
+		if a.name ~= b.name then
+			return a.name < b.name
+		end
+		return a.uid < b.uid
+	end)
+
+	return out
+end
+
+local function clearList(items: { Instance })
+	for _, inst in items do
+		inst:Destroy()
+	end
+	table.clear(items)
+end
+
+local refresh: () -> ()
+
+local function rebuildFilters(entries: { CreatureEntry })
+	local scroll = filterScroll
+	if not scroll then
+		return
+	end
+	clearList(filterButtons)
+
+	local countsByRarity: { [string]: number } = {}
+	for _, e in entries do
+		countsByRarity[e.rarityId] = (countsByRarity[e.rarityId] or 0) + 1
+	end
+
+	-- Always include "All", then standard Chapter 1 rarities + any higher owned rarities
+	local rarityOrder: { string } = { "All" }
+	local seen: { [string]: boolean } = { All = true }
+	for _, r in Rarities.list do
+		if (r.chapter == 1 and not r.rift and r.rank <= 5) or (countsByRarity[r.id] or 0) > 0 then
+			if not seen[r.id] then
+				seen[r.id] = true
+				table.insert(rarityOrder, r.id)
+			end
+		end
+	end
+
+	if not seen[selectedRarity] then
+		selectedRarity = "All"
+	end
+
+	for idx, rarId in rarityOrder do
+		local isAll = rarId == "All"
+		local rar = if not isAll then Rarities.byId[rarId] else nil
+		local count = if isAll then #entries else countsByRarity[rarId] or 0
+		local active = selectedRarity == rarId
+		local accent = if rar then rar.color else C.cyan
+		local text = if isAll
+			then string.format("All (%d)", count)
+			else string.format("%s (%d)", if rar then rar.name else rarId, count)
+
+		-- 68 logical px tall hit target (>= 44px physical at 0.65 UIScale) with centered sleek pill
+		local hitBtn: TextButton = make("TextButton", {
+			Name = "Filter_" .. rarId,
+			LayoutOrder = idx,
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Text = "",
+			AutoButtonColor = false,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 68),
+			ZIndex = 5,
+			Parent = scroll,
+		})
+
+		local pill: Frame = make("Frame", {
+			Name = "Pill",
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromScale(0, 0.5),
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 38),
+			BackgroundColor3 = if active then accent else C.inset,
+			BackgroundTransparency = if active then 0.12 else 0,
+			BorderSizePixel = 0,
+			ZIndex = 5,
+			Parent = hitBtn,
+		}, {
+			corner(8),
+			stroke(accent, if active then 0.05 else 0.55, if active then 1.8 else 1.1),
+			make("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }),
+		})
+
+		makeLabel({
+			Name = "Text",
+			Text = text,
+			Font = if active then FONT_HEAVY else FONT,
+			TextSize = 14,
+			TextColor3 = if active then C.cyanDark elseif count > 0 or isAll then C.fg else C.muted,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromScale(0, 1),
+			ZIndex = 6,
+			Parent = pill,
+		})
+
+		hitBtn.Activated:Connect(function()
+			if selectedRarity ~= rarId then
+				selectedRarity = rarId
+				refresh()
+			end
+		end)
+
+		table.insert(filterButtons, hitBtn)
+	end
+end
+
+local function formatTags(entry: CreatureEntry): string
+	local parts: { string } = {}
+	for _, modId in entry.modifiers do
+		local m = Modifiers.byId[modId]
+		table.insert(parts, if m then m.name else modId)
+	end
+	if entry.size ~= "" and entry.size ~= "Normal" then
+		table.insert(parts, entry.size)
+	end
+	if entry.stage > 1 then
+		table.insert(parts, "Stage " .. tostring(entry.stage))
+	end
+	if entry.inHabitat then
+		table.insert(parts, "Habitat")
+	end
+	return table.concat(parts, " · ")
+end
+
+local function rebuildGrid(entries: { CreatureEntry })
+	local scroll = gridScroll
+	if not scroll then
+		return
+	end
+	clearList(gridCards)
+
+	local shown = 0
+	for idx, entry in entries do
+		if selectedRarity == "All" or entry.rarityId == selectedRarity then
+			shown += 1
+			local card: Frame = make("Frame", {
+				Name = "Creature_" .. tostring(idx),
+				LayoutOrder = idx,
+				BackgroundColor3 = C.inset,
+				BorderSizePixel = 0,
+				ZIndex = 5,
+				Parent = scroll,
+			}, {
+				corner(10),
+				stroke(entry.rarityColor, 0.35, 1.3),
+			})
+
+			-- Left rarity accent strip
+			make("Frame", {
+				Name = "Strip",
+				BackgroundColor3 = entry.rarityColor,
+				BorderSizePixel = 0,
+				Position = UDim2.fromOffset(0, 6),
+				Size = UDim2.new(0, 4, 1, -12),
+				ZIndex = 6,
+				Parent = card,
+			}, { corner(2) })
+
+			-- Creature body color swatch
+			make("Frame", {
+				Name = "Swatch",
+				BackgroundColor3 = entry.bodyColor,
+				BorderSizePixel = 0,
+				Position = UDim2.fromOffset(12, 10),
+				Size = UDim2.fromOffset(22, 22),
+				ZIndex = 6,
+				Parent = card,
+			}, {
+				make("UICorner", { CornerRadius = UDim.new(1, 0) }),
+				stroke(entry.rarityColor, 0.25, 1.2),
+			})
+
+			-- Creature name
+			makeLabel({
+				Name = "Name",
+				Text = entry.name,
+				Font = FONT_HEAVY,
+				TextSize = 15,
+				TextColor3 = C.fg,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				Position = UDim2.fromOffset(40, 8),
+				Size = UDim2.new(1, -48, 0, 20),
+				ZIndex = 6,
+				Parent = card,
+			})
+
+			-- Rarity label
+			makeLabel({
+				Name = "Rarity",
+				Text = entry.rarityName,
+				Font = FONT,
+				TextSize = 12,
+				TextColor3 = entry.rarityColor,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				Position = UDim2.fromOffset(40, 27),
+				Size = UDim2.new(1, -48, 0, 16),
+				ZIndex = 6,
+				Parent = card,
+			})
+
+			-- Value
+			makeLabel({
+				Name = "Value",
+				Text = NumberFormat.short(entry.value) .. " coins",
+				Font = FONT_HEAVY,
+				TextSize = 13,
+				TextColor3 = C.amber,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				Position = UDim2.fromOffset(12, 47),
+				Size = UDim2.new(1, -20, 0, 16),
+				ZIndex = 6,
+				Parent = card,
+			})
+
+			-- Optional modifiers / size / stage / habitat tag
+			local tags = formatTags(entry)
+			if tags ~= "" then
+				makeLabel({
+					Name = "Tags",
+					Text = tags,
+					Font = FONT_BODY,
+					TextSize = 11,
+					TextColor3 = C.muted,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					Position = UDim2.fromOffset(12, 64),
+					Size = UDim2.new(1, -20, 0, 14),
+					ZIndex = 6,
+					Parent = card,
+				})
+			end
+
+			table.insert(gridCards, card)
+		end
+	end
+
+	if emptyLabel then
+		if #entries == 0 then
+			emptyLabel.Text = "Vault is empty. Catch creatures in flight to store them here!"
+			emptyLabel.Visible = true
+		elseif shown == 0 then
+			local rar = Rarities.byId[selectedRarity]
+			local rName = if rar then rar.name else selectedRarity
+			emptyLabel.Text = string.format("No %s creatures in storage.", rName)
+			emptyLabel.Visible = true
+		else
+			emptyLabel.Visible = false
+		end
+	end
+
+	if hintLabel then
+		hintLabel.Text = string.format("Showing %d of %d · Sell at the Market", shown, #entries)
+	end
+end
+
+----------------------------------------------------------------------------
+-- Refresh UI from DataController
+----------------------------------------------------------------------------
+refresh = function()
+	refreshChip()
+	if not gui then
+		return
+	end
+
+	local data = DataController.get()
+	local coins = if data and typeof(data.coins) == "number" then data.coins else 0
+	if coinsLabel then
+		coinsLabel.Text = NumberFormat.short(coins) .. " coins"
+	end
+
+	-- Capacity bar
+	local count, cap = storageCounts(data)
+	local ratio = math.clamp(count / cap, 0, 1)
+	local pct = math.floor(ratio * 100 + 0.5)
+	local col = fillColor(count, cap)
+
+	if capCountLabel then
+		capCountLabel.Text = string.format("%d / %d (%d%%)", count, cap, pct)
+		capCountLabel.TextColor3 = col
+	end
+	if capCardStroke then
+		capCardStroke.Color = col
+	end
+	if capFill then
+		capFill.BackgroundColor3 = col
+		TweenService:Create(capFill, BAR_TWEEN, { Size = UDim2.fromScale(ratio, 1) }):Play()
+	end
+	if capNoteLabel then
+		if count >= cap then
+			if Base.overflow == "autoSell" then
+				capNoteLabel.Text = "Full: extra catches are sold automatically at full price"
+			else
+				capNoteLabel.Text = "Storage is full. Upgrade capacity or sell at the Market."
+			end
+			capNoteLabel.TextColor3 = C.danger
+		elseif ratio >= WARN_RATIO then
+			capNoteLabel.Text = "Almost full! Upgrade capacity below or sell extras at the Market."
+			capNoteLabel.TextColor3 = C.amber
+		else
+			capNoteLabel.Text = "Stored creatures earn coins automatically · Sell at the Market"
+			capNoteLabel.TextColor3 = C.muted
+		end
+	end
+
+	-- Upgrade row (Config/Upgrades.base.storage)
+	local u = Upgrades.base.storage
+	local forSale = Base.forSale.base and Base.forSale.base.storage == true
+	local q: EconomyRules.Quote = if data
+		then EconomyRules.quote(data, "base", "storage")
+		else { ok = false, reason = "no_data", level = 0, maxLevel = u.maxLevel, cost = u.baseCost }
+	local curCap = math.floor(u.value(q.level))
+	local isMax = q.level >= q.maxLevel
+
+	if upgradeLevelLabel then
+		upgradeLevelLabel.Text = string.format("Lv %d / %d", q.level, q.maxLevel)
+	end
+	if upgradeStatLabel then
+		if isMax then
+			upgradeStatLabel.Text = string.format("%d slots (MAX)", curCap)
+			upgradeStatLabel.TextColor3 = C.success
+		else
+			local nextCap = math.floor(u.value(q.level + 1))
+			upgradeStatLabel.Text = string.format("%d -> %d slots", curCap, nextCap)
+			upgradeStatLabel.TextColor3 = C.fg
+		end
+	end
+
+	local btn = upgradeButton
+	local costLbl = upgradeCostLabel
+	local rowStroke = upgradeStroke
+	if isMax then
+		if costLbl then
+			costLbl.Text = "MAX"
+			costLbl.TextColor3 = C.success
+		end
+		if btn then
+			btn.Text = "MAX"
+			btn.BackgroundColor3 = C.disabled
+			btn.TextColor3 = C.muted
+			btn.AutoButtonColor = false
+		end
+		if rowStroke then
+			rowStroke.Color = C.success
+		end
+	elseif not forSale then
+		if costLbl then
+			costLbl.Text = "--"
+			costLbl.TextColor3 = C.muted
+		end
+		if btn then
+			btn.Text = "UNAVAILABLE"
+			btn.BackgroundColor3 = C.disabled
+			btn.TextColor3 = C.muted
+			btn.AutoButtonColor = false
+		end
+		if rowStroke then
+			rowStroke.Color = C.disabled
+		end
+	else
+		if costLbl then
+			costLbl.Text = NumberFormat.short(q.cost) .. " coins"
+			costLbl.TextColor3 = if q.ok then C.amber else C.muted
+		end
+		if btn then
+			if isBuying then
+				btn.Text = "..."
+				btn.BackgroundColor3 = C.disabled
+				btn.TextColor3 = C.muted
+				btn.AutoButtonColor = false
+			elseif q.ok then
+				btn.Text = "UPGRADE"
+				btn.BackgroundColor3 = C.cyan
+				btn.TextColor3 = C.cyanDark
+				btn.AutoButtonColor = true
+			else
+				btn.Text = friendlyReason(q.reason)
+				btn.BackgroundColor3 = C.disabled
+				btn.TextColor3 = C.muted
+				btn.AutoButtonColor = false
+			end
+		end
+		if rowStroke then
+			rowStroke.Color = if q.ok then C.cyan else C.disabled
+		end
+	end
+
+	-- Browse grid + rarity filters
+	local entries = collectCreatures(data)
+	rebuildFilters(entries)
+	rebuildGrid(entries)
+end
+
+----------------------------------------------------------------------------
+-- Upgrade purchase (server-authoritative)
+----------------------------------------------------------------------------
+local function onUpgradeClicked()
+	if isBuying or not isOpen then
+		return
+	end
+	if not (Base.forSale.base and Base.forSale.base.storage) then
+		setStatus("Unavailable", C.amber, 3)
+		return
+	end
+
+	local data = DataController.get()
+	if not data then
+		return
+	end
+	local q = EconomyRules.quote(data, "base", "storage")
+	if not q.ok then
+		setStatus(friendlyReason(q.reason), if q.reason == "coins" then C.danger else C.amber, 2.5)
+		return
+	end
+
+	isBuying = true
+	refresh()
+
+	task.spawn(function()
+		local ok, res = pcall(function()
+			return Net.invoke("BuyUpgrade", "base", "storage")
+		end)
+		isBuying = false
+		if ok and typeof(res) == "table" then
+			local r = res :: BuyResult
+			if r.ok then
+				local newLevel = if typeof(r.level) == "number" then r.level else q.level + 1
+				local newCap = math.floor(Upgrades.base.storage.value(newLevel))
+				flashUpgradeRow()
+				setStatus(string.format("Storage upgraded to Lv %d (%d slots)!", newLevel, newCap), C.success, 3)
+				BaseEvents.UpgradeBought:Fire("base", "storage", newLevel)
+			else
+				local msg = friendlyReason(r.reason)
+				setStatus(msg, if r.reason == "coins" or r.reason == "busy" then C.danger else C.amber, 3)
+			end
+		else
+			setStatus("Upgrade failed, try again", C.danger, 3)
+		end
+		refresh()
+	end)
+end
+
+----------------------------------------------------------------------------
+-- Open / Close & Panel Construction
+----------------------------------------------------------------------------
+local function close()
+	if not isOpen then
+		return
+	end
+	isOpen = false
+	if gui then
+		gui.Enabled = false
+	end
+	BaseEvents.StationClosed:Fire(STATION_ID)
+end
+
+local function buildGui(): ScreenGui
+	if guiTrove then
+		guiTrove:Clean()
+	end
+	local trove = Trove.new()
+	guiTrove = trove
+	table.clear(filterButtons)
+	table.clear(gridCards)
+
+	local pg = player:WaitForChild("PlayerGui")
+	local sg: ScreenGui = make("ScreenGui", {
+		Name = "StorageUI",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = false,
+		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = 15,
+		Enabled = false,
+	})
+	trove:Add(sg)
+	bindUiScale(sg, trove)
+
+	-- Dimmed backdrop (tap outside to close)
+	local backdrop: TextButton = make("TextButton", {
+		Name = "Backdrop",
+		BackgroundColor3 = Color3.fromRGB(4, 8, 16),
+		BackgroundTransparency = 0.45,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 1,
+		Parent = sg,
+	})
+	trove:Connect(backdrop.Activated, close)
+
+	-- Main Mission Control panel (760x540 logical px -> fits 750x381 phone at 0.65 scale)
+	local panel: Frame = make("Frame", {
+		Name = "Panel",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.92, 0.92),
+		BackgroundColor3 = C.panel,
+		BackgroundTransparency = 0.04,
+		BorderSizePixel = 0,
+		Active = true,
+		ZIndex = 2,
+		Parent = sg,
+	}, {
+		make("UISizeConstraint", { MinSize = Vector2.new(460, 340), MaxSize = Vector2.new(760, 540) }),
+		corner(12),
+		make("UIGradient", {
+			Rotation = 90,
+			Color = ColorSequence.new(C.panelTop, C.panelBot),
+		}),
+		stroke(C.cyan, 0.35, 1.8),
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 14),
+			PaddingBottom = UDim.new(0, 14),
+			PaddingLeft = UDim.new(0, 18),
+			PaddingRight = UDim.new(0, 18),
+		}),
+	})
+	addTopSheen(panel, C.cyan, 3)
+	addCornerTicks(panel, C.cyan, 3)
+	cardScale = make("UIScale", { Scale = 1, Parent = panel })
+
+	-- Header (height 68 so Close button is 68x68 >= 44px at 0.65 UIScale)
+	local header: Frame = make("Frame", {
+		Name = "Header",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 68),
+		ZIndex = 3,
+		Parent = panel,
+	})
+	makeLabel({
+		Name = "Subtitle",
+		Text = "STATION // CREATURE STORAGE",
+		Font = FONT,
+		TextSize = 12,
+		TextColor3 = C.cyan,
+		Position = UDim2.fromOffset(0, 6),
+		Size = UDim2.new(0.52, 0, 0, 16),
+		ZIndex = 4,
+		Parent = header,
+	})
+	makeLabel({
+		Name = "Title",
+		Text = string.upper(if STATION then STATION.name else "STORAGE VAULT"),
+		Font = FONT_HEAVY,
+		TextSize = 26,
+		TextColor3 = C.fg,
+		Position = UDim2.fromOffset(0, 22),
+		Size = UDim2.new(0.52, 0, 0, 32),
+		ZIndex = 4,
+		Parent = header,
+	})
+
+	-- Credits pill
+	local coinsPill: Frame = make("Frame", {
+		Name = "CoinsPill",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -80, 0.5, 0),
+		Size = UDim2.fromOffset(176, 40),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		ZIndex = 4,
+		Parent = header,
+	}, {
+		corner(8),
+		stroke(C.amber, 0.5, 1.2),
+		make("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }),
+	})
+	coinsLabel = makeLabel({
+		Name = "Coins",
+		Text = "0 coins",
+		Font = FONT_HEAVY,
+		TextSize = 16,
+		TextColor3 = C.amber,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 5,
+		Parent = coinsPill,
+	})
+
+	-- Close button: 68x68 logical px -> 44.2x44.2 physical px at 0.65 UIScale
+	local closeBtn: TextButton = make("TextButton", {
+		Name = "Close",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(68, 68),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		Text = "X",
+		TextColor3 = C.fg,
+		TextSize = 22,
+		ZIndex = 4,
+		Parent = header,
+	}, {
+		corner(10),
+		stroke(C.cyan, 0.45, 1.4),
+	})
+	trove:Connect(closeBtn.Activated, close)
+
+	-- Capacity Bar Card (y = 72, height = 68)
+	local capCard: Frame = make("Frame", {
+		Name = "CapacityCard",
+		Position = UDim2.fromOffset(0, 72),
+		Size = UDim2.new(1, 0, 0, 68),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+		Parent = panel,
+	}, {
+		corner(10),
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 8),
+			PaddingBottom = UDim.new(0, 8),
+			PaddingLeft = UDim.new(0, 14),
+			PaddingRight = UDim.new(0, 14),
+		}),
+	})
+	capCardStroke = make("UIStroke", {
+		Color = C.cyan,
+		Transparency = 0.35,
+		Thickness = 1.4,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = capCard,
+	})
+	makeLabel({
+		Name = "CapTitle",
+		Text = "STORAGE CAPACITY",
+		Font = FONT,
+		TextSize = 13,
+		TextColor3 = C.muted,
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(0.5, 0, 0, 18),
+		ZIndex = 4,
+		Parent = capCard,
+	})
+	capCountLabel = makeLabel({
+		Name = "CapCount",
+		Text = "0 / 50 (0%)",
+		Font = FONT_HEAVY,
+		TextSize = 16,
+		TextColor3 = C.cyan,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.new(0.5, 0, 0, 18),
+		ZIndex = 4,
+		Parent = capCard,
+	})
+	local barTrack: Frame = make("Frame", {
+		Name = "Track",
+		Position = UDim2.fromOffset(0, 22),
+		Size = UDim2.new(1, 0, 0, 12),
+		BackgroundColor3 = C.track,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		ZIndex = 4,
+		Parent = capCard,
+	}, { corner(6) })
+	capFill = make("Frame", {
+		Name = "Fill",
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = C.cyan,
+		BorderSizePixel = 0,
+		ZIndex = 5,
+		Parent = barTrack,
+	}, { corner(6) })
+	capNoteLabel = makeLabel({
+		Name = "Note",
+		Text = "",
+		Font = FONT_BODY,
+		TextSize = 12,
+		TextColor3 = C.muted,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(0, 38),
+		Size = UDim2.new(1, 0, 0, 16),
+		ZIndex = 4,
+		Parent = capCard,
+	})
+
+	-- Upgrade Row (y = 146, height = 74; button is 168x68 >= 44px at 0.65 UIScale)
+	local upgRow: Frame = make("Frame", {
+		Name = "UpgradeRow",
+		Position = UDim2.fromOffset(0, 146),
+		Size = UDim2.new(1, 0, 0, 74),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+		Parent = panel,
+	}, {
+		corner(10),
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 3),
+			PaddingBottom = UDim.new(0, 3),
+			PaddingLeft = UDim.new(0, 14),
+			PaddingRight = UDim.new(0, 6),
+		}),
+	})
+	upgradeFrame = upgRow
+	upgradeStroke = make("UIStroke", {
+		Color = C.cyan,
+		Transparency = 0.3,
+		Thickness = 1.3,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = upgRow,
+	})
+	upgradeScale = make("UIScale", { Scale = 1, Parent = upgRow })
+
+	makeLabel({
+		Name = "Name",
+		Text = "Expand Vault",
+		Font = FONT_HEAVY,
+		TextSize = 17,
+		TextColor3 = C.fg,
+		Position = UDim2.fromOffset(0, 4),
+		Size = UDim2.new(0.45, 0, 0, 22),
+		ZIndex = 4,
+		Parent = upgRow,
+	})
+	upgradeLevelLabel = makeLabel({
+		Name = "Level",
+		Text = "Lv 0 / 30",
+		Font = FONT,
+		TextSize = 13,
+		TextColor3 = C.cyan,
+		Position = UDim2.fromOffset(0, 26),
+		Size = UDim2.new(0.45, 0, 0, 18),
+		ZIndex = 4,
+		Parent = upgRow,
+	})
+	upgradeStatLabel = makeLabel({
+		Name = "Stat",
+		Text = "50 -> 65 slots",
+		Font = FONT_BODY,
+		TextSize = 14,
+		TextColor3 = C.fg,
+		Position = UDim2.fromOffset(0, 45),
+		Size = UDim2.new(0.48, 0, 0, 18),
+		ZIndex = 4,
+		Parent = upgRow,
+	})
+	upgradeCostLabel = makeLabel({
+		Name = "Cost",
+		Text = "",
+		Font = FONT_HEAVY,
+		TextSize = 16,
+		TextColor3 = C.amber,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -180, 0.5, 0),
+		Size = UDim2.fromOffset(156, 30),
+		ZIndex = 4,
+		Parent = upgRow,
+	})
+	local buyBtn: TextButton = make("TextButton", {
+		Name = "UpgradeButton",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(168, 68),
+		BackgroundColor3 = C.cyan,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		Text = "UPGRADE",
+		TextColor3 = C.cyanDark,
+		TextSize = 16,
+		TextWrapped = true,
+		ZIndex = 4,
+		Parent = upgRow,
+	}, {
+		corner(10),
+		make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) }),
+	})
+	upgradeButton = buyBtn
+	trove:Connect(buyBtn.Activated, onUpgradeClicked)
+
+	-- Rarity Filter Bar (y = 222, height = 68 so filter pills have 68px touch targets)
+	local fScroll: ScrollingFrame = make("ScrollingFrame", {
+		Name = "FilterBar",
+		Position = UDim2.fromOffset(0, 222),
+		Size = UDim2.new(1, 0, 0, 68),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		CanvasSize = UDim2.fromScale(0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.X,
+		ScrollingDirection = Enum.ScrollingDirection.X,
+		ScrollBarThickness = 0,
+		ZIndex = 4,
+		Parent = panel,
+	})
+	make("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 8),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = fScroll,
+	})
+	filterScroll = fScroll
+
+	-- Status & Hint Row (y = 290, height = 20)
+	local metaRow: Frame = make("Frame", {
+		Name = "MetaRow",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, 290),
+		Size = UDim2.new(1, 0, 0, 20),
+		ZIndex = 4,
+		Parent = panel,
+	})
+	statusLabel = makeLabel({
+		Name = "Status",
+		Text = "Read-only vault · Sell at the Market",
+		Font = FONT_BODY,
+		TextSize = 13,
+		TextColor3 = C.muted,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Size = UDim2.fromScale(0.55, 1),
+		ZIndex = 4,
+		Parent = metaRow,
+	})
+	hintLabel = makeLabel({
+		Name = "Hint",
+		Text = "Sell at the Market",
+		Font = FONT,
+		TextSize = 13,
+		TextColor3 = C.cyan,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromScale(0.55, 0),
+		Size = UDim2.fromScale(0.45, 1),
+		ZIndex = 4,
+		Parent = metaRow,
+	})
+
+	-- Read-only Creature Browse Grid (y = 314 to bottom)
+	local gridWrap: Frame = make("Frame", {
+		Name = "GridContainer",
+		Position = UDim2.fromOffset(0, 314),
+		Size = UDim2.new(1, 0, 1, -314),
+		BackgroundColor3 = C.panelBot,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+		Parent = panel,
+	}, {
+		corner(10),
+		stroke(C.disabled, 0.35, 1.2),
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 8),
+			PaddingBottom = UDim.new(0, 8),
+			PaddingLeft = UDim.new(0, 8),
+			PaddingRight = UDim.new(0, 8),
+		}),
+	})
+
+	local gScroll: ScrollingFrame = make("ScrollingFrame", {
+		Name = "CreatureGrid",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		CanvasSize = UDim2.fromScale(0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 6,
+		ScrollBarImageColor3 = C.cyan,
+		ZIndex = 4,
+		Parent = gridWrap,
+	})
+	make("UIGridLayout", {
+		CellSize = UDim2.fromOffset(218, 84),
+		CellPadding = UDim2.fromOffset(8, 8),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = gScroll,
+	})
+	gridScroll = gScroll
+
+	emptyLabel = makeLabel({
+		Name = "EmptyState",
+		Text = "",
+		Font = FONT_BODY,
+		TextSize = 15,
+		TextColor3 = C.muted,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextWrapped = true,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(0.85, 0, 0, 48),
+		Visible = false,
+		ZIndex = 5,
+		Parent = gridWrap,
+	})
+
+	sg.Parent = pg
+	return sg
+end
+
+function StorageController.open()
+	if not isAtBase() then
+		return
+	end
+	local existing = gui
+	local sg: ScreenGui = if existing and existing.Parent then existing else buildGui()
+	gui = sg
+	refresh()
+	if not isOpen then
+		isOpen = true
+		sg.Enabled = true
+		if cardScale then
+			cardScale.Scale = 0.92
+			TweenService:Create(cardScale, POP, { Scale = 1 }):Play()
+		end
+		BaseEvents.StationOpened:Fire(STATION_ID)
+	end
+end
+
+function StorageController.close()
+	close()
+end
+
+function StorageController.isOpen(): boolean
+	return isOpen
+end
+
+----------------------------------------------------------------------------
+-- Station discovery & ProximityPrompt
+----------------------------------------------------------------------------
+local function stationContainer(): Instance?
+	local plots = workspace:FindFirstChild("Plots")
+	local plotIdx = player:GetAttribute("PlotIndex")
+	if plots and plotIdx ~= nil then
+		local myPlot = plots:FindFirstChild(tostring(plotIdx))
+		if myPlot then
+			return myPlot
+		end
+	end
+	return workspace:FindFirstChild("Base")
+end
+
+local function isStoragePromptPart(inst: Instance): boolean
+	if not (inst:IsA("BasePart") and inst.Name == "Prompt") then
+		return false
+	end
+	local model = inst.Parent
+	if not (model and model:IsA("Model") and model.Name == STATION_ID) then
+		return false
+	end
+	local container = stationContainer()
+	return container ~= nil and inst:IsDescendantOf(container)
+end
+
+local function hookPrompt(part: BasePart)
+	local existing = part:FindFirstChild("StoragePrompt")
+	if existing and existing:IsA("ProximityPrompt") then
+		return
+	end
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "StoragePrompt"
+	prompt.ActionText = if STATION then STATION.prompt else "Open Vault"
+	prompt.ObjectText = if STATION then STATION.name else "Storage Vault"
+	prompt.HoldDuration = 0.2
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Enabled = isAtBase()
+	prompt.Parent = part
+	prompt.Triggered:Connect(StorageController.open)
+	table.insert(prompts, prompt)
+end
+
+local function scanPrompts()
+	local container = stationContainer()
+	if not container then
+		return
+	end
+	for _, d in container:GetDescendants() do
+		if isStoragePromptPart(d) then
+			hookPrompt(d :: BasePart)
+		end
+	end
+end
+
+function StorageController.start()
+	scanPrompts()
+	refreshChip()
+
+	workspace.DescendantAdded:Connect(function(d: Instance)
+		if isStoragePromptPart(d) then
+			hookPrompt(d :: BasePart)
+		end
+	end)
+
+	player:GetAttributeChangedSignal("PlotIndex"):Connect(scanPrompts)
+
+	-- Keep prompts enabled only at the base (and on the player's own plot); sync chip & close on launch
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			local atBase = isAtBase()
+			local container = stationContainer()
+			for i = #prompts, 1, -1 do
+				local p = prompts[i]
+				local parent = p.Parent
+				if not parent then
+					table.remove(prompts, i)
+				else
+					local valid = atBase and container ~= nil and parent:IsDescendantOf(container)
+					if p.Enabled ~= valid then
+						p.Enabled = valid
+					end
+				end
+			end
+			if not atBase and isOpen then
+				close()
+			end
+			refreshChip()
+		end
+	end)
+
+	LaunchEvents.ChapterChosen:Connect(close)
+	BaseEvents.StationOpened:Connect(function(stationId: string)
+		if stationId ~= STATION_ID then
+			close()
+		end
+	end)
+	DataController.Loaded:Connect(function()
+		refreshChip()
+		if isOpen then
+			refresh()
+		end
+	end)
+	DataController.Changed:Connect(function(key: string)
+		if key == "creatures" or key == "upgrades" or key == "coins" or key == "habitat" or key == "base" then
+			refreshChip()
+			if isOpen then
+				refresh()
+			end
+		end
+	end)
+end
+
+return StorageController
