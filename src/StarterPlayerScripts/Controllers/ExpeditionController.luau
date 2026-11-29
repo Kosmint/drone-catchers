@@ -136,7 +136,9 @@ end
 -- launch / end
 ----------------------------------------------------------------------------
 local function refreshLaunchButton()
-	if not phaseIs("base") then
+	-- also while the results card is up, so the button behind it doesn't keep saying
+	-- "LAUNCHING..." (launch() itself only works in "base")
+	if not (phaseIs("base") or phaseIs("results")) then
 		return
 	end
 	local left = cooldownUntil - os.clock()
