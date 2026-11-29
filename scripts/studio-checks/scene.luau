@@ -8,8 +8,10 @@
 -- the SpawnLocation and Terrain. Blockers in (b)-(d) can be anything in Workspace.
 -- Invisible parts (Transparency >= 0.95) never count as support, ground or blockers.
 --  a. Support: parts that touch (0.2 studs slack) form groups; every group must reach the ground.
---     Block-shaped parts are compared by their exact box; any pair with a wedge, cylinder, ball,
---     mesh or union is confirmed with GetPartsInPart on a slightly larger copy (real geometry).
+--     World-aligned blocks are compared by their exact box; any other pair (rotated blocks,
+--     wedges, cylinders, balls, meshes, unions) is confirmed with GetPartsInPart on a slightly larger
+--     copy. That uses each part's collision shape, so a mesh with Box/Hull CollisionFidelity counts
+--     as its box/hull.
 --     A floating group is an error with the gap under its lowest point. Things that float on purpose
 --     (star points, clouds, particle holders) carry the CollectionService tag "Floating" on
 --     themselves or an ancestor; the tag only exempts them from (a).
@@ -104,16 +106,29 @@ local function run(): string
 			* (math.abs(cf.RightVector.Y) * s.X + math.abs(cf.UpVector.Y) * s.Y + math.abs(cf.LookVector.Y) * s.Z)
 	end
 
-	local function isBlock(p: BasePart): boolean
-		return p.ClassName == "Part" and (p :: Part).Shape == Enum.PartType.Block
+	-- a block whose axes line up with the world: its box is exactly what the box query sees
+	local function isAlignedBlock(p: BasePart): boolean
+		if not (p.ClassName == "Part" and (p :: Part).Shape == Enum.PartType.Block) then
+			return false
+		end
+		local function axis(v: Vector3): boolean
+			return math.max(math.abs(v.X), math.abs(v.Y), math.abs(v.Z)) > 0.999
+		end
+		return axis(p.CFrame.RightVector) and axis(p.CFrame.UpVector)
 	end
 
-	-- real-geometry contact for non-block shapes: a copy of `p` grown by the slack
+	-- real-geometry contact for everything else: a copy of `p` grown by the slack
 	local function preciseTouch(p: BasePart, q: BasePart): boolean
-		if isBlock(p) and isBlock(q) then
+		if isAlignedBlock(p) and isAlignedBlock(q) then
 			return true -- the box query was already exact
 		end
+		local archivable = p.Archivable
+		p.Archivable = true
 		local probe = p:Clone()
+		p.Archivable = archivable
+		if not probe then
+			return true -- can't test the shape: count it as touching rather than abort the check
+		end
 		for _, c in probe:GetChildren() do
 			c:Destroy()
 		end
@@ -301,6 +316,9 @@ local function run(): string
 			notes[st.Name .. " has no part named Sign: sight lines skipped"] = true
 			return
 		end
+		if not visible(sign) then
+			notes[st.Name .. ": its Sign part is invisible, so only blockers in front of it are checked"] = true
+		end
 		local hit = workspace:Raycast(from, sign.Position - from, sightParams)
 		if not hit or hit.Instance == sign or hit.Instance:IsDescendantOf(sign) then
 			return
@@ -318,15 +336,13 @@ local function run(): string
 				local owner: Instance = screen.Parent or screen
 				local params = RaycastParams.new()
 				params.FilterType = Enum.RaycastFilterType.Exclude
-				local list = table.clone(excludeAlways)
-				table.insert(list, owner)
-				params.FilterDescendantsInstances = list
+				params.FilterDescendantsInstances = excludeAlways
 				for _, fx in { -0.35, 0, 0.35 } do
 					for _, fy in { -0.3, 0.2 } do
 						local pt =
 							screen.CFrame:PointToWorldSpace(Vector3.new(fx * screen.Size.X, fy * screen.Size.Y, 0))
 						local hit = workspace:Raycast(eye, pt - eye, params)
-						if hit then
+						if hit and hit.Instance ~= screen and not hit.Instance:IsDescendantOf(screen) then
 							err("sight", ("spawn → %s screen: blocked by %s"):format(owner.Name, label(hit.Instance)))
 						end
 					end
