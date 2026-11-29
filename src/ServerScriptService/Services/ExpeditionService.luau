@@ -47,6 +47,7 @@ local BoostRules = require(Shared.BoostRules)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local CreatureService = require(script.Parent.CreatureService)
+local BaseService = require(script.Parent.BaseService)
 
 type CargoItem = { spawnId: number, creature: string, modifiers: { string }, size: string, value: number }
 
@@ -399,6 +400,7 @@ local function onReportLaunchTiming(
 		-- too late to be a real launch report: Good, nothing changes (the clock stays at launch)
 		local late = { ok = true, grade = "Good", maxAltitude = run.maxAltitude, battery = run.batteryMax }
 		run.launchReply = late
+		BaseService.noteLaunch(player, "Good")
 		return late
 	end
 	local press: number? = if Guard.number(pressAt, 0, 60) then pressAt :: number else nil
@@ -423,6 +425,7 @@ local function onReportLaunchTiming(
 	run.graded = true
 	local reply = { ok = true, grade = grade, maxAltitude = run.maxAltitude, battery = run.stats.battery }
 	run.launchReply = reply
+	BaseService.noteLaunch(player, grade)
 	return reply
 end
 
@@ -667,6 +670,7 @@ local function registerDebug()
 		end
 		data.rocket.engine = level
 		DataService.changed(player, "rocket")
+		BaseService.refreshEngine(player)
 		return "engine = " .. tostring(level) .. " (max altitude " .. tostring(Stats.maxAltitude(data, 1)) .. ")"
 	end
 	-- "drone battery 5"  ->  arg = "battery 5"
