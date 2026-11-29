@@ -202,6 +202,7 @@ local function watch()
 			end
 		end
 	end
+	limiter:prune(os.clock())
 	for _, p in Players:GetPlayers() do
 		syncPlotAttributes(p) -- cheap: only writes attributes that differ (plots made after load)
 	end
@@ -235,7 +236,9 @@ function SocialService.init()
 		end
 		visiting[player] = nil
 		lastMove[player] = nil
-		limiter:forget(player.UserId)
+		-- keyed by UserId and only pruned (not forgotten), so leaving and rejoining never resets
+		-- the 10 min same-target window; prune keeps memory bounded to live windows
+		limiter:prune(os.clock())
 	end)
 end
 
