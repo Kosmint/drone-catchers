@@ -33,6 +33,7 @@ local HazardClient = require(Controllers.HazardClient)
 local HazardEvents = require(Controllers.HazardEvents)
 local ExplosionFx = require(Controllers.ExplosionFx)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local AscentDebris = require(Controllers.AscentDebris)
 
 local player = Players.LocalPlayer
 local ORIGIN = Balance.flight.origin
@@ -296,7 +297,12 @@ local function launch(chapterId: number?)
 		refreshLaunchButton()
 		return
 	end
-	-- the plan is built with the graded max altitude (the server rebuilt its world the same way)
+	-- the plan is built with the graded max altitude, lowered by any ascent debris hits (#155);
+	-- the server rebuilt its world the same way
+	local debrisMax = AscentDebris.settledMaxAltitude()
+	if debrisMax then
+		res.maxAltitude = math.min(res.maxAltitude, debrisMax)
+	end
 	local plan = SpawnGen.build(res.seed, res.chapter, res.maxAltitude)
 
 	FlightController.begin(res)

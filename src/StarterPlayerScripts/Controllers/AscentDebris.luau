@@ -34,6 +34,8 @@ local ROCK_RADIUS = 2.4
 local ROCKET_RADIUS = 2.2
 local DEFAULT_ROCKET_HEIGHT = 14
 local BIND = "AscentDebris"
+local inflight = 0 -- AscentDebrisHit calls still waiting for a reply
+local pendingMax: number? = nil -- lowest max altitude the server accepted this ascent (nil = no hit)
 local ROCK_COLOR = Color3.fromRGB(112, 98, 92)
 local ROCK_DARK = Color3.fromRGB(78, 68, 66)
 local WARN = Color3.fromRGB(255, 120, 70)
@@ -320,6 +322,17 @@ local function stop()
 	rocket, lastSet = nil, nil
 end
 
+-- The server's max altitude after this ascent's hits (nil = no hit). Waits briefly for hit replies
+-- still in flight, so ExpeditionController builds the flight plan with the same number the server
+-- rebuilt its world with.
+function AscentDebris.settledMaxAltitude(): number?
+	local deadline = os.clock() + 3
+	while inflight > 0 and os.clock() < deadline do
+		task.wait()
+	end
+	return pendingMax
+end
+
 local function onHit(p: Piece, index: number, myRun: number)
 	p.hit = true
 	p.puff:Emit(20)
@@ -327,8 +340,14 @@ local function onHit(p: Piece, index: number, myRun: number)
 	hitFlash()
 	CameraController.shake(1.2)
 	task.spawn(function()
+		inflight += 1
 		local ok, res = pcall(Net.invoke, "AscentDebrisHit", myRun, index)
+		inflight -= 1
 		if ok and typeof(res) == "table" and res.ok then
+			local newMax = tonumber(res.maxAltitude)
+			if newMax then
+				pendingMax = if pendingMax then math.min(pendingMax, newMax) else newMax
+			end
 			HUDController.toast("Debris hit! Max altitude lowered", WARN)
 		end
 	end)
@@ -395,6 +414,7 @@ end
 
 local function onAscentStart()
 	stop()
+	pendingMax = nil
 	local player = Players.LocalPlayer
 	local id = player:GetAttribute("AscentRunId")
 	local seed = player:GetAttribute("AscentSeed")

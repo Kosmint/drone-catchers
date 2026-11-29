@@ -697,14 +697,16 @@ function ExpeditionService.runFor(player: Player): {
 	}
 end
 
--- Ascent debris hit (#155): lowers the run's max altitude by a fraction (the spawn world is not
--- rebuilt, so the client's plan stays in sync). Returns the new value, or nil without a run.
+-- Ascent debris hit (#155): lowers the run's max altitude by a fraction and rebuilds the world
+-- (accepted only during the ascent, before deploy, so nothing was caught yet; the client builds
+-- its plan with the same value). Returns the new value, or nil without a run.
 function ExpeditionService.lowerMaxAltitude(player: Player, fraction: number): number?
 	local run = runs[player]
 	if not run then
 		return nil
 	end
 	run.maxAltitude = math.max(1, math.floor(run.maxAltitude * (1 - math.clamp(fraction, 0, 0.5))))
+	rebuildWorld(run)
 	return run.maxAltitude
 end
 
