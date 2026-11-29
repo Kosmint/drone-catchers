@@ -246,7 +246,6 @@ local function launch(chapterId: number?)
 	cargoColors = {}
 	cooldownUntil = os.clock() + Balance.launch.cooldownSeconds
 	local myRun = res
-	setPadDisplay(false)
 	setCharacterControls(false)
 	InputController.setMode("none")
 
@@ -279,6 +278,7 @@ local function launch(chapterId: number?)
 		HUDController.toast(GRADE_TEXT.Perfect, PEACH) -- explains the bonus once
 	end
 	LaunchEvents.Ignition:Fire()
+	setPadDisplay(false) -- the ascent (#154) flies its own clone from here on
 	LaunchEvents.AscentStart:Fire(nil, Rocket.ascentSeconds)
 	local ascentT0 = os.clock()
 	while os.clock() - ascentT0 < Rocket.ascentSeconds do
