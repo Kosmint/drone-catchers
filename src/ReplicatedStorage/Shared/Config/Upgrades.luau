@@ -147,7 +147,7 @@ local base: { [string]: Upgrade } = {
 		baseCost = 800,
 		growth = 1.5,
 		value = function(l)
-			return 1.04 ^ l
+			return 1 + l * 0.04 -- x base modifier chance (BoostRules.modifierChance; max x2.6)
 		end,
 		unit = "x",
 	},
