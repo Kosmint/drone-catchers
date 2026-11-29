@@ -1,7 +1,9 @@
 --!strict
 -- Deterministic creature spawn plan for one expedition.
--- Server and client both call SpawnGen.build(seed, chapterId, maxAltitude) and
--- get identical lists (Random is deterministic for a given seed).
+-- Server and client both call SpawnGen.build(seed, chapterId, maxAltitude, eventId?, luck?) and
+-- get identical lists (Random is deterministic for a given seed). luck (Stage 6 #208, the run's
+-- BoostRules.luck from the launch reply) multiplies the weight of Rare and rarer creatures
+-- (BoostRules.rarityWeights); nil or 1 = the plan without luck.
 --
 -- Each reachable zone has a QUEUE of spawns. The first `active` entries are in the
 -- sky at deploy; every catch in a zone activates the next queued entry, so the
@@ -12,6 +14,7 @@ local Balance = require(Shared.Config.Balance)
 local Chapters = require(Shared.Config.Chapters)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
+local BoostRules = require(Shared.BoostRules)
 local WeightedRandom = require(Shared.Util.WeightedRandom)
 
 export type Spawn = {
@@ -42,8 +45,14 @@ export type Plan = {
 
 local SpawnGen = {}
 
-function SpawnGen.build(seed: number, chapterId: number, maxAltitude: number, eventId: string?): Plan
+function SpawnGen.build(seed: number, chapterId: number, maxAltitude: number, eventId: string?, luck: number?): Plan
 	local rng = Random.new(seed)
+	local l = luck or 1
+	if l ~= l or l < 1 then
+		l = 1 -- a bad value never thins out rare spawns
+	end
+	l = math.min(l, Balance.luck.cap)
+	local weights = BoostRules.rarityWeights(Rarities.spawnWeights, l)
 	local cfg = Balance.spawns
 	local halfWidth = Balance.flight.halfWidth - 10
 	local plan: Plan = { seed = seed, zones = {}, byId = {} }
@@ -66,7 +75,7 @@ function SpawnGen.build(seed: number, chapterId: number, maxAltitude: number, ev
 		if zoneCreatures then
 			for _, c in zoneCreatures do
 				if c.condition == nil or c.condition == eventId then
-					local w = Rarities.spawnWeights[c.rarity] or 0
+					local w = weights[c.rarity] or 0
 					if w > 0 then
 						table.insert(entries, { item = c, weight = w })
 					end

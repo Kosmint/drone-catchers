@@ -94,6 +94,13 @@ Direction since 2026-11-25: the flight copies the **approved browser demo** (fla
 - [ ] EconomyService (online income ticks), UpgradeService, purchase animations.
 **Gate:** full loop playable: launch → catch → sell → upgrade → fly higher. Base looks finished.
 
+**Social layer** (added 2026-11-29 after the Stage 5 gate; built alongside Stage 6, own checks; `00_GAME_DESIGN.md` §5c):
+- [ ] Other players' launches seen from the base: their rocket rises from their pad + short contrail; "<name> launched!" toast (rate-limited, can be turned off).
+- [ ] Players panel: **Visit** (server teleport to their plot) and **Return home**; visitors can't use the owner's stations. Aquarium visits once the Stage 6 aquarium is in.
+- [ ] Preset reactions only (heart / star / clap), server-validated with a spam limit; counts on the plot sign; totals saved.
+- [ ] Leaderboards at spawn: Richest, Highest Altitude, Rarest Find (OrderedDataStore, throttled writes, cached reads; moved from Stage 12).
+**Check:** with 2+ players (Studio multi-client test): launches, visits and reactions work; no free text; spam is refused; boards fill and refresh.
+
 ## Stage 6 — Creatures, Galaxy Aquarium, Boosts, Modifiers, Collection (≈2.5 days)
 - [ ] Final models for 12 Ch1 creatures × 3 stages, idle animations, consistent style.
 - [ ] **Galaxy Aquarium**: beautiful starry zero-g dome, **zero-g swim controller** (PC/mobile/gamepad), creatures roam (boids), click for info card.
@@ -103,6 +110,7 @@ Direction since 2026-11-25: the flight copies the **approved browser demo** (fla
 - [ ] **Modifier Infuser** + **Luck Reactor** stations (luck math hooked up; rifts come later).
 - [ ] Collection Book (silhouettes, stages, modifiers seen, completion rewards).
 - [ ] Size roll (decide with user).
+- [ ] **Companion (free, §5d):** equip a caught creature; it follows you at the base (others see it) and floats beside the drone in flight; small bonus within the boost caps; 1 slot (2nd from progress later); `origin` field on owned items.
 **Gate:** creatures look great in flight AND aquarium; swimming among them feels magical.
 
 ## Stage 7 — Evolution Lab, Research, Potions, Persistence & Expansion (≈2 days)
@@ -114,6 +122,14 @@ Direction since 2026-11-25: the flight copies the **approved browser demo** (fla
 - [ ] Settings menu (music/SFX volume, shake toggle).
 - [ ] Data stress tests: rejoin, leave mid-run, rapid purchases, mid-timer leaves, shutdown.
 **Gate:** no data loss; timers survive offline; returning feels rewarding.
+
+## Stage 7.5 — Gifts & Trading (≈1.5 days; right after Stage 7, once its data gate passes; `00_GAME_DESIGN.md` §12d)
+- [ ] Re-read Roblox's current rules on in-experience trading/gifting; PolicyService checks (fail closed), hidden for accounts that may not trade.
+- [ ] Gift: same server, Accept/Decline, 5 gifts sent per day, storage check. Creatures and pets only (no coins).
+- [ ] Trade screen: both offers on one screen, any change resets both confirmations, 5 s countdown.
+- [ ] TradeService: offered items locked, one trade per player, journal (`TradeStore`) + idempotent apply, trade records in both profiles; Robux items (`origin = "robux"`) never offered.
+- [ ] Dupe tests: leave mid-countdown / mid-commit, shutdown mid-commit, two trades with the same item, gift during trade/sell/place, rejoin elsewhere right after.
+**Gate:** every dupe test passes twice in a row; no item lost or doubled; kids can't send free text. **Trading is not published before the dupe tests pass.**
 
 ## Stage 8 — Creature Packs, Sky Events, Observatory (≈1.5 days)
 - [ ] Pack system: Guarded Giant, Herd + Leader, Escort, Bait & Ambush, Symbiotes.
@@ -157,8 +173,9 @@ Direction since 2026-11-25: the flight copies the **approved browser demo** (fla
 - [ ] Gamepasses: Lucky Drone, Super Lucky Drone, 2× Coins, VIP, Extra Boost Slots, Bigger Storage, Auto-Collect, Fast Launch, Bigger Cargo.
 - [ ] Products: potions, Server Luck (announced), Coin Packs, Instant Recharge, premium skins.
 - [ ] **Skin Bay + SkinService**: rocket & drone skins with cosmetic effects (beam, trail, capture, flame, sound); coin / Robux / achievement / event sources.
+- [ ] **Companion pets, paid part (§5d):** 3 special sky/space-cub pets sold directly (99 Robux each, developer products, `origin = "robux"`), "+1 Pet Slot" gamepass (199 Robux, max 3 slots), "Pet Trail" gamepass (49 Robux); names chosen by the humans; Kosmint creates the IDs in the Creator Dashboard at the start of this stage, the lead puts them in config.
 - [ ] Shop Kiosk + HUD shop; odds displayed wherever luck is sold.
-- [ ] Codes, group reward, leaderboards (OrderedDataStore).
+- [ ] Codes, group reward, remaining leaderboards (Most Rifts, Collection %; the first three are built in Stage 5).
 - [ ] Purchase tests incl. rejoin/duplicate receipts.
 **Gate:** purchases grant exactly once; restricted players see no paid random items; free path complete.
 
