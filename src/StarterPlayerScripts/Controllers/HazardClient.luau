@@ -122,6 +122,9 @@ function HazardClient.hit(event: HazardSchedule.Event)
 		end
 		local hull = tonumber(res.hull) or 0
 		local hullMax = tonumber(res.hullMax) or hull
+		if hull > FlightController.state.hull then
+			return -- a stale reply that arrived out of order: hull never goes up during a run
+		end
 		FlightController.setHull(hull, hullMax)
 		HazardEvents.HullChanged:Fire(hull, hullMax, event)
 		-- res.destroyed: hull reached 0. The explosion + capsule flow is #66; until then the
@@ -145,6 +148,9 @@ function HazardClient.predatorHit(spawnId: number)
 		end
 		local hull = tonumber(res.hull) or 0
 		local hullMax = tonumber(res.hullMax) or hull
+		if hull > FlightController.state.hull then
+			return -- a stale reply that arrived out of order: hull never goes up during a run
+		end
 		FlightController.setHull(hull, hullMax)
 		HazardEvents.HullChanged:Fire(hull, hullMax, nil)
 	end)

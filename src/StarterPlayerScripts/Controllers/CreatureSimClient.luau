@@ -196,7 +196,10 @@ local CALL_DRONE_AVOID_RADIUS = 7.5
 local CALL_DRONE_PUSH_RADIUS = 5.0
 local CALL_AUDIO_RADIUS = 50
 -- server refusals that can never turn into a catch: let the creature go for good
-local FINAL_REJECT = { inactive = true, gone = true, norun = true, bad = true }
+-- (destroyed = hull 0; returning = catch after Recall, sent once #140's server change is merged)
+local FINAL_REJECT = { inactive = true, gone = true, norun = true, bad = true, destroyed = true, returning = true }
+-- "unreachable": the zone isn't reachable *yet* (Shared/RunBounds) -> wait before the beam re-grabs
+local UNREACHABLE_REGRAB_DELAY = 2
 
 -- intake flash: one part per run (light + sparkles), reused for every catch
 local flash: BasePart? = nil
@@ -404,10 +407,8 @@ end
 
 local function acquire(l: Live)
 	local pool = pools[l.def.id]
-	local m = if pool and #pool > 0 then table.remove(pool) else nil
-	if not m then
-		m = buildModel(l.def, l.rarity, l.scale)
-	end
+	local pooled: Model? = if pool and #pool > 0 then table.remove(pool) else nil
+	local m: Model = if pooled then pooled else buildModel(l.def, l.rarity, l.scale)
 	m.Parent = folder
 	l.model = m
 	l.root = m.PrimaryPart
@@ -1011,9 +1012,10 @@ function CreatureSimClient.confirmCatch(l: Live, info: CatchEvents.CatchInfo)
 end
 
 -- Server refused. reason = the server's reply reason (nil = no reply / call failed).
--- "inactive" / "gone" / "norun" / "bad" can never become a catch: the creature flies
--- away and shrinks out (not caught, not beamable, no refill). Anything else ("fast",
--- "full", "early", no reply): let it go again, the beam can retry.
+-- FINAL_REJECT reasons ("inactive", "gone", "norun", "bad", "destroyed", "returning") can never
+-- become a catch: the creature flies away and shrinks out (not caught, not beamable, no refill).
+-- "unreachable" (zone not reachable yet): no beam re-grab for UNREACHABLE_REGRAB_DELAY s.
+-- Anything else ("fast", "full", "early", no reply): let it go again, the beam can retry.
 function CreatureSimClient.rejectCatch(l: Live, reason: string?)
 	l.pending = false
 	if reason and FINAL_REJECT[reason] then
@@ -1043,6 +1045,11 @@ function CreatureSimClient.rejectCatch(l: Live, reason: string?)
 		return
 	end
 	l.progress = 0.55
+	if reason == "unreachable" then
+		l.progress = 0
+		l.beamed = false
+		l.regrab = math.max(l.regrab, UNREACHABLE_REGRAB_DELAY)
+	end
 end
 
 ----------------------------------------------------------------------------
