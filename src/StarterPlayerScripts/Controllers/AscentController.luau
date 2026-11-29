@@ -1,0 +1,513 @@
+--!strict
+-- AscentController (Stage 4 #154): films the rocket ascent after ignition, side-on.
+--   AscentStart(rocket?, seconds) -> clone the rocket for this engine level (or build a simple
+--   placeholder) on Workspace.Base.LaunchPad.RocketMount and fly it up on an ease-in curve;
+--   alpha ~0.85 -> the upper stage pops off with a puff, the drone slides out of `DroneBay` and
+--   its rotors spin up; the camera moves from the rocket to the drone;
+--   Separation -> keep filming the drone until the flight camera takes over (blendToFlight, or
+--   enterFlight after a fade), then clean up. If the flight never starts (aborted launch), the
+--   camera goes back to the character.
+-- ExpeditionController drives the sequence and fires AscentProgress; this module only listens
+-- (contract #150) and keeps its own clock for smooth motion. One RenderStepped connection,
+-- only while a launch is running; nothing is allocated per frame except value types.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Balance = require(ReplicatedStorage.Shared.Config.Balance)
+local Rocket = require(ReplicatedStorage.Shared.Config.Rocket)
+
+local Controllers = script.Parent
+local LaunchEvents = require(Controllers.LaunchEvents)
+local CameraController = require(Controllers.CameraController)
+local FlightController = require(Controllers.FlightController)
+local DataController = require(Controllers.DataController)
+
+local AscentController = {}
+
+local CLIMB = 260 -- studs climbed over the whole ascent (ease-in: slow lift-off, fast at the end)
+local SEPARATE_AT = 0.85 -- ascent alpha of the separation
+local SLIDE_SPEED = 14 -- studs/s the drone leaves the bay with
+local FOCUS_TO_DRONE = 0.55 -- s for the camera focus to move from the rocket to the drone
+local HANDOVER_WAIT = 2.5 -- s after Separation without a flight camera = aborted launch
+local ROTOR_MAX = 38 -- rad/s once spun up
+local ROTOR_SPINUP = 0.6 -- s
+local UPPER_GRAVITY = 60 -- studs/s^2 on the popped-off upper stage
+
+local PLACEHOLDER_WHITE = Color3.fromRGB(236, 240, 246)
+local PLACEHOLDER_ACCENT = Color3.fromRGB(255, 140, 92)
+local PLACEHOLDER_DARK = Color3.fromRGB(56, 66, 86)
+local FLAME = Color3.fromRGB(255, 196, 110)
+
+type Rotor = { motor: Motor6D, base: CFrame, axis: Vector3, dir: number }
+
+-- one launch at a time; everything is cleared in cleanup()
+local conn: RBXScriptConnection? = nil
+local folder: Folder? = nil
+local rocket: Model? = nil
+local upper: BasePart? = nil -- the popped-off upper stage (moved by hand)
+local droneRoot: BasePart? = nil
+local rotors: { Rotor } = {}
+local puff: ParticleEmitter? = nil
+
+local startCF = CFrame.identity -- rocket pivot on the pad
+local bayOffset = CFrame.identity -- DroneBay relative to the rocket pivot
+local slideDir = Vector3.xAxis
+local seconds = Rocket.ascentSeconds
+local t = 0
+local separatedAt = -1 -- t of the separation, -1 = not yet
+local separationSignalAt = -1 -- t of LaunchEvents.Separation, -1 = not yet
+local dronePos = Vector3.zero
+local droneVel = Vector3.zero
+local upperVel = Vector3.zero
+local upperSpin = 0
+local rotorAngle = 0
+
+----------------------------------------------------------------------------
+-- models
+----------------------------------------------------------------------------
+local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, shape: Enum.PartType?)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.Material = Enum.Material.SmoothPlastic
+	p.Shape = shape or Enum.PartType.Block
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+-- A simple low-poly rocket in the model contract's shape (Body, Exhaust1, DroneBay, UpperStage)
+-- so the launch still reads when the Studio model (#151) is missing. Pivot = base of the body.
+local function buildPlaceholder(): Model
+	local m = Instance.new("Model")
+	m.Name = "RocketPlaceholder"
+	local up = CFrame.Angles(0, 0, math.rad(90)) -- cylinders point along X; turn them upright
+	local body =
+		part(m, "Body", Vector3.new(14, 5, 5), CFrame.new(0, 7, 0) * up, PLACEHOLDER_WHITE, Enum.PartType.Cylinder)
+	part(m, "Band", Vector3.new(1.2, 5.2, 5.2), CFrame.new(0, 3, 0) * up, PLACEHOLDER_ACCENT, Enum.PartType.Cylinder)
+	part(
+		m,
+		"Window",
+		Vector3.new(0.4, 1.8, 1.8),
+		CFrame.new(0, 10, 2.45) * CFrame.Angles(0, math.rad(90), 0),
+		PLACEHOLDER_DARK,
+		Enum.PartType.Cylinder
+	)
+	for i = 0, 2 do
+		local a = math.rad(120 * i + 30)
+		part(
+			m,
+			"Fin",
+			Vector3.new(0.5, 4, 2.6),
+			CFrame.new(math.sin(a) * 3.2, 1.6, math.cos(a) * 3.2) * CFrame.Angles(0, a + math.rad(90), 0),
+			PLACEHOLDER_ACCENT
+		)
+	end
+	part(m, "Nozzle", Vector3.new(1.4, 3, 3), CFrame.new(0, -0.6, 0) * up, PLACEHOLDER_DARK, Enum.PartType.Cylinder)
+	-- upper stage: a nose cone (stacked cylinders, low-poly look) welded on top
+	local nose = part(
+		m,
+		"UpperStage",
+		Vector3.new(2.4, 4.6, 4.6),
+		CFrame.new(0, 15.2, 0) * up,
+		PLACEHOLDER_ACCENT,
+		Enum.PartType.Cylinder
+	)
+	part(nose, "Tip", Vector3.new(1.8, 3, 3), CFrame.new(0, 17.3, 0) * up, PLACEHOLDER_ACCENT, Enum.PartType.Cylinder)
+	part(
+		nose,
+		"Point",
+		Vector3.new(1.2, 1.4, 1.4),
+		CFrame.new(0, 18.7, 0) * up,
+		PLACEHOLDER_WHITE,
+		Enum.PartType.Cylinder
+	)
+	m.PrimaryPart = body
+
+	local ex = Instance.new("Attachment")
+	ex.Name = "Exhaust1"
+	ex.CFrame = body.CFrame:ToObjectSpace(CFrame.new(0, -2, 0))
+	ex.Parent = body
+	local bay = Instance.new("Attachment")
+	bay.Name = "DroneBay"
+	-- the bay faces +X so the drone slides out sideways across the screen
+	bay.CFrame = body.CFrame:ToObjectSpace(CFrame.lookAt(Vector3.new(0, 12.2, 0), Vector3.new(1, 12.2, 0)))
+	bay.Parent = body
+	body.PivotOffset = body.CFrame:ToObjectSpace(CFrame.new(0, -2, 0)) -- pivot = base of the rocket
+	return m
+end
+
+local function prepare(m: Model)
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+		end
+	end
+end
+
+-- Stage1..4 folders: show as many as the engine level unlocks (Rocket.engineVisuals)
+local function applyEngineVisuals(m: Model, engineLevel: number)
+	local shown = Rocket.visualStage(engineLevel)
+	for i = 1, 4 do
+		local f = m:FindFirstChild("Stage" .. i)
+		if f then
+			local visible = i <= shown
+			for _, d in f:GetDescendants() do
+				if d:IsA("BasePart") then
+					d.LocalTransparencyModifier = if visible then 0 else 1
+				elseif d:IsA("ParticleEmitter") or d:IsA("Light") or d:IsA("Beam") then
+					(d :: any).Enabled = visible
+				end
+			end
+		end
+	end
+end
+
+local function engineLevel(): number
+	local data = DataController.get()
+	local lvl = data and data.rocket and data.rocket.engine
+	return if typeof(lvl) == "number" then lvl else 1
+end
+
+local function rocketTemplate(): Model?
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local rockets = assets and assets:FindFirstChild("Rockets")
+	if not rockets then
+		return nil
+	end
+	local m = rockets:FindFirstChild(Rocket.tierFor(engineLevel()).model) or rockets:FindFirstChild("T1")
+	return if m and m:IsA("Model") and m.PrimaryPart then m else nil
+end
+
+-- pad pose: Workspace.Base.LaunchPad.RocketMount, else the pad itself, else beside the player
+local function padCFrame(): (CFrame, number?)
+	local base = workspace:FindFirstChild("Base")
+	local pad = base and base:FindFirstChild("LaunchPad")
+	local mount = pad and pad:FindFirstChild("RocketMount", true)
+	if mount and mount:IsA("Attachment") then
+		local yaw = mount:GetAttribute("CameraYaw")
+		return mount.WorldCFrame, if typeof(yaw) == "number" then yaw else nil
+	end
+	if pad and pad:IsA("BasePart") then
+		return CFrame.new(pad.Position + Vector3.new(0, pad.Size.Y / 2, 0)), nil
+	elseif pad and pad:IsA("Model") then
+		local cf, size = pad:GetBoundingBox()
+		return CFrame.new(cf.Position + Vector3.new(0, size.Y / 2, 0)), nil
+	end
+	local char = Players.LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local at = if hrp then hrp.Position + Vector3.new(0, -3, -60) else Vector3.new(0, 0, -60)
+	return CFrame.new(at), nil
+end
+
+local function addExhaust(m: Model)
+	local found = false
+	for _, d in m:GetDescendants() do
+		if d:IsA("Attachment") and string.sub(d.Name, 1, 7) == "Exhaust" then
+			found = true
+			local fire = Instance.new("ParticleEmitter")
+			fire.Name = "AscentFlame"
+			fire.Color = ColorSequence.new(Color3.new(1, 1, 0.9), FLAME)
+			fire.LightEmission = 1
+			fire.LightInfluence = 0
+			fire.EmissionDirection = Enum.NormalId.Bottom
+			fire.Speed = NumberRange.new(16, 24)
+			fire.SpreadAngle = Vector2.new(10, 10)
+			fire.Lifetime = NumberRange.new(0.25, 0.4)
+			fire.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.6), NumberSequenceKeypoint.new(1, 0.4) })
+			fire.Transparency =
+				NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) })
+			fire.Rate = 90
+			fire.Parent = d
+			local smoke = Instance.new("ParticleEmitter")
+			smoke.Name = "AscentSmoke"
+			smoke.Color = ColorSequence.new(Color3.fromRGB(245, 245, 250))
+			smoke.LightInfluence = 0.6
+			smoke.EmissionDirection = Enum.NormalId.Bottom
+			smoke.Speed = NumberRange.new(6, 10)
+			smoke.SpreadAngle = Vector2.new(25, 25)
+			smoke.Lifetime = NumberRange.new(1.2, 1.8)
+			smoke.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2), NumberSequenceKeypoint.new(1, 7) })
+			smoke.Transparency =
+				NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 1) })
+			smoke.Rate = 30
+			smoke.Parent = d
+			local light = Instance.new("PointLight")
+			light.Color = FLAME
+			light.Range = 18
+			light.Brightness = 2
+			light.Shadows = false
+			light.Parent = d
+		end
+	end
+	return found
+end
+
+local function makePuff(parent: Instance): ParticleEmitter
+	local a = Instance.new("Attachment")
+	a.Name = "SeparationPuff"
+	a.Parent = parent
+	local e = Instance.new("ParticleEmitter")
+	e.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255))
+	e.LightInfluence = 0.5
+	e.Speed = NumberRange.new(6, 14)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Lifetime = NumberRange.new(0.5, 0.9)
+	e.Drag = 4
+	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.5), NumberSequenceKeypoint.new(1, 5) })
+	e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) })
+	e.Rate = 0
+	e.Parent = a
+	return e
+end
+
+local function spawnDrone(parent: Instance, at: CFrame)
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local drones = assets and assets:FindFirstChild("Drones")
+	local tpl = drones and drones:FindFirstChild("Tier1")
+	if not (tpl and tpl:IsA("Model") and tpl.PrimaryPart) then
+		return
+	end
+	local m = tpl:Clone()
+	m.Name = "AscentDrone"
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+		end
+	end
+	local root = m.PrimaryPart :: BasePart
+	root.Anchored = true -- the other parts hang on the root's welds / rotor Motor6Ds
+	table.clear(rotors)
+	local rotorFolder = m:FindFirstChild("Rotors")
+	if rotorFolder then
+		local i = 0
+		for _, r in rotorFolder:GetChildren() do
+			local hub = r:FindFirstChild("Hub")
+			local motor = hub and hub:FindFirstChild("Spin")
+			if hub and motor and motor:IsA("Motor6D") then
+				i += 1
+				local axis = hub:GetAttribute("SpinAxis")
+				table.insert(rotors, {
+					motor = motor,
+					base = motor.C0,
+					axis = if typeof(axis) == "Vector3" then axis else Vector3.yAxis,
+					dir = if i % 2 == 0 then 1 else -1,
+				})
+			end
+		end
+	end
+	droneRoot = root
+	dronePos = at.Position
+	m:PivotTo(CFrame.new(dronePos))
+	m.Parent = parent
+end
+
+----------------------------------------------------------------------------
+-- sequence
+----------------------------------------------------------------------------
+local function cleanup()
+	if conn then
+		conn:Disconnect()
+	end
+	conn = nil
+	if folder then
+		folder:Destroy()
+	end
+	folder, rocket, upper, droneRoot, puff = nil, nil, nil, nil, nil
+	table.clear(rotors)
+end
+
+local function ease(a: number): number
+	return a * a -- ease-in: height = CLIMB * a^2, speed grows linearly
+end
+
+local function rocketCFrame(a: number): CFrame
+	-- a gentle lean away from the pad in the last part (it reads as heading for orbit)
+	local lean = math.rad(6) * ease(math.max(0, (a - 0.5) / 0.5))
+	return startCF * CFrame.new(0, CLIMB * ease(a), 0) * CFrame.Angles(0, 0, -lean)
+end
+
+local function separate(now: CFrame)
+	separatedAt = t
+	local m = rocket
+	if not m or not folder then
+		return
+	end
+	-- the upper stage pops off (a child named UpperStage on the model, if it has one)
+	local us = m:FindFirstChild("UpperStage", true)
+	local usPart: BasePart? = nil
+	if us and us:IsA("BasePart") then
+		usPart = us
+	elseif us and us:IsA("Model") and us.PrimaryPart then
+		usPart = us.PrimaryPart
+	end
+	local rocketVel = now.UpVector * (2 * CLIMB * t / (seconds * seconds))
+	if us and usPart then
+		-- take the stage off the rocket and weld it to one part so it moves as one piece
+		us.Parent = folder
+		for _, d in us:GetDescendants() do
+			if d:IsA("BasePart") and d ~= usPart then
+				local w = Instance.new("WeldConstraint")
+				w.Part0, w.Part1 = usPart, d
+				w.Parent = usPart
+				d.Anchored = false
+			end
+		end
+		usPart.Anchored = true
+		upper = usPart
+		upperVel = rocketVel * 0.8 + Vector3.new(-9, 4, 0)
+		upperSpin = 0
+	end
+	local p = puff
+	if p then
+		p:Emit(24)
+	end
+	-- the drone leaves the bay with the rocket's speed plus a sideways slide
+	local bay = now * bayOffset
+	slideDir = bay.LookVector
+	spawnDrone(folder, bay)
+	droneVel = rocketVel * 0.7 + slideDir * SLIDE_SPEED
+end
+
+local function step(dt: number)
+	dt = math.min(dt, 1 / 20)
+	t += dt
+	-- handover: the flight camera has taken over (blend finished or enterFlight after a fade)
+	if CameraController.isFlight() then
+		CameraController.exitAscent()
+		cleanup()
+		return
+	end
+	local blending = CameraController.isAscentBlending()
+	if separationSignalAt >= 0 and not blending and t - separationSignalAt > HANDOVER_WAIT then
+		-- the flight never started (aborted launch): give the camera back
+		CameraController.exitAscent()
+		cleanup()
+		return
+	end
+
+	local a = t / seconds -- keeps climbing past 1 until the handover
+	local now = rocketCFrame(a)
+	local m = rocket
+	if m then
+		m:PivotTo(now)
+	end
+	if separatedAt < 0 and a >= SEPARATE_AT then
+		separate(now)
+	end
+
+	local focus = now.Position + now.UpVector * 8
+	if separatedAt >= 0 then
+		local since = t - separatedAt
+		-- upper stage tumbles away
+		local u = upper
+		if u then
+			upperVel += Vector3.new(0, -UPPER_GRAVITY * dt, 0)
+			upperSpin += dt * 3
+			u.CFrame = CFrame.new(u.Position + upperVel * dt) * CFrame.Angles(0, 0, upperSpin)
+		end
+		-- the drone settles toward the flight deploy speed (straight up, F.deploySpeed)
+		local k = 1 - math.exp(-3 * dt)
+		droneVel = droneVel:Lerp(Vector3.new(0, Balance.flight.deploySpeed, 0), k)
+		dronePos += droneVel * dt
+		local root = droneRoot
+		if root then
+			local tilt = math.clamp(-droneVel.X * 0.02, -0.35, 0.35)
+			root.CFrame = CFrame.new(dronePos) * CFrame.Angles(0, 0, tilt)
+		end
+		rotorAngle += ROTOR_MAX * math.min(1, since / ROTOR_SPINUP) * dt
+		for _, r in rotors do
+			r.motor.C0 = r.base * CFrame.fromAxisAngle(r.axis, rotorAngle * r.dir)
+		end
+		local f = math.clamp(since / FOCUS_TO_DRONE, 0, 1)
+		focus = focus:Lerp(dronePos, f * f * (3 - 2 * f))
+	elseif t > 0 then
+		-- lead the rocket slightly so it sits a bit above centre as it accelerates
+		focus += now.UpVector * math.min(6, 2 * CLIMB * t / (seconds * seconds) * 0.04)
+	end
+
+	if blending then
+		CameraController.updateAscent(dt, FlightController.cameraTarget())
+	else
+		CameraController.updateAscent(dt, focus)
+	end
+end
+
+local function onAscentStart(given: unknown, secs: unknown)
+	cleanup()
+	seconds = if typeof(secs) == "number" and secs > 0 then secs else Rocket.ascentSeconds
+	t, separatedAt, separationSignalAt = 0, -1, -1
+	rotorAngle = 0
+	upperVel, droneVel = Vector3.zero, Vector3.zero
+
+	local f = Instance.new("Folder")
+	f.Name = "Ascent"
+	folder = f
+	local pad, yaw = padCFrame()
+	startCF = pad
+
+	local m: Model
+	if typeof(given) == "Instance" and given:IsA("Model") and given.PrimaryPart then
+		m = given:Clone()
+	else
+		local tpl = rocketTemplate()
+		m = if tpl then tpl:Clone() else buildPlaceholder()
+	end
+	m.Name = "AscentRocket"
+	prepare(m)
+	applyEngineVisuals(m, engineLevel())
+	if not addExhaust(m) then
+		local primary = m.PrimaryPart :: BasePart
+		local ex = Instance.new("Attachment")
+		ex.Name = "Exhaust1"
+		ex.WorldCFrame = CFrame.new(m:GetPivot().Position)
+		ex.Parent = primary
+		addExhaust(m)
+	end
+	local primary = m.PrimaryPart :: BasePart
+	local bay = m:FindFirstChild("DroneBay", true)
+	local pivot = m:GetPivot()
+	if bay and bay:IsA("Attachment") then
+		bayOffset = pivot:ToObjectSpace(bay.WorldCFrame)
+	else
+		-- no bay: slide out of the upper body toward +X
+		local size = m:GetExtentsSize()
+		bayOffset = CFrame.lookAt(Vector3.new(0, size.Y * 0.7, 0), Vector3.new(1, size.Y * 0.7, 0))
+	end
+	puff = makePuff(primary)
+	m:PivotTo(startCF)
+	m:SetAttribute("CameraYaw", yaw or 0)
+	m:SetAttribute("AscentSeconds", seconds)
+	m.Parent = f
+	rocket = m
+	f.Parent = workspace
+
+	CameraController.enterAscent(m)
+	conn = RunService.RenderStepped:Connect(step)
+end
+
+function AscentController.init()
+	LaunchEvents.AscentStart:Connect(onAscentStart)
+	LaunchEvents.Separation:Connect(function()
+		if conn then
+			separationSignalAt = t
+		end
+	end)
+end
+
+return AscentController
