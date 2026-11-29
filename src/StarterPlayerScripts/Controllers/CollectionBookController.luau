@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
+local PanelClose = require(Shared.Util.PanelClose)
 local CollectionRules = require(Shared.CollectionRules)
 local Boosts = require(Shared.Config.Boosts)
 local CreatureLook = require(Shared.CreatureLook)
@@ -1048,7 +1049,7 @@ local function open()
 	})
 	trove:Add(overlay)
 
-	local backdropBtn: TextButton = make("TextButton", {
+	make("TextButton", {
 		Name = "Backdrop",
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
@@ -1058,7 +1059,7 @@ local function open()
 		ZIndex = 10,
 		Parent = overlay,
 	})
-	trove:Connect(backdropBtn.Activated, close)
+	PanelClose.bind(trove, close)
 
 	-- Responsive Mission Control card
 	local card: Frame = make("Frame", {

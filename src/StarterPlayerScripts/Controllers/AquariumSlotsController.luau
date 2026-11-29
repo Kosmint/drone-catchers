@@ -12,9 +12,9 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Shared
+local PanelClose = require(Shared.Util.PanelClose)
 local BoostRules = require(Shared.BoostRules)
 local Base = require(Shared.Config.Base)
 local Boosts = require(Shared.Config.Boosts)
@@ -1213,7 +1213,7 @@ local function buildPanel()
 	bindUiScale(sg, trove)
 
 	-- Dimmed backdrop (tap outside to close)
-	local backdrop: TextButton = make("TextButton", {
+	make("TextButton", {
 		Name = "Backdrop",
 		BackgroundColor3 = Color3.fromRGB(4, 8, 16),
 		BackgroundTransparency = 0.45,
@@ -1224,14 +1224,7 @@ local function buildPanel()
 		ZIndex = 1,
 		Parent = sg,
 	})
-	trove:Connect(backdrop.Activated, close)
-
-	-- Escape key to close (only connected while open)
-	trove:Connect(UserInputService.InputBegan, function(input: InputObject, gameProcessed: boolean)
-		if not gameProcessed and input.KeyCode == Enum.KeyCode.Escape then
-			close()
-		end
-	end)
+	PanelClose.bind(trove, close)
 
 	-- Main Mission Control panel (780x540 max -> fits 750x381 phone at 0.65 UIScale)
 	local panel: Frame = make("Frame", {

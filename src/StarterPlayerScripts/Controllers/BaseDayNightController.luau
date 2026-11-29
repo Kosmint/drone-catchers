@@ -4,8 +4,16 @@
 --   * writes Lighting (ClockTime, Brightness, ambients), the Atmosphere colours and the colour
 --     correction tint a few times a second, only at the base: while flying it doesn't touch
 --     anything (FlightController owns the lighting then and restores it at the end);
---   * base lamps (`Lamp` models with a PointLight in their `Bulb`) glow brighter at night.
+--   * base lamps (`Lamp` models with a PointLight in their `Bulb`) glow brighter at night;
+--   * shop night lights (#247), set up in Studio with CollectionService tags:
+--       `NightLight` on a PointLight/SpotLight/SurfaceLight: off by day, fades up to its
+--         `NightBrightness` attribute (default 1) as night falls;
+--       `NightGlow` on a part (neon sign edge): invisible by day, fades in to its
+--         `NightTransparency` attribute (default 0) at night.
+--     Studio keeps them in their day state (light disabled, part Transparency 1), so the place
+--     looks the same by day with or without this controller.
 
+local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -21,6 +29,9 @@ local BaseDayNightController = {}
 
 local lamps: { PointLight } = {}
 local hooked: { [PointLight]: boolean } = {}
+local nightLights: { [Light]: boolean } = {}
+local nightGlows: { [BasePart]: boolean } = {}
+local lastNight: number? = nil -- skip rewriting tagged lights/parts while the night value holds
 local acc = 0
 local wasFlying = false
 
@@ -57,6 +68,20 @@ local function apply(s: DayNight.Sample)
 	if cc and cc:IsA("ColorCorrectionEffect") then
 		cc.TintColor = s.tint
 	end
+	local night = math.clamp(s.night, 0, 1)
+	if night ~= lastNight then
+		lastNight = night
+		for light in nightLights do
+			local full = light:GetAttribute("NightBrightness")
+			light.Brightness = night * (if typeof(full) == "number" then full else 1)
+			light.Enabled = night > 0.02
+		end
+		for part in nightGlows do
+			local target = part:GetAttribute("NightTransparency")
+			local t = if typeof(target) == "number" then target else 0
+			part.Transparency = 1 - night * (1 - t)
+		end
+	end
 	for i = #lamps, 1, -1 do
 		local l = lamps[i]
 		if l.Parent then
@@ -67,6 +92,18 @@ local function apply(s: DayNight.Sample)
 			table.remove(lamps, i)
 		end
 	end
+end
+
+-- QA in Studio only: a number attribute `DebugDayPhase` (0..1) on Workspace pins the phase,
+-- e.g. 0.82 = middle of the night. Live servers always use the shared clock.
+local function currentPhase(): number
+	if RunService:IsStudio() then
+		local pinned = workspace:GetAttribute("DebugDayPhase")
+		if typeof(pinned) == "number" then
+			return pinned % 1
+		end
+	end
+	return DayNight.phaseAt(workspace:GetServerTimeNow())
 end
 
 local function step(dt: number)
@@ -84,7 +121,14 @@ local function step(dt: number)
 	end
 	acc = 0
 	wasFlying = false
-	apply(DayNight.sample(DayNight.phaseAt(workspace:GetServerTimeNow())))
+	apply(DayNight.sample(currentPhase()))
+end
+
+local function track(tag: string, add: (Instance) -> ())
+	for _, inst in CollectionService:GetTagged(tag) do
+		add(inst)
+	end
+	CollectionService:GetInstanceAddedSignal(tag):Connect(add)
 end
 
 function BaseDayNightController.start()
@@ -92,6 +136,24 @@ function BaseDayNightController.start()
 		hookLamp(d)
 	end
 	workspace.DescendantAdded:Connect(hookLamp)
+	track("NightLight", function(inst: Instance)
+		if inst:IsA("Light") then
+			nightLights[inst] = true
+			lastNight = nil -- a new plot's lights: apply on the next tick
+		end
+	end)
+	track("NightGlow", function(inst: Instance)
+		if inst:IsA("BasePart") then
+			nightGlows[inst] = true
+			lastNight = nil
+		end
+	end)
+	CollectionService:GetInstanceRemovedSignal("NightLight"):Connect(function(inst: Instance)
+		nightLights[inst :: any] = nil
+	end)
+	CollectionService:GetInstanceRemovedSignal("NightGlow"):Connect(function(inst: Instance)
+		nightGlows[inst :: any] = nil
+	end)
 	RunService.Heartbeat:Connect(step)
 	step(math.huge) -- set the right light at once, not after the first period
 end
