@@ -182,9 +182,11 @@ function ZeroGRules.step(
 	-- 3. soft wall: push back toward the centre near the glass (not in the doorway)
 	local d = rel.Magnitude
 	local limit = math.max(1, dome.radius - p.bodyMargin)
+	-- outside the shell (walked out of the door, teleported) the dome exerts nothing
+	local inShell = d <= dome.radius
 	local doorway = ZeroGRules.inDoorway(rel, dome, p)
 	local n = if d > EPS then rel / d else Vector3.zero
-	if not doorway and d > EPS then
+	if inShell and not doorway and d > EPS then
 		local softStart = limit - p.wallSoftZone
 		if d > softStart then
 			local t = math.clamp((d - softStart) / math.max(p.wallSoftZone, EPS), 0, 1)
@@ -194,12 +196,12 @@ function ZeroGRules.step(
 
 	-- 4. floor spring lifts you to a floating height (scaled by the blend so you settle on exit)
 	local h = rel.Y - dome.floorY
-	if h < p.floorSoft then
+	if inShell and h < p.floorSoft then
 		v += Vector3.yAxis * (p.floorPush * (p.floorSoft - h) * k * dt)
 	end
 
 	-- 5. hard clamps: the next step never crosses the glass or the floor; push-back is capped
-	if not doorway and d > EPS then
+	if inShell and not doorway and d > EPS then
 		local maxOut = math.max((limit - d) / dt, -p.maxCorrection)
 		local out = v:Dot(n)
 		if out > maxOut then
@@ -207,7 +209,7 @@ function ZeroGRules.step(
 		end
 	end
 	local minVy = math.min((p.floorHard - h) / dt, p.maxCorrection)
-	if v.Y < minVy then
+	if inShell and v.Y < minVy then
 		v = Vector3.new(v.X, minVy, v.Z)
 	end
 

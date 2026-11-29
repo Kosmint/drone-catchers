@@ -542,6 +542,10 @@ local function update(dt: number)
 
 	local d = dm.dome
 	local rel = hrp.Position - dm.center.Position
+	if rel.Magnitude > d.radius + 1 or rel.Y < d.floorY - 1 then
+		release() -- clearly outside (e.g. teleported by the server): back to walking at once
+		return
+	end
 	if target > 0 and ZeroGRules.shouldExit(rel, d, P) then
 		target = 0
 	elseif target == 0 and ZeroGRules.isInside(rel, d, P) then
@@ -576,6 +580,20 @@ local function update(dt: number)
 	yaw, lean = ZeroGRules.pose(vel, yaw, alpha, P)
 	rg.ao.CFrame = CFrame.fromEulerAnglesYXZ(-lean, yaw, 0)
 
+	-- the avatar can finish loading after a respawn and replace the limbs: re-find the joints
+	if scanTimer == 0 then
+		local stale = next(rg.joints) == nil
+		for _, m in rg.joints do
+			if not m.Parent then
+				stale = true
+				break
+			end
+		end
+		if stale then
+			clearPose(rg)
+			rg.joints = findJoints(char :: Model)
+		end
+	end
 	local k = ZeroGRules.ease(alpha)
 	local speedT = math.clamp(speed / P.maxSpeed, 0, 1)
 	applyPose(rg, k, clock, speedT)
@@ -610,10 +628,15 @@ function ZeroGController.start()
 	player.CharacterRemoving:Connect(function()
 		release()
 	end)
+	local viewportConn: RBXScriptConnection? = nil
 	local function bindCamera()
+		if viewportConn then
+			viewportConn:Disconnect()
+			viewportConn = nil
+		end
 		local cam = workspace.CurrentCamera
 		if cam then
-			cam:GetPropertyChangedSignal("ViewportSize"):Connect(layoutButtons)
+			viewportConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(layoutButtons)
 		end
 		layoutButtons()
 	end

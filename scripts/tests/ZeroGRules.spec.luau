@@ -186,7 +186,18 @@ check(Z.bob(0, 0, 1, P) > 0, "idle bob moves")
 check(near(Z.bob(0, P.maxSpeed, 1, P), 0), "no bob at full speed")
 check(Z.bob(0, 0, 0, P) == 0, "no bob when zero-g is off")
 
--- 12. NaN-safe step
+-- 12. outside the shell (walked out / teleported) the dome pulls nothing back
+do
+	local outside = Vector3.new(30, 0, 0)
+	local v0 = Vector3.new(0, 0, 0)
+	local v1 = Z.step(v0, Vector3.zero, outside, dome, DT, 1, P)
+	check(near(v1.X, 0) and near(v1.Y, 0) and near(v1.Z, 0), "no wall or floor push outside the shell")
+	local low = Vector3.new(0, dome.floorY - 3, -30)
+	local v2 = Z.step(v0, Vector3.zero, low, dome, DT, 0, P)
+	check(v2.Y < 0, "outside, normal gravity applies (no floor clamp)")
+end
+
+-- 13. NaN-safe step
 local nanV = Z.step(Vector3.new(0 / 0, 0, 0), Vector3.new(0 / 0, 0, 0), Vector3.new(0, 0, 0), dome, DT, 1, P)
 check(nanV.X == nanV.X and nanV.Y == nanV.Y, "NaN velocity/wish recovers to a finite velocity")
 local same = Vector3.new(1, 2, 3)
