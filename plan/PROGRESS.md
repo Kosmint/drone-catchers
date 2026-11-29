@@ -25,12 +25,26 @@ Must change:
 - [x] MoodController (#59 → PR #125, finished by the lead): Calm/Tension/Danger/Triumph with hysteresis (up at once, down after 2.5 s), colour grade, vignette, slow red pulse, FOV −3°, golden triumph glow, music follows the mood; screen shake respects `settings.shake` (debug `setting shake <true|false>` until a settings UI exists).
 - [x] Wind gusts (#61 → PR #126): Low Sky, 1 s streak warning, sideways push the player can fight.
 - [x] Sky predators (#64 → PR #127): Cinder Snout (Sunset Heights, Rare, Aggressive): "!" + red glow telegraph, chase slower than the drone, bump = 1 hull via server-validated `PredatorHit` (Aggressive, active, not caught, 2 s cooldown per spawn, hull > 0), backs off 2 s, escapable.
-- [ ] Meteor showers client (#63 → PR #128): changes requested (too punishing: a still drone took 3 hits per shower).
-- [ ] Meteor reward server (#131): Molten/Blazing ×3 during a shower inside its band.
-- [ ] Specs for HazardRules + CatchRules (#129 → PR #130, lider-onayi).
-- [ ] Storm cells + lightning (#62), re-entry descent (#67), behaviours II (#69), soundscape (#70), shake toggle in a settings UI, sound choice (#118).
-- [x] Tooling: cloud helper installs stylua/selene/lune (#115), dispatch job removed (#120), cloud helper acts as the helper GitHub App so its PRs get Checks without approval (#124, first live test pending).
-- Lead decisions (Stage 3): meteor shower balance target = a still drone takes about 1 hit per 30 s shower, a moving player can dodge all, no hits in the first 3 s; predators chase at 30 studs/s vs drone 43, aggro 14, give up at 30 / 6 s.
+- [x] Meteor showers client (#63 → PR #128): warning banner + side glow, bright meteors with trails, near-miss whoosh/shockwave/shake; balanced after review: a still drone takes ~1 hit per 30 s shower, none in the first 3 s, danger meteors get a 0.8 s sightline; hits counted on the server's confirmation.
+- [x] Meteor reward server (#131 → PR #133): `Shared/HazardRewards`, Molten/Blazing ×3 while a shower is active at the catch altitude (server clock + spawn plan only), spec included.
+- [x] Specs for HazardRules + CatchRules (#129 → PR #130).
+- [x] Tense music relief (#134 → PR #135, lead): cold tension ends 15 studs below the band (calm music 10.3 s → 3.6 s after leaving), battery tension ends on Recall, a hull hit gives ~6 s Danger then Tension, music ducks during Triumph, `DevHooks.MoodState`.
+- [x] Behaviours II (#69 → PR #136, finished by the lead while Çağan's PC was off): Puff Mole (Burrower, peeks from a flat cloud card behind the flight plane), Chime Lark (Caller, song rings gather its kind).
+- [x] Workflow: the lead approves (`gh pr review --approve`) after a passed re-test (#137); the cloud helper falls back to GITHUB_TOKEN when the App secret is broken (#138).
+- [ ] Re-entry descent (#67 → PR #140, lead, lider-onayi): steered ~25 s glide home with a heat trail, hazards stay live, no catching/battery drain; server `StartReturn` stops the battery clock at Recall (no tow fee after an in-time Recall).
+- [ ] Storm cells + lightning (#62 → PR #146, lead, lider-onayi): dark cloud, kid-safe flicker (≤ 3 Hz), light-beam strike zone, bolt; a still drone takes ~1 hit per 5 strikes.
+- [ ] Client robustness + last strict type errors (#141, #92 → PR #143, lider-onayi); CI strict type check (#92 → PR #145, merge after #143).
+- [ ] Placeholder sounds for the empty keys (PR #144); sound choice by ear (#118, 17 rows).
+- [ ] Soundscape (#70, Kosmint's Gemini, in progress); settings panel (#139, after #140); Conditional meteor riders (#142, draft for the cloud helper).
+- [x] Tooling: cloud helper installs stylua/selene/lune (#115), dispatch job removed (#120), cloud helper acts as the helper GitHub App (#124). First live test failed: `HELPER_APP_ID` secret has an invisible character, and the Claude step returns `is_error` in 0.6 s (subscription/OAuth); Kosmint to fix.
+- Lead decisions (Stage 3):
+  - meteor balance: a still drone takes ~1 hit / 30 s shower, a moving player can dodge all, no hits in the first 3 s;
+  - predators chase at 30 studs/s vs drone 43, aggro 14, give up at 30 / 6 s;
+  - lightning: the strike point is picked near the drone (every 3rd aims at it, others land to the side);
+  - re-entry: no battery drain, 24 studs/s, hazards stay live, not skippable;
+  - mood relief rules (#134);
+  - a rare creature call doesn't change the mood;
+  - gate videos are kept outside the repo (`drone-catchers-media/stage-3` on the lead PC).
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
 User: scrap the painted sky, the 3D clouds and the whole Storm Layer; copy the approved Stage 0.5 browser demo style (flat low-poly 2D) into the game. Keep the drone + creature models. Zones = **Low Sky / Sunset Heights / Edge of Space** (no storm: "not realistic, clouds end in Low Sky"). Later chapters will be much longer (Low Sky ~300 km+).
@@ -201,9 +215,10 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Mood vignette: amber in Tension, pulsing red in Danger; rise fast (k=4), fall slow (k=1.2).
 
 ## Placeholders to replace (track greybox here)
-- All 14 creatures use one tinted Cloud Puff model (`Assets.Creatures.Placeholder`) → final models **Stage 6** (`Assets.Creatures.<Id>` is picked up automatically).
+- All 16 creatures use one tinted Cloud Puff model (`Assets.Creatures.Placeholder`) → final models **Stage 6** (`Assets.Creatures.<Id>` is picked up automatically).
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
-- `Config/Audio`: placeholder sound ids, some keys empty (e.g. `Warning`) → the humans pick sounds in #118.
+- `Config/Audio`: placeholder sound ids (empty keys filled by PR #144) → the humans pick sounds in #118.
+- Puff Mole, Chime Lark and Cinder Snout use the tinted placeholder model like the others → Stage 6 models.
 - Launch = fade to the sky (no rocket) → rocket + launch sequence **Stage 4**. Return = short dive + fade → re-entry **Stage 3**.
 - `Workspace.StyleTest` reference scene still sits above the spawn (visible from the base) → remove/move when the base is built (**Stage 5**).
 
