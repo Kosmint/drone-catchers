@@ -20,7 +20,7 @@ This folder is the team's build bible for the game. Read this file first at the 
 2. **Stage by stage.** Finish a stage completely → test it in Studio (playtest, screenshots, console clean) → post the gate Issue for the humans (Kosmint, muhammet842, Çağan) → move on. No vote is needed; any human can pause with `dur` (see `AGENTS.md`).
 3. **No scuffed models, no boring gameplay.** Greybox (plain parts) is allowed *only* inside a stage as a temporary step to prove gameplay; it must be replaced by finished visuals before that stage's visual gate (or explicitly listed as "replaced in Stage X" in PROGRESS.md).
 4. **It must actually be playable** — every stage ends with something the user can press Play on and enjoy.
-5. **Solo game.** Multiplayer competitive mode is a *maybe-later* idea; keep code modular enough to add it, but don't build it.
+5. **Solo flight, social base.** Flight is single-player. At the base players see each other's launches, visit plots, send preset reactions and see leaderboards (`00_GAME_DESIGN.md` §5c); gifts and trading come in Stage 7.5 (§12d). Multiplayer competitive mode is a *maybe-later* idea; keep code modular enough to add it, but don't build it.
 6. **Original game.** Original names, creatures, art. No copying existing games' assets/characters.
 7. Keep `PROGRESS.md` updated after every work session (what was done, what's next, problems).
 8. Before writing Roblox code in an area, load the matching Roblox skill (`list_roblox_skills` / `get_roblox_skill`) and the matching `roblox-dev:*` skill (security, datastores, performance, ui, architecture, luau-strict-typing). Use Roblox docs (`rbx-docs-search`) instead of memory for any API Claude is unsure about.
