@@ -52,11 +52,19 @@ Must change:
 - [x] Base ambience (#179 → PR #181).
 - [x] Base environment (#180, lead, Studio, place v180): floating island + cloud sea, plaza/paths/decor, kiosk polish, spawn pad, day/night cycle (PR #192); per-player plots (#189 → PR #190, template built from Workspace.Base at runtime).
 - [x] Launch fixes from a player report: rocket attachments on the right body axis + Studio AssetSanity check (PR #201), cloud transition hiding the sky switch (PR #202), Perfect/Good/Bad visuals (PR #203).
+- **Social layer** (added 2026-11-29 by the humans, design PR #214; built alongside Stage 6):
+  - [x] Spawn leaderboards Richest / Highest Altitude / Rarest Find (#217 → PR #219, lead; OrderedDataStore; boards in `Workspace.Base.Leaderboards`, place v190). Live-server QA commands flag the profile (`stats.debugUsed`) so it never scores; `lbremove [userId]` cleans an entry.
+  - [ ] Plot visits + preset reactions (#216 → PR #218, cloud helper; waits for a 2-player human test + human merge).
+  - [ ] Other players' launches from the base (#215, Kosmint's Gemini, after #205).
 
 ## Stage 6 — Creatures, Galaxy Aquarium, Boosts, Modifiers, Collection (started 2026-11-29)
 - [x] Contract (PR #198): `Config/Boosts`, `Shared/BoostRules` (+spec), `CreatureService` PlaceInHabitat/RemoveFromHabitat, QA `give` / `habitat`.
-- [ ] Modifier visual presets (#205, Kosmint's Gemini) · Collection Book (#206, Çağan's Gemini).
-- [ ] Galaxy Aquarium (lead, Studio) · boosts wired into income/runs (cloud helper) · Infuser + Luck Reactor stations · final creature models.
+- [x] Collection Book (#206 → PR #210, Çağan's Gemini).
+- [x] Aquarium creatures swim (boids) + tap info card with Remove (#211 → PR #213, Çağan's Gemini).
+- [x] Galaxy Aquarium dome (lead, Studio): starry interior, nebula, floating rocks; exterior with gold ribs, glass shell (Transparency 0.15), entrance arch, "GALAXY AQUARIUM" sign, path + lamps from the plaza (place v194). `Center` moved to the sphere centre (0,0,50) (it was 11 studs high).
+- [ ] Modifier visual presets (#205, Kosmint's Gemini).
+- [ ] Boosts wired into income/runs (#208 → PR #209, cloud helper; lead-approved, waits for a human merge).
+- [ ] Zero-g swim controller · boost slots UI · Infuser + Luck Reactor stations · free companion (§5d, after #214) · final creature models.
 - Lead decisions (Stage 5): storage overflow sells the cheapest extras at full price (never lose a creature); upgrades without an effect yet (fuel, heat shield, luck reactor, modifier infuser) are not for sale; first purchase of a 0-start upgrade costs the base price; 8 plots per server (server size must match).
 - [x] Tooling: cloud helper installs stylua/selene/lune (#115), dispatch job removed (#120), cloud helper acts as the helper GitHub App (#124). First live test failed: `HELPER_APP_ID` secret has an invisible character, and the Claude step returns `is_error` in 0.6 s (subscription/OAuth); Kosmint to fix.
 - Lead decisions (Stage 3):
@@ -193,6 +201,8 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 - 2026-11-24: Creatures earn money + give boosts in habitat slots; evolution via duplicates.
 - 2026-11-24: Progression beyond Earth: 6 chapters to a black hole. Initial release = Ch1 + Ch2 polished.
 - 2026-11-24: Soft penalties only (tow fee, drop one non-rarest creature) — never lose all cargo.
+- 2026-11-29 (humans): flight stays solo, but a social layer comes to the base in Stage 5 (launches seen, plot visits, preset reactions only, spawn leaderboards; OrderedDataStore moved forward). Gifts & trading = Stage 7.5 right after Stage 7, not published before the dupe tests pass (5 gifts/day, no coins, never Robux items). Companion pets: free part Stage 6, paid part Stage 12 (direct sale 99 Robux, +1 Pet Slot 199, Pet Trail 49, max 3 slots, bonus +1–3 % / +5 % within the boost caps). Design PR #214.
+- 2026-11-29 (humans): local Gemini helper falls back to Opus on quota errors (`-FallbackModel`, PR #212); the exact agy model name comes later.
 - 2026-11-24: No drone "size" upgrade (makes catching worse).
 - 2026-11-24: Genre focus = collection/farm simulator for kids; online + offline earnings central.
 - 2026-11-24: Art = stylized low-poly pastel, inspired by Astroneer's look (user screenshot). Original assets only. (Supersedes "realistic skies".)
@@ -245,7 +255,7 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Puff Mole, Chime Lark and Cinder Snout use the tinted placeholder model like the others → Stage 6 models.
 
 ## Known issues
-_(none yet)_
+- Every playtest logs `ContentId: rbxassetid://203785492 failed due to: Asset type does not match requested type` (3×). Not from `src/`; a Studio-only asset with a wrong id. To find and fix.
 
 ## Session notes
 - 2026-11-24: Plan folder written. Next: user approval → Stage 0.
