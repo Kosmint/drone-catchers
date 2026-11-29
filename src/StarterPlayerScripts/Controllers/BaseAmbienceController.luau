@@ -122,6 +122,14 @@ local WATCHED_NAMES: { [string]: boolean } = {
 	Hammer = true,
 }
 
+local PROP_NAMES: { [string]: string } = {
+	Coin = "Market",
+	StandRing = "Hangar",
+	VaultHub = "Storage",
+	Wrench = "Workshop",
+	Hammer = "Workshop",
+}
+
 type PadSteamEntry = {
 	station: Instance,
 	host: BasePart,
@@ -170,8 +178,9 @@ type ScreenEntry = {
 	isFallback: boolean,
 }
 
-type ChildOffset = {
+type TrackedPart = {
 	part: BasePart,
+	restCF: CFrame,
 	offset: CFrame,
 }
 
@@ -180,7 +189,9 @@ type Movable = {
 	part: BasePart?,
 	model: Model?,
 	baseCF: CFrame,
-	children: { ChildOffset },
+	hasAuthoredPivot: boolean,
+	parts: { TrackedPart },
+	trackedSet: { [BasePart]: boolean },
 }
 
 type CoinEntry = {
@@ -199,6 +210,7 @@ type RingPartTrack = {
 type StandRingEntry = {
 	root: Instance,
 	parts: { RingPartTrack },
+	trackedSet: { [BasePart]: boolean },
 	light: PointLight?,
 	phase: number,
 }
@@ -235,6 +247,10 @@ local tools: { ToolEntry } = {}
 
 local hookedParts: { [Instance]: boolean } = {}
 local hookedProps: { [Instance]: boolean } = {}
+local movableByRoot: { [Instance]: Movable } = {}
+local standRingByRoot: { [Instance]: StandRingEntry } = {}
+local vaultHubByRoot: { [Instance]: VaultHubEntry } = {}
+local toolByRoot: { [Instance]: ToolEntry } = {}
 
 local clock = 0
 local paused = false
@@ -257,9 +273,16 @@ end
 
 local function findStation(inst: Instance): (string?, Instance?)
 	local cur: Instance? = inst
+	local underRocketDisplay = false
 	while cur and cur ~= workspace do
+		if cur.Name == "RocketDisplay" then
+			underRocketDisplay = true
+		end
 		local parent = cur.Parent
 		if parent and isBaseRoot(parent) and STATIONS[cur.Name] then
+			if cur.Name == "LaunchPad" and underRocketDisplay then
+				return nil, nil
+			end
 			return cur.Name, cur
 		end
 		cur = parent
@@ -267,15 +290,16 @@ local function findStation(inst: Instance): (string?, Instance?)
 	return nil, nil
 end
 
-local function hasHookedPropAncestor(inst: Instance, stopAt: Instance): boolean
+local function findPropAncestor(inst: Instance, stopAt: Instance, stationName: string): Instance?
+	local found: Instance? = nil
 	local cur = inst.Parent
 	while cur and cur ~= stopAt and cur ~= workspace do
-		if hookedProps[cur] then
-			return true
+		if PROP_NAMES[cur.Name] == stationName then
+			found = cur
 		end
 		cur = cur.Parent
 	end
-	return false
+	return found
 end
 
 local function stationCenter(station: Instance, fallback: Vector3): Vector3
@@ -349,20 +373,37 @@ end
 
 local function buildMovable(inst: Instance): Movable?
 	if inst:IsA("Model") then
+		local parts: { TrackedPart } = {}
+		local trackedSet: { [BasePart]: boolean } = {}
+		for _, d in inst:GetDescendants() do
+			if d:IsA("BasePart") then
+				trackedSet[d] = true
+				table.insert(parts, { part = d, restCF = d.CFrame, offset = CFrame.identity })
+			end
+		end
+		if #parts == 0 then
+			return nil
+		end
+		local hasAuthoredPivot = inst.PrimaryPart == nil and inst.WorldPivot ~= CFrame.identity
 		local out: Movable = {
 			root = inst :: Instance,
 			part = nil,
 			model = inst,
 			baseCF = inst:GetPivot(),
-			children = {},
+			hasAuthoredPivot = hasAuthoredPivot,
+			parts = parts,
+			trackedSet = trackedSet,
 		}
 		return out
 	elseif inst:IsA("BasePart") then
 		local baseCF = inst.CFrame
-		local children: { ChildOffset } = {}
+		local parts: { TrackedPart } = {}
+		local trackedSet: { [BasePart]: boolean } = {}
+		trackedSet[inst] = true
 		for _, d in inst:GetDescendants() do
 			if d:IsA("BasePart") and d.Anchored then
-				table.insert(children, { part = d, offset = baseCF:ToObjectSpace(d.CFrame) })
+				trackedSet[d] = true
+				table.insert(parts, { part = d, restCF = d.CFrame, offset = baseCF:ToObjectSpace(d.CFrame) })
 			end
 		end
 		local out: Movable = {
@@ -370,11 +411,52 @@ local function buildMovable(inst: Instance): Movable?
 			part = inst,
 			model = nil,
 			baseCF = baseCF,
-			children = children,
+			hasAuthoredPivot = false,
+			parts = parts,
+			trackedSet = trackedSet,
 		}
 		return out
 	end
 	return nil
+end
+
+local function syncMovablePart(m: Movable, part: BasePart): boolean
+	if m.trackedSet[part] then
+		return false
+	end
+	local model = m.model
+	if model then
+		local newRestCF = part.CFrame
+		m.trackedSet[part] = true
+		for i = #m.parts, 1, -1 do
+			local tp = m.parts[i]
+			if tp.part.Parent then
+				tp.part.CFrame = tp.restCF
+			else
+				m.trackedSet[tp.part] = nil
+				table.remove(m.parts, i)
+			end
+		end
+		table.insert(m.parts, { part = part, restCF = newRestCF, offset = CFrame.identity })
+		if model.PrimaryPart then
+			m.baseCF = model:GetPivot()
+		elseif m.hasAuthoredPivot then
+			model.WorldPivot = m.baseCF
+		else
+			local bbCF = model:GetBoundingBox()
+			model.WorldPivot = bbCF
+			m.baseCF = bbCF
+		end
+		return true
+	elseif m.part then
+		if not part.Anchored then
+			return false
+		end
+		m.trackedSet[part] = true
+		table.insert(m.parts, { part = part, restCF = part.CFrame, offset = m.baseCF:ToObjectSpace(part.CFrame) })
+		return true
+	end
+	return false
 end
 
 local function applyMovable(m: Movable, cf: CFrame)
@@ -382,7 +464,7 @@ local function applyMovable(m: Movable, cf: CFrame)
 		m.model:PivotTo(cf)
 	elseif m.part then
 		m.part.CFrame = cf
-		for _, ch in m.children do
+		for _, ch in m.parts do
 			if ch.part.Parent then
 				ch.part.CFrame = cf * ch.offset
 			end
@@ -465,8 +547,8 @@ local function hookPadSteam(station: Instance, host: BasePart, centerWorld: Vect
 
 		local att = Instance.new("Attachment")
 		att.Name = "AmbienceSteamVent" .. i
-		att.WorldCFrame = CFrame.fromMatrix(worldPos, rightDir, upDir)
 		att.Parent = host
+		att.WorldCFrame = CFrame.fromMatrix(worldPos, rightDir, upDir)
 
 		table.insert(attachments, att)
 		table.insert(emitters, createSteamEmitter(att))
@@ -515,7 +597,7 @@ local function hookBeacon(part: BasePart)
 		baseColor = baseColor,
 		dimColor = baseColor:Lerp(BEACON_DIM_TARGET, 0.74),
 		baseTransparency = baseTransparency,
-		dimTransparency = math.min(0.45, baseTransparency + 0.3),
+		dimTransparency = math.max(baseTransparency, math.min(1, baseTransparency + 0.3)),
 		lit = nil,
 	})
 end
@@ -524,7 +606,6 @@ local function hookGlow(part: BasePart, spec: StationSpec)
 	if hookedParts[part] then
 		return
 	end
-	hookedParts[part] = true
 
 	local lights: { LightTrack } = {}
 	for _, child in part:GetChildren() do
@@ -532,6 +613,11 @@ local function hookGlow(part: BasePart, spec: StationSpec)
 			table.insert(lights, { light = child, baseBrightness = child.Brightness })
 		end
 	end
+
+	if part.Transparency >= 1 and #lights == 0 then
+		return
+	end
+	hookedParts[part] = true
 
 	local baseColor = part.Color
 	table.insert(glows, {
@@ -721,7 +807,7 @@ local function hookScreen(part: BasePart, station: Instance, spec: StationSpec, 
 end
 
 local function hookCoin(inst: Instance, station: Instance)
-	if hookedProps[inst] or hasHookedPropAncestor(inst, station) then
+	if hookedProps[inst] or findPropAncestor(inst, station, "Market") then
 		return
 	end
 	local m = buildMovable(inst)
@@ -729,43 +815,62 @@ local function hookCoin(inst: Instance, station: Instance)
 		return
 	end
 	hookedProps[inst] = true
+	movableByRoot[inst] = m
 	table.insert(coins, {
 		movable = m,
 		phase = rng:NextNumber(0, TWO_PI),
 	})
 end
 
+local function makeRingTrack(part: BasePart): RingPartTrack
+	local c = part.Color
+	return {
+		part = part,
+		baseColor = c,
+		brightColor = c:Lerp(RING_BRIGHT_TARGET, 0.35),
+		dimColor = c:Lerp(GLOW_DIM_TARGET, 0.4),
+		baseTransparency = part.Transparency,
+	}
+end
+
+local function attachStandLight(anchor: BasePart, color: Color3): PointLight
+	local existing = anchor:FindFirstChild("AmbienceStandLight")
+	if existing and existing:IsA("PointLight") then
+		return existing
+	end
+	local pl = Instance.new("PointLight")
+	pl.Name = "AmbienceStandLight"
+	pl.Color = color
+	pl.Range = 9
+	pl.Brightness = 0.6
+	pl.Shadows = false
+	pl.Enabled = not paused
+	pl.Parent = anchor
+	return pl
+end
+
 local function hookStandRing(inst: Instance, station: Instance)
-	if hookedProps[inst] or hasHookedPropAncestor(inst, station) then
+	if standRingByRoot[inst] or hookedProps[inst] or findPropAncestor(inst, station, "Hangar") then
 		return
 	end
 	local tracks: { RingPartTrack } = {}
+	local trackedSet: { [BasePart]: boolean } = {}
 	local anchor: BasePart? = nil
 	if inst:IsA("BasePart") then
-		anchor = inst
-		local c = inst.Color
-		table.insert(tracks, {
-			part = inst,
-			baseColor = c,
-			brightColor = c:Lerp(RING_BRIGHT_TARGET, 0.35),
-			dimColor = c:Lerp(GLOW_DIM_TARGET, 0.4),
-			baseTransparency = inst.Transparency,
-		})
+		if inst.Transparency < 1 then
+			anchor = inst
+			trackedSet[inst] = true
+			table.insert(tracks, makeRingTrack(inst))
+		end
 	elseif inst:IsA("Model") then
 		anchor = inst.PrimaryPart
 		for _, d in inst:GetDescendants() do
-			if d:IsA("BasePart") then
+			if d:IsA("BasePart") and d.Transparency < 1 then
 				if not anchor then
 					anchor = d
 				end
-				local c = d.Color
-				table.insert(tracks, {
-					part = d,
-					baseColor = c,
-					brightColor = c:Lerp(RING_BRIGHT_TARGET, 0.35),
-					dimColor = c:Lerp(GLOW_DIM_TARGET, 0.4),
-					baseTransparency = d.Transparency,
-				})
+				trackedSet[d] = true
+				table.insert(tracks, makeRingTrack(d))
 			end
 		end
 	end
@@ -776,32 +881,34 @@ local function hookStandRing(inst: Instance, station: Instance)
 
 	local light: PointLight? = nil
 	if anchor then
-		local existing = anchor:FindFirstChild("AmbienceStandLight")
-		if existing and existing:IsA("PointLight") then
-			light = existing
-		else
-			local pl = Instance.new("PointLight")
-			pl.Name = "AmbienceStandLight"
-			pl.Color = tracks[1].baseColor
-			pl.Range = 9
-			pl.Brightness = 0.6
-			pl.Shadows = false
-			pl.Enabled = not paused
-			pl.Parent = anchor
-			light = pl
-		end
+		light = attachStandLight(anchor, tracks[1].baseColor)
 	end
 
-	table.insert(standRings, {
+	local entry: StandRingEntry = {
 		root = inst,
 		parts = tracks,
+		trackedSet = trackedSet,
 		light = light,
 		phase = 0.5,
-	})
+	}
+	standRingByRoot[inst] = entry
+	table.insert(standRings, entry)
+end
+
+local function addStandRingPart(entry: StandRingEntry, part: BasePart)
+	if entry.trackedSet[part] or part.Transparency >= 1 then
+		return
+	end
+	entry.trackedSet[part] = true
+	local track = makeRingTrack(part)
+	table.insert(entry.parts, track)
+	if not entry.light then
+		entry.light = attachStandLight(part, track.baseColor)
+	end
 end
 
 local function hookVaultHub(inst: Instance, station: Instance)
-	if hookedProps[inst] or hasHookedPropAncestor(inst, station) then
+	if hookedProps[inst] or findPropAncestor(inst, station, "Storage") then
 		return
 	end
 	local m = buildMovable(inst)
@@ -809,6 +916,7 @@ local function hookVaultHub(inst: Instance, station: Instance)
 		return
 	end
 	hookedProps[inst] = true
+	movableByRoot[inst] = m
 
 	local axis = Vector3.zAxis
 	if inst:IsA("Part") and inst.Shape == Enum.PartType.Cylinder then
@@ -819,7 +927,7 @@ local function hookVaultHub(inst: Instance, station: Instance)
 		axis = outwardLocalAxis(m.baseCF, stationCenter(station, m.baseCF.Position), Vector3.zAxis)
 	end
 
-	table.insert(vaultHubs, {
+	local entry: VaultHubEntry = {
 		movable = m,
 		axis = axis,
 		angle = 0,
@@ -829,11 +937,13 @@ local function hookVaultHub(inst: Instance, station: Instance)
 		moveT = 0,
 		waitLeft = rng:NextNumber(1.2, 2.8),
 		dir = 1,
-	})
+	}
+	vaultHubByRoot[inst] = entry
+	table.insert(vaultHubs, entry)
 end
 
 local function hookTool(inst: Instance, station: Instance, isHammer: boolean)
-	if hookedProps[inst] or hasHookedPropAncestor(inst, station) then
+	if hookedProps[inst] or findPropAncestor(inst, station, "Workshop") then
 		return
 	end
 	local m = buildMovable(inst)
@@ -841,6 +951,7 @@ local function hookTool(inst: Instance, station: Instance, isHammer: boolean)
 		return
 	end
 	hookedProps[inst] = true
+	movableByRoot[inst] = m
 
 	local axis = Vector3.zAxis
 	if inst:IsA("BasePart") then
@@ -849,28 +960,88 @@ local function hookTool(inst: Instance, station: Instance, isHammer: boolean)
 		axis = outwardLocalAxis(m.baseCF, stationCenter(station, m.baseCF.Position), Vector3.zAxis)
 	end
 
-	table.insert(tools, {
+	local entry: ToolEntry = {
 		movable = m,
 		axis = axis,
 		period = if isHammer then 3.7 else 3.1,
 		phase = if isHammer then 2.1 else 0.0,
-	})
+	}
+	toolByRoot[inst] = entry
+	table.insert(tools, entry)
 end
 
 ----------------------------------------------------------------------------
 -- Discovery (startup scan + streaming-safe DescendantAdded)
 ----------------------------------------------------------------------------
-local function inspectInstance(inst: Instance)
-	local name = inst.Name
-	if not WATCHED_NAMES[name] then
+local function syncPropDescendant(propRoot: Instance, part: BasePart, stationName: string, station: Instance)
+	local propName = propRoot.Name
+	if propName == "StandRing" and stationName == "Hangar" then
+		local existing = standRingByRoot[propRoot]
+		if existing then
+			addStandRingPart(existing, part)
+		else
+			hookStandRing(propRoot, station)
+		end
 		return
 	end
+
+	local m = movableByRoot[propRoot]
+	if m then
+		if syncMovablePart(m, part) then
+			local vh = vaultHubByRoot[propRoot]
+			if vh then
+				if m.model then
+					vh.axis = outwardLocalAxis(m.baseCF, stationCenter(station, m.baseCF.Position), Vector3.zAxis)
+				end
+				if paused then
+					vh.angle = 0
+				elseif vh.angle ~= 0 then
+					applyMovable(m, m.baseCF * CFrame.fromAxisAngle(vh.axis, vh.angle))
+				end
+			else
+				local tool = toolByRoot[propRoot]
+				if tool and m.model then
+					tool.axis = outwardLocalAxis(m.baseCF, stationCenter(station, m.baseCF.Position), Vector3.zAxis)
+				end
+			end
+		end
+		return
+	end
+
+	if propName == "Coin" and stationName == "Market" then
+		hookCoin(propRoot, station)
+	elseif propName == "VaultHub" and stationName == "Storage" then
+		hookVaultHub(propRoot, station)
+	elseif (propName == "Wrench" or propName == "Hammer") and stationName == "Workshop" then
+		hookTool(propRoot, station, propName == "Hammer")
+	end
+end
+
+local function inspectInstance(inst: Instance)
+	local name = inst.Name
+	local isWatched = WATCHED_NAMES[name] == true
+	if not isWatched and not inst:IsA("BasePart") then
+		return
+	end
+
 	local stationName, station = findStation(inst)
 	if not stationName or not station then
 		return
 	end
 	local spec = STATIONS[stationName]
 	if not spec then
+		return
+	end
+
+	if inst:IsA("BasePart") then
+		local propAncestor = findPropAncestor(inst, station, stationName)
+		if propAncestor then
+			syncPropDescendant(propAncestor, inst, stationName, station)
+			return
+		end
+	end
+
+	if not isWatched then
 		return
 	end
 
@@ -1015,8 +1186,11 @@ local function step(rawDt: number)
 			table.remove(glows, i)
 		else
 			local wave = 0.5 + 0.5 * math.sin((clock / g.period) * TWO_PI + g.phase)
-			g.part.Color = g.dimColor:Lerp(g.baseColor, wave)
-			g.part.Transparency = math.clamp(g.baseTransparency + (1 - wave) * 0.25, 0, 0.85)
+			if g.baseTransparency < 1 then
+				g.part.Color = g.dimColor:Lerp(g.baseColor, wave)
+				local maxT = math.max(g.baseTransparency, 0.85)
+				g.part.Transparency = math.clamp(g.baseTransparency + (1 - wave) * 0.25, 0, maxT)
+			end
 			for _, lt in g.lights do
 				if lt.light.Parent then
 					lt.light.Brightness = lt.baseBrightness * (0.55 + 0.45 * wave)
@@ -1047,6 +1221,7 @@ local function step(rawDt: number)
 		local c = coins[i]
 		if not c.movable.root:IsDescendantOf(workspace) then
 			hookedProps[c.movable.root] = nil
+			movableByRoot[c.movable.root] = nil
 			table.remove(coins, i)
 		else
 			local angle = (clock * COIN_SPIN_SPEED + c.phase) % TWO_PI
@@ -1060,13 +1235,15 @@ local function step(rawDt: number)
 		local r = standRings[i]
 		if not r.root:IsDescendantOf(workspace) then
 			hookedProps[r.root] = nil
+			standRingByRoot[r.root] = nil
 			table.remove(standRings, i)
 		else
 			local wave = 0.5 + 0.5 * math.sin((clock / RING_PULSE_PERIOD) * TWO_PI + r.phase)
 			for _, pt in r.parts do
-				if pt.part.Parent then
+				if pt.part.Parent and pt.baseTransparency < 1 then
 					pt.part.Color = pt.dimColor:Lerp(pt.brightColor, wave)
-					pt.part.Transparency = math.clamp(pt.baseTransparency + (1 - wave) * 0.22, 0, 0.85)
+					local maxT = math.max(pt.baseTransparency, 0.85)
+					pt.part.Transparency = math.clamp(pt.baseTransparency + (1 - wave) * 0.22, 0, maxT)
 				end
 			end
 			if r.light and r.light.Parent then
@@ -1080,6 +1257,8 @@ local function step(rawDt: number)
 		local v = vaultHubs[i]
 		if not v.movable.root:IsDescendantOf(workspace) then
 			hookedProps[v.movable.root] = nil
+			movableByRoot[v.movable.root] = nil
+			vaultHubByRoot[v.movable.root] = nil
 			table.remove(vaultHubs, i)
 		elseif v.moving then
 			v.moveT += dt / VAULT_TURN_DURATION
@@ -1114,6 +1293,8 @@ local function step(rawDt: number)
 		local tEntry = tools[i]
 		if not tEntry.movable.root:IsDescendantOf(workspace) then
 			hookedProps[tEntry.movable.root] = nil
+			movableByRoot[tEntry.movable.root] = nil
+			toolByRoot[tEntry.movable.root] = nil
 			table.remove(tools, i)
 		else
 			local angle = math.sin((clock / tEntry.period) * TWO_PI + tEntry.phase) * TOOL_SWING_ANGLE
