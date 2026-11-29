@@ -218,7 +218,12 @@ end
 local function addExhaust(m: Model)
 	local found = false
 	for _, d in m:GetDescendants() do
-		if d:IsA("Attachment") and string.sub(d.Name, 1, 7) == "Exhaust" then
+		-- only exhausts on visible parts: booster exhausts live on the booster bells (Stage2), which
+		-- applyEngineVisuals hides below their engine level, so a hidden booster never fires
+		local holder = d.Parent
+		-- (LocalTransparencyModifier only: a transparent helper part may still hold a real exhaust)
+		local hidden = holder ~= nil and holder:IsA("BasePart") and holder.LocalTransparencyModifier >= 1
+		if d:IsA("Attachment") and string.sub(d.Name, 1, 7) == "Exhaust" and not hidden then
 			found = true
 			local fire = Instance.new("ParticleEmitter")
 			fire.Name = "AscentFlame"
@@ -489,8 +494,10 @@ local function onAscentStart(given: unknown, secs: unknown)
 		local primary = m.PrimaryPart :: BasePart
 		local ex = Instance.new("Attachment")
 		ex.Name = "Exhaust1"
-		ex.WorldCFrame = CFrame.new(m:GetPivot().Position)
+		-- parent first: an unparented Attachment stores WorldCFrame as its local CFrame, so on a
+		-- rotated Body it would land off the rocket and blow sideways
 		ex.Parent = primary
+		ex.WorldCFrame = CFrame.new(m:GetPivot().Position) * m:GetPivot().Rotation
 		addExhaust(m)
 	end
 	local primary = m.PrimaryPart :: BasePart
