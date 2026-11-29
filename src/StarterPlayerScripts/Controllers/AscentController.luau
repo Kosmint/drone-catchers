@@ -49,11 +49,13 @@ local COUGH_GREY = Color3.fromRGB(118, 118, 132)
 --   power: height = CLIMB * a^power (a = 0..1): < 2 = quicker off the pad, > 2 = sluggish start
 --   lean:  degrees it leans toward orbit at the end (a Perfect launch climbs straighter)
 --   flame: scale of the engine flame (size and rate)
-type GradeLook = { power: number, lean: number, flame: number }
+--   climb: how high it gets by the end of the ascent (x CLIMB): a Perfect launch goes higher in the
+--          same time, a Bad one lower, so a sluggish start never ends in a faster finish
+type GradeLook = { power: number, lean: number, flame: number, climb: number }
 local GRADE_LOOK: { [string]: GradeLook } = {
-	Perfect = { power = 1.6, lean = 3, flame = 1.35 },
-	Good = { power = 2, lean = 6, flame = 1 },
-	Bad = { power = 2.4, lean = 6, flame = 0.7 },
+	Perfect = { power = 1.6, lean = 3, flame = 1.35, climb = 1.15 },
+	Good = { power = 2, lean = 6, flame = 1, climb = 1 },
+	Bad = { power = 2.4, lean = 6, flame = 0.7, climb = 0.85 },
 }
 local COUGHS = { 0.15, 0.5, 0.9 } -- Bad: soft grey puffs + a small shake at these times (s)
 local WOBBLE_DEG, WOBBLE_HZ, WOBBLE_DECAY = 4, 1.4, 1.1 -- Bad: a gentle roll that settles
@@ -77,7 +79,8 @@ local seconds = Rocket.ascentSeconds
 local t = 0
 local t0 = 0 -- os.clock() at AscentStart
 local separatedAt = -1 -- t of the separation, -1 = not yet
-local grade = "Good"
+local grade = "Good" -- the grade of the ascent in progress
+local pendingGrade = "Good" -- from MinigameResult; taken by the next AscentStart, then reset
 local look: GradeLook = GRADE_LOOK.Good
 local coughsDone = 0
 local coughEmitter: ParticleEmitter? = nil
@@ -360,6 +363,7 @@ local function cleanup()
 	end
 	folder, rocket, upper, droneRoot, puff = nil, nil, nil, nil, nil
 	table.clear(rotors)
+	coughEmitter, glowLight, coughsDone = nil, nil, 0
 end
 
 local function ease(a: number): number
@@ -369,13 +373,13 @@ end
 -- climb speed (studs/s) at ascent time tt: d/dt of CLIMB * (tt / seconds)^power
 local function climbSpeed(tt: number): number
 	local a = math.max(tt, 1e-3) / seconds
-	return CLIMB * look.power * a ^ (look.power - 1) / seconds
+	return CLIMB * look.climb * look.power * a ^ (look.power - 1) / seconds
 end
 
 local function rocketCFrame(a: number): CFrame
 	-- a gentle lean away from the pad in the last part (it reads as heading for orbit)
 	local lean = math.rad(look.lean) * math.max(0, (a - 0.5) / 0.5) ^ 2
-	local pose = startCF * CFrame.new(0, CLIMB * ease(a), 0) * CFrame.Angles(0, 0, -lean)
+	local pose = startCF * CFrame.new(0, CLIMB * look.climb * ease(a), 0) * CFrame.Angles(0, 0, -lean)
 	if grade == "Bad" then
 		-- a wobbly start: a soft roll that dies out within a couple of seconds (never violent)
 		local tt = a * seconds
@@ -397,8 +401,9 @@ local function applyGradeLook(m: Model)
 				NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.6 * k), NumberSequenceKeypoint.new(1, 0.4 * k) })
 			d.Rate = 90 * k
 			if grade == "Perfect" then
-				-- a golden flame (white-hot core, gold tail)
-				d.Color = ColorSequence.new(Color3.fromRGB(255, 246, 200), GOLD)
+				-- a golden flame (warm core, gold tail); full light emission washes it to white
+				d.Color = ColorSequence.new(Color3.fromRGB(255, 232, 150), Color3.fromRGB(255, 176, 40))
+				d.LightEmission = 0.5
 			end
 			local holder = d.Parent
 			if holder and holder:IsA("Attachment") and holder.Name == "Exhaust1" then
@@ -420,7 +425,7 @@ local function applyGradeLook(m: Model)
 		sparks.Speed = NumberRange.new(8, 14)
 		sparks.SpreadAngle = Vector2.new(18, 18)
 		sparks.Lifetime = NumberRange.new(0.6, 1.1)
-		sparks.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.5), NumberSequenceKeypoint.new(1, 0) })
+		sparks.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.2), NumberSequenceKeypoint.new(1, 0) })
 		sparks.Rate = 70
 		sparks.Parent = main
 		local glow = Instance.new("PointLight")
@@ -465,7 +470,7 @@ local function separate(now: CFrame)
 	elseif us and us:IsA("Model") and us.PrimaryPart then
 		usPart = us.PrimaryPart
 	end
-	local rocketVel = now.UpVector * climbSpeed(t)
+	local rocketVel = startCF.UpVector * climbSpeed(t)
 	if us and usPart then
 		-- take the stage off the rocket and weld it to one part so it moves as one piece
 		us.Parent = folder
@@ -583,6 +588,8 @@ end
 
 local function onAscentStart(given: unknown, secs: unknown)
 	cleanup()
+	grade, pendingGrade = pendingGrade, "Good"
+	look = GRADE_LOOK[grade]
 	seconds = if typeof(secs) == "number" and secs > 0 then secs else Rocket.ascentSeconds
 	t, separatedAt, separationSignalAt = 0, -1, -1
 	t0 = os.clock()
@@ -641,8 +648,7 @@ end
 
 function AscentController.init()
 	LaunchEvents.MinigameResult:Connect(function(g: unknown)
-		grade = if typeof(g) == "string" and GRADE_LOOK[g] then g else "Good"
-		look = GRADE_LOOK[grade]
+		pendingGrade = if typeof(g) == "string" and GRADE_LOOK[g] then g else "Good"
 	end)
 	LaunchEvents.AscentStart:Connect(onAscentStart)
 	LaunchEvents.Separation:Connect(function()
