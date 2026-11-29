@@ -66,7 +66,13 @@ local function entriesOf(boardId: string): { LeaderboardRules.Entry }
 	if not ok or typeof(decoded) ~= "table" then
 		return {}
 	end
-	return decoded :: { LeaderboardRules.Entry }
+	local entries: { LeaderboardRules.Entry } = {}
+	for _, e in decoded do
+		if typeof(e) == "table" and typeof(e.userId) == "number" and typeof(e.score) == "number" then
+			table.insert(entries, e)
+		end
+	end
+	return entries
 end
 
 local function renderMine(view: View)
@@ -122,20 +128,36 @@ local function render(view: View)
 			TextXAlignment = Enum.TextXAlignment.Left,
 		})
 		label(row, {
-			Size = UDim2.new(0.56, -26, 1, 0),
+			Size = UDim2.new(0.64, -26, 1, 0),
 			Position = UDim2.fromOffset(26, 0),
 			Text = tostring(e.name or "?"),
 			Font = if isMe then FONT else FONT_BODY,
 			TextSize = 14,
 			TextXAlignment = Enum.TextXAlignment.Left,
 		})
-		label(row, {
-			Size = UDim2.new(0.44, -4, 1, 0),
-			Position = UDim2.fromScale(0.56, 0),
+		local value = label(row, {
+			Size = UDim2.new(0.36, -4, 1, -4),
+			Position = UDim2.new(0.64, 0, 0, 2),
 			Text = LeaderboardRules.display(view.boardId, tonumber(e.score) or 0),
 			TextColor3 = LeaderboardRules.rarityColor(view.boardId, tonumber(e.score) or 0) or TEXT,
-			TextSize = 14,
+			TextScaled = true, -- long rarity names shrink instead of being cut
+			TextTruncate = Enum.TextTruncate.None,
 			TextXAlignment = Enum.TextXAlignment.Right,
+		})
+		local cap = Instance.new("UITextSizeConstraint")
+		cap.MaxTextSize = 14
+		cap.MinTextSize = 8
+		cap.Parent = value
+	end
+	if #entries > 0 and #entries < LeaderboardRules.TOP then
+		label(view.rows, {
+			Name = "Invite",
+			LayoutOrder = LeaderboardRules.TOP + 1,
+			Size = UDim2.new(1, 0, 0, ROW_H + 6),
+			Text = "Launch and get on the board!",
+			TextColor3 = MUTED,
+			Font = FONT_BODY,
+			TextSize = 13,
 		})
 	end
 	renderMine(view)

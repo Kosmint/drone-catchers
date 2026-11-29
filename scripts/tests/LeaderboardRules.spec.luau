@@ -62,7 +62,7 @@ local sRare = LeaderboardRules.score("RarestFind", { collection = c2 })
 check(sCommon > 0, "a Common catch scores")
 check(sRare > sCommon, "a Rare beats a Common, even caught later")
 check(LeaderboardRules.display("RarestFind", sRare) == Rarities.byId.Rare.name, "display = rarity name")
-check(LeaderboardRules.rarityColor("RarestFind", sRare) == Rarities.byId.Rare.color, "rarity colour")
+check(LeaderboardRules.rarityColor("RarestFind", sRare) ~= nil, "rarity colour")
 check(LeaderboardRules.rarityColor("Richest", 5) == nil, "no rarity colour on other boards")
 local early =
 	LeaderboardRules.score("RarestFind", { collection = { [rare] = { caught = 1, firstCaughtAt = 1_700_000_000 } } })
@@ -78,9 +78,67 @@ check(
 	LeaderboardRules.score("RarestFind", { collection = { NotACreature = { caught = 9 } } }) == 0,
 	"unknown creature ignored"
 )
--- the top rarity still fits
+-- fixed rarity numbers: every rarity has one, unique, rising with rank (scores are permanent)
+local seenNumber: { [number]: boolean } = {}
+local prevNumber = 0
+local numbersOk = true
+for _, r in Rarities.list do
+	local n = LeaderboardRules.RARITY_NUMBER[r.id]
+	if typeof(n) ~= "number" or seenNumber[n] or n <= prevNumber or n % 1 ~= 0 then
+		numbersOk = false
+		print("bad RARITY_NUMBER for " .. r.id)
+	else
+		seenNumber[n] = true
+		prevNumber = n
+	end
+end
+check(numbersOk, "RARITY_NUMBER: one unique integer per rarity, rising with rank")
+for id in LeaderboardRules.RARITY_NUMBER do
+	check(Rarities.byId[id] ~= nil, "RARITY_NUMBER id exists: " .. id)
+end
+check(
+	LeaderboardRules.RARITY_NUMBER.Common == 10 and LeaderboardRules.RARITY_NUMBER.Null == 280,
+	"numbers never change"
+)
 local top = Rarities.list[#Rarities.list]
-check(LeaderboardRules.display("RarestFind", #Rarities.list * 1e10 + 5) == top.name, "highest rank displays")
+check(
+	LeaderboardRules.display("RarestFind", LeaderboardRules.RARITY_NUMBER[top.id] * 1e10 + 5) == top.name,
+	"highest rarity displays"
+)
+check(LeaderboardRules.display("RarestFind", 15 * 1e10) == "-", "unknown number -> '-'")
+
+-- readable colours on the navy screen
+local function lum(c: Color3): number
+	return 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B
+end
+local allReadable = true
+for _, r in Rarities.list do
+	local c = LeaderboardRules.rarityColor("RarestFind", LeaderboardRules.RARITY_NUMBER[r.id] * 1e10)
+	if not c or lum(c) < LeaderboardRules.MIN_LUMINANCE then
+		allReadable = false
+		print("unreadable colour for " .. r.id)
+	end
+end
+check(allReadable, "every rarity colour is light enough to read")
+check(
+	LeaderboardRules.rarityColor("RarestFind", LeaderboardRules.RARITY_NUMBER.Rare * 1e10) == Rarities.byId.Rare.color,
+	"a light rarity keeps its own colour"
+)
+
+-- missing firstCaughtAt = worst tie-break
+local dated =
+	LeaderboardRules.score("RarestFind", { collection = { [rare] = { caught = 1, firstCaughtAt = 1_800_000_000 } } })
+local undated = LeaderboardRules.score("RarestFind", { collection = { [rare] = { caught = 1 } } })
+check(undated > 0 and undated < dated, "no firstCaughtAt loses the tie")
+
+-- QA-touched profiles never score
+local touched = {
+	stats = { coinsEarned = 1e9, bestAltitude = 99, debugUsed = 1 },
+	collection = { [rare] = { caught = 1, firstCaughtAt = 1 } },
+}
+for _, id in { "Richest", "HighestAltitude", "RarestFind" } do
+	check(LeaderboardRules.score(id, touched) == 0, "debugUsed -> no score on " .. id)
+end
 
 -- throttle
 local W = LeaderboardRules.WRITE_INTERVAL

@@ -22,6 +22,9 @@ local function isAllowed(player: Player): boolean
 	return false -- group-owned: add an explicit UserId allowlist here if needed
 end
 
+-- commands that only read: running them doesn't mark the profile as debug-touched
+local READ_ONLY: { [string]: boolean } = { help = true, dump = true, habitat = true }
+
 -- Each command: (player, arg) -> string result
 local commands: { [string]: (Player, any) -> string } = {}
 DebugService.commands = commands -- other services register their own QA commands
@@ -91,6 +94,14 @@ function DebugService.init()
 		local cmd = commands[name :: string]
 		if not cmd then
 			return "unknown command (try 'help')"
+		end
+		-- A live-server profile changed by QA commands never reaches the global leaderboards
+		-- (LeaderboardRules.score returns 0 for it), because those scores are permanent (#217).
+		if not RunService:IsStudio() and not READ_ONLY[name :: string] then
+			local data = DataService.get(player)
+			if data and typeof(data.stats) == "table" then
+				data.stats.debugUsed = 1
+			end
 		end
 		return cmd(player, arg)
 	end)
