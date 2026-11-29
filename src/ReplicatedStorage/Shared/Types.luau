@@ -9,6 +9,7 @@ export type OwnedCreature = {
 	caughtAt: number,
 	modifiers: { string },
 	size: string,
+	origin: string?, -- "caught" | "robux" (Stage 12); missing = "caught" (#229)
 }
 
 export type PlayerData = {
@@ -19,6 +20,7 @@ export type PlayerData = {
 	drone: { [string]: number },
 	creatures: { [string]: OwnedCreature },
 	habitat: { slots: number, placed: { string } },
+	companions: { slots: number, equipped: { string } },
 	collection: { [string]: any },
 	base: { unlockedStations: { [string]: boolean }, expansions: { [string]: boolean } },
 	upgrades: { [string]: number },
@@ -45,6 +47,7 @@ local DEFAULT_PROFILE: PlayerData = {
 	drone = { battery = 1, speed = 1, beamStrength = 1, beamRange = 1, cargo = 1, scanner = 1, armor = 1 },
 	creatures = {},
 	habitat = { slots = 2, placed = {} },
+	companions = { slots = 1, equipped = {} }, -- equipped creature uids (#229, Config/Companions)
 	collection = {},
 	base = {
 		unlockedStations = { LaunchPad = true, Hangar = true, Habitat = true, Market = true, Storage = true },
