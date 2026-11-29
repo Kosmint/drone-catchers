@@ -41,7 +41,7 @@ local PLACEHOLDER_ACCENT = Color3.fromRGB(255, 140, 92)
 local PLACEHOLDER_DARK = Color3.fromRGB(56, 66, 86)
 local FLAME = Color3.fromRGB(255, 196, 110)
 local GOLD = Color3.fromRGB(255, 214, 80)
-local COUGH_GREY = Color3.fromRGB(160, 160, 170)
+local COUGH_GREY = Color3.fromRGB(118, 118, 132)
 
 -- The launch grade (MinigameResult, fired before AscentStart) changes how the climb LOOKS only;
 -- the server applies the real bonus/penalty. Every grade takes the same time (the run clock is
@@ -57,7 +57,7 @@ local GRADE_LOOK: { [string]: GradeLook } = {
 }
 local COUGHS = { 0.15, 0.5, 0.9 } -- Bad: soft grey puffs + a small shake at these times (s)
 local WOBBLE_DEG, WOBBLE_HZ, WOBBLE_DECAY = 4, 1.4, 1.1 -- Bad: a gentle roll that settles
-local GLOW_SECONDS = 0.6 -- Perfect: one soft golden glow at lift-off (no flashing)
+local GLOW_SECONDS = 0.9 -- Perfect: one soft golden glow at lift-off (no flashing)
 
 type Rotor = { motor: Motor6D, base: CFrame, axis: Vector3, dir: number }
 
@@ -396,6 +396,10 @@ local function applyGradeLook(m: Model)
 			d.Size =
 				NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.6 * k), NumberSequenceKeypoint.new(1, 0.4 * k) })
 			d.Rate = 90 * k
+			if grade == "Perfect" then
+				-- a golden flame (white-hot core, gold tail)
+				d.Color = ColorSequence.new(Color3.fromRGB(255, 246, 200), GOLD)
+			end
 			local holder = d.Parent
 			if holder and holder:IsA("Attachment") and holder.Name == "Exhaust1" then
 				main = holder
@@ -416,8 +420,8 @@ local function applyGradeLook(m: Model)
 		sparks.Speed = NumberRange.new(8, 14)
 		sparks.SpreadAngle = Vector2.new(18, 18)
 		sparks.Lifetime = NumberRange.new(0.6, 1.1)
-		sparks.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 0) })
-		sparks.Rate = 45
+		sparks.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.5), NumberSequenceKeypoint.new(1, 0) })
+		sparks.Rate = 70
 		sparks.Parent = main
 		local glow = Instance.new("PointLight")
 		glow.Name = "PerfectGlow"
@@ -434,10 +438,10 @@ local function applyGradeLook(m: Model)
 		cough.Color = ColorSequence.new(COUGH_GREY)
 		cough.LightInfluence = 0.5
 		cough.EmissionDirection = Enum.NormalId.Bottom
-		cough.Speed = NumberRange.new(3, 6)
-		cough.SpreadAngle = Vector2.new(60, 60)
-		cough.Lifetime = NumberRange.new(0.8, 1.2)
-		cough.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.5), NumberSequenceKeypoint.new(1, 5.5) })
+		cough.Speed = NumberRange.new(6, 11)
+		cough.SpreadAngle = Vector2.new(85, 85)
+		cough.Lifetime = NumberRange.new(0.9, 1.4)
+		cough.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 3.5), NumberSequenceKeypoint.new(1, 8) })
 		cough.Transparency =
 			NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 1) })
 		cough.Rate = 0
@@ -530,14 +534,14 @@ local function step(rawDt: number)
 	local cough = coughEmitter
 	if cough and coughsDone < #COUGHS and t >= COUGHS[coughsDone + 1] then
 		coughsDone += 1
-		cough:Emit(10)
+		cough:Emit(16)
 		CameraController.shake(0.18)
 	end
 	-- Perfect: one soft golden glow that rises and fades over GLOW_SECONDS
 	local glow = glowLight
 	if glow then
 		local g = math.clamp(t / GLOW_SECONDS, 0, 1)
-		glow.Brightness = 3 * math.sin(g * math.pi)
+		glow.Brightness = 4 * math.sin(g * math.pi)
 	end
 
 	local focus = now.Position + now.UpVector * 8
