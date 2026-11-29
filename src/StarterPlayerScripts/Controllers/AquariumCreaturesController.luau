@@ -560,7 +560,7 @@ local function openCard(uid: string)
 	local closeBtn = make("TextButton", {
 		Name = "CloseButton",
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, 0, 0.5, 0),
+		Position = UDim2.fromScale(1, 0.5),
 		Size = UDim2.fromOffset(44, 44),
 		BackgroundColor3 = C.inset,
 		BackgroundTransparency = 0.1,
@@ -586,7 +586,7 @@ local function openCard(uid: string)
 	local chipsRow = make("Frame", {
 		Name = "ChipsRow",
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 0),
+		Size = UDim2.fromScale(1, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		LayoutOrder = 2,
 		Parent = body,
@@ -620,7 +620,7 @@ local function openCard(uid: string)
 		BackgroundColor3 = C.inset,
 		BackgroundTransparency = 0.08,
 		BorderSizePixel = 0,
-		Size = UDim2.new(1, 0, 0, 0),
+		Size = UDim2.fromScale(1, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		LayoutOrder = 3,
 		Parent = body,
@@ -794,7 +794,7 @@ local function syncCreatures()
 
 	local habitat = if typeof(data.habitat) == "table" then data.habitat else nil
 	local slots = if habitat and typeof(habitat.slots) == "number" then habitat.slots else Boosts.slots.start
-	local placed = if habitat then BoostRules.validPlaced(data.creatures, habitat.placed, slots) else {}
+	local placed: { string } = if habitat then BoostRules.validPlaced(data.creatures, habitat.placed, slots) else {}
 	local wanted: { [string]: Types.OwnedCreature } = {}
 	for _, uid in placed do
 		local owned = data.creatures[uid]
@@ -836,9 +836,7 @@ local function syncCreatures()
 
 					local boid = AquariumBoids.spawn(uid, activeDome, AquariumBoids.seedFromUid(uid))
 					local worldPos = centerPos + boid.pos
-					local cf = CFrame.new(worldPos)
-						* CFrame.Angles(0, boid.yaw, 0)
-						* CFrame.Angles(0, 0, boid.pitch)
+					local cf = CFrame.new(worldPos) * CFrame.Angles(0, boid.yaw, 0) * CFrame.Angles(0, 0, boid.pitch)
 					model:PivotTo(cf)
 					model.Parent = folder
 
