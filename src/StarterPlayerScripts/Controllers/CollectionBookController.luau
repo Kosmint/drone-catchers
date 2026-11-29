@@ -287,7 +287,7 @@ local function buildBookIcon(parent: Instance)
 		Name = "BookIcon",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.42, 0),
+		Position = UDim2.fromScale(0.5, 0.42),
 		Size = UDim2.fromOffset(36, 28),
 		ZIndex = 3,
 		Parent = parent,
@@ -401,14 +401,12 @@ local function cloneCreatureModel(creature: Creatures.Creature, isSilhouette: bo
 	local m = tpl:Clone()
 	m.Name = creature.id
 	for _, d in m:GetDescendants() do
-		if
-			d:IsA("LuaSourceContainer")
+		local strip = d:IsA("LuaSourceContainer")
 			or d:IsA("Sound")
 			or d:IsA("ParticleEmitter")
 			or d:IsA("Light")
-		then
-			d:Destroy()
-		elseif isSilhouette and (d:IsA("SurfaceAppearance") or d:IsA("Texture") or d:IsA("Decal")) then
+			or (isSilhouette and (d:IsA("SurfaceAppearance") or d:IsA("Texture") or d:IsA("Decal")))
+		if strip then
 			d:Destroy()
 		end
 	end
@@ -610,10 +608,7 @@ local function applyCardState(card: CardWidget, entry: CollectionRules.Collectio
 	if caught and entry then
 		card.cardStroke.Color = rarity.color
 		card.cardStroke.Transparency = 0.35
-		card.backdropGrad.Color = ColorSequence.new(
-			rarity.color:Lerp(C.panel, 0.56),
-			rarity.color:Lerp(C.panel, 0.86)
-		)
+		card.backdropGrad.Color = ColorSequence.new(rarity.color:Lerp(C.panel, 0.56), rarity.color:Lerp(C.panel, 0.86))
 		card.nameLabel.Text = card.creature.name
 		card.nameLabel.TextColor3 = C.fg
 		card.caughtCountLabel.Text = "Caught: " .. tostring(entry.caught)
@@ -647,7 +642,7 @@ local function buildCreatureCard(
 	layoutOrder: number
 ): CardWidget
 	local rarity = Rarities.get(creature.rarity)
-	local familyColors = Boosts.familyColors :: { [string]: Color3 }
+	local familyColors: { [string]: Color3 } = Boosts.familyColors :: any
 	local boostFamily, boostEffect = CollectionRules.formatBoost(creature.boost)
 	local boostColor = familyColors[boostFamily] or C.cyan
 	local condHint = CollectionRules.conditionHint(creature.condition)
@@ -1068,7 +1063,7 @@ local function open()
 		Name = "BookPanel",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(0.92, 0, 0.88, 0),
+		Size = UDim2.fromScale(0.92, 0.88),
 		BackgroundColor3 = C.panel,
 		BackgroundTransparency = 0.05,
 		BorderSizePixel = 0,
@@ -1318,7 +1313,7 @@ local function open()
 		Font = FONT_HEAVY,
 		TextSize = 14,
 		TextColor3 = C.fg,
-		Size = UDim2.new(0.5, 0, 1, 0),
+		Size = UDim2.fromScale(0.5, 1),
 		ZIndex = 12,
 		Parent = strip,
 	})
@@ -1330,7 +1325,7 @@ local function open()
 		TextColor3 = C.muted,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.new(0.5, 0, 1, 0),
+		Size = UDim2.fromScale(0.5, 1),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 12,
 		Parent = strip,

@@ -23,7 +23,10 @@ end
 -- entryOf & isCaught
 check(CollectionRules.entryOf(nil, "CloudPuff") == nil, "nil collection -> nil entry")
 check(CollectionRules.entryOf({}, "CloudPuff") == nil, "missing creature -> nil entry")
-check(CollectionRules.entryOf({ CloudPuff = { caught = 0, maxStage = 1 } }, "CloudPuff") == nil, "0 caught -> not caught")
+check(
+	CollectionRules.entryOf({ CloudPuff = { caught = 0, maxStage = 1 } }, "CloudPuff") == nil,
+	"0 caught -> not caught"
+)
 check(
 	CollectionRules.entryOf({ CloudPuff = { caught = -2, maxStage = 1 } }, "CloudPuff") == nil,
 	"negative caught -> not caught"
@@ -32,9 +35,13 @@ check(
 	CollectionRules.entryOf({ CloudPuff = { caught = 0 / 0, maxStage = 1 } }, "CloudPuff") == nil,
 	"NaN caught -> not caught"
 )
-check(CollectionRules.isCaught({ CloudPuff = { caught = 3, maxStage = 2, firstCaughtAt = 100 } }, "CloudPuff"), "caught")
+check(
+	CollectionRules.isCaught({ CloudPuff = { caught = 3, maxStage = 2, firstCaughtAt = 100 } }, "CloudPuff"),
+	"caught"
+)
 
-local entry = CollectionRules.entryOf({ CloudPuff = { caught = 3.9, maxStage = 2.5, firstCaughtAt = 1234 } }, "CloudPuff")
+local entry =
+	CollectionRules.entryOf({ CloudPuff = { caught = 3.9, maxStage = 2.5, firstCaughtAt = 1234 } }, "CloudPuff")
 check(
 	entry ~= nil and entry.caught == 3 and entry.maxStage == 2 and entry.firstCaughtAt == 1234,
 	"entryOf floors valid numbers"
@@ -92,14 +99,8 @@ check(fam3 == "Protection" and eff3 == "+3% hull", "formatBoost hits stat: " .. 
 -- conditionHint
 check(CollectionRules.conditionHint(nil) == nil, "nil condition -> nil")
 check(CollectionRules.conditionHint("") == nil, "empty condition -> nil")
-check(
-	CollectionRules.conditionHint("MeteorShower") == "Appears during Meteor Showers",
-	"MeteorShower friendly hint"
-)
-check(
-	CollectionRules.conditionHint("SolarFlare") == "Appears during Solar Flare",
-	"CamelCase fallback hint"
-)
+check(CollectionRules.conditionHint("MeteorShower") == "Appears during Meteor Showers", "MeteorShower friendly hint")
+check(CollectionRules.conditionHint("SolarFlare") == "Appears during Solar Flare", "CamelCase fallback hint")
 
 if failures > 0 then
 	print(("CollectionRules: %d failure(s), %d passed"):format(failures, passed))
