@@ -6,7 +6,8 @@
 --   add    : value is added (hull hits, offline cap seconds)
 -- Effect keys wired today: battery, beamRange, scanner, sellMult, incomeMult (mult); armor,
 -- offlineCap (add). Keys with `pending = true` are in the tree for later but cannot be started
--- yet (their system isn't in the game): evolveTime / brewTime (Evolution Lab, Potions).
+-- yet (their system isn't in the game): evolveTime / brewTime (Evolution Lab, Potions),
+-- autoSell (Auto-Sorter), eventWarning / eventChance (Exploration, sky events).
 export type Branch = { id: string, name: string, color: Color3 }
 export type Effect = { key: string, kind: "mult" | "add", value: number }
 export type Node = {
@@ -26,6 +27,7 @@ local Research = {}
 Research.branches = {
 	{ id = "Drone", name = "Drone Tech", color = Color3.fromRGB(57, 213, 255) },
 	{ id = "Economy", name = "Economy", color = Color3.fromRGB(255, 184, 77) },
+	{ id = "Exploration", name = "Exploration", color = Color3.fromRGB(102, 212, 156) },
 	{ id = "Lab", name = "Lab", color = Color3.fromRGB(179, 136, 255) },
 } :: { Branch }
 
@@ -124,6 +126,40 @@ Research.nodes = {
 		seconds = 8 * HOUR,
 		requires = { "LongTermStorage", "CompoundInterest" },
 		effect = { key = "sellMult", kind = "mult", value = 0.15 },
+	},
+	{
+		id = "AutoSorter",
+		name = "Auto-Sorter",
+		desc = "Auto-sell junk catches",
+		branch = "Economy",
+		cost = 8000,
+		seconds = 3 * HOUR,
+		requires = { "MarketContacts" },
+		effect = { key = "autoSell", kind = "add", value = 1 },
+		pending = true,
+	},
+	-- Exploration (stubs: the effects land with the sky events)
+	{
+		id = "SkyCharts",
+		name = "Sky Charts",
+		desc = "Spot sky events earlier",
+		branch = "Exploration",
+		cost = 1200,
+		seconds = 30 * MIN,
+		requires = {},
+		effect = { key = "eventWarning", kind = "mult", value = 0.25 },
+		pending = true,
+	},
+	{
+		id = "EventMagnet",
+		name = "Event Magnet",
+		desc = "More sky events per flight",
+		branch = "Exploration",
+		cost = 5000,
+		seconds = 2 * HOUR,
+		requires = { "SkyCharts" },
+		effect = { key = "eventChance", kind = "mult", value = 0.15 },
+		pending = true,
 	},
 	-- Lab (effects land with the Evolution Lab and Potion Brewery)
 	{

@@ -5,7 +5,7 @@
 -- Remotes (Config/Research, Shared/ResearchRules):
 --   StartResearch(id: string) -> { ok, endsAt?, cost?, reason? }
 --     Reasons: "bad", "no_data", "locked" (station or prerequisites), "unknown", "done", "soon"
---     (its system isn't in the game yet), "busy" (a job is running / mid-run), "coins".
+--     (its system isn't in the game yet), "busy" (a job is running), "inrun" (mid-run), "coins".
 --   ClaimResearch() -> { ok, id?, reason? }   Reasons: "no_data", "none", "not_ready"
 --
 -- Data: research = { done = { [id] = true }, active = false | { id, endsAt } }; endsAt is os.time(),
@@ -45,7 +45,7 @@ local function onStart(player: Player, id: unknown): StartReply
 		return { ok = false, reason = "locked" }
 	end
 	if ExpeditionService.hasRun(player) then
-		return { ok = false, reason = "busy" }
+		return { ok = false, reason = "inrun" }
 	end
 	local now = os.time()
 	local q = ResearchRules.canStart(data, id :: string, now)
@@ -59,7 +59,7 @@ local function onStart(player: Player, id: unknown): StartReply
 	local endsAt = now + (q.seconds :: number)
 	data.research.active = { id = id :: string, endsAt = endsAt }
 	DataService.changed(player, "research")
-	return { ok = true, endsAt = endsAt, cost = cost }
+	return { ok = true, endsAt = math.floor(endsAt), cost = cost }
 end
 
 local function onClaim(player: Player): ClaimReply
@@ -73,6 +73,9 @@ local function onClaim(player: Player): ClaimReply
 	end
 	if not ResearchRules.isFinished(data, os.time()) then
 		return { ok = false, reason = "not_ready" }
+	end
+	if type(data.research.done) ~= "table" then
+		data.research.done = {}
 	end
 	data.research.done[a.id] = true
 	data.research.active = false

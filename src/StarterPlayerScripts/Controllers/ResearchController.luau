@@ -14,6 +14,7 @@ local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
 local Base = require(Shared.Config.Base)
 local Research = require(Shared.Config.Research)
+local StationRules = require(Shared.StationRules)
 local ResearchRules = require(Shared.ResearchRules)
 local Net = require(Shared.Net)
 local NumberFormat = require(Shared.Util.NumberFormat)
@@ -60,6 +61,8 @@ local jobTime: TextLabel? = nil
 local jobFill: Frame? = nil
 local claimButton: TextButton? = nil
 local treeScroll: ScrollingFrame? = nil
+local nodeButtons: { [string]: TextButton } = {}
+local startable: { [string]: boolean } = {}
 
 local function make(class: string, props: { [string]: any }, children: { Instance }?): any
 	local inst = Instance.new(class)
@@ -111,7 +114,11 @@ local function friendlyReason(reason: string?): string
 	if reason == "coins" then
 		return "Not enough coins"
 	elseif reason == "busy" then
-		return "Finish the current job (and land first)"
+		return "A research is already running"
+	elseif reason == "inrun" then
+		return "Land first, then research"
+	elseif reason == "not_ready" then
+		return "Not finished yet"
 	elseif reason == "locked" then
 		return "Locked"
 	elseif reason == "soon" then
@@ -156,7 +163,7 @@ local function requestClaim()
 			local node = Research.byId[res.id]
 			setStatus((if node then node.name else "Research") .. " complete!", C.success)
 		else
-			setStatus("Not ready yet", C.amber)
+			setStatus(friendlyReason(if ok and typeof(res) == "table" then res.reason else nil), C.amber)
 		end
 	end)
 end
@@ -164,7 +171,9 @@ end
 local function nodeStatusText(data: any, id: string, now: number): (string, Color3, boolean)
 	local node = Research.byId[id]
 	local st = ResearchRules.status(data, id, now)
-	if st == "done" then
+	if not StationRules.unlocked(data, STATION_ID) and st ~= "done" then
+		return "LOCKED", C.muted, false
+	elseif st == "done" then
 		return "DONE", C.success, false
 	elseif st == "active" then
 		return "RESEARCHING", C.cyan, false
@@ -189,19 +198,37 @@ local function nodeStatusText(data: any, id: string, now: number): (string, Colo
 	return "START  " .. NumberFormat.short(node.cost), C.panel, true
 end
 
+-- Cheap pass for coin changes: only recolor the existing buttons (no rebuild).
+local function updateButtons()
+	local data = DataController.get() or {}
+	local now = workspace:GetServerTimeNow()
+	for id, btn in nodeButtons do
+		if btn.Parent then
+			local text, color, canStart = nodeStatusText(data, id, now)
+			startable[id] = canStart
+			btn.Text = text
+			btn.BackgroundColor3 = if canStart then C.cyan else C.disabled
+			btn.TextColor3 = if canStart then C.panel else color
+			btn.AutoButtonColor = canStart
+		end
+	end
+end
+
 local function buildTree()
 	local scroll = treeScroll
 	if not scroll then
 		return
 	end
 	scroll:ClearAllChildren()
+	table.clear(nodeButtons)
+	table.clear(startable)
 	make("UIListLayout", {
 		Padding = UDim.new(0, 6),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = scroll,
 	})
 	local data = DataController.get() or {}
-	local now = os.time()
+	local now = workspace:GetServerTimeNow()
 	local order = 0
 	for _, branch in Research.branches do
 		order += 1
@@ -258,11 +285,13 @@ local function buildTree()
 					TextWrapped = true,
 					Parent = row,
 				}, { corner(8) })
-				if canStart then
-					btn.Activated:Connect(function()
+				nodeButtons[node.id] = btn
+				btn.Activated:Connect(function()
+					if startable[node.id] then
 						requestStart(node.id)
-					end)
-				end
+					end
+				end)
+				startable[node.id] = canStart
 			end
 		end
 	end
@@ -272,7 +301,7 @@ end
 
 local function refreshJob()
 	local data = DataController.get() or {}
-	local now = os.time()
+	local now = workspace:GetServerTimeNow()
 	local a = ResearchRules.active(data)
 	if coinsLabel then
 		coinsLabel.Text = NumberFormat.short(if typeof(data.coins) == "number" then data.coins else 0) .. " coins"
@@ -358,7 +387,7 @@ local function buildGui(): ScreenGui
 		Active = true,
 		Parent = sg,
 	}, {
-		make("UISizeConstraint", { MinSize = Vector2.new(460, 340), MaxSize = Vector2.new(720, 540) }),
+		make("UISizeConstraint", { MinSize = Vector2.new(300, 240), MaxSize = Vector2.new(720, 540) }),
 		corner(12),
 		make("UIStroke", { Color = C.cyan, Transparency = 0.35, Thickness = 1.8 }),
 		make("UIPadding", {
@@ -487,7 +516,7 @@ local function buildGui(): ScreenGui
 		while sg.Parent and guiTrove == trove do
 			task.wait(0.5)
 			if isOpen then
-				local before = ResearchRules.isFinished(DataController.get() or {}, os.time())
+				local before = ResearchRules.isFinished(DataController.get() or {}, workspace:GetServerTimeNow())
 				refreshJob()
 				if before then
 					buildTree()
@@ -512,7 +541,11 @@ function ResearchController.open()
 		sg.Enabled = true
 		BaseEvents.StationOpened:Fire(STATION_ID)
 	end
-	setStatus("", C.muted)
+	if StationRules.unlocked(DataController.get(), STATION_ID) then
+		setStatus("", C.muted)
+	else
+		setStatus(StationRules.lockedHint(STATION_ID), C.amber)
+	end
 	refresh()
 end
 
@@ -608,8 +641,11 @@ function ResearchController.start()
 		end
 	end)
 	DataController.Changed:Connect(function(key: string)
-		if key == "research" or key == "coins" then
+		if key == "research" then
 			refresh()
+		elseif key == "coins" and isOpen then
+			refreshJob() -- coins label
+			updateButtons()
 		end
 	end)
 end
