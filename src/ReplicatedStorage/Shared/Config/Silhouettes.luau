@@ -9,8 +9,8 @@ export type Shape = { name: string, image: string, pxW: number, pxH: number, uni
 local Silhouettes = {}
 
 Silhouettes.shapes = {
-	{ name = "Whale", image = "rbxassetid://71920520260786", pxW = 1024, pxH = 512, unitsW = 760 },
-	{ name = "RibbonFish", image = "rbxassetid://75062401037594", pxW = 1024, pxH = 384, unitsW = 980 },
+	{ name = "Whale", image = "rbxassetid://71920520260786", pxW = 1024, pxH = 512, unitsW = 600 },
+	{ name = "RibbonFish", image = "rbxassetid://75062401037594", pxW = 1024, pxH = 384, unitsW = 720 },
 } :: { Shape }
 
 Silhouettes.count = { min = 1, max = 2 } -- per run
@@ -25,9 +25,9 @@ Silhouettes.parallax = 0.04 -- how much the drone's sideways travel shifts them 
 
 -- tint: dark navy at low alpha in the day sky, pale lavender up in space (navy is invisible on black)
 Silhouettes.tintLow = Color3.fromRGB(28, 40, 92)
-Silhouettes.alphaLow = 0.24
+Silhouettes.alphaLow = 0.18
 Silhouettes.tintHigh = Color3.fromRGB(196, 186, 240)
-Silhouettes.alphaHigh = 0.16
+Silhouettes.alphaHigh = 0.13
 -- camera altitude (demo units, like SkyController) where the tint blends from low to high
 Silhouettes.tintAltStart = 2600
 Silhouettes.tintAltEnd = 4200
