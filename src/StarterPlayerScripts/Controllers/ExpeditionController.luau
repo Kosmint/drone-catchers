@@ -203,7 +203,6 @@ local function runMinigame(params: { speed: number, timeout: number }): number?
 		end),
 	}
 	LaunchEvents.MinigameStart:Fire({ speed = params.speed, timeout = params.timeout, startedAt = startedAt })
-	HUDController.toast("Press in the green for a Perfect Launch!", CYAN)
 	while pressAt == nil and os.clock() - startedAt < params.timeout do
 		task.wait()
 	end
