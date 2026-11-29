@@ -11,7 +11,11 @@
 --   launch); the aquarium UI (Stage 6) decides where the buttons live.
 --
 -- API: CreatureService.totals(player) -> BoostRules.Totals   (what the boosts add right now)
+--
+-- QA (Studio / owner only, via DebugService): "give '<CreatureId> [count] [stage]'" adds owned
+-- creatures (e.g. give "CloudPuff 5 2"), "habitat" prints the placed uids and the boost totals.
 
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
@@ -19,7 +23,9 @@ local Net = require(Shared.Net)
 local Guard = require(Shared.Util.Guard)
 local Boosts = require(Shared.Config.Boosts)
 local BoostRules = require(Shared.BoostRules)
+local Creatures = require(Shared.Config.Creatures)
 local DataService = require(script.Parent.DataService)
+local DebugService = require(script.Parent.DebugService)
 
 local CreatureService = {}
 
@@ -92,9 +98,42 @@ local function onRemove(player: Player, uid: unknown): Result
 	return { ok = true, placed = table.clone(placed) }
 end
 
+local function registerDebug()
+	local cmds = DebugService.commands
+	cmds.give = function(player, arg)
+		local data = DataService.get(player)
+		if not data or not Guard.string(arg, 48) then
+			return "usage: give '<CreatureId> [count] [stage]'"
+		end
+		local id, count, stage = string.match(arg :: string, "^(%w+)%s*(%d*)%s*(%d*)$")
+		if not id or not Creatures.byId[id] then
+			return "unknown creature"
+		end
+		local n = math.clamp(tonumber(count) or 1, 1, 100)
+		local st = math.clamp(tonumber(stage) or 1, 1, #Boosts.stageMult)
+		local now = os.time()
+		for _ = 1, n do
+			data.creatures[HttpService:GenerateGUID(false)] =
+				{ id = id, stage = st, caughtAt = now, modifiers = {}, size = "Normal" }
+		end
+		DataService.changed(player, "creatures")
+		return ("gave %d x %s (stage %d)"):format(n, id, st)
+	end
+	cmds.habitat = function(player)
+		local data = DataService.get(player)
+		if not data then
+			return "no data"
+		end
+		local placed = cleanPlaced(data)
+		local lines = BoostRules.describe(CreatureService.totals(player))
+		return ("%d/%d placed: %s"):format(#placed, slotsOf(data), table.concat(lines, ", "))
+	end
+end
+
 function CreatureService.init()
 	Net.on("PlaceInHabitat", onPlace)
 	Net.on("RemoveFromHabitat", onRemove)
+	registerDebug()
 end
 
 return CreatureService
