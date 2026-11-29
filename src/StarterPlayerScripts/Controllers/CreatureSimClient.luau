@@ -30,6 +30,7 @@ local Mood = require(Shared.Mood)
 local CatchEvents = require(script.Parent.CatchEvents)
 local HazardClient = require(script.Parent.HazardClient)
 local AudioController = require(script.Parent.AudioController)
+local ModifierFx = require(script.Parent.ModifierFx)
 
 local F = Balance.flight
 local S = Balance.spawns
@@ -118,6 +119,7 @@ export type Live = {
 	appliedAlpha: number, -- last fade alpha written to model parts
 	appliedDisguise: boolean, -- true when model currently shows Mimic cloud disguise
 	lightBrightness: number, -- last Brightness written to RarityGlow
+	modifierCleanup: (() -> ())?, -- active ModifierFx cleanup during catch intake
 	model: Model?,
 	root: BasePart?,
 	light: PointLight?,
@@ -469,6 +471,14 @@ local function applyAggroGlow(l: Live, glow: number)
 	l.appliedAggroGlow = clamped
 end
 
+local function clearModifierFx(l: Live)
+	local cleanup = l.modifierCleanup
+	if cleanup then
+		l.modifierCleanup = nil
+		cleanup()
+	end
+end
+
 local function acquire(l: Live)
 	local pool = pools[l.def.id]
 	local pooled: Model? = if pool and #pool > 0 then table.remove(pool) else nil
@@ -498,13 +508,19 @@ local function acquire(l: Live)
 	if initAlpha < 1 then
 		applyAlpha(l, initAlpha)
 	end
+	local catchInfo = l.catchInfo
+	if l.caught and catchInfo and catchInfo.modifiers[1] and not l.modifierCleanup then
+		l.modifierCleanup = ModifierFx.apply(m, catchInfo.modifiers[1])
+	end
 end
 
 local function release(l: Live)
 	local m = l.model
 	if not m then
+		clearModifierFx(l)
 		return
 	end
+	clearModifierFx(l)
 	if l.root then
 		l.root.CFrame = HIDDEN
 	end
@@ -694,6 +710,7 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 		appliedAlpha = 1,
 		appliedDisguise = false,
 		lightBrightness = -1,
+		modifierCleanup = nil,
 		model = nil,
 		root = nil,
 		light = nil,
@@ -1095,7 +1112,15 @@ function CreatureSimClient.confirmCatch(l: Live, info: CatchEvents.CatchInfo)
 			applyAggroGlow(l, 0)
 		end
 	end
+	if l.model and l.appliedAlpha < 1 then
+		applyAlpha(l, 1)
+	end
 	l.catchInfo = info
+	clearModifierFx(l)
+	local firstModifier = info.modifiers[1]
+	if firstModifier and l.model then
+		l.modifierCleanup = ModifierFx.apply(l.model, firstModifier)
+	end
 	l.intake = 0
 	l.intakeFrom = Vector2.new(l.x, l.y)
 	local g = groups[l.spawn.group]

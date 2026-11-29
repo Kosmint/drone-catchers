@@ -1,0 +1,442 @@
+--!nocheck
+-- Studio scene check (lead, after every Studio change; .github/agents/lead-loop.md step 7).
+-- Run it in the Edit DataModel through the Studio MCP: pass this file's whole text as the `code` of
+-- execute_luau. It returns a report. The Studio work is not done until it says "0 errors"; paste
+-- the report into the Issue's "Studio change" note.
+--
+-- Scope: the plot template, i.e. Workspace.Base. Ground = the visible parts of Workspace.Map.Plateau,
+-- the SpawnLocation and Terrain. Blockers in (b)-(d) can be anything in Workspace.
+-- Invisible parts (Transparency >= 0.95) never count as support, ground or blockers.
+--  a. Support: parts that touch (0.2 studs slack) form groups; every group must reach the ground.
+--     World-aligned blocks are compared by their exact box; any other pair (rotated blocks,
+--     wedges, cylinders, balls, meshes, unions) is confirmed with GetPartsInPart on a slightly larger
+--     copy. That uses each part's collision shape, so a mesh with Box/Hull CollisionFidelity counts
+--     as its box/hull.
+--     A floating group is an error with the gap under its lowest point. Things that float on purpose
+--     (star points, clouds, particle holders) carry the CollectionService tag "Floating" on
+--     themselves or an ancestor; the tag only exempts them from (a).
+--  b. Entrance: every station (the list below plus any Base child with a part named Prompt or Sign)
+--     needs an Attachment named "Entrance" on the ground at its entrance, LookVector pointing out.
+--     A 12 x 10 x 12 box in front of it must hold no part of anything else. The station's own parts
+--     are allowed (its own planter in its own doorway is a design choice, not checked here).
+--  c. Sight lines: from the spawn (eye height 5) to every station's part named Sign, and from the
+--     middle of each station's path to its own sign. Rays go to the sign's centre and both ends
+--     (40 % of its width each side) and must reach the sign itself. Screens
+--     tagged LeaderboardBoard must be visible from the spawn at six points each.
+--  d. Paths: nothing but the path, its station and the Paths model (plaza) stands on a BasePart
+--     named Path_<Station> (path width + 0.5 each side, 0.5 to 7 studs above it).
+-- The check briefly turns CanQuery on for parts that have it off (spatial queries skip those) and
+-- makes copies for the geometry test; all of it runs inside a ChangeHistory recording that is
+-- cancelled at the end, and is also undone by hand, so the place is left exactly as it was.
+
+local ChangeHistoryService = game:GetService("ChangeHistoryService")
+local CollectionService = game:GetService("CollectionService")
+
+local FLOATING_TAG = "Floating"
+local TOUCH_SLACK = 0.2
+local EYE = 5
+local BOX = Vector3.new(12, 10, 12)
+local KNOWN_STATIONS = { "Hangar", "Workshop", "Market", "Storage", "LaunchPad", "Aquarium" }
+
+local base = workspace:FindFirstChild("Base")
+local map = workspace:FindFirstChild("Map")
+local plateau = map and map:FindFirstChild("Plateau")
+local spawnPart = workspace:FindFirstChild("SpawnLocation")
+local paths = base and base:FindFirstChild("Paths")
+
+if not (base and plateau) then
+	return "SCENE CHECK: cannot run (Workspace.Base or Workspace.Map.Plateau missing)"
+end
+
+local switched: { BasePart } = {}
+local copies: { Instance } = {}
+
+local function run(): string
+	local errors: { string } = {}
+	local notes: { [string]: boolean } = {}
+	local seen: { [string]: number } = {}
+	local function err(kind: string, msg: string)
+		local key = ("[%s] %s"):format(kind, msg)
+		if seen[key] then
+			seen[key] += 1
+		else
+			seen[key] = 1
+			table.insert(errors, key)
+		end
+	end
+
+	local function isFloatingTagged(inst: Instance): boolean
+		local cur: Instance? = inst
+		while cur and cur ~= workspace do
+			if CollectionService:HasTag(cur, FLOATING_TAG) then
+				return true
+			end
+			cur = cur.Parent
+		end
+		return false
+	end
+
+	local function visible(p: BasePart): boolean
+		return p.Transparency < 0.95
+	end
+
+	local function label(inst: Instance): string
+		local names = {}
+		local cur: Instance? = inst
+		while cur and cur ~= workspace do
+			table.insert(names, 1, cur.Name)
+			cur = cur.Parent
+		end
+		if #names <= 3 then
+			return table.concat(names, ".")
+		end
+		return table.concat({ names[1], names[2], names[#names - 1], names[#names] }, ".")
+	end
+
+	local function isGround(p: BasePart): boolean
+		if not visible(p) then
+			return false
+		end
+		return p == plateau or p:IsDescendantOf(plateau) or (spawnPart ~= nil and p == spawnPart)
+	end
+
+	-- half height of a (possibly rotated) part's box
+	local function halfY(p: BasePart): number
+		local cf, s = p.CFrame, p.Size
+		return 0.5
+			* (math.abs(cf.RightVector.Y) * s.X + math.abs(cf.UpVector.Y) * s.Y + math.abs(cf.LookVector.Y) * s.Z)
+	end
+
+	-- a block whose axes line up with the world: its box is exactly what the box query sees
+	local function isAlignedBlock(p: BasePart): boolean
+		if not (p.ClassName == "Part" and (p :: Part).Shape == Enum.PartType.Block) then
+			return false
+		end
+		local function axis(v: Vector3): boolean
+			return math.max(math.abs(v.X), math.abs(v.Y), math.abs(v.Z)) > 0.999
+		end
+		return axis(p.CFrame.RightVector) and axis(p.CFrame.UpVector)
+	end
+
+	-- real-geometry contact for everything else: a copy of `p` grown by the slack
+	local function preciseTouch(p: BasePart, q: BasePart): boolean
+		if isAlignedBlock(p) and isAlignedBlock(q) then
+			return true -- the box query was already exact
+		end
+		local archivable = p.Archivable
+		p.Archivable = true
+		local probe = p:Clone()
+		p.Archivable = archivable
+		if not probe then
+			return true -- can't test the shape: count it as touching rather than abort the check
+		end
+		for _, c in probe:GetChildren() do
+			c:Destroy()
+		end
+		probe.Size = p.Size + Vector3.one * (TOUCH_SLACK * 2)
+		probe.CFrame = p.CFrame
+		probe.Anchored = true
+		probe.CanQuery = true
+		probe.Transparency = 1
+		probe.Parent = workspace
+		table.insert(copies, probe)
+		local params = OverlapParams.new()
+		params.FilterType = Enum.RaycastFilterType.Include
+		params.FilterDescendantsInstances = { q }
+		local hit = #workspace:GetPartsInPart(probe, params) > 0
+		probe:Destroy()
+		return hit
+	end
+
+	----------------------------------------------------------------------------
+	-- a. support
+	----------------------------------------------------------------------------
+	local parts: { BasePart } = {}
+	local index: { [BasePart]: number } = {}
+	for _, d in base:GetDescendants() do
+		if d:IsA("BasePart") and visible(d) and not isFloatingTagged(d) then
+			table.insert(parts, d)
+			index[d] = #parts
+		end
+	end
+	local parent: { number } = {}
+	for i = 1, #parts do
+		parent[i] = i
+	end
+	local function find(i: number): number
+		while parent[i] ~= i do
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		end
+		return i
+	end
+
+	local grounded: { [number]: boolean } = {}
+	local overlap = OverlapParams.new()
+	overlap.FilterType = Enum.RaycastFilterType.Include
+	overlap.FilterDescendantsInstances = { base, plateau, spawnPart }
+	local terrainRay = RaycastParams.new()
+	terrainRay.FilterType = Enum.RaycastFilterType.Include
+	terrainRay.FilterDescendantsInstances = { workspace.Terrain }
+	for i, p in parts do
+		for _, q in workspace:GetPartBoundsInBox(p.CFrame, p.Size + Vector3.one * (TOUCH_SLACK * 2), overlap) do
+			if q ~= p then
+				local j = index[q]
+				if j then
+					if find(i) ~= find(j) and preciseTouch(p, q) then
+						parent[find(i)] = find(j)
+					end
+				elseif not grounded[i] and isGround(q) and preciseTouch(p, q) then
+					grounded[i] = true
+				end
+			end
+		end
+		if not grounded[i] then
+			local bottom = p.Position - Vector3.new(0, halfY(p) - 0.05, 0)
+			local t = workspace:Raycast(bottom, Vector3.new(0, -(TOUCH_SLACK + 0.1), 0), terrainRay)
+			if t then
+				grounded[i] = true
+			end
+		end
+	end
+	local groupGrounded: { [number]: boolean } = {}
+	for i in grounded do
+		groupGrounded[find(i)] = true
+	end
+	local groups: { [number]: { BasePart } } = {}
+	for i, p in parts do
+		local r = find(i)
+		if not groupGrounded[r] then
+			groups[r] = groups[r] or {}
+			table.insert(groups[r], p)
+		end
+	end
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	for _, list in groups do
+		local lowest, lowestY = list[1], math.huge
+		for _, p in list do
+			local y = p.Position.Y - halfY(p)
+			if y < lowestY then
+				lowest, lowestY = p, y
+			end
+		end
+		rayParams.FilterDescendantsInstances = list
+		local from = Vector3.new(lowest.Position.X, lowestY, lowest.Position.Z)
+		local down = workspace:Raycast(from, Vector3.new(0, -500, 0), rayParams)
+		err(
+			"floating",
+			("%s (%d part%s) at %s: %s"):format(
+				label(lowest),
+				#list,
+				if #list == 1 then "" else "s",
+				tostring(Vector3.new(math.floor(from.X), math.floor(from.Y), math.floor(from.Z))),
+				if down
+					then ("%.1f studs above %s"):format((from - down.Position).Magnitude, label(down.Instance))
+					else "nothing below"
+			)
+		)
+	end
+
+	----------------------------------------------------------------------------
+	-- stations
+	----------------------------------------------------------------------------
+	local stations: { Instance } = {}
+	local isStation: { [Instance]: boolean } = {}
+	for _, name in KNOWN_STATIONS do
+		local st = base:FindFirstChild(name)
+		if st then
+			table.insert(stations, st)
+			isStation[st] = true
+		else
+			notes[name .. " not found in Workspace.Base"] = true
+		end
+	end
+	for _, child in base:GetChildren() do
+		if not isStation[child] and child ~= paths then
+			local prompt = child:FindFirstChild("Prompt", true)
+			local sign = child:FindFirstChild("Sign", true)
+			if (prompt and prompt:IsA("BasePart")) or (sign and sign:IsA("BasePart")) then
+				table.insert(stations, child)
+				isStation[child] = true
+			end
+		end
+	end
+
+	-- blockers: anything visible in Workspace except the ground under the boxes and invisible parts
+	local excludeAlways: { Instance } = { workspace.Terrain }
+	for _, d in workspace:GetDescendants() do
+		if d:IsA("BasePart") and not visible(d) then
+			table.insert(excludeAlways, d)
+		end
+	end
+	local function blockerParams(extra: { Instance }): OverlapParams
+		local list = table.clone(excludeAlways)
+		for _, e in extra do
+			table.insert(list, e)
+		end
+		local params = OverlapParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = list
+		return params
+	end
+
+	----------------------------------------------------------------------------
+	-- b. entrances
+	----------------------------------------------------------------------------
+	local entrances = 0
+	for _, st in stations do
+		local att: Attachment? = nil
+		for _, d in st:GetDescendants() do
+			if d:IsA("Attachment") and d.Name == "Entrance" then
+				att = d
+				break
+			end
+		end
+		if not att then
+			err("entrance", st.Name .. " has no Entrance attachment")
+		else
+			entrances += 1
+			local cf = att.WorldCFrame * CFrame.new(0, 0.6 + BOX.Y / 2, -BOX.Z / 2)
+			local params = blockerParams({ st, paths, plateau })
+			for _, q in workspace:GetPartBoundsInBox(cf, BOX, params) do
+				err("entrance", ("%s: %s stands in front of the entrance"):format(st.Name, label(q)))
+			end
+		end
+	end
+
+	----------------------------------------------------------------------------
+	-- c. sight lines to station signs
+	----------------------------------------------------------------------------
+	local sightParams = RaycastParams.new()
+	sightParams.FilterType = Enum.RaycastFilterType.Exclude
+	sightParams.FilterDescendantsInstances = excludeAlways
+	local function sight(from: Vector3, st: Instance, fromLabel: string)
+		local sign = st:FindFirstChild("Sign", true)
+		if not (sign and sign:IsA("BasePart")) then
+			notes[st.Name .. " has no part named Sign: sight lines skipped"] = true
+			return
+		end
+		if not visible(sign) then
+			notes[st.Name .. ": its Sign part is invisible, so only blockers in front of it are checked"] = true
+		end
+		-- centre and both ends: a board can clip one end of a wide sign while the centre stays clear
+		-- the width is the longer horizontal side (X normally, Z for a sign built turned)
+		local along = if sign.Size.X >= sign.Size.Z
+			then Vector3.new(sign.Size.X, 0, 0)
+			else Vector3.new(0, 0, sign.Size.Z)
+		for _, fx in { 0, -0.4, 0.4 } do
+			local pt = sign.CFrame:PointToWorldSpace(along * fx)
+			local hit = workspace:Raycast(from, pt - from, sightParams)
+			if hit and hit.Instance ~= sign and not hit.Instance:IsDescendantOf(sign) then
+				err("sight", ("%s → %s sign: blocked by %s"):format(fromLabel, st.Name, label(hit.Instance)))
+			end
+		end
+	end
+	-- boards meant to be read from the spawn (parts tagged LeaderboardBoard): six points on each
+	-- screen must be visible from the spawn eye
+	local boardCount = 0
+	if spawnPart then
+		local eye = spawnPart.Position + Vector3.new(0, EYE, 0)
+		for _, screen in CollectionService:GetTagged("LeaderboardBoard") do
+			if screen:IsA("BasePart") and screen:IsDescendantOf(workspace) then
+				boardCount += 1
+				local owner: Instance = screen.Parent or screen
+				local params = RaycastParams.new()
+				params.FilterType = Enum.RaycastFilterType.Exclude
+				params.FilterDescendantsInstances = excludeAlways
+				for _, fx in { -0.35, 0, 0.35 } do
+					for _, fy in { -0.3, 0.2 } do
+						local pt =
+							screen.CFrame:PointToWorldSpace(Vector3.new(fx * screen.Size.X, fy * screen.Size.Y, 0))
+						local hit = workspace:Raycast(eye, pt - eye, params)
+						if hit and hit.Instance ~= screen and not hit.Instance:IsDescendantOf(screen) then
+							err("sight", ("spawn → %s screen: blocked by %s"):format(owner.Name, label(hit.Instance)))
+						end
+					end
+				end
+			end
+		end
+	end
+	notes[("%d LeaderboardBoard screen(s) checked from the spawn"):format(boardCount)] = true
+
+	for _, st in stations do
+		if spawnPart then
+			sight(spawnPart.Position + Vector3.new(0, EYE, 0), st, "spawn")
+		end
+		local path = paths and paths:FindFirstChild("Path_" .. st.Name)
+		if path and path:IsA("BasePart") then
+			sight(path.Position + Vector3.new(0, EYE, 0), st, "Path_" .. st.Name)
+		end
+	end
+
+	----------------------------------------------------------------------------
+	-- d. nothing stands on a path
+	----------------------------------------------------------------------------
+	if paths then
+		for _, path in paths:GetDescendants() do
+			if string.sub(path.Name, 1, 5) == "Path_" then
+				if not path:IsA("BasePart") then
+					notes[path.Name .. " is not a BasePart: path check skipped"] = true
+				else
+					local st = base:FindFirstChild(string.sub(path.Name, 6))
+					-- the margin goes on the short horizontal side (the width)
+					local s = path.Size
+					local size = if s.X <= s.Z then Vector3.new(s.X + 1, 6.5, s.Z) else Vector3.new(s.X, 6.5, s.Z + 1)
+					local cf = path.CFrame * CFrame.new(0, s.Y / 2 + 0.5 + size.Y / 2, 0)
+					local extra: { Instance } = { paths, plateau }
+					if st then
+						table.insert(extra, st)
+					end
+					for _, q in workspace:GetPartBoundsInBox(cf, size, blockerParams(extra)) do
+						err("path", ("%s stands on %s"):format(label(q), path.Name))
+					end
+				end
+			end
+		end
+	end
+
+	----------------------------------------------------------------------------
+	local lines = {
+		("SCENE CHECK: %d error%s (%d parts checked, %d stations, %d entrances)"):format(
+			#errors,
+			if #errors == 1 then "" else "s",
+			#parts,
+			#stations,
+			entrances
+		),
+	}
+	for _, e in errors do
+		table.insert(lines, "  " .. e .. (if seen[e] > 1 then (" (×%d)"):format(seen[e]) else ""))
+	end
+	for n in notes do
+		table.insert(lines, "  note: " .. n)
+	end
+	return table.concat(lines, "\n")
+end
+
+local recording = ChangeHistoryService:TryBeginRecording("SceneCheck")
+for _, root in { base, map } do
+	for _, d in root:GetDescendants() do
+		if d:IsA("BasePart") and not d.CanQuery then
+			d.CanQuery = true
+			table.insert(switched, d)
+		end
+	end
+end
+local ok, report = pcall(run)
+for _, c in copies do
+	if c.Parent then
+		c:Destroy()
+	end
+end
+for _, p in switched do
+	p.CanQuery = false
+end
+if recording then
+	ChangeHistoryService:FinishRecording(recording, Enum.FinishRecordingOperation.Cancel)
+end
+if not ok then
+	return "SCENE CHECK: failed: " .. tostring(report)
+end
+return report

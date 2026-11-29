@@ -28,6 +28,7 @@ Base.stations = {
 	{ id = "Market", name = "Market", unlock = "start", prompt = "Sell Creatures" },
 	{ id = "Storage", name = "Storage Vault", unlock = "start", prompt = "Open Vault", upgrades = "base" },
 	{ id = "Workshop", name = "Rocket Workshop", unlock = "firstRun", prompt = "Upgrade Rocket", upgrades = "rocket" },
+	{ id = "Aquarium", name = "Galaxy Aquarium", unlock = "start", prompt = "Boost Slots" },
 } :: { Station }
 
 local byId: { [string]: Station } = {}
