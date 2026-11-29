@@ -209,6 +209,13 @@ jobs:
         with:
           cache: "true"
 
+      # strict type check like checks.yml (#92): luau-lsp's Roblox definitions at the pinned
+      # luau-lsp 1.70.1 commit, so the helper can run `luau-lsp analyze` before pushing
+      - name: Type-check definitions
+        run: |
+          curl -fsSL --retry 3 --retry-all-errors -o globalTypes.d.luau \
+            https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/0382dc76ca9b73df3c8e7c9cd85a8dd493cbd0ae/scripts/globalTypes.None.d.luau
+
       - name: Build prompt
         id: prompt
         env:
@@ -253,7 +260,7 @@ jobs:
           claude_args: >-
             --model ${{ needs.route.outputs.model }}
             --max-turns ${{ vars.HELPER_MAX_TURNS || '80' }}
-            --allowedTools "Bash(git:*),Bash(gh:*),Bash(stylua:*),Bash(selene:*),Bash(lune run:*),Edit,Write,Read,Glob,Grep,Skill,Agent,Task"
+            --allowedTools "Bash(git:*),Bash(gh:*),Bash(stylua:*),Bash(selene:*),Bash(lune run:*),Bash(rojo sourcemap:*),Bash(luau-lsp analyze:*),Edit,Write,Read,Glob,Grep,Skill,Agent,Task"
 
       - name: Report failure on the Issue
         if: failure()

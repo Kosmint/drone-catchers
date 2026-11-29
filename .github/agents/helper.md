@@ -38,6 +38,19 @@ First read everything: `gh issue view <issue> --comments`, and if there is a PR,
    `Closes #<issue>` in the body. Under "Tested in Studio" write:
    `No: <where> helper, the lead tests it in Studio`.
 5. Keep a short progress note on the Issue, updated as you go: `Done: ... / Left: ...`.
+   **Before every push**, run the same checks as CI (`.github/workflows/checks.yml`); all must pass:
+   ```
+   stylua src scripts
+   selene src scripts/tests            # 0 errors AND 0 warnings
+   lune run scripts/tests/<name>.spec.luau   # every spec you touched (CI runs all)
+   rojo sourcemap default.project.json -o sourcemap.json
+   luau-lsp analyze --sourcemap=sourcemap.json --definitions=@roblox=globalTypes.d.luau src
+   ```
+   `globalTypes.d.luau` is luau-lsp's Roblox definitions file at the pinned version; the cloud
+   workflow puts it in the repo root for you (download URL in `checks.yml`; it is gitignored).
+   `luau-lsp analyze` must print no `TypeError`. If your environment can't run these (the local
+   Gemini gate allows only `git`/`gh`), push, then read the failed `Checks` log
+   (`gh pr checks <pr>`, `gh run view <run> --log-failed`) and fix on the same branch until it is green.
 6. When the acceptance checks you can verify without Studio are met: `gh pr ready <pr>` and comment on
    the PR (never edit `plan/PROGRESS.md`; the lead updates it, so parallel PRs don't conflict):
    what changed, **step-by-step how the lead should test it in Studio**, and anything you are unsure of.

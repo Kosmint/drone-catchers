@@ -13,6 +13,8 @@
 - Don't change `plan/STAGES.md`, stage status or the game design on your own; suggest changes in the
   Issue or PR instead.
 - When Claude or a human leaves review comments, fix them on the same branch and reply.
+- `Checks` (stylua, selene, lune specs, **strict types with luau-lsp**) must be green before you mark
+  a PR ready: see "Before every push" in `.github/agents/helper.md`.
 - Usually you are the Antigravity agent, started headless (`agy -p`) by `scripts/gemini-helper.ps1`
   on your human's PC (see
   `AUTOMATION.md`); then follow `.github/agents/helper.md` and start every comment with `🤖 Gemini:`.
