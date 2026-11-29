@@ -196,7 +196,10 @@ local CALL_DRONE_AVOID_RADIUS = 7.5
 local CALL_DRONE_PUSH_RADIUS = 5.0
 local CALL_AUDIO_RADIUS = 50
 -- server refusals that can never turn into a catch: let the creature go for good
-local FINAL_REJECT = { inactive = true, gone = true, norun = true, bad = true }
+-- (destroyed = hull 0; returning = catch after Recall, #67/#140)
+local FINAL_REJECT = { inactive = true, gone = true, norun = true, bad = true, destroyed = true, returning = true }
+-- "unreachable": the zone isn't reachable *yet* (Shared/RunBounds) -> wait before the beam re-grabs
+local UNREACHABLE_REGRAB_DELAY = 2
 
 -- intake flash: one part per run (light + sparkles), reused for every catch
 local flash: BasePart? = nil
@@ -1043,6 +1046,11 @@ function CreatureSimClient.rejectCatch(l: Live, reason: string?)
 		return
 	end
 	l.progress = 0.55
+	if reason == "unreachable" then
+		l.progress = 0
+		l.beamed = false
+		l.regrab = math.max(l.regrab, UNREACHABLE_REGRAB_DELAY)
+	end
 end
 
 ----------------------------------------------------------------------------
