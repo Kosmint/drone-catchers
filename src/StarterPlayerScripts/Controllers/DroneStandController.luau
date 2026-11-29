@@ -695,58 +695,59 @@ local function buildArmorPlates(folder: Folder, tier: number, geom: DroneGeometr
 	if tier <= 0 then
 		return
 	end
+	-- Thin plates flush against the hull sides (#246). Every size is a fraction of the hull, so a
+	-- plate never gets taller or longer than the body it sits on, at any armor tier.
+	-- The hull is round: its smallest extent is the ball's diameter (bodySize.Y can include the
+	-- canopy), and the flat plate has to fit the narrower side of the curve.
 	local u = geom.scale
-	local thick = (0.11 + (tier - 1) * 0.09) * u
-	local height = math.max((0.34 + (tier - 1) * 0.09) * u, geom.bodySize.Y * (0.44 + (tier - 1) * 0.09))
-	local length = math.max((0.66 + (tier - 1) * 0.12) * u, geom.bodySize.Z * (0.62 + (tier - 1) * 0.08))
+	local hull = math.min(geom.bodySize.X, geom.bodySize.Y, geom.bodySize.Z)
+	local thick = math.min((0.07 + (tier - 1) * 0.025) * u, geom.bodyHalfX * 0.22)
+	-- kept small enough that the corners still sit close to the curve (|h|,|l| / diameter <= ~0.44)
+	local height = hull * math.min(0.32 + (tier - 1) * 0.04, 0.4)
+	local length = hull * math.min(0.36 + (tier - 1) * 0.04, 0.44)
+	local trim = math.min(0.05 * u, height * 0.08)
 
 	for _, side in { -1, 1 } do
 		local tag = if side < 0 then "L" else "R"
-		local tilt = CFrame.Angles(0, 0, -side * math.rad(7))
-		local basePos = Vector3.new(
-			geom.bodyCenter.X + side * (geom.bodyHalfX + thick * 0.42),
-			geom.bodyCenter.Y + geom.bodySize.Y * 0.05,
+		-- the plate's inner face sinks a little into the curved hull side
+		local plateCF = CFrame.new(
+			geom.bodyCenter.X + side * (geom.bodyHalfX * 0.86 + thick * 0.5),
+			geom.bodyCenter.Y,
 			geom.bodyCenter.Z
 		)
-		local plateCF = CFrame.new(basePos) * tilt
 
-		-- Dark backing bevel + main red armor plate
+		-- Dark rim just behind the red plate (a hair larger, half as thick, against the hull)
 		makePart(
 			folder,
 			"ArmorBack" .. tag,
-			Vector3.new(thick * 0.55, height * 1.06, length * 1.05),
-			plateCF * CFrame.new(-side * thick * 0.35, 0, 0),
+			Vector3.new(thick * 0.5, height + trim * 2, length + trim * 2),
+			plateCF * CFrame.new(-side * thick * 0.25, 0, 0),
 			pal.dark
 		)
 		makePart(folder, "ArmorPlate" .. tag, Vector3.new(thick, height, length), plateCF, pal.primary)
 
-		-- Tier 2+ (lvl 13+): raised outer titanium reinforcement rib
+		-- Tier 2+ (lvl 13+): a slim titanium strip along the middle of the plate
 		if tier >= 2 then
 			makePart(
 				folder,
 				"ArmorRib" .. tag,
-				Vector3.new(thick * 0.42, height * 0.48, length * 0.78),
-				plateCF * CFrame.new(side * thick * 0.56, 0, 0),
+				Vector3.new(thick * 0.35, height * 0.22, length * 0.8),
+				plateCF * CFrame.new(side * thick * 0.6, 0, 0),
 				pal.light
 			)
 		end
 
-		-- Tier 3 (lvl 20+): upper shoulder guard + dark bolt strip
+		-- Tier 3 (lvl 20+): dark bolt strips at the top and bottom edge, inside the plate outline
 		if tier >= 3 then
-			makePart(
-				folder,
-				"ArmorShoulder" .. tag,
-				Vector3.new(thick * 0.85, height * 0.24, length * 0.86),
-				plateCF * CFrame.new(side * thick * 0.14, height * 0.48, 0) * CFrame.Angles(0, 0, side * math.rad(16)),
-				pal.primary
-			)
-			makePart(
-				folder,
-				"ArmorBolt" .. tag,
-				Vector3.new(thick * 0.24, height * 0.16, length * 0.56),
-				plateCF * CFrame.new(side * thick * 0.78, 0, 0),
-				pal.dark
-			)
+			for _, dy in { 0.36, -0.36 } do
+				makePart(
+					folder,
+					"ArmorBolt" .. tag,
+					Vector3.new(thick * 0.3, height * 0.1, length * 0.86),
+					plateCF * CFrame.new(side * thick * 0.6, height * dy, 0),
+					pal.dark
+				)
+			end
 		end
 	end
 end
