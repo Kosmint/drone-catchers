@@ -70,7 +70,10 @@ normal. Strong models cost much more: use them sparingly.
 | Tier | Label | Cloud Claude (`helper-agents.yml`) | Local Gemini (`gemini-helper.ps1`) |
 |---|---|---|---|
 | normal | none | `vars.HELPER_CLAUDE_MODEL`, default `claude-sonnet-5-5` | agy's default model (or `-Model`) |
-| strong | `model:guclu` | `vars.HELPER_CLAUDE_MODEL_STRONG`, default `claude-opus-5-5` | `--effort high`, plus `--model $StrongModel` when `-StrongModel` is set (empty for now) |
+| strong | `model:guclu` | `vars.HELPER_CLAUDE_MODEL_STRONG`, default `claude-opus-5-5` | `--effort high`, plus `--model $StrongModel` when `-StrongModel` is set (meant for Opus; empty until the humans confirm its agy name) |
+
+Local Gemini also has `-FallbackModel` (empty by default): one retry on that model when a run fails
+with a quota / rate-limit error (setup step 5 below).
 
 The route job reads the label and passes the model to the Claude job; the local runner logs the tier
 and adds the arguments itself. Changing the label takes effect on the next run.
@@ -134,6 +137,15 @@ The Gemini API-key secrets are no longer used: delete `GEMINI_API_KEY_KOSMINT` a
 5. In that folder: `powershell -ExecutionPolicy Bypass -File .\scripts\gemini-helper.ps1`
    It first checks the sign-in, then looks for work. Keep the window open (and the PC awake).
    `-Once` does a single check; `-IntervalMinutes 30` checks more often.
+   With Opus for hard Issues and as the automatic fallback when Gemini runs out of quota:
+   `powershell -ExecutionPolicy Bypass -File .\scripts\gemini-helper.ps1 -StrongModel "<opus name>" -FallbackModel "<opus name>"`
+   (`<opus name>` = the exact name `agy --help` or `/model` lists; leave both out until you know it.)
+   `model:guclu` Issues then go straight to Opus. When a run fails with a quota / rate-limit error,
+   the same Issue runs once more on the fallback model and helper.log says `fallback: <model>`; if
+   that also hits a limit, the round is skipped and retried at the next interval. Once you have seen
+   the real quota error text in an `issue<N>-*.log`, set it with `-QuotaPatterns '<regex>'` (add
+   `-QuotaOnSuccess` only if agy exits with code 0 on quota errors). Unfinished edits of a skipped
+   round are stashed (`git stash list` in the helper clone shows them with the Issue number).
    Logs: `%LOCALAPPDATA%\drone-catchers-gemini\`.
 6. Don't edit files in that folder yourself; the helper skips a round if it finds uncommitted changes.
 

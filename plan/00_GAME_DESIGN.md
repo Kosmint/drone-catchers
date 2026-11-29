@@ -147,6 +147,71 @@ Walkable 3D base on a hill/plateau with a view of the sky. Starts small; station
 
 Base must feel alive: creatures floating in the aquarium, rocket steam, blinking lights, ambient sounds, day/night cycle.
 
+### 5c. Social layer (base only) — decided 2026-11-29, built in Stage 5
+**Flight stays single-player.** Other players are part of the game at the base: up to 8 players
+share a server, each on their own plot, and they can see and visit each other.
+- **Other players' launches:** when someone launches, everyone on the server sees that player's
+  rocket rise from **their own pad** (a cosmetic copy, launch-grade flame included) and leave a short
+  contrail (≈6–8 s, fades). A small toast says **"<DisplayName> launched!"** (at most one per player
+  per minute; **on by default**, can be turned off in Settings). Purely visual: the server only tells clients who
+  launched, from which plot, with which rocket tier and grade.
+- **Plot visits:** a **Players** panel lists everyone on the server with a **Visit** button; the
+  server teleports you to that player's plot spawn, and a **Return home** button brings you back.
+  Visitors can look around but can't use the owner's stations (station prompts check the plot
+  owner on the server). Visiting the **Galaxy Aquarium** (walk in, watch their creatures, read-only
+  info cards) comes with the Stage 6 aquarium.
+- **Likes = preset reactions only:** ❤️ heart, ⭐ star, 👏 clap. **No free text anywhere** (child
+  safety). Sent from the visited plot's sign or the Players panel; the plot sign shows the counts.
+  Server-validated: the reaction id must be one of the three, the target must be another player on
+  this server, and a spam limit applies (one reaction every 3 s per sender, each type once per
+  target per 10 min; numbers in `Config/Social`). Received totals are saved in the profile.
+- **Leaderboards at spawn:** three boards on the plaza: **Richest** (lifetime coins earned, not the
+  current balance, so spending isn't punished), **Highest Altitude** (best altitude), **Rarest Find**
+  (best rarity ever caught). Global top 10 via **OrderedDataStore** (moved forward from Stage 12):
+  writes throttled (at most once per minute per player, only when the value went up), reads cached
+  and refreshed every 1–2 minutes, a separate store in Studio. The other boards of §12 (Most Rifts,
+  Collection %) come with their systems.
+
+### 5d. Companion pets — design only, decided 2026-11-29 (free part Stage 6, Robux part Stage 12)
+A **companion** is a creature you caught (any one) or a **special pet**, equipped as your travel buddy.
+- **At the base** it follows you around and other players see it (each client renders companions
+  from a replicated list on your character, so no server physics). **In flight** it floats beside
+  the drone (local only, flight is solo).
+- **Small bonus**, one family per companion: coins, luck or battery. Caught creatures give
+  **+1–3 % by rarity**; special pets **+5 %**. Companion bonuses count toward the **same caps as
+  aquarium boosts** (`Config/Boosts`), so they never push past what the aquarium already allows.
+  **A special pet must never feel like buying the game:** it is a nice extra, never required.
+- **Slots:** 1 at the start; +1 when the **Chapter 1 Collection Book is complete**; +1 from the
+  **"+1 Pet Slot"** gamepass. **Maximum 3.**
+- An equipped companion stays in your collection (it still earns its income); it can't be sold,
+  gifted or traded while equipped.
+
+**Robux (follows §11: fair, few, worth it, no absurd bundles):**
+- **Special pets are sold directly** as developer products: you see the exact pet and buy that pet.
+  No loot boxes. Bought pets are marked `origin = "robux"` in the data from day one (§12d).
+- **First set: 3 special pets**, theme **sky / space cubs**, original names (the lead proposes, the
+  humans choose).
+- Prices (decided by the humans): **special pet 99 Robux** each · **"+1 Pet Slot"** gamepass **199 Robux**
+  · **"Pet Trail"** gamepass (cosmetic trail behind your companions) **49 Robux**.
+- Kosmint creates the real gamepasses and products in the Creator Dashboard at the start of Stage 12;
+  the lead puts the IDs in config. Prices and names are never decided by an agent.
+
+**Options for getting special pets (pros / cons):**
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Direct sale** (developer product per pet) — **chosen** | Honest and clear; not a paid random item, so no odds display or `ArePaidRandomItemsRestricted` gating needed; works for every player; simple to test | Fewer "surprise" moments; every pet needs its own finished model |
+| B. Egg opened with an **earned-only** currency (e.g. "Star Dust" from catches and achievements, never sold, no Robux path at all) | Free collection fun; not a paid random item as long as the currency truly can't be bought | One more currency; every future product must be checked so it never grants or converts into it; odds still shown |
+| C. Egg opened with **coins** | Uses the existing currency | Coins can be bought (Coin Packs) → a **paid random item**: odds shown before opening, and the egg **hidden for players whose `PolicyService` `ArePaidRandomItemsRestricted` is true**; feels like gambling in a kids' game |
+| D. Egg opened with Robux | — | Rejected: a loot box (§11) |
+
+**Decision (humans, 2026-11-29):** A, direct sale. Every caught creature is already a free companion.
+No egg for now (B is looked at again after release); never C or D.
+
+**Technical order (decided):** pet *sales* come in **Stage 12**, where `MonetizationService`
+(idempotent `ProcessReceipt` with receipt dedupe, gamepass ownership cache, `PolicyService` checks) is
+built once for all products. The free companion system (Stage 6) and the `origin` field come first,
+so selling pets later is only content and config.
+
 ### 5b. Rocket & drone visuals, skins
 - **Rocket upgrades are visible:** more engines/boosters, bigger exhausts and flames, fins, stripes, lights, size; each propulsion tech is a new tier model (scrappy → clean → orbital boosters → ion ship → warp vessel → jump ship → singularity craft).
 - **Skins (rocket + drone):** bought with coins (some), Robux (premium), unlocked by achievements/events (exclusive).
@@ -232,7 +297,9 @@ Goal: earn Robux while keeping the game fair for free players. **No absurd passe
 
 **Developer products (repeatable):** Luck Potion I/II · Modifier Potion · Evolution Potion · Research Potion · Speed Potion · Server Luck (buyer announced) · Coin Packs (progress-scaled) · Instant Recharge · Premium skins.
 
-**Rules:** idempotent ProcessReceipt with receipt dedupe; odds always displayed; respect PolicyService paid-random-item restrictions; honest shop UI; free path reaches everything (paid = faster/luckier/cosmetic).
+**Companion pets (§5d):** special pets sold directly (99 Robux each, one developer product per exact pet, no loot boxes) · "+1 Pet Slot" gamepass (199 Robux) · "Pet Trail" gamepass (49 Robux).
+
+**Rules:** idempotent ProcessReceipt with receipt dedupe; odds always displayed; respect PolicyService paid-random-item restrictions (`ArePaidRandomItemsRestricted`: no paid random items at all for those players); honest shop UI; free path reaches everything (paid = faster/luckier/cosmetic). Items bought with Robux carry `origin = "robux"` and are not tradable in the first version (§12d).
 
 ### 11b. Potions (earned AND purchasable)
 | Potion | Effect | Duration |
@@ -250,7 +317,7 @@ Sources: Potion Brewery (coins + creature essence from selling/fusing), achievem
 ## 12. Retention
 - **Daily login rewards** (7-day streak; day 7 = Luck Potion).
 - **Daily/Weekly missions** → coins, potions.
-- **Leaderboards:** Richest, Highest Altitude, Rarest Find, Most Rifts, Collection %.
+- **Leaderboards:** Richest, Highest Altitude, Rarest Find (built in Stage 5, §5c), Most Rifts, Collection %.
 - **Group reward** (+5% luck), **Codes**.
 - **Rebirth / "Re-launch Program"** — future.
 - **Holiday events** via config.
@@ -272,6 +339,36 @@ NPCs move into the base as you buy expansions; each has a personality, a small h
 - *the Merchant*: "Sell 10 creatures during High Demand" → coin bonus.
 Quests rotate daily; quest chains unlock lore and exclusive items.
 
+### 12d. Gifts & trading — design only, decided 2026-11-29 (Stage 7.5, after persistence is proven)
+Only between players **on the same server**. Creatures and pets only (no coins or potions in the first version).
+- **Gift (one way):** pick a creature or pet → choose a player on the server → they get an
+  **Accept / Decline** prompt (60 s). **Daily limit: 5 gifts sent per day.**
+  The recipient needs free storage.
+- **Trade:** both players see **the same trade screen** with both offers. **Any change to either
+  offer resets both confirmations.** When both have confirmed, a **5 s countdown** runs (any change
+  or leaving cancels it), then the server swaps the items **atomically** and writes a **trade record**.
+- **Not offerable:** creatures in an aquarium boost slot or equipped as a companion, items in a
+  running evolution/fusion, and items bought with Robux (`origin = "robux"`). Robux items could become
+  tradable only by a later decision **and** only when `PolicyService` `IsPaidItemTradingAllowed` is true
+  for both players; the first version never trades them.
+- **Child accounts and regional rules:** gifting and trading follow Roblox's rules. The server reads
+  `PolicyService:GetPolicyInfoForPlayerAsync` for both players and hides Gift/Trade for an account
+  that may not trade; if the call fails, it fails closed (no trading). Before Stage 7.5 starts, the
+  lead re-reads Roblox's current rules on in-experience trading and writes them into the stage Issues.
+- **Unique ids:** every creature already has a GUID key (`data.creatures[uid]`); pets get one too. A uid
+  never changes when the item moves to another player, so an item can exist in only one profile.
+- **Atomic transfer, server side (sketch):** one server holds both players' session locks.
+  1. Re-validate both offers (still owned, not locked, storage room, limits).
+  2. Write the trade to a journal (`TradeStore`, UpdateAsync, keyed by a trade GUID) as *committed*.
+  3. Apply it to both profiles in memory, idempotently (`appliedTrades[tradeId]`), add the trade
+     record (id, partner, gave, got, time) to both, and save both right away.
+  4. On load, a profile missing a committed trade from the journal applies it then, so a crash or
+     shutdown in the middle can't lose or duplicate an item.
+  A player can be in only one gift/trade at a time; offered items are locked until it ends.
+- **Dupe tests (gate):** leave during the countdown, leave during the commit, server shutdown during
+  the commit (BindToClose + journal recovery), two trades at once offering the same item, gifting an
+  item while it is being traded/sold/placed, rejoining on another server right after a trade.
+
 ## 13. Atmosphere & ambience — essential, not optional
 Without good sound and atmosphere the game feels bland, so this is a core feature:
 - **Living sky soundscape:** distant growls, roars, creaks, whale-like calls, wind and space hum, panned left/right by where the source is.
@@ -292,5 +389,6 @@ First 5 minutes guided: walk to launch console → launch (mini-game explained) 
 
 ## 16. Out of scope (for now)
 - Multiplayer competitive mode (possible future separate mode).
-- Trading between players.
+- Shared or co-op flight: flight stays single-player; the social layer is at the base (§5c).
+- Free text between players (chat stays Roblox's own); reactions are presets only.
 - Full 3D flight anywhere (rejected: too big; rifts also stay 2.5D).
