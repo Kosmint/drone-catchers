@@ -1,8 +1,8 @@
 # PROGRESS
 
-**Current stage:** Stage 5 — Base Core: Plot, Hangar, Workshop, Market, Storage, Economy (started 2026-11-29)
+**Current stage:** Stage 6 — Creatures, Galaxy Aquarium, Boosts, Modifiers, Collection (started 2026-11-29)
 
-**Stage 3:** closed 2026-11-29 (gate #183). **Stage 4:** closed 2026-11-29 (gate #186). Since 2026-11-29 the lead may merge PRs that touch no human files (AGENTS.md "Who merges", PR #182).
+**Stage 3:** closed 2026-11-29 (gate #183). **Stage 4:** closed 2026-11-29 (gate #186). **Stage 5:** closed 2026-11-29 (gate #204). Since 2026-11-29 the lead may merge PRs that touch no human files (AGENTS.md "Who merges", PR #182).
 
 **Stage 2:** closed 2026-11-28 (gate #54; since PR #107 stages move on without a human vote, the lead's recommendations were taken as the gate decisions).
 
@@ -47,10 +47,16 @@ Must change:
 ## Stage 5 — Base Core (started 2026-11-29)
 - [x] Contract (PR #171): `Config/Market` (High Demand board), `Config/Base` (plots, stations, `forSale`, overflow = auto-sell at full price), `Shared/EconomyRules` (+spec), `SellCreatures` / `BuyUpgrade` / `OfflineEarnings`, `BaseService` plot index, `BaseEvents`.
 - [x] Station kiosks with `Prompt` terminals in `Workspace.Base` (lead, Studio v148; greybox).
-- [ ] Income, offline earnings, storage overflow (#176 → PR #184, cloud helper, waiting for a human merge).
-- [ ] Hangar UI (#173, Çağan's Gemini) · Workshop UI (#174) · Market + High Demand (#175) · Storage UI (#177).
-- [ ] Base ambience (#179 → PR #181, Kosmint's Gemini, changes requested).
-- [ ] Base environment + plot template (#180, lead, Studio).
+- [x] Income, offline earnings, storage overflow (#176 → PR #184, cloud helper).
+- [x] Hangar UI (#173 → PR #185) · Workshop UI (#174 → PR #191) · Market + High Demand (#175 → PR #194) · Storage UI (#177 → PR #188) · drone on the Hangar stand (#196 → PR #200) · purchase/sale animations (#193 → PR #195) · PlotLocator everywhere (#197 → PR #199).
+- [x] Base ambience (#179 → PR #181).
+- [x] Base environment (#180, lead, Studio, place v180): floating island + cloud sea, plaza/paths/decor, kiosk polish, spawn pad, day/night cycle (PR #192); per-player plots (#189 → PR #190, template built from Workspace.Base at runtime).
+- [x] Launch fixes from a player report: rocket attachments on the right body axis + Studio AssetSanity check (PR #201), cloud transition hiding the sky switch (PR #202), Perfect/Good/Bad visuals (PR #203).
+
+## Stage 6 — Creatures, Galaxy Aquarium, Boosts, Modifiers, Collection (started 2026-11-29)
+- [ ] Contract (PR #198, waiting for a human merge): `Config/Boosts`, `Shared/BoostRules` (+spec), `CreatureService` PlaceInHabitat/RemoveFromHabitat, QA `give` / `habitat`.
+- [ ] Modifier visual presets (#205, Kosmint's Gemini) · Collection Book (#206, Çağan's Gemini).
+- [ ] Galaxy Aquarium (lead, Studio) · boosts wired into income/runs (cloud helper after #198) · Infuser + Luck Reactor stations · final creature models.
 - Lead decisions (Stage 5): storage overflow sells the cheapest extras at full price (never lose a creature); upgrades without an effect yet (fuel, heat shield, luck reactor, modifier infuser) are not for sale; first purchase of a 0-start upgrade costs the base price; 8 plots per server (server size must match).
 - [x] Tooling: cloud helper installs stylua/selene/lune (#115), dispatch job removed (#120), cloud helper acts as the helper GitHub App (#124). First live test failed: `HELPER_APP_ID` secret has an invisible character, and the Claude step returns `is_error` in 0.6 s (subscription/OAuth); Kosmint to fix.
 - Lead decisions (Stage 3):
@@ -235,9 +241,8 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
 - `Config/Audio`: placeholder sound ids (empty keys filled by PR #144; launch keys PR #170, `LaunchRumble` empty) → the humans pick sounds in #118.
 - `Config/Soundscape`: all zone call ids and `rareCall.id` are `""` → #118.
-- Station kiosks (`Workspace.Base.Hangar/Workshop/Market/Storage`) are greybox → final look in #180.
+- Station kiosks got a first polish pass (awnings, portholes, posters); a richer model can come with expansions (Stage 7).
 - Puff Mole, Chime Lark and Cinder Snout use the tinted placeholder model like the others → Stage 6 models.
-- `Workspace.StyleTest` reference scene still sits above the spawn (visible from the base) → remove/move when the base is built (**Stage 5**).
 
 ## Known issues
 _(none yet)_
