@@ -1,6 +1,6 @@
 --!strict
--- PadRocketController (Stage 4 #172): keeps the rocket standing on Workspace.Base.LaunchPad
--- matched to the player's engine level (tier model + visible Stage1..N folders).
+-- PadRocketController (Stage 4 #172): keeps the rocket standing on your own plot's LaunchPad
+-- (PlotLocator; other plots keep the template display) matched to the player's engine level (tier model + visible Stage1..N folders).
 -- Plays a subtle upgrade puff + 0.3 s scale-free flash when the tier or stage goes up at the base.
 
 local Debris = game:GetService("Debris")
@@ -12,6 +12,7 @@ local Rocket = require(ReplicatedStorage.Shared.Config.Rocket)
 local Controllers = script.Parent
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
+local PlotLocator = require(Controllers.PlotLocator)
 
 local PadRocketController = {}
 
@@ -41,7 +42,7 @@ local function engineLevel(): number
 end
 
 local function findPadAndMount(): (Instance?, Attachment?)
-	local base = workspace:FindFirstChild("Base")
+	local base = PlotLocator.root()
 	local pad = base and base:FindFirstChild("LaunchPad")
 	if not pad then
 		return nil, nil
@@ -292,20 +293,17 @@ end
 local function isPadRelevant(inst: Instance): boolean
 	if inst.Name == "LaunchPad" then
 		local parent = inst.Parent
-		return parent ~= nil and parent.Name == "Base" and parent.Parent == workspace
+		return parent ~= nil and parent == PlotLocator.root()
 	end
 	if inst.Name == "RocketMount" and inst:IsA("Attachment") then
-		local base = workspace:FindFirstChild("Base")
+		local base = PlotLocator.root()
 		local pad = base and base:FindFirstChild("LaunchPad")
 		return pad ~= nil and inst:IsDescendantOf(pad)
 	end
 	if inst.Name == DISPLAY_NAME and inst ~= activeDisplay then
 		local pad = inst.Parent
 		local base = pad and pad.Parent
-		if pad and pad.Name == "LaunchPad" and base and base.Name == "Base" then
-			return base.Parent == workspace
-		end
-		return false
+		return pad ~= nil and pad.Name == "LaunchPad" and base ~= nil and base == PlotLocator.root()
 	end
 	return false
 end
@@ -324,6 +322,7 @@ function PadRocketController.start()
 			scheduleRebuild()
 		end
 	end)
+	PlotLocator.Changed:Connect(scheduleRebuild) -- your plot appeared or changed
 	rebuild(false)
 end
 

@@ -1,6 +1,6 @@
 --!strict
 -- LaunchConsoleController (Stage 4 #156): the Launch Console at the pad (plan/00_GAME_DESIGN.md §3.1).
--- Walk up to Workspace.Base.LaunchPad.Console (#151) -> ProximityPrompt -> a Mission Control panel:
+-- Walk up to <your plot>.LaunchPad.Console (#151, PlotLocator) -> ProximityPrompt -> a Mission Control panel:
 -- chapter cards (locked ones greyed with what unlocks them), the rocket tier for the engine level,
 -- a big LAUNCH button -> LaunchEvents.ChapterChosen(chapterId) (ExpeditionController launches).
 -- If the console isn't in the place, the base LAUNCH button keeps working as before.
@@ -17,6 +17,7 @@ local DataController = require(Controllers.DataController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local ExpeditionController = require(Controllers.ExpeditionController)
+local PlotLocator = require(Controllers.PlotLocator)
 
 local LaunchConsoleController = {}
 
@@ -245,8 +246,13 @@ local function hookConsole(console: BasePart)
 	prompt.HoldDuration = 0.3
 	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
+	prompt.Enabled = PlotLocator.owns(console)
 	prompt.Parent = console
-	prompt.Triggered:Connect(open)
+	prompt.Triggered:Connect(function()
+		if PlotLocator.owns(console) then -- only your own plot's console
+			open()
+		end
+	end)
 	table.insert(prompts, prompt)
 end
 
@@ -267,17 +273,23 @@ function LaunchConsoleController.start()
 			hookConsole(d :: BasePart)
 		end
 	end)
-	-- the prompt only shows at the base (not while launching, flying or on the results card)
+	-- the prompt only shows at the base (not while launching, flying or on the results card) and
+	-- only on the player's own plot (other players' consoles do nothing for you)
 	task.spawn(function()
 		while true do
 			task.wait(0.25)
 			local atBase = ExpeditionController.isAtBase() and not FlightController.state.active
+			local mine = PlotLocator.root()
 			for i = #prompts, 1, -1 do
 				local p = prompts[i]
-				if not p.Parent then
+				local parent = p.Parent
+				if not parent then
 					table.remove(prompts, i)
-				elseif p.Enabled ~= atBase then
-					p.Enabled = atBase
+				else
+					local valid = atBase and mine ~= nil and parent:IsDescendantOf(mine)
+					if p.Enabled ~= valid then
+						p.Enabled = valid
+					end
 				end
 			end
 			if not atBase then
