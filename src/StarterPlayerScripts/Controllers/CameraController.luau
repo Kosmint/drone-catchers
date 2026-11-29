@@ -76,15 +76,185 @@ function CameraController.setFovOffset(deg: number)
 	workspace.CurrentCamera.FieldOfView = F.fov + math.clamp(deg, -10, 10)
 end
 
--- Stage 4 ascent camera interface (contract #150). Stubs for now: #154 films the rocket
--- side-on during the ascent and blends into the flight camera without a cut.
-function CameraController.enterAscent(_rocket: Model?) end
+-- Stage 4 ascent camera (contract #150, #154). AscentController calls enterAscent when the
+-- rocket lifts off, updateAscent every frame (focus = rocket, then the separated drone; during
+-- the blend = the flight camera target), and ExpeditionController calls blendToFlight at deploy.
+-- The ascent shot is side-on like the flight camera: it eases in from the base camera, follows
+-- the rocket up, narrows the FOV and the framed height toward the flight view, and the blend
+-- carries the camera's framing of the drone into the flight scene (no cut), then enterFlight.
+local ASCENT_INTRO = 0.9 -- s: base camera -> ascent shot
+local ASCENT_END_FOV = 40 -- the blend narrows the rest of the way to F.fov
+local ASCENT_FOLLOW = 8 -- focus smoothing (1/s); AscentController already leads the focus
+local ASCENT_TILT0 = -0.16 -- view direction Y at lift-off (camera low, looking up)
+local ASCENT_TILT1 = 0.06 -- the flight camera's tilt (see updateFlight)
 
-function CameraController.updateAscent(_dt: number, _focus: Vector3) end
+local ascent = {
+	active = false,
+	blending = false,
+	t = 0, -- s since enterAscent
+	duration = 4.5, -- ascent length (frame/FOV ramps)
+	yaw = 0, -- rad: side the camera films from (0 = +Z, like the flight camera)
+	frame0 = 40, -- studs framed vertically at lift-off (from the rocket's height)
+	fromCF = CFrame.identity, -- base camera at enterAscent
+	fromFov = 70,
+	baseFov = 70, -- restored by exitAscent / exitFlight
+	baseType = Enum.CameraType.Custom,
+	focus = Vector3.zero, -- smoothed look target
+	raw = Vector3.zero, -- last focus passed in
+	-- blend
+	blendT = 0,
+	blendDur = 1.2,
+	blendEye = Vector3.zero, -- eye/look/FOV at the blend start, relative to `blendAnchor`
+	blendLook = Vector3.zero,
+	blendFov = 40,
+	blendAnchor = Vector3.zero, -- flight target at the blend start
+}
 
--- placeholder: switch straight to the flight camera (#154 blends over `seconds`)
-function CameraController.blendToFlight(_seconds: number, flightTarget: Vector3)
-	CameraController.enterFlight(flightTarget)
+local function smooth01(x: number): number
+	x = math.clamp(x, 0, 1)
+	return x * x * (3 - 2 * x)
+end
+
+-- the side-on ascent pose at progress u (0..1) around `look`
+local function ascentPose(u: number, look: Vector3): (CFrame, number)
+	local e = smooth01(u)
+	local fov = ascent.fromFov + (ASCENT_END_FOV - ascent.fromFov) * e
+	local frame = ascent.frame0 + (F.viewHeight - ascent.frame0) * e
+	local d = (frame / 2) / math.tan(math.rad(fov / 2))
+	local tilt = ASCENT_TILT0 + (ASCENT_TILT1 - ASCENT_TILT0) * e
+	local dir = Vector3.new(math.sin(ascent.yaw), tilt, math.cos(ascent.yaw)).Unit
+	return CFrame.lookAt(look + dir * d, look), fov
+end
+
+function CameraController.enterAscent(rocket: Model?)
+	local cam = workspace.CurrentCamera
+	if not ascent.active then
+		ascent.baseFov = cam.FieldOfView
+		ascent.baseType = cam.CameraType
+	end
+	ascent.active = true
+	ascent.blending = false
+	ascent.t = 0
+	ascent.fromCF = cam.CFrame
+	ascent.fromFov = cam.FieldOfView
+	ascent.frame0 = 40
+	ascent.yaw = 0
+	if rocket then
+		ascent.frame0 = math.clamp(rocket:GetExtentsSize().Y * 2.2, 24, 90)
+		local yaw = rocket:GetAttribute("CameraYaw")
+		if typeof(yaw) == "number" then
+			ascent.yaw = math.rad(yaw)
+		end
+		local secs = rocket:GetAttribute("AscentSeconds")
+		if typeof(secs) == "number" and secs > 0 then
+			ascent.duration = secs
+		end
+		ascent.focus = rocket:GetPivot().Position
+	else
+		ascent.focus = cam.Focus.Position
+	end
+	ascent.raw = ascent.focus
+	cam.CameraType = Enum.CameraType.Scriptable
+end
+
+-- target = what to film this frame (rocket / drone; during the blend: the flight camera target)
+function CameraController.updateAscent(dt: number, target: Vector3)
+	if not ascent.active or inFlight then
+		return
+	end
+	local cam = workspace.CurrentCamera
+	if ascent.blending then
+		ascent.blendT += dt
+		local s = smooth01(ascent.blendT / ascent.blendDur)
+		-- start = the ascent framing carried along with the target; end = the flight pose
+		local d = distance()
+		local endEye = target + Vector3.new(0, d * 0.06, d)
+		local delta = target - ascent.blendAnchor
+		local eye = (ascent.blendEye + delta):Lerp(endEye, s)
+		local look = (ascent.blendLook + delta):Lerp(target, s)
+		cam.CFrame = CFrame.lookAt(eye, look)
+		cam.FieldOfView = ascent.blendFov + (F.fov - ascent.blendFov) * s
+		if ascent.blendT >= ascent.blendDur then
+			-- exitFlight restores the base FOV that enterFlight saves here
+			ascent.active, ascent.blending = false, false
+			cam.FieldOfView = ascent.baseFov
+			CameraController.enterFlight(target)
+		end
+		return
+	end
+
+	ascent.t += dt
+	ascent.raw = target
+	local k = 1 - math.exp(-ASCENT_FOLLOW * dt)
+	ascent.focus = ascent.focus:Lerp(target, k)
+	local shot, fov = ascentPose(ascent.t / ascent.duration, ascent.focus)
+	local intro = smooth01(ascent.t / ASCENT_INTRO)
+	if intro < 1 then
+		-- ease out of the base camera (position, rotation and FOV) so lift-off never pops
+		cam.CFrame = ascent.fromCF:Lerp(shot, intro)
+		cam.FieldOfView = ascent.fromFov + (fov - ascent.fromFov) * intro
+	else
+		cam.CFrame = shot
+		cam.FieldOfView = fov
+	end
+end
+
+-- Carry the ascent framing into the flight camera over `seconds` (Rocket.blendSeconds). The
+-- drone keeps its spot on screen when the camera moves from the launch pad sky to the flight
+-- plane; AscentController keeps calling updateAscent(dt, flight target) until it is done.
+function CameraController.blendToFlight(seconds: number, flightTarget: Vector3)
+	if not ascent.active or seconds <= 0 then
+		local cam = workspace.CurrentCamera
+		if ascent.active then
+			ascent.active = false
+			cam.FieldOfView = ascent.baseFov
+		end
+		CameraController.enterFlight(flightTarget)
+		return
+	end
+	local cam = workspace.CurrentCamera
+	-- the ascent camera relative to the drone it was filming, moved onto the flight target
+	local shift = flightTarget - ascent.raw
+	ascent.blending = true
+	ascent.blendT = 0
+	ascent.blendDur = seconds
+	ascent.blendAnchor = flightTarget
+	ascent.blendEye = cam.CFrame.Position + shift
+	ascent.blendLook = ascent.focus + shift
+	ascent.blendFov = cam.FieldOfView
+	CameraController.updateAscent(0, flightTarget)
+end
+
+function CameraController.isAscent(): boolean
+	return ascent.active
+end
+
+function CameraController.isAscentBlending(): boolean
+	return ascent.active and ascent.blending
+end
+
+-- The ascent is over. In flight: make sure exitFlight restores the base FOV (not the ascent
+-- one). Otherwise (the launch was aborted): hand the camera back to the character.
+function CameraController.exitAscent()
+	if not ascent.active and not inFlight then
+		return
+	end
+	local wasActive = ascent.active
+	ascent.active, ascent.blending = false, false
+	if inFlight then
+		if wasActive then
+			savedFov = ascent.baseFov
+		end
+		return
+	end
+	local cam = workspace.CurrentCamera
+	cam.FieldOfView = ascent.baseFov
+	cam.CameraType = ascent.baseType
+	local char = Players.LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		cam.CameraSubject = hum
+	end
 end
 
 function CameraController.exitFlight()
