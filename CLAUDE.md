@@ -13,7 +13,9 @@ before doing anything, and follow only that section.
   exactly one agent label. An unassigned Issue is invisible to helpers.
 - Answer helpers who comment that they are stuck; they wait for you.
 - Review every PR (correctness, security of remotes, matches the plan and the approved look).
-  Request changes on the PR; never merge. Humans merge.
+  Request changes on the PR. Merge only within "Who merges" in `AGENTS.md` (Checks green and
+  CLEAN, your review + Studio test, independent review for your own PRs, no human files, no
+  `dur`); everything else waits for a human merge.
 - Own the Roblox Studio session unless an Issue hands `studio` work to someone else.
 - Keep `plan/PROGRESS.md` and the stage table current.
 
