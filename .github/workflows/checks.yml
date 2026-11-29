@@ -1,9 +1,11 @@
-# Runs on every pull request (and on main): Luau unit tests, lint and format.
+# Runs on every pull request (and on main): Luau unit tests, lint, format and strict types.
 # Tools come from rokit.toml (pinned versions). How to run the same checks locally:
 #   rokit install
 #   lune run scripts/tests/<name>.spec.luau   (or scripts/tests/Run-Tests.ps1 on Windows)
 #   selene src scripts/tests
 #   stylua --check src scripts
+#   rojo sourcemap default.project.json -o sourcemap.json
+#   luau-lsp analyze --sourcemap=sourcemap.json --definitions=@roblox=<globalTypes.None.d.luau> src
 name: Checks
 
 on:
@@ -59,3 +61,13 @@ jobs:
       - name: Format (stylua --check)
         if: ${{ !cancelled() }}
         run: stylua --check src scripts
+
+      # strict Luau types (#92): every --!strict error fails the check. Roblox API types come from
+      # luau-lsp's own definitions file at the pinned luau-lsp version (rokit.toml).
+      - name: Type check (luau-lsp)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          rojo sourcemap default.project.json -o sourcemap.json
+          curl -fsSL -o globalTypes.d.luau             https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/1.70.1/scripts/globalTypes.None.d.luau
+          luau-lsp analyze --sourcemap=sourcemap.json --definitions=@roblox=globalTypes.d.luau src
