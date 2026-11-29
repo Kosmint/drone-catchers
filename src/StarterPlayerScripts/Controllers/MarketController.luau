@@ -34,6 +34,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local PlotLocator = require(Controllers.PlotLocator)
 
 local player = Players.LocalPlayer
 
@@ -1701,16 +1702,9 @@ end
 ----------------------------------------------------------------------------
 -- Station discovery & ProximityPrompt
 ----------------------------------------------------------------------------
+-- the player's own plot (PlotLocator); other plots' Markets never open this UI
 local function stationContainer(): Instance?
-	local plots = workspace:FindFirstChild("Plots")
-	local plotIdx = player:GetAttribute("PlotIndex")
-	if plots and plotIdx ~= nil then
-		local myPlot = plots:FindFirstChild(tostring(plotIdx))
-		if myPlot then
-			return myPlot
-		end
-	end
-	return workspace:FindFirstChild("Base")
+	return PlotLocator.root()
 end
 
 local function isMarketPromptPart(inst: Instance): boolean
@@ -1764,7 +1758,7 @@ function MarketController.start()
 		end
 	end)
 
-	player:GetAttributeChangedSignal("PlotIndex"):Connect(scanPrompts)
+	PlotLocator.Changed:Connect(scanPrompts)
 
 	-- Keep prompts enabled only at the base (and on the player's own plot); close panel on launch;
 	-- tick High Demand board countdown while open.

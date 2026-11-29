@@ -20,6 +20,7 @@ local NumberFormat = require(Shared.Util.NumberFormat)
 local Controllers = script.Parent
 local AudioController = require(Controllers.AudioController)
 local BaseEvents = require(Controllers.BaseEvents)
+local PlotLocator = require(Controllers.PlotLocator)
 
 local player = Players.LocalPlayer
 
@@ -172,16 +173,9 @@ end
 ----------------------------------------------------------------------------
 -- Station & HUD lookup (runtime, no edits to other controllers)
 ----------------------------------------------------------------------------
+-- the player's own plot (PlotLocator)
 local function stationContainer(): Instance?
-	local plots = workspace:FindFirstChild("Plots")
-	local plotIdx = player:GetAttribute("PlotIndex")
-	if plots and plotIdx ~= nil then
-		local myPlot = plots:FindFirstChild(tostring(plotIdx))
-		if myPlot then
-			return myPlot
-		end
-	end
-	return workspace:FindFirstChild("Base")
+	return PlotLocator.root()
 end
 
 local function findStationModel(stationId: string): Instance?
