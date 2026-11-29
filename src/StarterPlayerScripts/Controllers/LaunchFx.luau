@@ -5,12 +5,14 @@
 -- never scary: warm colours, soft puffs. Emitters live on ONE pooled holder part (built once per
 -- launch, never per frame) and everything is removed on Deployed.
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local LaunchEvents = require(script.Parent.LaunchEvents)
 local CameraController = require(script.Parent.CameraController)
 local AudioController = require(script.Parent.AudioController)
 local PlotLocator = require(script.Parent.PlotLocator)
+local Balance = require(ReplicatedStorage.Shared.Config.Balance)
 
 local LaunchFx = {}
 
@@ -18,10 +20,25 @@ local SOFT_TEX = "rbxasset://textures/particles/smoke_main.dds"
 local SPARK_TEX = "rbxasset://textures/particles/sparkles_main.dds"
 local STEAM = Color3.fromRGB(245, 248, 255)
 local GOLD = Color3.fromRGB(255, 214, 80)
+local L = Balance.launch
+local function pct(f: number): string
+	return tostring(math.floor(f * 100 + 0.5)) .. "%"
+end
+-- the numbers come from Balance (the server applies the same ones), so the text never lies
 local GRADES: { [string]: { text: string, color: Color3 } } = {
-	Perfect = { text = "PERFECT LAUNCH!", color = GOLD },
-	Good = { text = "GOOD!", color = Color3.fromRGB(120, 230, 150) },
-	Bad = { text = "LIFT OFF!", color = Color3.fromRGB(150, 200, 255) }, -- never harsh
+	Perfect = {
+		text = ("PERFECT LAUNCH!\n+%s max altitude, +%s battery"):format(
+			pct(L.perfectAltitudeBonus),
+			pct(L.perfectBatteryBonus)
+		),
+		color = GOLD,
+	},
+	Good = { text = "GOOD LAUNCH!", color = Color3.fromRGB(120, 230, 150) },
+	-- a soft lavender, never red: the player should notice, not feel punished
+	Bad = {
+		text = ("Wobbly launch!\n-%s max altitude"):format(pct(L.badAltitudePenalty)),
+		color = Color3.fromRGB(196, 176, 255),
+	},
 }
 
 type Pool = {
@@ -227,7 +244,7 @@ end
 
 local function onResult(grade: string)
 	local g = GRADES[grade] or GRADES.Good
-	showText(g.text, g.color, 1.0)
+	showText(g.text, g.color, if grade == "Good" then 1.0 else 1.6)
 	if grade == "Perfect" then
 		getPool().burst:Emit(40)
 	end
