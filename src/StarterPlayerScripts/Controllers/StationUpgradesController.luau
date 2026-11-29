@@ -269,7 +269,9 @@ end
 -- panel refresh
 ----------------------------------------------------------------------------
 local function refreshChips(def: StationDef, p: Panel, data: any)
-	local found = if def.id == "ModifierInfuser" then StationRules.foundModifiers(data and data.creatures) else {}
+	local found: { string } = if def.id == "ModifierInfuser"
+		then StationRules.foundModifiers(data and data.creatures)
+		else {}
 	local key = table.concat(found, ",")
 	if shownChips[def.id] == key then
 		return
