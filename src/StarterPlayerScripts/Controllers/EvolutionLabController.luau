@@ -449,9 +449,11 @@ local function cloneCreatureVisual(
 	CreatureLook.apply(model, stage)
 
 	for _, d in model:GetDescendants() do
-		if d:IsA("LuaSourceContainer") or d:IsA("Sound") then
-			d:Destroy()
-		elseif forViewport and (d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Light")) then
+		if
+			d:IsA("LuaSourceContainer")
+			or d:IsA("Sound")
+			or (forViewport and (d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Light")))
+		then
 			d:Destroy()
 		elseif d:IsA("BasePart") then
 			d.Anchored = true
@@ -515,9 +517,7 @@ local function updateViewportPreview(
 	if not vp or not isOpen then
 		return
 	end
-	local key = if creature
-		then string.format("%s|%s|%d|%s", vp.Name, creature.id, stage, modifierId or "")
-		else "none"
+	local key = if creature then string.format("%s|%s|%d|%s", vp.Name, creature.id, stage, modifierId or "") else "none"
 	if shownVpKey == key and viewportTrove ~= nil then
 		return
 	end
@@ -680,7 +680,9 @@ local function updateChamberTimerVisual(job: Types.EvolutionJob)
 		chamberLight.Color = if ready then C.success else C.cyan
 	end
 	if chamberParticles then
-		chamberParticles.Color = if ready then ColorSequence.new(C.success, C.amber) else ColorSequence.new(C.cyan, C.violet)
+		chamberParticles.Color = if ready
+			then ColorSequence.new(C.success, C.amber)
+			else ColorSequence.new(C.cyan, C.violet)
 	end
 end
 
@@ -1067,7 +1069,8 @@ local function refreshActiveView(job: Types.EvolutionJob)
 		local boostTo = formatBoostValue(def.id, job.toStage)
 		local incMultFrom = EconomyRules.stageIncomeMult(job.fromStage)
 		local incMultTo = EconomyRules.stageIncomeMult(job.toStage)
-		activeStatsLine.Text = string.format("Boost: %s -> %s   |   Income: x%g -> x%g", boostFrom, boostTo, incMultFrom, incMultTo)
+		activeStatsLine.Text =
+			string.format("Boost: %s -> %s   |   Income: x%g -> x%g", boostFrom, boostTo, incMultFrom, incMultTo)
 	end
 	if activeVpBadge then
 		activeVpBadge.Text = string.format("STAGE %d PREVIEW", job.toStage)
@@ -1331,8 +1334,9 @@ local function rebuildPickerList(data: any)
 		end
 	end
 	if not chosen and #entries > 0 then
-		chosen = entries[1]
-		selectedUid = chosen.uid
+		local first = entries[1]
+		chosen = first
+		selectedUid = first.uid
 	elseif not chosen then
 		selectedUid = nil
 	end
@@ -1351,7 +1355,11 @@ local function rebuildPickerList(data: any)
 			Parent = scroll,
 		}, {
 			corner(9),
-			stroke(if isSelected then C.cyan else entry.rarity.color, if isSelected then 0.05 else 0.55, if isSelected then 2 else 1.2),
+			stroke(
+				if isSelected then C.cyan else entry.rarity.color,
+				if isSelected then 0.05 else 0.55,
+				if isSelected then 2 else 1.2
+			),
 			make("UIPadding", {
 				PaddingTop = UDim.new(0, 6),
 				PaddingBottom = UDim.new(0, 6),
@@ -1833,7 +1841,10 @@ local function buildGui(): ScreenGui
 			Padding = UDim.new(0, 6),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
-		make("UIPadding", { PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4) }),
+		make(
+			"UIPadding",
+			{ PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4) }
+		),
 	})
 	listScroll = scroll
 

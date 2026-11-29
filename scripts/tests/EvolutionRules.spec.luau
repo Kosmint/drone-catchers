@@ -51,7 +51,10 @@ for _, r in Rarities.list do
 	local t1 = EvolutionRules.baseDuration(r.id, 1)
 	local t2 = EvolutionRules.baseDuration(r.id, 2)
 	check(c1 ~= nil and c1 > 0 and c2 ~= nil and c2 > c1, r.id .. " coin cost increases S1->2 to S2->3")
-	check(t1 ~= nil and t1 > 0 and t2 ~= nil and t2 >= t1 and t2 <= Evolution.maxDurationSeconds, r.id .. " duration valid")
+	check(
+		t1 ~= nil and t1 > 0 and t2 ~= nil and t2 >= t1 and t2 <= Evolution.maxDurationSeconds,
+		r.id .. " duration valid"
+	)
 end
 
 -- Ch1 progression: Common = 5 min, Epic/Legendary in hours
@@ -85,7 +88,10 @@ local mEmpty = EvolutionRules.bestModifiers({}, { {}, {} })
 check(#mEmpty == 0, "no modifiers -> empty")
 
 local mFromDup = EvolutionRules.bestModifiers({}, { { "Glossy" }, { "Blazing" }, { "Frosted" } })
-check(#mFromDup == 1 and mFromDup[1] == "Blazing", "keeps highest modifier from duplicates (Blazing > Frosted > Glossy)")
+check(
+	#mFromDup == 1 and mFromDup[1] == "Blazing",
+	"keeps highest modifier from duplicates (Blazing > Frosted > Glossy)"
+)
 
 local mTargetWins = EvolutionRules.bestModifiers({ "Golden" }, { { "Glossy" }, { "Electric" } })
 check(#mTargetWins == 1 and mTargetWins[1] == "Golden", "keeps target modifier when target is highest")
@@ -187,7 +193,10 @@ do
 
 	-- Habitat duplicate is detected so server can pull it out
 	local resHab = EvolutionRules.validateStart(data, "target", { "d1", "d3", "d4" }, nil, false)
-	check(resHab.ok == true and resHab.habitatDups ~= nil and #resHab.habitatDups == 1 and resHab.habitatDups[1] == "d4", "habitat dup flagged for removal")
+	check(
+		resHab.ok == true and resHab.habitatDups ~= nil and #resHab.habitatDups == 1 and resHab.habitatDups[1] == "d4",
+		"habitat dup flagged for removal"
+	)
 
 	-- Stage 2 -> 3 needs 5 duplicates
 	data.creatures.target.stage = 2

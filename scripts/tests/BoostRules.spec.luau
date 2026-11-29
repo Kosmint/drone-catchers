@@ -52,7 +52,10 @@ local s1, a1 = BoostRules.boostOf(creatures.a)
 local _, a2 = BoostRules.boostOf(creatures.b)
 local _, a3 = BoostRules.boostOf(creatures.c)
 check(s1 == "income" and near(a1, incomeAmt), "stage 1 boost = config amount")
-check(near(a2, incomeAmt * Evolution.boostMult[2]) and near(a3, incomeAmt * Evolution.boostMult[3]), "stage multipliers match Config/Evolution")
+check(
+	near(a2, incomeAmt * Evolution.boostMult[2]) and near(a3, incomeAmt * Evolution.boostMult[3]),
+	"stage multipliers match Config/Evolution"
+)
 check(near(a2, incomeAmt * Boosts.stageMult[2]) and near(a3, incomeAmt * Boosts.stageMult[3]), "stage multipliers")
 local _, aBad = BoostRules.boostOf({ id = incomeId, stage = 0 / 0 })
 check(near(aBad, incomeAmt), "NaN stage falls back to stage 1 boost")
