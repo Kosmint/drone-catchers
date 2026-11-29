@@ -56,6 +56,7 @@ local bayOffset = CFrame.identity -- DroneBay relative to the rocket pivot
 local slideDir = Vector3.xAxis
 local seconds = Rocket.ascentSeconds
 local t = 0
+local t0 = 0 -- os.clock() at AscentStart
 local separatedAt = -1 -- t of the separation, -1 = not yet
 local separationSignalAt = -1 -- t of LaunchEvents.Separation, -1 = not yet
 local dronePos = Vector3.zero
@@ -384,9 +385,9 @@ local function separate(now: CFrame)
 	droneVel = rocketVel * 0.7 + slideDir * SLIDE_SPEED
 end
 
-local function step(dt: number)
-	dt = math.min(dt, 1 / 20)
-	t += dt
+local function step(rawDt: number)
+	local dt = math.min(rawDt, 1 / 20) -- smoothing only; the sequence runs on the wall clock
+	t = os.clock() - t0 -- like ExpeditionController's ascent timer, so a low frame rate can't lag it
 	-- handover: the flight camera has taken over (blend finished or enterFlight after a fade)
 	if CameraController.isFlight() then
 		CameraController.exitAscent()
@@ -394,7 +395,18 @@ local function step(dt: number)
 		return
 	end
 	local blending = CameraController.isAscentBlending()
-	if separationSignalAt >= 0 and not blending and t - separationSignalAt > HANDOVER_WAIT then
+	if blending and not FlightController.state.active then
+		-- the run closed during the blend (exitFlight was a no-op then): give the camera back
+		CameraController.exitAscent()
+		cleanup()
+		return
+	end
+	if
+		separationSignalAt >= 0
+		and not blending
+		and not FlightController.state.active
+		and t - separationSignalAt > HANDOVER_WAIT
+	then
 		-- the flight never started (aborted launch): give the camera back
 		CameraController.exitAscent()
 		cleanup()
@@ -452,6 +464,7 @@ local function onAscentStart(given: unknown, secs: unknown)
 	cleanup()
 	seconds = if typeof(secs) == "number" and secs > 0 then secs else Rocket.ascentSeconds
 	t, separatedAt, separationSignalAt = 0, -1, -1
+	t0 = os.clock()
 	rotorAngle = 0
 	upperVel, droneVel = Vector3.zero, Vector3.zero
 
@@ -505,7 +518,7 @@ function AscentController.init()
 	LaunchEvents.AscentStart:Connect(onAscentStart)
 	LaunchEvents.Separation:Connect(function()
 		if conn then
-			separationSignalAt = t
+			separationSignalAt = os.clock() - t0
 		end
 	end)
 end
