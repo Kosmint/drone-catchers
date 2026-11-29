@@ -33,6 +33,7 @@ local HazardClient = require(Controllers.HazardClient)
 local HazardEvents = require(Controllers.HazardEvents)
 local ExplosionFx = require(Controllers.ExplosionFx)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local CloudTransition = require(Controllers.CloudTransition)
 local AscentDebris = require(Controllers.AscentDebris)
 local SilhouetteController = require(Controllers.SilhouetteController)
 local PlotLocator = require(Controllers.PlotLocator)
@@ -292,6 +293,7 @@ local function launch(chapterId: number?)
 	LaunchEvents.Separation:Fire()
 	if run ~= myRun or not phaseIs("launching") or forcedResults then
 		-- the server closed the run meanwhile (or it was replaced): back to the base
+		CloudTransition.abort()
 		phase = "base"
 		setPadDisplay(true)
 		setCharacterControls(true)
@@ -307,13 +309,17 @@ local function launch(chapterId: number?)
 	end
 	local plan = SpawnGen.build(res.seed, res.chapter, res.maxAltitude)
 
+	-- the screen is covered by clouds now: give the base its own light back before the flight
+	-- snapshots it (so the base looks right again after landing)
+	CloudTransition.restoreBase()
 	FlightController.begin(res)
 	HazardClient.begin(res)
 	SkyController.begin()
 	SilhouetteController.begin(res.seed) -- giant sky silhouettes (#162)
 	CreatureSimClient.begin(plan)
 	BeamController.begin(res, FlightController.nozzleAttachment())
-	-- no fade: the ascent camera (#154) carries its framing of the drone into the flight view
+	-- the world swap happens while CloudTransition covers the screen (end of the ascent); the
+	-- ascent camera (#154) carries its framing of the drone into the flight view
 	CameraController.blendToFlight(Rocket.blendSeconds, FlightController.cameraTarget())
 	HUDController.beginFlight(res)
 	HUDController.setMode("flight")
