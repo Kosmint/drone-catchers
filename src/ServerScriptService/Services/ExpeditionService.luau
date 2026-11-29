@@ -76,6 +76,7 @@ type Run = {
 	minigame: LaunchRules.Params,
 	minigameAt: number, -- os.clock() when the client's bar starts (launch reply + countdown)
 	graded: boolean,
+	potionRuns: { string }, -- run potions this launch used up (refunded when the launch never flies)
 	launchReply: { ok: boolean, grade: string?, maxAltitude: number?, battery: number? }?, -- repeated on a retry
 	-- aquarium boosts snapshotted at launch (#208)
 	luck: number, -- spawn plan rarity weights (BoostRules.luck)
@@ -196,6 +197,17 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 		total += item.value
 	end
 	local fee = if towed then math.floor(total * Balance.economy.towFee) else 0
+
+	-- left / timed out during the countdown, before the mini-game: the launch never flew, so the
+	-- run potions it used up (Battery) come back
+	if (reason == "left" or reason == "timeout") and not run.graded and os.clock() < run.minigameAt then
+		local d: any = DataService.get(player)
+		if d and type(d.potions) == "table" and #run.potionRuns > 0 then
+			PotionRules.normalizeInPlace(d.potions)
+			PotionRules.refundRuns(d.potions, run.potionRuns)
+			DataService.changed(player, "potions")
+		end
+	end
 
 	local data = DataService.get(player)
 	if data then
@@ -352,6 +364,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		minigame = minigame,
 		minigameAt = os.clock() + Rocket.countdownSeconds,
 		graded = false,
+		potionRuns = PotionRules.runIds(potions),
 		luck = luck,
 		modifierChance = BoostRules.modifierChance(level("modifierInfuser"), PotionRules.mult(fx, "modifierChance")),
 		batteryOnCatch = BoostRules.batteryOnCatch(totals),

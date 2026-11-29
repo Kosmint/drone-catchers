@@ -122,7 +122,11 @@ end
 
 -- Coin potion (Stage 7): x coins on income and sales while it runs (strongest, never stacked)
 local function coinMult(data: any): number
-	return PotionRules.mult(PotionRules.effects(data.potions, os.time()), "coin")
+	local p = data.potions
+	if type(p) ~= "table" or type(p.active) ~= "table" then
+		return 1
+	end
+	return PotionRules.mult(PotionRules.effects(p, os.time()), "coin")
 end
 
 function EconomyService.board(): { EconomyRules.DemandEntry }
@@ -267,8 +271,17 @@ local function onLoaded(player: Player, data: any)
 		return -- new player: nothing to pay
 	end
 	local seconds = math.max(0, now - last) -- clock skew between servers never goes negative
-	local coins =
-		EconomyRules.offlineEarnings(seconds, incomeOf(data, true), BoostRules.offlineCapSeconds(boostsOf(data)))
+	local cap = BoostRules.offlineCapSeconds(boostsOf(data))
+	local rate = incomeOf(data, true)
+	-- Coin potion: x mult only while its clock ran (from the last visit until endsAt), read
+	-- before the Loaded prune drops it (PotionService defers its prune for this)
+	local counted = math.min(seconds, cap)
+	local mult, endsAt = PotionRules.timedBoost(data.potions, "coin", last)
+	if endsAt and counted > 0 then
+		local boosted = math.clamp(math.min(endsAt, now) - last, 0, counted)
+		rate *= 1 + (mult - 1) * boosted / counted
+	end
+	local coins = EconomyRules.offlineEarnings(seconds, rate, cap)
 	if coins <= 0 then
 		return
 	end

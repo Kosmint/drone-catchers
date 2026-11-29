@@ -117,7 +117,7 @@ local n = PotionRules.normalize({
 		Luck1 = { runsLeft = 2 },
 	},
 })
-check(n.owned.Luck1 == 3 and n.owned.Fake == nil and n.owned.Coin == nil, "owned cleaned")
+check(n.owned.Luck1 == 3 and n.owned.Fake == 5 and n.owned.Coin == nil, "owned cleaned")
 check(n.owned.Speed == 1 and n.owned.Magnet == nil, "owned counts floored, junk dropped")
 check(n.active.Coin ~= nil and n.active.Coin.endsAt == NOW + 50, "old number becomes endsAt")
 check(n.active.Battery ~= nil and n.active.Battery.runsLeft == 3, "runs kept")
@@ -132,6 +132,26 @@ check(BoostRules.luck(30, { luck = 5 }, 11) == Balance.luck.cap, "luck never abo
 check(BoostRules.luck(0, {}, 0 / 0) == 1 and BoostRules.luck(0, {}, 0.1) == 1, "bad potion mult ignored")
 check(BoostRules.modifierChance(0, 2) == Modifiers.BASE_CHANCE * 2, "modifier potion doubles the chance")
 check(BoostRules.modifierChance(100, 2) == Modifiers.MAX_CHANCE, "modifier chance never above the cap")
+
+-- junk entries (plain number) must not throw before normalizing
+local junk: any = { owned = {}, active = { Coin = NOW + 50, Battery = 4 } }
+check(pcall(PotionRules.prune, junk, NOW), "prune survives a plain-number entry")
+check(pcall(PotionRules.effects, junk, NOW), "effects survives a plain-number entry")
+check(pcall(PotionRules.consumeRun, junk), "consumeRun survives a plain-number entry")
+
+-- offline coin boost: strongest running coin potion and its end time
+local tb: any = { owned = {}, active = { Coin = { endsAt = NOW + 100 } } }
+local tm, te = PotionRules.timedBoost(tb, "coin", NOW)
+check(tm == 2 and te == NOW + 100, "timedBoost reads the coin potion")
+local tm2, te2 = PotionRules.timedBoost(tb, "coin", NOW + 100)
+check(tm2 == 1 and te2 == nil, "timedBoost ignores an expired potion")
+
+-- run refund
+local rp: PotionRules.PotionData = { owned = {}, active = { Battery = { runsLeft = 2 } } }
+local ids = PotionRules.runIds(rp)
+PotionRules.consumeRun(rp)
+PotionRules.refundRuns(rp, ids)
+check(rp.active.Battery ~= nil and rp.active.Battery.runsLeft == 2, "refundRuns gives the run back")
 
 if failures > 0 then
 	print(("PotionRules: %d failed, %d passed"):format(failures, passed))

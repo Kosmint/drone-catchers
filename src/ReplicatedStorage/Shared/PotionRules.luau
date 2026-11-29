@@ -33,7 +33,8 @@ function PotionRules.normalize(potions: any): PotionData
 		if type(potions.owned) == "table" then
 			for id, n in potions.owned do
 				local count = validCount(n)
-				if type(id) == "string" and Potions.byId[id] and count then
+				-- unknown ids stay: a potion removed from the config must not wipe stock
+				if type(id) == "string" and count then
 					owned[id] = count
 				end
 			end
@@ -70,7 +71,10 @@ function PotionRules.normalizeInPlace(potions: any)
 	potions.active = clean.active
 end
 
-local function expired(def: Potions.Def, a: Active, now: number): boolean
+local function expired(def: Potions.Def, a: any, now: number): boolean
+	if type(a) ~= "table" then
+		return true -- junk entry (old plain-number save): never index it
+	end
 	if def.seconds then
 		return a.endsAt == nil or a.endsAt <= now
 	end
@@ -145,13 +149,36 @@ function PotionRules.effects(potions: PotionData?, now: number): Effects
 	return out
 end
 
+-- Ids of the run-based buffs a launch is about to use (call before consumeRun).
+function PotionRules.runIds(potions: PotionData): { string }
+	local out = {}
+	for id, a in potions.active do
+		local def = Potions.byId[id]
+		if def and def.runs and type(a) == "table" then
+			table.insert(out, id)
+		end
+	end
+	return out
+end
+
+-- Give back one run of each id (a launch that never flew).
+function PotionRules.refundRuns(potions: PotionData, ids: { string })
+	for _, id in ids do
+		local def = Potions.byId[id]
+		if def and def.runs then
+			local cur = potions.active[id]
+			potions.active[id] = { runsLeft = ((cur and cur.runsLeft) or 0) + 1 }
+		end
+	end
+end
+
 -- A launch uses one run of every run-based buff (call after snapshotting `effects`).
 -- True when something changed.
 function PotionRules.consumeRun(potions: PotionData): boolean
 	local changed = false
 	for id, a in potions.active do
 		local def = Potions.byId[id]
-		if def and def.runs then
+		if def and def.runs and type(a) == "table" then
 			local left = (a.runsLeft or 0) - 1
 			if left > 0 then
 				potions.active[id] = { runsLeft = left }
@@ -162,6 +189,24 @@ function PotionRules.consumeRun(potions: PotionData): boolean
 		end
 	end
 	return changed
+end
+
+-- The running time buff of `stat` with the strongest multiplier: (mult, endsAt); (1, nil) when
+-- none. For offline income: the clock may run out while the player is away.
+function PotionRules.timedBoost(potions: any, stat: string, now: number): (number, number?)
+	local bestMult: number, bestEnds: number? = 1, nil
+	if type(potions) ~= "table" or type(potions.active) ~= "table" then
+		return bestMult, bestEnds
+	end
+	for id, a in potions.active do
+		local def = if type(id) == "string" then Potions.byId[id] else nil
+		if def and def.available and def.seconds and def.stat == stat and not expired(def, a, now) then
+			if def.mult > bestMult then
+				bestMult, bestEnds = def.mult, a.endsAt
+			end
+		end
+	end
+	return bestMult, bestEnds
 end
 
 -- Running buffs for the HUD row, in config order.

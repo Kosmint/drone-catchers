@@ -6,7 +6,7 @@
 --
 -- stat: what the potion changes (read by PotionRules.effects)
 --   luck          x spawn-weight luck           modifierChance  x modifier chance (capped)
---   droneSpeed    x drone speed (and ascent)    battery         x battery seconds
+--   droneSpeed    x drone speed                battery         x battery seconds
 --   beamRange     x beam range                  coin            x coins (income and sales)
 --   evolution / research: one use, `available = false` until the Evolution Lab / Research exist
 -- mult: the multiplier the potion gives (2 = +100 %). Exactly one of `seconds` / `runs` / `once`.

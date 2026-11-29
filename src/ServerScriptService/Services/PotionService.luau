@@ -83,9 +83,12 @@ function PotionService.init()
 	Net.on("UsePotion", onUse)
 
 	DataService.Loaded:Connect(function(player: Player)
-		if potionsOf(player) then
-			DataService.changed(player, "potions")
-		end
+		-- deferred: EconomyService reads a Coin potion's endsAt for offline pay before this prunes it
+		task.defer(function()
+			if player.Parent and potionsOf(player) then
+				DataService.changed(player, "potions")
+			end
+		end)
 	end)
 
 	DebugService.commands.potion = function(player, arg)
@@ -113,10 +116,23 @@ function PotionService.start()
 	while true do
 		task.wait(PRUNE_SECONDS)
 		for _, player in Players:GetPlayers() do
-			local data = DataService.get(player)
-			local p: any = data and data.potions
-			if p and PotionRules.prune(p, os.time()) then
-				DataService.changed(player, "potions")
+			-- one bad save must never end this loop
+			local ok, err = xpcall(function()
+				local data = DataService.get(player)
+				local p: any = data and (data :: any).potions
+				if type(p) ~= "table" then
+					return true
+				end
+				PotionRules.normalizeInPlace(p)
+				if PotionRules.prune(p, os.time()) then
+					DataService.changed(player, "potions")
+				end
+				return true
+			end, function(e: any)
+				return tostring(e)
+			end)
+			if not ok then
+				warn("PotionService prune failed:", err)
 			end
 		end
 	end

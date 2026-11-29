@@ -43,7 +43,8 @@ local FONT = Enum.Font.GothamBold
 local FONT_HEAVY = Enum.Font.GothamBlack
 local FONT_BODY = Enum.Font.GothamMedium
 
-local CHIP_W, CHIP_H = 168, 40
+local CHIP_W, CHIP_H = 150, 34
+local MAX_CHIPS = 5 -- more running potions collapse into one "+N more" chip (the row must not reach the HUD)
 local ROW_H = 76
 
 local trove: any = nil
@@ -98,11 +99,17 @@ local function refreshChips()
 	if not row then
 		return
 	end
-	local entries = PotionRules.entries(potionsData(), math.floor(serverNow()))
+	local all = PotionRules.entries(potionsData(), math.floor(serverNow()))
+	local entries = {}
+	for i = 1, math.min(#all, MAX_CHIPS) do
+		entries[i] = all[i]
+	end
+	local extra = #all - #entries
 	local key = {}
 	for _, e in entries do
 		table.insert(key, e.id)
 	end
+	table.insert(key, tostring(extra))
 	local joined = table.concat(key, ",")
 	if joined ~= lastChipsKey then
 		lastChipsKey = joined
@@ -120,44 +127,74 @@ local function refreshChips()
 				Size = UDim2.fromOffset(CHIP_W, CHIP_H),
 				LayoutOrder = i,
 			}, row)
-			corner(frame, 10)
+			corner(frame, 9)
 			make("UIStroke", { Color = def.color, Thickness = 1.5, Transparency = 0.2 }, frame)
 			local dot = make("Frame", {
 				AnchorPoint = Vector2.new(0, 0.5),
-				Position = UDim2.new(0, 8, 0.5, 0),
-				Size = UDim2.fromOffset(22, 22),
+				Position = UDim2.new(0, 7, 0.5, 0),
+				Size = UDim2.fromOffset(18, 18),
 				BackgroundColor3 = def.color,
 				BorderSizePixel = 0,
 			}, frame)
-			corner(dot, 11)
+			corner(dot, 9)
 			make("TextLabel", {
 				BackgroundTransparency = 1,
-				Position = UDim2.fromOffset(36, 3),
-				Size = UDim2.new(1, -42, 0, 18),
+				Position = UDim2.fromOffset(31, 2),
+				Size = UDim2.new(1, -35, 0, 15),
 				Font = FONT,
 				Text = def.blurb,
 				TextColor3 = C.fg,
-				TextSize = 13,
+				TextSize = 12,
 				TextXAlignment = Enum.TextXAlignment.Left,
 				TextTruncate = Enum.TextTruncate.AtEnd,
 			}, frame)
 			local timeLabel = make("TextLabel", {
 				BackgroundTransparency = 1,
-				Position = UDim2.fromOffset(36, 20),
-				Size = UDim2.new(1, -42, 0, 16),
+				Position = UDim2.fromOffset(31, 17),
+				Size = UDim2.new(1, -35, 0, 15),
 				Font = FONT_HEAVY,
 				Text = "",
 				TextColor3 = def.color,
-				TextSize = 14,
+				TextSize = 13,
 				TextXAlignment = Enum.TextXAlignment.Left,
+				TextTruncate = Enum.TextTruncate.AtEnd,
 			}, frame)
 			chips[e.id] = { frame = frame, label = timeLabel }
 		end
+		if extra > 0 then
+			local frame = make("Frame", {
+				Name = "More",
+				BackgroundColor3 = C.panel,
+				BackgroundTransparency = 0.14,
+				BorderSizePixel = 0,
+				Size = UDim2.fromOffset(CHIP_W, 26),
+				LayoutOrder = MAX_CHIPS + 1,
+			}, row)
+			corner(frame, 9)
+			make("TextLabel", {
+				BackgroundTransparency = 1,
+				Size = UDim2.fromScale(1, 1),
+				Font = FONT,
+				Text = ("+%d more"):format(extra),
+				TextColor3 = C.muted,
+				TextSize = 13,
+			}, frame)
+			chips.More = { frame = frame, label = frame :: any }
+		end
 	end
+	-- a weaker potion of a stat another running potion beats still ticks, but gives nothing now
 	for _, e in entries do
 		local c = chips[e.id]
 		if c then
-			c.label.Text = chipText(e)
+			local def = Potions.byId[e.id]
+			local beaten = false
+			for _, o in all do
+				local od = Potions.byId[o.id]
+				if od.stat == def.stat and od.mult > def.mult then
+					beaten = true
+				end
+			end
+			c.label.Text = chipText(e) .. (if beaten then " (backup)" else "")
 		end
 	end
 end
@@ -288,9 +325,13 @@ local function refreshPanel()
 			TextColor3 = if def.available then C.cyanDark else C.muted,
 			TextSize = 20,
 			AutoButtonColor = def.available,
+			Active = def.available,
 		}, row)
 		corner(useBtn, 10)
 		useBtn.Activated:Connect(function()
+			if not def.available then
+				return
+			end
 			usePotion(o.id)
 		end)
 	end
@@ -407,7 +448,8 @@ local function build()
 		Name = "ActiveRow",
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(16, 172),
-		Size = UDim2.fromOffset(CHIP_W, 300),
+		Size = UDim2.fromOffset(CHIP_W, 5 * (CHIP_H + 6) + 26),
+		ClipsDescendants = true,
 	}, sg)
 	make("UIListLayout", {
 		Padding = UDim.new(0, 6),
