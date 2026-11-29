@@ -49,8 +49,8 @@ Audio.sfx = {
 	LightningStrike = { id = "rbxassetid://9119594928" },
 	MeteorWhoosh = { id = "rbxassetid://9119379409" },
 	MeteorImpact = { id = "rbxassetid://9119380378" },
-	HullHit = { id = "" },
-	Explosion = { id = "" },
+	HullHit = { id = "rbxassetid://9113100017" }, -- placeholder (#118 row 13)
+	Explosion = { id = "rbxassetid://9116774591" }, -- placeholder (#118 row 12)
 	-- catch tiers T0..T5 (Config/Celebrations `sound` slots point here)
 	CatchT0 = { id = "rbxassetid://9040193225" },
 	CatchT1 = { id = "rbxassetid://9040193225" },
@@ -58,10 +58,12 @@ Audio.sfx = {
 	CatchT3 = { id = "rbxassetid://9038467993" },
 	CatchT4 = { id = "rbxassetid://9038467993" },
 	CatchT5 = { id = "rbxassetid://9038469500" },
-	TriumphSting = { id = "" }, -- short fanfare over the ducked music on a Legendary+ catch (#134; pick in #118)
+	TriumphSting = { id = "rbxassetid://87681931953984" }, -- Legendary+ catch over the ducked music (#134; placeholder #118 row 16)
+	-- creatures
+	CreatureCall = { id = "rbxassetid://9113844972", volume = 0.7 }, -- Chime Lark song (#69; placeholder #118 row 17)
 	-- UI
-	Click = { id = "", volume = 0.5 },
-	Warning = { id = "" },
+	Click = { id = "rbxassetid://88442833509532", volume = 0.5 }, -- placeholder (#118 row 14)
+	Warning = { id = "rbxassetid://98180814011947", volume = 0.6 }, -- placeholder (#118 row 15)
 } :: { [string]: Sfx }
 
 return Audio
