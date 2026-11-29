@@ -32,6 +32,7 @@ local DEFINITIONS: { [string]: Def } = {
 	PredatorHit = { kind = "function", rate = 2, burst = 3 }, -- Stage 3 sky predators #64
 	StartReturn = { kind = "function", rate = 1, burst = 3 }, -- Stage 3 re-entry descent #67
 	ReportLaunchTiming = { kind = "function", rate = 1, burst = 2 }, -- Stage 4 launch mini-game #150
+	UpdateSetting = { kind = "function", rate = 4, burst = 8 }, -- Stage 3 settings panel #139
 }
 
 local FOLDER_NAME = "Remotes"
