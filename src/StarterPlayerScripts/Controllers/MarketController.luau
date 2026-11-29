@@ -941,13 +941,13 @@ local function playCoinBurst(coinsEarned: number)
 		TextColor3 = C.gold,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.75, 0, 0.86, 0),
+		Position = UDim2.fromScale(0.75, 0.86),
 		Size = UDim2.fromOffset(260, 34),
 		ZIndex = 32,
 		Parent = layer,
 	})
 	local popTw = TweenService:Create(popText, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.75, 0, 0.68, 0),
+		Position = UDim2.fromScale(0.75, 0.68),
 		TextTransparency = 1,
 	})
 	popTw:Play()
