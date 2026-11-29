@@ -166,6 +166,7 @@ local function build(): ScreenGui
 		Size = UDim2.fromOffset(500, 360),
 		BackgroundColor3 = C.panelTop,
 		BorderSizePixel = 0,
+		Active = true, -- taps on the card never reach HUD buttons underneath
 		Visible = false,
 	}, root)
 	corner(panel, 16)
@@ -310,10 +311,20 @@ local function build(): ScreenGui
 		uiScale.Scale = s
 		root.Size = UDim2.fromOffset(vp.X / s, vp.Y / s)
 	end
-	rescale()
-	if workspace.CurrentCamera then
-		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	local camConn: RBXScriptConnection? = nil
+	local function watchCamera()
+		if camConn then
+			camConn:Disconnect()
+			camConn = nil
+		end
+		local cam = workspace.CurrentCamera
+		if cam then
+			camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+		end
+		rescale()
 	end
+	watchCamera()
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchCamera)
 	return sg
 end
 
