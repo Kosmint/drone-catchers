@@ -31,6 +31,7 @@ local REVEAL_SECONDS = 0.3
 local ABORT_SECONDS = 4 -- after alpha 1 without Deployed
 local CARD_COUNT = 12
 local DISPLAY_ORDER = 5 -- above the world, under the HUD panels and toasts
+local CENTRE = Vector2.new(0.5, 0.5)
 
 type Card = { label: ImageLabel, home: Vector2, from: Vector2, size: number, wisp: boolean }
 
@@ -93,9 +94,7 @@ local function build()
 	sg.DisplayOrder = DISPLAY_ORDER
 	-- the Low Sky cloud tint at the deploy altitude, like SkyController: mix(white, sky bottom, .28)
 	local _, bot = skyAt(DEPLOY_UNITS)
-	local base = Color3.new(1, 1, 1):Lerp(bot, 0.42)
-	local tone = SkyArt.cloudBaseTone
-	local tint = Color3.new(math.min(1, base.R / tone), math.min(1, base.G / tone), math.min(1, base.B / tone))
+	local tint = Color3.new(1, 1, 1):Lerp(bot, 0.42)
 	local rng = Random.new(os.time())
 	for i = 1, CARD_COUNT do
 		local art = SkyArt.clouds[(i - 1) % #SkyArt.clouds + 1]
@@ -162,6 +161,9 @@ local function render(dt: number)
 	elseif abortAt and os.clock() >= abortAt then
 		revealing, revealT = true, 0
 	end
+	if cover <= 0 and not revealing then
+		return -- nothing on screen yet (the first 75 % of the climb)
+	end
 	local out = if revealing then smooth(revealT / REVEAL_SECONDS) else 0
 	for _, c in cards do
 		-- wisps lead (they start at WISP_FROM), the rest follow during the cover
@@ -169,7 +171,7 @@ local function render(dt: number)
 		local pos = c.from:Lerp(c.home, k)
 		if out > 0 then
 			-- part outward (away from the centre) while fading
-			pos = pos + (pos - Vector2.new(0.5, 0.5)) * out * 0.9
+			pos = pos + (pos - CENTRE) * out * 0.9
 		end
 		local s = c.size * (0.6 + 0.65 * k)
 		c.label.Position = UDim2.fromScale(pos.X, pos.Y)
@@ -209,6 +211,38 @@ local function onProgress(alpha: number)
 	if alpha >= 1 and not abortAt then
 		abortAt = os.clock() + ABORT_SECONDS
 	end
+end
+
+-- Put the base's own light and atmosphere back (the climb eased them toward the Low Sky look).
+-- ExpeditionController calls this while the screen is covered, right before FlightController.begin
+-- snapshots the lighting, so the base looks like itself again after landing.
+function CloudTransition.restoreBase()
+	local atmos = Lighting:FindFirstChildOfClass("Atmosphere")
+	local af = atmosFrom
+	if atmos and af then
+		atmos.Color, atmos.Decay, atmos.Density = af.color, af.decay, af.density
+	end
+	local lf = lightFrom
+	if lf then
+		Lighting.ClockTime = lf.clock
+		Lighting.Brightness = lf.brightness
+		Lighting.Ambient = lf.ambient
+		Lighting.OutdoorAmbient = lf.outdoor
+	end
+	atmosFrom, atmosTo, lightFrom, lightTo = nil, nil, nil, nil
+end
+
+-- The launch was cancelled (the server closed the run): base look back, clouds part at once.
+function CloudTransition.abort()
+	CloudTransition.restoreBase()
+	if gui then
+		revealing, revealT = true, 0
+	end
+end
+
+-- true while the launch clouds exist (BaseDayNightController leaves the lighting alone then)
+function CloudTransition.isActive(): boolean
+	return gui ~= nil
 end
 
 function CloudTransition.isCovered(): boolean

@@ -15,7 +15,7 @@ local Config = require(Shared.Config.DayNight)
 local DayNight = require(Shared.DayNight)
 
 local FlightController = require(script.Parent.FlightController)
-local ExpeditionController = require(script.Parent.ExpeditionController)
+local CloudTransition = require(script.Parent.CloudTransition)
 
 local BaseDayNightController = {}
 
@@ -70,9 +70,9 @@ local function apply(s: DayNight.Sample)
 end
 
 local function step(dt: number)
-	-- only at the base: during the launch sequence CloudTransition eases the atmosphere toward the
-	-- flight sky, and in flight FlightController owns the lighting
-	if FlightController.state.active or not ExpeditionController.isAtBase() then
+	-- not while CloudTransition eases the atmosphere toward the flight sky (the climb), and not in
+	-- flight (FlightController owns the lighting then); the results card and the base are ours
+	if FlightController.state.active or CloudTransition.isActive() then
 		wasFlying = true
 		return
 	end
