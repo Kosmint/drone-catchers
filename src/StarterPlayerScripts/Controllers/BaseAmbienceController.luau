@@ -349,13 +349,14 @@ end
 
 local function buildMovable(inst: Instance): Movable?
 	if inst:IsA("Model") then
-		return {
-			root = inst,
+		local out: Movable = {
+			root = inst :: Instance,
 			part = nil,
 			model = inst,
 			baseCF = inst:GetPivot(),
 			children = {},
 		}
+		return out
 	elseif inst:IsA("BasePart") then
 		local baseCF = inst.CFrame
 		local children: { ChildOffset } = {}
@@ -364,13 +365,14 @@ local function buildMovable(inst: Instance): Movable?
 				table.insert(children, { part = d, offset = baseCF:ToObjectSpace(d.CFrame) })
 			end
 		end
-		return {
-			root = inst,
+		local out: Movable = {
+			root = inst :: Instance,
 			part = inst,
 			model = nil,
 			baseCF = baseCF,
 			children = children,
 		}
+		return out
 	end
 	return nil
 end
@@ -1034,9 +1036,7 @@ local function step(rawDt: number)
 			s.scanStrip.Position = UDim2.fromScale(0, -0.125 + scrollU * 0.125)
 			local sweepU = (clock * s.speed * 0.7 + s.phase * 1.7) % 1
 			s.sweepBar.Position = UDim2.fromScale(0, -0.24 + sweepU * 1.48)
-			local flicker = 0.5
-				+ 0.35 * math.sin(clock * 2.1 + s.phase)
-				+ 0.15 * math.sin(clock * 8.7 + s.phase * 2.7)
+			local flicker = 0.5 + 0.35 * math.sin(clock * 2.1 + s.phase) + 0.15 * math.sin(clock * 8.7 + s.phase * 2.7)
 			s.titleLabel.TextTransparency = 0.18 + (1 - flicker) * 0.08
 			s.statusDot.BackgroundTransparency = 0.2 + (1 - flicker) * 0.42
 		end
