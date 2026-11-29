@@ -18,6 +18,7 @@ local Shared = ReplicatedStorage.Shared
 local AquariumBoids = require(Shared.AquariumBoids)
 local BoostRules = require(Shared.BoostRules)
 local Boosts = require(Shared.Config.Boosts)
+local CreatureLook = require(Shared.CreatureLook)
 local Creatures = require(Shared.Config.Creatures)
 local Modifiers = require(Shared.Config.Modifiers)
 local Rarities = require(Shared.Config.Rarities)
@@ -102,6 +103,7 @@ local POP_IN = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.O
 type Entry = {
 	uid: string,
 	creatureId: string,
+	poolKey: string, -- creature id + stage: models differ per stage
 	signature: string,
 	model: Model,
 	scale: number,
@@ -247,7 +249,7 @@ local function computeScale(rarity: Rarities.Rarity, sizeId: string, domeRadius:
 	return math.clamp(base * sizeMult, 0.45, maxScale)
 end
 
-local function buildCreatureModel(def: Creatures.Creature, rarity: Rarities.Rarity): Model?
+local function buildCreatureModel(def: Creatures.Creature, rarity: Rarities.Rarity, stage: number): Model?
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local folder = assets and assets:FindFirstChild("Creatures")
 	if not folder then
@@ -260,6 +262,7 @@ local function buildCreatureModel(def: Creatures.Creature, rarity: Rarities.Rari
 
 	local m = tpl:Clone()
 	m.Name = def.id
+	CreatureLook.apply(m, stage)
 
 	local firstPart: BasePart? = nil
 	for _, d in m:GetDescendants() do
@@ -328,12 +331,16 @@ local function buildCreatureModel(def: Creatures.Creature, rarity: Rarities.Rari
 	return m
 end
 
-local function acquireModel(def: Creatures.Creature, rarity: Rarities.Rarity): Model?
-	local pool = modelPool[def.id]
+local function poolKeyOf(id: string, stage: number): string
+	return id .. "|" .. tostring(stage)
+end
+
+local function acquireModel(def: Creatures.Creature, rarity: Rarities.Rarity, stage: number): Model?
+	local pool = modelPool[poolKeyOf(def.id, stage)]
 	if pool and #pool > 0 then
 		return table.remove(pool)
 	end
-	return buildCreatureModel(def, rarity)
+	return buildCreatureModel(def, rarity, stage)
 end
 
 local function releaseEntry(entry: Entry)
@@ -348,10 +355,10 @@ local function releaseEntry(entry: Entry)
 	end
 	m:PivotTo(HIDDEN)
 	m.Parent = nil
-	local pool = modelPool[entry.creatureId]
+	local pool = modelPool[entry.poolKey]
 	if not pool then
 		pool = {}
-		modelPool[entry.creatureId] = pool
+		modelPool[entry.poolKey] = pool
 	end
 	table.insert(pool, m)
 end
@@ -828,9 +835,11 @@ local function syncCreatures()
 			local def = if owned then Creatures.byId[owned.id] else nil
 			if owned and def then
 				local rarity = Rarities.byId[def.rarity] or Rarities.list[1]
-				local model = acquireModel(def, rarity)
+				local stage = CreatureLook.clampStage(owned.stage)
+				local model = acquireModel(def, rarity, stage)
 				if model then
 					local scale = computeScale(rarity, owned.size or "Normal", activeDome.radius)
+						* CreatureLook.scaleFor(stage)
 					model:ScaleTo(scale)
 					model:SetAttribute(UID_ATTR, uid)
 
@@ -844,6 +853,7 @@ local function syncCreatures()
 					activeEntries[uid] = {
 						uid = uid,
 						creatureId = def.id,
+						poolKey = poolKeyOf(def.id, stage),
 						signature = creatureSignature(owned),
 						model = model,
 						scale = scale,
