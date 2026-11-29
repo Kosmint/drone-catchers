@@ -115,10 +115,15 @@ function BoostRules.droneStats(base: { [string]: number }, t: Totals): { [string
 	return out
 end
 
--- Total luck multiplier: 1 + reactor levels x 5 % + creature luck, capped (Balance.luck.cap).
-function BoostRules.luck(reactorLevel: number, t: Totals): number
+-- Total luck multiplier: (1 + reactor levels x 5 %) x creature luck x luck potion, capped
+-- (Balance.luck.cap). potionMult = PotionRules.effects().luck (strongest potion, never stacked).
+function BoostRules.luck(reactorLevel: number, t: Totals, potionMult: number?): number
 	local lvl = math.max(0, math.floor(reactorLevel))
-	local m = (1 + lvl * Boosts.luckPerReactorLevel) * more(t, "luck")
+	local p = potionMult or 1
+	if p ~= p or p < 1 then
+		p = 1
+	end
+	local m = (1 + lvl * Boosts.luckPerReactorLevel) * more(t, "luck") * p
 	return math.min(m, Balance.luck.cap)
 end
 

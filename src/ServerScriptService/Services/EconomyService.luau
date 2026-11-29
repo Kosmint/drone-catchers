@@ -42,6 +42,7 @@ local Market = require(Shared.Config.Market)
 local Base = require(Shared.Config.Base)
 local EconomyRules = require(Shared.EconomyRules)
 local BoostRules = require(Shared.BoostRules)
+local PotionRules = require(Shared.PotionRules)
 local Boosts = require(Shared.Config.Boosts)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local DataService = require(script.Parent.DataService)
@@ -119,6 +120,11 @@ local function boostsOf(data: any): BoostRules.Totals
 	return BoostRules.totals(data.creatures, data.habitat and data.habitat.placed, slotsOf(data))
 end
 
+-- Coin potion (Stage 7): x coins on income and sales while it runs (strongest, never stacked)
+local function coinMult(data: any): number
+	return PotionRules.mult(PotionRules.effects(data.potions, os.time()), "coin")
+end
+
 function EconomyService.board(): { EconomyRules.DemandEntry }
 	return EconomyRules.demandBoard(EconomyRules.slotAt(workspace:GetServerTimeNow()))
 end
@@ -129,13 +135,13 @@ function EconomyService.sellValue(player: Player, uid: string): number?
 	if not owned then
 		return nil
 	end
-	return EconomyRules.sellPrice(owned, EconomyService.board(), BoostRules.sellMult(boostsOf(data)))
+	return EconomyRules.sellPrice(owned, EconomyService.board(), BoostRules.sellMult(boostsOf(data)) * coinMult(data))
 end
 
 -- Removes the creatures and pays for them. Caller has validated the uids.
 local function sell(player: Player, data: any, uids: { string }): number
 	local board = EconomyService.board()
-	local sellMult = BoostRules.sellMult(boostsOf(data)) -- read before anything leaves the habitat
+	local sellMult = BoostRules.sellMult(boostsOf(data)) * coinMult(data) -- read before anything leaves the habitat
 	local total = 0
 	local removed: { [string]: boolean } = {}
 	for _, uid in uids do
@@ -193,7 +199,7 @@ function EconomyService.enforceStorage(player: Player): number
 		inHabitat[uid] = true
 	end
 	local board = EconomyService.board()
-	local sellMult = BoostRules.sellMult(boostsOf(data))
+	local sellMult = BoostRules.sellMult(boostsOf(data)) * coinMult(data)
 	local entries: { OverflowEntry } = {}
 	for uid, owned in data.creatures do
 		local caughtAt = (owned :: any).caughtAt
@@ -224,9 +230,10 @@ end
 ----------------------------------------------------------------------------
 -- income
 ----------------------------------------------------------------------------
-local function incomeOf(data: any): number
+-- offline = true: the potion is not counted (its clock may have run out while away)
+local function incomeOf(data: any, offline: boolean?): number
 	local base = EconomyRules.incomePerSecond(data.creatures, placedOf(data))
-	return base * BoostRules.incomeMult(boostsOf(data))
+	return base * BoostRules.incomeMult(boostsOf(data)) * (if offline then 1 else coinMult(data))
 end
 
 local function payIncome(player: Player, now: number)
@@ -260,7 +267,8 @@ local function onLoaded(player: Player, data: any)
 		return -- new player: nothing to pay
 	end
 	local seconds = math.max(0, now - last) -- clock skew between servers never goes negative
-	local coins = EconomyRules.offlineEarnings(seconds, incomeOf(data), BoostRules.offlineCapSeconds(boostsOf(data)))
+	local coins =
+		EconomyRules.offlineEarnings(seconds, incomeOf(data, true), BoostRules.offlineCapSeconds(boostsOf(data)))
 	if coins <= 0 then
 		return
 	end

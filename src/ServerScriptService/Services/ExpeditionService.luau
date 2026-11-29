@@ -44,6 +44,7 @@ local HazardRewards = require(Shared.HazardRewards)
 local CatchRules = require(Shared.CatchRules)
 local CapsuleRules = require(Shared.CapsuleRules)
 local BoostRules = require(Shared.BoostRules)
+local PotionRules = require(Shared.PotionRules)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local CreatureService = require(script.Parent.CreatureService)
@@ -303,12 +304,22 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		local v = upgrades[id]
 		return if type(v) == "number" and v == v then v else 0
 	end
-	local luck = BoostRules.luck(level("luckReactor"), totals)
+	-- potions (Stage 7): strongest per stat, snapshotted now; run-based ones use one run below
+	if type((data :: any).potions) ~= "table" then
+		(data :: any).potions = { owned = {}, active = {} }
+	end
+	local potions: PotionRules.PotionData = (data :: any).potions
+	PotionRules.normalizeInPlace(potions)
+	local fx = PotionRules.effects(potions, os.time())
+	local luck = BoostRules.luck(level("luckReactor"), totals, PotionRules.mult(fx, "luck"))
 	local nextCooldown = BoostRules.launchCooldown(totals)
 
 	nextRunId += 1
 	local seed = rng:NextInteger(1, 2 ^ 31 - 2)
 	local stats: Stats.DroneStats = BoostRules.droneStats(Stats.drone(data) :: any, totals) :: any
+	stats.speed *= PotionRules.mult(fx, "droneSpeed")
+	stats.beamRange *= PotionRules.mult(fx, "beamRange")
+	stats.battery *= PotionRules.mult(fx, "battery")
 	local maxAltitude = Stats.maxAltitude(data, chapter)
 	local plan = SpawnGen.build(seed, chapter, maxAltitude, nil, luck)
 	local nextIndex: { [string]: number } = {}
@@ -342,11 +353,14 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		minigameAt = os.clock() + Rocket.countdownSeconds,
 		graded = false,
 		luck = luck,
-		modifierChance = BoostRules.modifierChance(level("modifierInfuser")),
+		modifierChance = BoostRules.modifierChance(level("modifierInfuser"), PotionRules.mult(fx, "modifierChance")),
 		batteryOnCatch = BoostRules.batteryOnCatch(totals),
 		batteryMax = stats.battery,
 	}
 	runs[player] = run
+	if PotionRules.consumeRun(potions) then
+		DataService.changed(player, "potions")
+	end
 	lastLaunch[player] = os.clock()
 	launchCooldown[player] = nextCooldown
 	return {

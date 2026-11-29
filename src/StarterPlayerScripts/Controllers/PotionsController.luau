@@ -1,0 +1,559 @@
+--!strict
+-- PotionsController (Stage 7): active potion timers under the base HUD's top-left buttons and the
+-- "Potions" panel (owned potions + Use). Mission Control look (colours/fonts from HUDController).
+--
+-- * Row: one chip per running potion (colour dot, name, time left or runs left); a chip leaves
+--   when its time runs out. Hidden during flights (like the settings gear).
+-- * Panel: opened by the flask button; closes only with X, Esc or gamepad B (never the backdrop).
+-- * The client never edits data: Use asks the server (UsePotion), the DataChanged "potions" update
+--   redraws everything. Times use the server clock (workspace:GetServerTimeNow, same basis as the
+--   server's os.time()) so the display matches what the server enforces.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage.Shared
+local Net = require(Shared.Net)
+local Potions = require(Shared.Config.Potions)
+local PotionRules = require(Shared.PotionRules)
+local NumberFormat = require(Shared.Util.NumberFormat)
+local PanelClose = require(Shared.Util.PanelClose)
+local Trove = require(Shared.Util.Trove)
+
+local Controllers = script.Parent
+local DataController = require(Controllers.DataController)
+local FlightController = require(Controllers.FlightController)
+local AudioController = require(Controllers.AudioController)
+
+local PotionsController = {}
+
+local C = {
+	panel = Color3.fromRGB(11, 18, 32),
+	panelTop = Color3.fromRGB(18, 29, 50),
+	panelBot = Color3.fromRGB(8, 13, 24),
+	inset = Color3.fromRGB(16, 26, 46),
+	fg = Color3.fromRGB(237, 244, 255),
+	muted = Color3.fromRGB(142, 164, 200),
+	cyan = Color3.fromRGB(57, 213, 255),
+	cyanDark = Color3.fromRGB(8, 18, 30),
+	disabled = Color3.fromRGB(36, 49, 74),
+	warn = Color3.fromRGB(255, 184, 77),
+}
+local FONT = Enum.Font.GothamBold
+local FONT_HEAVY = Enum.Font.GothamBlack
+local FONT_BODY = Enum.Font.GothamMedium
+
+local CHIP_W, CHIP_H = 168, 40
+local ROW_H = 76
+
+local trove: any = nil
+local button: TextButton? = nil
+local badge: TextLabel? = nil
+local chipRow: Frame? = nil
+local overlay: Frame? = nil
+local listFrame: ScrollingFrame? = nil
+local noteLabel: TextLabel? = nil
+local chips: { [string]: { frame: Frame, label: TextLabel } } = {}
+local panelOpen = false
+local busy = false
+local lastChipsKey = ""
+
+local function make(className: string, props: { [string]: any }, parent: Instance?): any
+	local inst = Instance.new(className)
+	for k, v in props do
+		(inst :: any)[k] = v
+	end
+	if parent then
+		inst.Parent = parent
+	end
+	return inst
+end
+
+local function corner(parent: Instance, r: number)
+	make("UICorner", { CornerRadius = UDim.new(0, r) }, parent)
+end
+
+local function potionsData(): PotionRules.PotionData
+	local d = DataController.get()
+	return PotionRules.normalize(d and d.potions)
+end
+
+local function serverNow(): number
+	return workspace:GetServerTimeNow()
+end
+
+----------------------------------------------------------------------------
+-- active chips (top-left row)
+----------------------------------------------------------------------------
+local function chipText(entry: PotionRules.Entry): string
+	if entry.secondsLeft then
+		return NumberFormat.duration(entry.secondsLeft)
+	end
+	local n = entry.runsLeft or 0
+	return if n == 1 then "1 run" else (tostring(n) .. " runs")
+end
+
+local function refreshChips()
+	local row = chipRow
+	if not row then
+		return
+	end
+	local entries = PotionRules.entries(potionsData(), math.floor(serverNow()))
+	local key = {}
+	for _, e in entries do
+		table.insert(key, e.id)
+	end
+	local joined = table.concat(key, ",")
+	if joined ~= lastChipsKey then
+		lastChipsKey = joined
+		for id, c in chips do
+			c.frame:Destroy()
+			chips[id] = nil
+		end
+		for i, e in entries do
+			local def = Potions.byId[e.id]
+			local frame = make("Frame", {
+				Name = e.id,
+				BackgroundColor3 = C.panel,
+				BackgroundTransparency = 0.14,
+				BorderSizePixel = 0,
+				Size = UDim2.fromOffset(CHIP_W, CHIP_H),
+				LayoutOrder = i,
+			}, row)
+			corner(frame, 10)
+			make("UIStroke", { Color = def.color, Thickness = 1.5, Transparency = 0.2 }, frame)
+			local dot = make("Frame", {
+				AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0, 8, 0.5, 0),
+				Size = UDim2.fromOffset(22, 22),
+				BackgroundColor3 = def.color,
+				BorderSizePixel = 0,
+			}, frame)
+			corner(dot, 11)
+			make("TextLabel", {
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(36, 3),
+				Size = UDim2.new(1, -42, 0, 18),
+				Font = FONT,
+				Text = def.blurb,
+				TextColor3 = C.fg,
+				TextSize = 13,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			}, frame)
+			local timeLabel = make("TextLabel", {
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(36, 20),
+				Size = UDim2.new(1, -42, 0, 16),
+				Font = FONT_HEAVY,
+				Text = "",
+				TextColor3 = def.color,
+				TextSize = 14,
+				TextXAlignment = Enum.TextXAlignment.Left,
+			}, frame)
+			chips[e.id] = { frame = frame, label = timeLabel }
+		end
+	end
+	for _, e in entries do
+		local c = chips[e.id]
+		if c then
+			c.label.Text = chipText(e)
+		end
+	end
+end
+
+----------------------------------------------------------------------------
+-- panel
+----------------------------------------------------------------------------
+local function setNote(text: string)
+	local n = noteLabel
+	if n then
+		n.Text = text
+	end
+end
+
+local REASONS: { [string]: string } = {
+	none = "You don't have that potion.",
+	unavailable = "This potion can't be used yet.",
+	unknown = "Unknown potion.",
+	bad = "Something went wrong.",
+	no_data = "Still loading...",
+}
+
+local function usePotion(id: string)
+	if busy then
+		return
+	end
+	busy = true
+	AudioController.play("Click")
+	local ok, reply = pcall(Net.invoke, "UsePotion", id)
+	busy = false
+	if not ok or type(reply) ~= "table" then
+		setNote("Could not use it. Try again.")
+		return
+	end
+	if reply.ok then
+		setNote("")
+	else
+		setNote(REASONS[reply.reason or ""] or "Could not use it.")
+	end
+end
+
+local function refreshPanel()
+	local lf = listFrame
+	local b = badge
+	local owned = PotionRules.ownedList(potionsData())
+	local total = 0
+	for _, o in owned do
+		total += o.count
+	end
+	if b then
+		b.Visible = total > 0
+		b.Text = if total > 99 then "99+" else tostring(total)
+	end
+	if not lf then
+		return
+	end
+	for _, child in lf:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	if #owned == 0 then
+		make("TextLabel", {
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 60),
+			Font = FONT_BODY,
+			Text = "No potions yet. Brew them at the Brewery, coming soon!",
+			TextColor3 = C.muted,
+			TextSize = 16,
+			TextWrapped = true,
+		}, lf)
+		lf.CanvasSize = UDim2.fromOffset(0, 0)
+		return
+	end
+	for i, o in owned do
+		local def = Potions.byId[o.id]
+		local row = make("Frame", {
+			Name = o.id,
+			BackgroundColor3 = C.inset,
+			BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 0, ROW_H - 8),
+			LayoutOrder = i,
+		}, lf)
+		corner(row, 10)
+		local dot = make("Frame", {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 12, 0.5, 0),
+			Size = UDim2.fromOffset(36, 36),
+			BackgroundColor3 = def.color,
+			BorderSizePixel = 0,
+		}, row)
+		corner(dot, 18)
+		make("TextLabel", {
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(60, 8),
+			Size = UDim2.new(1, -170, 0, 22),
+			Font = FONT,
+			Text = ("%s  x%d"):format(def.name, o.count),
+			TextColor3 = C.fg,
+			TextSize = 17,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		}, row)
+		local dur = if def.seconds
+			then NumberFormat.duration(def.seconds)
+			elseif def.runs then (def.runs .. " runs")
+			else "one use"
+		make("TextLabel", {
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(60, 31),
+			Size = UDim2.new(1, -170, 0, 20),
+			Font = FONT_BODY,
+			Text = def.blurb .. " - " .. dur,
+			TextColor3 = C.muted,
+			TextSize = 14,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		}, row)
+		local useBtn = make("TextButton", {
+			Name = "Use",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -10, 0.5, 0),
+			Size = UDim2.fromOffset(92, 52),
+			BackgroundColor3 = if def.available then C.cyan else C.disabled,
+			BorderSizePixel = 0,
+			Font = FONT_HEAVY,
+			Text = "USE",
+			TextColor3 = if def.available then C.cyanDark else C.muted,
+			TextSize = 20,
+			AutoButtonColor = def.available,
+		}, row)
+		corner(useBtn, 10)
+		useBtn.Activated:Connect(function()
+			usePotion(o.id)
+		end)
+	end
+	lf.CanvasSize = UDim2.fromOffset(0, #owned * ROW_H)
+end
+
+local function setPanelOpen(open: boolean)
+	if open and FlightController.state.active then
+		open = false
+	end
+	panelOpen = open
+	local o = overlay
+	if o then
+		o.Visible = open
+	end
+	if open then
+		setNote("")
+		refreshPanel()
+	end
+end
+
+----------------------------------------------------------------------------
+-- build
+----------------------------------------------------------------------------
+local function build()
+	local pg = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local sg = make("ScreenGui", {
+		Name = "Potions",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = false,
+		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = 11,
+	})
+	local uiScale = make("UIScale", {}, sg)
+	local function rescale()
+		local cam = workspace.CurrentCamera
+		if cam then
+			local vp = cam.ViewportSize
+			uiScale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
+		end
+	end
+	rescale()
+	trove:Connect(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), rescale)
+
+	-- flask button under the settings gear (70 px logical: >= 44 px at the 0.65 phone scale)
+	local btn = make("TextButton", {
+		Name = "PotionsButton",
+		Text = "",
+		AutoButtonColor = false,
+		BackgroundColor3 = C.panel,
+		BackgroundTransparency = 0.14,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(16, 92),
+		Size = UDim2.fromOffset(70, 70),
+		ZIndex = 2,
+	}, sg)
+	corner(btn, 35)
+	make("UIGradient", { Rotation = 90, Color = ColorSequence.new(C.panelTop, C.panelBot) }, btn)
+	make("UIStroke", { Color = C.cyan, Transparency = 0.35, Thickness = 1.8 }, btn)
+	button = btn
+	-- a little flask from frames: neck + round body with green liquid
+	local neck = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromOffset(35, 14),
+		Size = UDim2.fromOffset(12, 14),
+		BackgroundColor3 = C.fg,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+	}, btn)
+	corner(neck, 3)
+	local body = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromOffset(35, 24),
+		Size = UDim2.fromOffset(34, 32),
+		BackgroundColor3 = C.fg,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+	}, btn)
+	corner(body, 14)
+	local liquid = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -3),
+		Size = UDim2.new(1, -6, 0, 17),
+		BackgroundColor3 = Color3.fromRGB(94, 214, 120),
+		BorderSizePixel = 0,
+		ZIndex = 4,
+	}, body)
+	corner(liquid, 10)
+	local badgeLabel: TextLabel = make("TextLabel", {
+		Name = "Badge",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 2, 0, -2),
+		Size = UDim2.fromOffset(28, 22),
+		BackgroundColor3 = C.warn,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		Text = "0",
+		TextColor3 = C.cyanDark,
+		TextSize = 14,
+		Visible = false,
+		ZIndex = 5,
+	}, btn)
+	badge = badgeLabel
+	corner(badgeLabel, 11)
+	trove:Connect(btn.Activated, function()
+		AudioController.play("Click")
+		setPanelOpen(not panelOpen)
+	end)
+
+	-- active row under the button
+	chipRow = make("Frame", {
+		Name = "ActiveRow",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(16, 172),
+		Size = UDim2.fromOffset(CHIP_W, 300),
+	}, sg)
+	make("UIListLayout", {
+		Padding = UDim.new(0, 6),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}, chipRow)
+
+	-- modal panel
+	local ov = make("Frame", {
+		Name = "Overlay",
+		BackgroundColor3 = Color3.fromRGB(6, 10, 20),
+		BackgroundTransparency = 0.42,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		Visible = false,
+		ZIndex = 10,
+	}, sg)
+	overlay = ov
+	make("TextButton", { -- swallows taps, never closes
+		Name = "Backdrop",
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 10,
+	}, ov)
+	local card = make("Frame", {
+		Name = "Card",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(500, 460),
+		BackgroundColor3 = C.panel,
+		BorderSizePixel = 0,
+		Active = true,
+		ZIndex = 11,
+	}, ov)
+	corner(card, 14)
+	make("UIGradient", { Rotation = 90, Color = ColorSequence.new(C.panelTop, C.panelBot) }, card)
+	make("UIStroke", { Color = C.cyan, Transparency = 0.45, Thickness = 1.5 }, card)
+	make("TextLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(22, 14),
+		Size = UDim2.new(1, -110, 0, 40),
+		Font = FONT_HEAVY,
+		Text = "POTIONS",
+		TextColor3 = C.cyan,
+		TextSize = 28,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 12,
+	}, card)
+	local closeBtn = make("TextButton", {
+		Name = "Close",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -8, 0, 8),
+		Size = UDim2.fromOffset(68, 68),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Font = FONT,
+		Text = "X",
+		TextColor3 = C.muted,
+		TextSize = 26,
+		ZIndex = 12,
+	}, card)
+	corner(closeBtn, 12)
+	trove:Connect(closeBtn.Activated, function()
+		AudioController.play("Click")
+		setPanelOpen(false)
+	end)
+	listFrame = make("ScrollingFrame", {
+		Name = "List",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(18, 84),
+		Size = UDim2.new(1, -36, 1, -140),
+		ScrollBarThickness = 5,
+		AutomaticCanvasSize = Enum.AutomaticSize.None,
+		CanvasSize = UDim2.fromOffset(0, 0),
+		ZIndex = 12,
+	}, card)
+	make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, listFrame)
+	noteLabel = make("TextLabel", {
+		Name = "Note",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 22, 1, -12),
+		Size = UDim2.new(1, -44, 0, 36),
+		Font = FONT_BODY,
+		Text = "",
+		TextColor3 = C.warn,
+		TextSize = 16,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 12,
+	}, card)
+
+	PanelClose.bind(trove, function()
+		if panelOpen then
+			setPanelOpen(false)
+		end
+	end)
+	sg.Parent = pg
+end
+
+local function updateVisibility()
+	local inFlight = FlightController.state.active
+	local b, row = button, chipRow
+	if b then
+		b.Visible = not inFlight
+	end
+	if row then
+		row.Visible = not inFlight
+	end
+	if inFlight and panelOpen then
+		setPanelOpen(false)
+	end
+end
+
+function PotionsController.init()
+	if trove then
+		trove:Clean()
+	end
+	trove = Trove.new()
+	build()
+	trove:Connect(DataController.Loaded, function()
+		refreshPanel()
+		refreshChips()
+	end)
+	trove:Connect(DataController.Changed, function(key: string)
+		if key == "potions" then
+			refreshChips()
+			refreshPanel() -- also keeps the badge count current
+		end
+	end)
+	refreshPanel()
+	refreshChips()
+	updateVisibility()
+end
+
+function PotionsController.start()
+	local acc = 0
+	trove:Connect(RunService.Heartbeat, function(dt: number)
+		updateVisibility()
+		acc += dt
+		if acc >= 0.5 then
+			acc = 0
+			refreshChips()
+		end
+	end)
+end
+
+return PotionsController

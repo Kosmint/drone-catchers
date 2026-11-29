@@ -1,0 +1,205 @@
+--!strict
+-- PotionRules (Stage 7): pure potion maths shared by the server (PotionService, the run snapshot,
+-- income) and the client (HUD row / panel). No instances; time is passed in (`now` = os.time()),
+-- so it is covered by scripts/tests/PotionRules.spec.luau.
+--
+-- data.potions = { owned = { [id] = count }, active = { [id] = { endsAt: number?, runsLeft: number? } } }
+--   * time potions: `endsAt` (unix seconds) so the clock keeps running offline;
+--     using another one extends `endsAt` (stacks duration, never strength)
+--   * run potions: `runsLeft`; each launch uses one run
+
+local Shared = script.Parent
+local Potions = require(Shared.Config.Potions)
+
+export type Active = { endsAt: number?, runsLeft: number? }
+export type PotionData = { owned: { [string]: number }, active: { [string]: Active } }
+export type Effects = { [string]: number } -- stat -> multiplier (only stats with an active potion)
+export type Entry = { id: string, secondsLeft: number?, runsLeft: number? }
+
+local PotionRules = {}
+
+local function validCount(v: any): number?
+	if type(v) == "number" and v == v and v >= 1 and v < 1e9 then
+		return math.floor(v)
+	end
+	return nil
+end
+
+-- Make loaded data safe: converts old plain-number actives (= endsAt), drops unknown ids and junk.
+function PotionRules.normalize(potions: any): PotionData
+	local owned: { [string]: number } = {}
+	local active: { [string]: Active } = {}
+	if type(potions) == "table" then
+		if type(potions.owned) == "table" then
+			for id, n in potions.owned do
+				local count = validCount(n)
+				if type(id) == "string" and Potions.byId[id] and count then
+					owned[id] = count
+				end
+			end
+		end
+		if type(potions.active) == "table" then
+			for id, a in potions.active do
+				local def = if type(id) == "string" then Potions.byId[id] else nil
+				if def then
+					local e: any = a
+					if type(a) == "number" then
+						e = { endsAt = a }
+					end
+					if type(e) == "table" then
+						if def.seconds and type(e.endsAt) == "number" and e.endsAt == e.endsAt then
+							active[id] = { endsAt = e.endsAt }
+						elseif def.runs and validCount(e.runsLeft) then
+							active[id] = { runsLeft = validCount(e.runsLeft) }
+						end
+					end
+				end
+			end
+		end
+	end
+	return { owned = owned, active = active }
+end
+
+-- Replace the contents of `potions` with the normalized version (keeps the same table identity).
+function PotionRules.normalizeInPlace(potions: any)
+	local clean = PotionRules.normalize(potions)
+	for k in potions do
+		potions[k] = nil
+	end
+	potions.owned = clean.owned
+	potions.active = clean.active
+end
+
+local function expired(def: Potions.Def, a: Active, now: number): boolean
+	if def.seconds then
+		return a.endsAt == nil or a.endsAt <= now
+	end
+	return (a.runsLeft or 0) <= 0
+end
+
+-- Remove expired buffs. True when something was removed.
+function PotionRules.prune(potions: PotionData, now: number): boolean
+	local changed = false
+	for id, a in potions.active do
+		local def = Potions.byId[id]
+		if not def or expired(def, a, now) then
+			potions.active[id] = nil
+			changed = true
+		end
+	end
+	return changed
+end
+
+-- Use one owned potion: (true) or (false, reason). Reasons: "unknown", "none", "unavailable".
+-- Nothing changes on a refusal.
+function PotionRules.use(potions: PotionData, id: string, now: number): (boolean, string?)
+	local def = Potions.byId[id]
+	if not def then
+		return false, "unknown"
+	end
+	if (potions.owned[id] or 0) < 1 then
+		return false, "none"
+	end
+	if not def.available then
+		return false, "unavailable"
+	end
+	PotionRules.prune(potions, now)
+	local left = (potions.owned[id] or 0) - 1
+	if left > 0 then
+		potions.owned[id] = left
+	else
+		potions.owned[id] = nil
+	end
+	if def.seconds then
+		local cur = potions.active[id]
+		local base = if cur and cur.endsAt and cur.endsAt > now then cur.endsAt else now
+		potions.active[id] = { endsAt = base + def.seconds }
+	elseif def.runs then
+		local cur = potions.active[id]
+		potions.active[id] = { runsLeft = ((cur and cur.runsLeft) or 0) + def.runs }
+	end
+	return true, nil
+end
+
+function PotionRules.give(potions: PotionData, id: string, count: number): boolean
+	if not Potions.byId[id] or not validCount(count) then
+		return false
+	end
+	potions.owned[id] = math.min((potions.owned[id] or 0) + math.floor(count), 1e9)
+	return true
+end
+
+-- Multiplier per stat from the buffs running at `now`. Two potions of one stat do not stack:
+-- the strongest counts.
+function PotionRules.effects(potions: PotionData?, now: number): Effects
+	local out: Effects = {}
+	if not potions then
+		return out
+	end
+	for id, a in potions.active do
+		local def = Potions.byId[id]
+		if def and def.available and not def.once and not expired(def, a, now) then
+			out[def.stat] = math.max(out[def.stat] or 1, def.mult)
+		end
+	end
+	return out
+end
+
+-- A launch uses one run of every run-based buff (call after snapshotting `effects`).
+-- True when something changed.
+function PotionRules.consumeRun(potions: PotionData): boolean
+	local changed = false
+	for id, a in potions.active do
+		local def = Potions.byId[id]
+		if def and def.runs then
+			local left = (a.runsLeft or 0) - 1
+			if left > 0 then
+				potions.active[id] = { runsLeft = left }
+			else
+				potions.active[id] = nil
+			end
+			changed = true
+		end
+	end
+	return changed
+end
+
+-- Running buffs for the HUD row, in config order.
+function PotionRules.entries(potions: PotionData?, now: number): { Entry }
+	local out: { Entry } = {}
+	if not potions then
+		return out
+	end
+	for _, def in Potions.list do
+		local a = potions.active[def.id]
+		if a and not expired(def, a, now) then
+			table.insert(out, {
+				id = def.id,
+				secondsLeft = if def.seconds and a.endsAt then a.endsAt - now else nil,
+				runsLeft = if def.runs then a.runsLeft else nil,
+			})
+		end
+	end
+	return out
+end
+
+-- Owned potions for the panel, in config order.
+function PotionRules.ownedList(potions: PotionData?): { { id: string, count: number } }
+	local out = {}
+	if potions then
+		for _, def in Potions.list do
+			local n = potions.owned[def.id]
+			if n and n > 0 then
+				table.insert(out, { id = def.id, count = n })
+			end
+		end
+	end
+	return out
+end
+
+-- multiplier for one stat (1 when no potion)
+function PotionRules.mult(effects: Effects, stat: string): number
+	return effects[stat] or 1
+end
+
+return PotionRules
