@@ -153,7 +153,7 @@ share a server, each on their own plot, and they can see and visit each other.
 - **Other players' launches:** when someone launches, everyone on the server sees that player's
   rocket rise from **their own pad** (a cosmetic copy, launch-grade flame included) and leave a short
   contrail (≈6–8 s, fades). A small toast says **"<DisplayName> launched!"** (at most one per player
-  per minute; can be turned off in Settings). Purely visual: the server only tells clients who
+  per minute; **on by default**, can be turned off in Settings). Purely visual: the server only tells clients who
   launched, from which plot, with which rocket tier and grade.
 - **Plot visits:** a **Players** panel lists everyone on the server with a **Visit** button; the
   server teleports you to that player's plot spawn, and a **Return home** button brings you back.
@@ -163,7 +163,7 @@ share a server, each on their own plot, and they can see and visit each other.
 - **Likes = preset reactions only:** ❤️ heart, ⭐ star, 👏 clap. **No free text anywhere** (child
   safety). Sent from the visited plot's sign or the Players panel; the plot sign shows the counts.
   Server-validated: the reaction id must be one of the three, the target must be another player on
-  this server, and a spam limit applies (e.g. one reaction every 3 s per sender, each type once per
+  this server, and a spam limit applies (one reaction every 3 s per sender, each type once per
   target per 10 min; numbers in `Config/Social`). Received totals are saved in the profile.
 - **Leaderboards at spawn:** three boards on the plaza: **Richest** (lifetime coins earned, not the
   current balance, so spending isn't punished), **Highest Altitude** (best altitude), **Rarest Find**
@@ -177,39 +177,40 @@ A **companion** is a creature you caught (any one) or a **special pet**, equippe
 - **At the base** it follows you around and other players see it (each client renders companions
   from a replicated list on your character, so no server physics). **In flight** it floats beside
   the drone (local only, flight is solo).
-- **Small bonus**, one family per companion: coins, luck or battery. Caught creatures give a small
-  bonus by rarity; special pets a fixed, slightly better one. Companion bonuses count toward the
-  **same caps as aquarium boosts** (`Config/Boosts`), so they never push past what the aquarium
-  already allows. Exact numbers come from the balancing pass, not from shop prices.
-- **Slots:** 1 at the start; 1 more through progress (e.g. finishing Chapter 1's Collection Book page);
-  1 more from the **"+1 Pet Slot"** gamepass. **Maximum 3.** (To be confirmed by the humans.)
+- **Small bonus**, one family per companion: coins, luck or battery. Caught creatures give
+  **+1–3 % by rarity**; special pets **+5 %**. Companion bonuses count toward the **same caps as
+  aquarium boosts** (`Config/Boosts`), so they never push past what the aquarium already allows.
+  **A special pet must never feel like buying the game:** it is a nice extra, never required.
+- **Slots:** 1 at the start; +1 when the **Chapter 1 Collection Book is complete**; +1 from the
+  **"+1 Pet Slot"** gamepass. **Maximum 3.**
 - An equipped companion stays in your collection (it still earns its income); it can't be sold,
   gifted or traded while equipped.
 
 **Robux (follows §11: fair, few, worth it, no absurd bundles):**
 - **Special pets are sold directly** as developer products: you see the exact pet and buy that pet.
   No loot boxes. Bought pets are marked `origin = "robux"` in the data from day one (§12d).
-- Gamepasses: **"+1 Pet Slot"**, maybe **"Pet Trail"** (cosmetic trail behind your companions).
-- A human (Kosmint) creates the real gamepasses and products in the Creator Dashboard; the lead puts
-  the IDs in config. Prices and names are proposed to the humans, never decided by an agent.
+- **First set: 3 special pets**, theme **sky / space cubs**, original names (the lead proposes, the
+  humans choose).
+- Prices (decided by the humans): **special pet 99 Robux** each · **"+1 Pet Slot"** gamepass **199 Robux**
+  · **"Pet Trail"** gamepass (cosmetic trail behind your companions) **49 Robux**.
+- Kosmint creates the real gamepasses and products in the Creator Dashboard at the start of Stage 12;
+  the lead puts the IDs in config. Prices and names are never decided by an agent.
 
 **Options for getting special pets (pros / cons):**
 | Option | Pros | Cons |
 |---|---|---|
-| **A. Direct sale** (developer product per pet) — **recommended** | Honest and clear; not a paid random item, so no odds display or `ArePaidRandomItemsRestricted` gating needed; works for every player; simple to test | Fewer "surprise" moments; every pet needs its own finished model |
+| **A. Direct sale** (developer product per pet) — **chosen** | Honest and clear; not a paid random item, so no odds display or `ArePaidRandomItemsRestricted` gating needed; works for every player; simple to test | Fewer "surprise" moments; every pet needs its own finished model |
 | B. Egg opened with an **earned-only** currency (e.g. "Star Dust" from catches and achievements, never sold, no Robux path at all) | Free collection fun; not a paid random item as long as the currency truly can't be bought | One more currency; every future product must be checked so it never grants or converts into it; odds still shown |
 | C. Egg opened with **coins** | Uses the existing currency | Coins can be bought (Coin Packs) → a **paid random item**: odds shown before opening, and the egg **hidden for players whose `PolicyService` `ArePaidRandomItemsRestricted` is true**; feels like gambling in a kids' game |
 | D. Egg opened with Robux | — | Rejected: a loot box (§11) |
 
-**Recommendation:** A for Robux pets; every caught creature is already a free companion. B can come
-later as a free extra. Not C or D. Whichever option is chosen, its checks above are part of it.
+**Decision (humans, 2026-11-29):** A, direct sale. Every caught creature is already a free companion.
+No egg for now (B is looked at again after release); never C or D.
 
-**Technical order (recommendation):** keep the pet *sales* in **Stage 12**, where `MonetizationService`
+**Technical order (decided):** pet *sales* come in **Stage 12**, where `MonetizationService`
 (idempotent `ProcessReceipt` with receipt dedupe, gamepass ownership cache, `PolicyService` checks) is
-built once for all products. Nothing is sold before then, so nothing has to move forward; the free
-companion system (Stage 6) and the `origin` field come first, so selling pets later is only content
-and config. If the humans want pets on sale earlier, the alternative is to build `MonetizationService`
-right after Stage 7's data stress tests, never before persistence is proven.
+built once for all products. The free companion system (Stage 6) and the `origin` field come first,
+so selling pets later is only content and config.
 
 ### 5b. Rocket & drone visuals, skins
 - **Rocket upgrades are visible:** more engines/boosters, bigger exhausts and flames, fins, stripes, lights, size; each propulsion tech is a new tier model (scrappy → clean → orbital boosters → ion ship → warp vessel → jump ship → singularity craft).
@@ -296,7 +297,7 @@ Goal: earn Robux while keeping the game fair for free players. **No absurd passe
 
 **Developer products (repeatable):** Luck Potion I/II · Modifier Potion · Evolution Potion · Research Potion · Speed Potion · Server Luck (buyer announced) · Coin Packs (progress-scaled) · Instant Recharge · Premium skins.
 
-**Companion pets (§5d):** special pets sold directly (one developer product per exact pet, no loot boxes) · "+1 Pet Slot" gamepass · maybe "Pet Trail".
+**Companion pets (§5d):** special pets sold directly (99 Robux each, one developer product per exact pet, no loot boxes) · "+1 Pet Slot" gamepass (199 Robux) · "Pet Trail" gamepass (49 Robux).
 
 **Rules:** idempotent ProcessReceipt with receipt dedupe; odds always displayed; respect PolicyService paid-random-item restrictions (`ArePaidRandomItemsRestricted`: no paid random items at all for those players); honest shop UI; free path reaches everything (paid = faster/luckier/cosmetic). Items bought with Robux carry `origin = "robux"` and are not tradable in the first version (§12d).
 
@@ -341,7 +342,7 @@ Quests rotate daily; quest chains unlock lore and exclusive items.
 ### 12d. Gifts & trading — design only, decided 2026-11-29 (Stage 7.5, after persistence is proven)
 Only between players **on the same server**. Creatures and pets only (no coins or potions in the first version).
 - **Gift (one way):** pick a creature or pet → choose a player on the server → they get an
-  **Accept / Decline** prompt (60 s). **Daily limit** on gifts sent (e.g. 5 per day; to be confirmed).
+  **Accept / Decline** prompt (60 s). **Daily limit: 5 gifts sent per day.**
   The recipient needs free storage.
 - **Trade:** both players see **the same trade screen** with both offers. **Any change to either
   offer resets both confirmations.** When both have confirmed, a **5 s countdown** runs (any change
