@@ -266,8 +266,8 @@ local function renderSlider(key: SliderKey, val: number)
 		return
 	end
 	local clamped = math.clamp(val, 0, 1)
-	s.fill.Size = UDim2.new(clamped, 0, 1, 0)
-	s.knob.Position = UDim2.new(clamped, 0, 0.5, 0)
+	s.fill.Size = UDim2.fromScale(clamped, 1)
+	s.knob.Position = UDim2.fromScale(clamped, 0.5)
 	s.valueLabel.Text = string.format("%d%%", math.round(clamped * 100))
 end
 
@@ -490,7 +490,7 @@ local function buildSliderRow(parent: Instance, key: SliderKey, title: string, y
 		Name = "Fill",
 		BackgroundColor3 = C.cyan,
 		BorderSizePixel = 0,
-		Size = UDim2.new(0.7, 0, 1, 0),
+		Size = UDim2.fromScale(0.7, 1),
 		ZIndex = 5,
 		Parent = track,
 	}, { corner(5) })
@@ -500,7 +500,7 @@ local function buildSliderRow(parent: Instance, key: SliderKey, title: string, y
 		BackgroundColor3 = C.fg,
 		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.7, 0, 0.5, 0),
+		Position = UDim2.fromScale(0.7, 0.5),
 		Size = UDim2.fromOffset(26, 26),
 		ZIndex = 6,
 		Parent = track,
@@ -721,7 +721,7 @@ local function buildGui()
 		TextSize = 18,
 		TextColor3 = C.fg,
 		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.new(0.6, 0, 1, 0),
+		Size = UDim2.fromScale(0.6, 1),
 		ZIndex = 12,
 		Parent = shakeRow,
 	})
@@ -734,7 +734,7 @@ local function buildGui()
 		Text = "",
 		AutoButtonColor = false,
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, 0, 0.5, 0),
+		Position = UDim2.fromScale(1, 0.5),
 		Size = UDim2.fromOffset(120, 68),
 		ZIndex = 13,
 		Parent = shakeRow,
@@ -831,7 +831,7 @@ local function buildGui()
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input == activeInput then
-			local key = slider.key
+			local key: SliderKey = slider.key
 			activeSlider = nil
 			activeInput = nil
 			flushSlider(key)
