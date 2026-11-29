@@ -10,16 +10,32 @@
 
   Run it in a separate clone that you use only for this helper. Keep the window open.
 
+  Models (AUTOMATION.md "Model tiers"):
+  - Normal Issues use agy's default model (Gemini), or -Model when you set one.
+  - Issues labelled model:guclu use -StrongModel (meant for Opus) with --effort high, so hard work
+    goes straight to the strong model. Without -StrongModel they fall back to -Model / agy's default.
+  - -FallbackModel: when a run ends with a quota / rate-limit error (a line in its log matches one of
+    -QuotaPatterns), the same Issue is run ONCE more with --model <FallbackModel> and helper.log gets
+    "fallback: <model>". If the fallback also hits a quota error, the round is dropped and the Issue
+    is tried again at the next interval (no retry loop). Empty (the default) = no fallback.
+  Use the exact model names that `agy --help` (or /model inside agy) lists.
+
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\scripts\gemini-helper.ps1
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\scripts\gemini-helper.ps1 -Once
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File .\scripts\gemini-helper.ps1 -StrongModel "<opus name from agy --help>" -FallbackModel "<opus name from agy --help>"
 #>
 param(
     [int]$IntervalMinutes = 60,
     [int]$TimeoutMinutes = 50,
     [string]$Model = '',          # normal tier: agy's default model unless you set one here
-    [string]$StrongModel = '',    # model:guclu tier: --effort high, plus this model when set
+    [string]$StrongModel = '',    # model:guclu tier: --effort high, plus this model when set (e.g. Opus)
+    [string]$FallbackModel = '',  # one retry with this model when a run hits a quota / rate limit; '' = off
+    # Regular expressions (case-insensitive) that mark a quota / rate-limit error in the end of agy's log.
+    # Adjust them once you have seen the real error text in helper.log / the issue<N>-*.log files.
+    [string[]]$QuotaPatterns = @('RESOURCE_EXHAUSTED', '\bquota\b', '\b429\b', 'rate[ _-]?limit', 'too many requests'),
     [switch]$Once
 )
 
@@ -202,26 +218,30 @@ function Set-AgySettings([string]$Workspace) {
     [System.IO.File]::WriteAllText($file, ($obj | ConvertTo-Json -Depth 20), $Utf8)
 }
 
-function Get-TierArgs([string]$Tier) {
+function Get-TierModel([string]$Tier) {
+    # The --model value a tier uses ('' = agy's default).
+    if ($Tier -eq 'guclu' -and $StrongModel) { return $StrongModel }
+    return $Model
+}
+
+function Get-TierArgs([string]$Tier, [string]$ModelOverride = '') {
     # Extra agy arguments for a model tier (AUTOMATION.md "Model tiers").
     #   normal: agy's default model, or -Model when set.
     #   guclu:  --effort high, plus -StrongModel when set (else -Model when set).
+    #   ModelOverride (the fallback run) replaces the tier's model; guclu keeps --effort high.
     $parts = @()
-    if ($Tier -eq 'guclu') {
-        $parts += '--effort high'
-        if ($StrongModel) { $parts += ('--model "{0}"' -f $StrongModel) }
-        elseif ($Model) { $parts += ('--model "{0}"' -f $Model) }
-    } elseif ($Model) {
-        $parts += ('--model "{0}"' -f $Model)
-    }
+    if ($Tier -eq 'guclu') { $parts += '--effort high' }
+    $use = Get-TierModel $Tier
+    if ($ModelOverride) { $use = $ModelOverride }
+    if ($use) { $parts += ('--model "{0}"' -f $use) }
     if ($parts.Count -eq 0) { return '' }
     return (($parts -join ' ') + ' ')
 }
 
-function Invoke-Agy([string]$PromptText, [string]$LogPath, [int]$Minutes, [string]$Tier = 'normal') {
+function Invoke-Agy([string]$PromptText, [string]$LogPath, [int]$Minutes, [string]$Tier = 'normal', [string]$ModelOverride = '') {
     # Runs agy headless in the clone with the prompt from $PromptName. Returns the exit code (or $null on time-out).
     [System.IO.File]::WriteAllText((Join-Path $script:Root $PromptName), $PromptText, $Utf8)
-    $modelArg = Get-TierArgs $Tier
+    $modelArg = Get-TierArgs $Tier $ModelOverride
     $cmdLine = '"{0}" {1}--mode accept-edits --print-timeout {2}m -p "Read the file {3} in this folder and follow its instructions exactly." > "{4}" 2>&1' -f `
         $script:Agy, $modelArg, $Minutes, $PromptName, $LogPath
     $proc = Start-Process -FilePath $env:ComSpec -ArgumentList @('/d', '/s', '/c', "`"$cmdLine`"") -NoNewWindow -PassThru
@@ -253,6 +273,34 @@ function Get-GateNote {
 
 function Test-Blocked([string]$LogPath) {
     return [bool](Select-String -Path $LogPath -Pattern 'headless mode cannot prompt|auto-denied' -Quiet -ErrorAction SilentlyContinue)
+}
+
+function Get-QuotaLine([string]$LogPath) {
+    # The first quota / rate-limit line in the last 40 lines of a run log, or '' when there is none.
+    # Only the end is checked: a quota error stops the run, while text the agent read earlier
+    # (code, Issue comments) may mention "quota" or "429" by chance.
+    if (-not $QuotaPatterns -or -not (Test-Path $LogPath)) { return '' }
+    $tail = @(Get-Content $LogPath -Tail 40 -ErrorAction SilentlyContinue)
+    foreach ($line in $tail) {
+        foreach ($p in $QuotaPatterns) {
+            if ($p -and ([string]$line -match $p)) { return ([string]$line).Trim() }
+        }
+    }
+    return ''
+}
+
+function Write-RunResult($Work, [string]$LogPath, $Code, [int]$Minutes) {
+    if ($null -eq $Code) {
+        Write-Log ("Issue #{0}: agy timed out after {1} minutes and was stopped." -f $Work.Issue, $Minutes)
+    } elseif ($Code -ne 0) {
+        Write-Log ("Issue #{0}: agy failed (exit {1}). Last lines of the log:" -f $Work.Issue, $Code)
+        Get-Content $LogPath -Tail 8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Log "    $_" }
+    } elseif (Test-Blocked $LogPath) {
+        Write-Log ("Issue #{0}: agy finished but was blocked by a permission rule (exit {1}). Last lines of the log:" -f $Work.Issue, $Code)
+        Get-Content $LogPath -Tail 8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Log "    $_" }
+    } else {
+        Write-Log ("Issue #{0}: agy finished." -f $Work.Issue)
+    }
 }
 
 function Invoke-HelperRun($Work) {
@@ -295,17 +343,38 @@ function Invoke-HelperRun($Work) {
 
     $runLog = Join-Path $LogDir ('issue{0}-{1}.log' -f $Work.Issue, (Get-Date -Format 'yyyyMMdd-HHmmss'))
     Write-Log ("Issue #{0} ({1}): starting agy, trigger {2}, tier {3}. Log: {4}" -f $Work.Issue, $Work.Title, $Work.Trigger, $Work.Tier, $runLog)
-    $code = Invoke-Agy ($header + "`n" + (Get-GateNote) + "`n" + $instructions + "`n") $runLog $TimeoutMinutes $Work.Tier
-    if ($null -eq $code) {
-        Write-Log ("Issue #{0}: agy timed out after {1} minutes and was stopped." -f $Work.Issue, $TimeoutMinutes)
-    } elseif ($code -ne 0) {
-        Write-Log ("Issue #{0}: agy failed (exit {1}). Last lines of the log:" -f $Work.Issue, $code)
-        Get-Content $runLog -Tail 8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Log "    $_" }
-    } elseif (Test-Blocked $runLog) {
-        Write-Log ("Issue #{0}: agy finished but was blocked by a permission rule (exit {1}). Last lines of the log:" -f $Work.Issue, $code)
-        Get-Content $runLog -Tail 8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Log "    $_" }
+    $prompt = $header + "`n" + (Get-GateNote) + "`n" + $instructions + "`n"
+    $code = Invoke-Agy $prompt $runLog $TimeoutMinutes $Work.Tier
+    $quota = ''
+    if ($null -ne $code) { $quota = Get-QuotaLine $runLog }
+    if (-not $quota) {
+        Write-RunResult $Work $runLog $code $TimeoutMinutes
     } else {
-        Write-Log ("Issue #{0}: agy finished." -f $Work.Issue)
+        Write-Log ("Issue #{0}: agy stopped on a quota / rate limit: {1}" -f $Work.Issue, $quota)
+        $used = Get-TierModel $Work.Tier
+        $quotaAgain = $true
+        if (-not $FallbackModel) {
+            Write-Log 'No -FallbackModel set; trying again at the next interval.'
+        } elseif ($FallbackModel -eq $used) {
+            Write-Log ("The fallback model is the one that hit the limit ({0}); trying again at the next interval." -f $used)
+        } else {
+            # One retry only, in the same checkout: helper.md tells the agent to continue the work already there.
+            Write-Log ("fallback: {0}" -f $FallbackModel)
+            $runLog = $runLog -replace '\.log$', '-fallback.log'
+            $code = Invoke-Agy $prompt $runLog $TimeoutMinutes $Work.Tier $FallbackModel
+            $quota = ''
+            if ($null -ne $code) { $quota = Get-QuotaLine $runLog }
+            if ($quota) {
+                Write-Log ("Issue #{0}: the fallback model also hit a quota / rate limit: {1}. Trying again at the next interval." -f $Work.Issue, $quota)
+            } else {
+                $quotaAgain = $false
+                Write-RunResult $Work $runLog $code $TimeoutMinutes
+            }
+        }
+        # A round lost to a quota limit does not count against the unfinished-Issue budget (MaxContinueRuns).
+        if ($quotaAgain -and $Work.Trigger -eq 'continue' -and $script:ContinueRuns.ContainsKey($Work.Issue)) {
+            $script:ContinueRuns[$Work.Issue] = [Math]::Max(0, $script:ContinueRuns[$Work.Issue] - 1)
+        }
     }
 
     if (git status --porcelain) {
@@ -361,14 +430,27 @@ Write-Log 'Checking the Antigravity CLI sign-in...'
 [System.IO.File]::WriteAllText((Join-Path $script:Root $CmdFileName), "git`nrev-parse`n--is-inside-work-tree`n", $Utf8)
 $checkPrompt = (Get-GateNote) + "`nTest: run git rev-parse --is-inside-work-tree through the gate now (the file $CmdFileName already contains it). Then reply with the gate output and the word OK."
 $code = Invoke-Agy $checkPrompt $checkLog 3
+$skipCheck = $false
+if ($null -ne $code -and (Get-QuotaLine $checkLog)) {
+    Write-Log ('The sign-in check hit a quota / rate limit: {0}' -f (Get-QuotaLine $checkLog))
+    if ($FallbackModel -and $FallbackModel -ne $Model) {
+        Write-Log ("fallback: {0}" -f $FallbackModel)
+        $code = Invoke-Agy $checkPrompt $checkLog 3 'normal' $FallbackModel
+    }
+    if ($null -ne $code -and (Get-QuotaLine $checkLog)) {
+        # Signed in (agy answered), just out of quota: wait for work as usual, runs retry each interval.
+        Write-Log 'Still out of quota; starting anyway. Each run tries again at its interval.'
+        $skipCheck = $true
+    }
+}
 $checkText = ''
 if (Test-Path $checkLog) { $checkText = [System.IO.File]::ReadAllText($checkLog) }
-if ($code -eq 0 -and $checkText -notmatch '(?m)^\s*true\s*$') {
+if (-not $skipCheck -and $code -eq 0 -and $checkText -notmatch '(?m)^\s*true\s*$') {
     Write-Log 'agy ran, but it could not run git through the gate script. Last lines of its output:'
     Get-Content $checkLog -Tail 8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Log "    $_" }
     throw 'The permission setup does not work (see AUTOMATION.md, If agy is blocked). Fix it, then start this script again.'
 }
-if ($code -ne 0) {
+if (-not $skipCheck -and $code -ne 0) {
     Write-Log 'agy could not run. Last lines of its output:'
     Get-Content $checkLog -Tail 8 -ErrorAction SilentlyContinue | ForEach-Object { Write-Log "    $_" }
     throw 'Sign in first: run  agy  in this folder, choose Google OAuth with your Google AI Pro account, trust the folder, then exit with /quit. Then start this script again.'
