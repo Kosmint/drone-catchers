@@ -8,6 +8,7 @@
 -- Stage 1: no rocket yet (Stage 4); launch = fade into the sky with a drone deploy.
 
 local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -15,6 +16,7 @@ local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
 local Balance = require(Shared.Config.Balance)
 local SpawnGen = require(Shared.SpawnGen)
+local Rocket = require(Shared.Config.Rocket)
 
 local Controllers = script.Parent
 local InputController = require(Controllers.InputController)
@@ -30,6 +32,7 @@ local ScannerController = require(Controllers.ScannerController)
 local HazardClient = require(Controllers.HazardClient)
 local HazardEvents = require(Controllers.HazardEvents)
 local ExplosionFx = require(Controllers.ExplosionFx)
+local LaunchEvents = require(Controllers.LaunchEvents)
 
 local player = Players.LocalPlayer
 local ORIGIN = Balance.flight.origin
@@ -39,7 +42,9 @@ local DANGER = Color3.fromRGB(255, 90, 110)
 
 local ExpeditionController = {}
 
-local phase = "base" -- base | launching | flight | returning | exploding | results
+-- base | launching (countdown, minigame, ascent: Stage 4 #150) | flight | returning | exploding |
+-- closing | results
+local phase = "base"
 local run: any = nil
 local cargoColors: { Color3 } = {}
 local loopConn: RBXScriptConnection? = nil
@@ -149,7 +154,53 @@ local function refreshLaunchButton()
 	end
 end
 
-local function launch()
+-- Timing mini-game (Stage 4 #150): returns pressAt (seconds after the bar started) or nil.
+-- The UI (#153) fires LaunchEvents.MinigamePressed; until it exists, Space / click / tap /
+-- gamepad A count as the press here too (the first press wins either way).
+local function runMinigame(params: { speed: number, timeout: number }): number?
+	local pressAt: number? = nil
+	local startedAt = os.clock()
+	local conns = {
+		LaunchEvents.MinigamePressed:Connect(function(t: unknown)
+			if pressAt == nil and typeof(t) == "number" then
+				pressAt = t
+			end
+		end),
+		UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+			if gameProcessed then
+				return -- typing in chat or tapping a HUD button isn't the launch press
+			end
+			local k = input.KeyCode
+			local t = input.UserInputType
+			if
+				pressAt == nil
+				and (
+					k == Enum.KeyCode.Space
+					or k == Enum.KeyCode.ButtonA
+					or t == Enum.UserInputType.MouseButton1
+					or t == Enum.UserInputType.Touch
+				)
+			then
+				pressAt = os.clock() - startedAt
+				LaunchEvents.MinigamePressed:Fire(pressAt)
+			end
+		end),
+	}
+	LaunchEvents.MinigameStart:Fire({ speed = params.speed, timeout = params.timeout, startedAt = startedAt })
+	HUDController.toast("Press in the green for a Perfect Launch!", CYAN)
+	while pressAt == nil and os.clock() - startedAt < params.timeout do
+		task.wait()
+	end
+	for _, c in conns do
+		c:Disconnect()
+	end
+	return pressAt
+end
+
+local GRADE_TEXT =
+	{ Perfect = "PERFECT LAUNCH! Higher sky + extra battery", Good = "Good launch", Bad = "Wobbly launch" }
+
+local function launch(chapterId: number?)
 	if not phaseIs("base") then
 		return
 	end
@@ -159,7 +210,7 @@ local function launch()
 	end
 	phase = "launching"
 	HUDController.setLaunch(false, "LAUNCHING...")
-	local ok, res = pcall(Net.invoke, "RequestLaunch", 1)
+	local ok, res = pcall(Net.invoke, "RequestLaunch", chapterId or 1)
 	if not ok or typeof(res) ~= "table" or not res.ok then
 		phase = "base"
 		if ok and typeof(res) == "table" and res.reason == "cooldown" then
@@ -178,10 +229,57 @@ local function launch()
 	lowBatteryWarned = false
 	cargoColors = {}
 	cooldownUntil = os.clock() + Balance.launch.cooldownSeconds
-	local plan = SpawnGen.build(res.seed, res.chapter, res.maxAltitude)
-
+	local myRun = res
 	setCharacterControls(false)
 	InputController.setMode("none")
+
+	-- Stage 4 launch sequence (#150): countdown -> timing mini-game -> ignition -> ascent.
+	-- Placeholder visuals (toasts + a fade) until #152 FX, #153 minigame UI, #154 ascent camera.
+	for n = Rocket.countdownSeconds, 1, -1 do
+		LaunchEvents.Countdown:Fire(n)
+		HUDController.toast(tostring(n), CYAN)
+		task.wait(1)
+	end
+	local params = if typeof(res.minigame) == "table"
+		then res.minigame
+		else { speed = Rocket.minigame.baseSpeed, timeout = Rocket.minigame.timeout }
+	local pressAt = runMinigame(params)
+	local reply: any = nil
+	for _ = 1, 2 do -- the grade decides the max altitude, so retry once
+		local okT, r = pcall(Net.invoke, "ReportLaunchTiming", res.runId, pressAt)
+		if okT and typeof(r) == "table" and r.ok then
+			reply = r
+			break
+		end
+		task.wait(0.3)
+	end
+	local grade = if reply then tostring(reply.grade) else "Good"
+	if reply then
+		res.maxAltitude = tonumber(reply.maxAltitude) or res.maxAltitude
+		res.stats.battery = tonumber(reply.battery) or res.stats.battery
+	end
+	LaunchEvents.MinigameResult:Fire(grade)
+	HUDController.toast(GRADE_TEXT[grade] or grade, if grade == "Perfect" then PEACH else CYAN)
+	LaunchEvents.Ignition:Fire()
+	HUDController.toast("Lift-off!", CYAN)
+	LaunchEvents.AscentStart:Fire(nil, Rocket.ascentSeconds)
+	local ascentT0 = os.clock()
+	while os.clock() - ascentT0 < Rocket.ascentSeconds do
+		LaunchEvents.AscentProgress:Fire(math.min(1, (os.clock() - ascentT0) / Rocket.ascentSeconds))
+		task.wait()
+	end
+	LaunchEvents.AscentProgress:Fire(1)
+	LaunchEvents.Separation:Fire()
+	if run ~= myRun or not phaseIs("launching") or forcedResults then
+		-- the server closed the run meanwhile (or it was replaced): back to the base
+		phase = "base"
+		setCharacterControls(true)
+		InputController.setMode("base")
+		refreshLaunchButton()
+		return
+	end
+	-- the plan is built with the graded max altitude (the server rebuilt its world the same way)
+	local plan = SpawnGen.build(res.seed, res.chapter, res.maxAltitude)
 	HUDController.fade(1, 0.45)
 
 	FlightController.begin(res)
@@ -198,6 +296,7 @@ local function launch()
 	InputController.setMode("flight")
 	HUDController.fade(0, 0.6)
 	HUDController.toast("Drone deployed", CYAN)
+	LaunchEvents.Deployed:Fire()
 end
 
 local function finishFlight()
@@ -347,7 +446,13 @@ end
 ----------------------------------------------------------------------------
 function ExpeditionController.init()
 	InputController.action("Launch").Pressed:Connect(function()
-		task.spawn(launch)
+		task.spawn(launch, 1)
+	end)
+	-- the launch console (#156) picks the chapter
+	LaunchEvents.ChapterChosen:Connect(function(chapterId: unknown)
+		if typeof(chapterId) == "number" then
+			task.spawn(launch, chapterId)
+		end
 	end)
 	InputController.action("Recall").Pressed:Connect(function()
 		task.spawn(endRun, "recall")

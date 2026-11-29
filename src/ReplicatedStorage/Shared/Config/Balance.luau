@@ -130,6 +130,7 @@ return {
 		cooldownSeconds = 20,
 		perfectAltitudeBonus = 0.10,
 		badAltitudePenalty = 0.10,
+		perfectBatteryBonus = 0.05, -- Perfect Launch: "+ small battery bonus" (design §3.3, #150)
 	},
 	luck = {
 		cap = 50,
