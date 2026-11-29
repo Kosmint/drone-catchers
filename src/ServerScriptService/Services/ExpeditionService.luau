@@ -3,6 +3,7 @@
 --  RequestLaunch(chapterId)        -> run { runId, seed, chapter, maxAltitude, stats, minigame }
 --  ReportLaunchTiming(runId, pressAt?) -> { grade, maxAltitude, battery } (once; Stage 4 #150)
 --  ReportCatch(runId, spawnId)     -> { modifiers, size, value } (server rolls both)
+--                                     (spawnId > EventSpawns.ID_OFFSET = sky-event spawn, #142)
 --  EndRun(runId, reason, peakAlt)  -> results; cargo moves into the inventory
 --                                     (hull 0 = exploded: the capsule saves half, #66)
 -- The client simulates flight; the server validates every catch against the same
@@ -30,6 +31,7 @@ local HazardSchedule = require(Shared.HazardSchedule)
 local HazardRules = require(Shared.HazardRules)
 local LaunchRules = require(Shared.LaunchRules)
 local Rocket = require(Shared.Config.Rocket)
+local EventSpawns = require(Shared.EventSpawns)
 local HazardRewards = require(Shared.HazardRewards)
 local CatchRules = require(Shared.CatchRules)
 local CapsuleRules = require(Shared.CapsuleRules)
@@ -56,6 +58,7 @@ type Run = {
 	hull: number, -- hull points left (armor stat at launch)
 	hazards: { HazardSchedule.Event }, -- this run's timed hazards (same schedule as the client)
 	hazardHits: HazardRules.HitLog, -- accepted hits per hazard event
+	events: EventSpawns.Plan, -- conditional spawns from this run's sky events (#142)
 	predatorHits: { [number]: number }, -- last accepted predator bump time per spawnId
 	recallAt: number?, -- os.clock() when the player recalled (re-entry descent, #67); nil = still flying
 	-- launch sequence (Stage 4 #150): the timing mini-game is graded once, before the deploy
@@ -276,6 +279,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		nextIndex[zp.zone] = SpawnWindow.initial(zp.queue, zp.active)
 	end
 	local minigame = LaunchRules.params(chapter)
+	local hazards = HazardSchedule.build(seed, maxAltitude)
 	local run: Run = {
 		id = nextRunId,
 		seed = seed,
@@ -292,8 +296,9 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		burstStart = -math.huge,
 		burstCount = 0,
 		hull = stats.armor,
-		hazards = HazardSchedule.build(seed, maxAltitude),
+		hazards = hazards,
 		hazardHits = {},
+		events = EventSpawns.build(plan, hazards),
 		predatorHits = {},
 		minigame = minigame,
 		minigameAt = os.clock() + Rocket.countdownSeconds,
@@ -321,6 +326,7 @@ local function rebuildWorld(run: Run)
 		run.nextIndex[zp.zone] = SpawnWindow.initial(zp.queue, zp.active)
 	end
 	run.hazards = HazardSchedule.build(run.seed, run.maxAltitude)
+	run.events = EventSpawns.build(run.plan, run.hazards) -- meteor riders follow the new schedule (#142)
 end
 
 -- Stage 4 (#150): the client reports when it pressed in the timing mini-game (nil = no press).
@@ -384,27 +390,48 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	if run.hull <= 0 then
 		return { ok = false, reason = "destroyed" } -- the drone exploded: no more catches
 	end
-	if not Guard.int(spawnId, 1, 100000) then
+	if not Guard.int(spawnId, 1, EventSpawns.MAX_ID) then
 		return { ok = false, reason = "bad" }
 	end
-	local spawn = run.plan.byId[spawnId :: number]
-	if not spawn or run.caught[spawn.id] then
-		return { ok = false, reason = "gone" }
+	local id = spawnId :: number
+	local now = os.clock()
+	local spawn: SpawnGen.Spawn
+	local zp: SpawnGen.ZonePlan? = nil
+	local nextIndex: number? = nil
+	local reachFrom: number
+	local appearAt: number? = nil -- event spawns: when it entered the sky (run clock)
+	if EventSpawns.isEventId(id) then
+		-- conditional spawn (#142): it must exist in this run's event list, be in the sky by
+		-- the server clock (its window + slack) and not be caught yet; no zone queue
+		local verdict = EventSpawns.canCatch(run.events, id, now - run.startedAt, run.caught)
+		if verdict ~= "ok" then
+			-- "unknown"/"gone" -> gone (final); "late" is final too, "early" lets the beam retry
+			return { ok = false, reason = if verdict == "unknown" then "gone" else verdict }
+		end
+		local es = run.events.byId[id]
+		spawn = es.spawn
+		reachFrom = es.from
+		appearAt = es.appearAt
+	else
+		local s = run.plan.byId[id]
+		if not s or run.caught[s.id] then
+			return { ok = false, reason = "gone" }
+		end
+		spawn = s
+		-- could this creature really be in the sky yet? (the client activates whole groups,
+		-- one group per catch in the zone; swarmMax = slack for timing)
+		zp = zonePlan(run, s.zone)
+		nextIndex = run.nextIndex[s.zone]
+		if not zp or not nextIndex or not SpawnWindow.allows(s.index, nextIndex, Balance.spawns.swarmMax) then
+			return { ok = false, reason = "inactive" }
+		end
+		reachFrom = zp.from
 	end
 	if #run.cargo >= run.stats.cargo then
 		return { ok = false, reason = "full" }
 	end
 
-	-- could this creature really be in the sky yet? (the client activates whole groups,
-	-- one group per catch in the zone; swarmMax = slack for timing)
-	local zp = zonePlan(run, spawn.zone)
-	local nextIndex = run.nextIndex[spawn.zone]
-	if not zp or not nextIndex or not SpawnWindow.allows(spawn.index, nextIndex, Balance.spawns.swarmMax) then
-		return { ok = false, reason = "inactive" }
-	end
-
 	-- plausible timing: pulling takes resist / beamStrength seconds
-	local now = os.clock()
 	-- no catching on the way home (the beam is off during the re-entry descent)
 	local recallAt = run.recallAt
 	if recallAt and now - recallAt > RETURN_CATCH_GRACE then
@@ -416,7 +443,7 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 		return { ok = false, reason = "early" }
 	end
 	-- could the drone have climbed to this zone yet? (beam range reaches above the drone)
-	if not RunBounds.canReachZone(zp.from, now - run.startedAt, run.stats.speed, run.stats.beamRange) then
+	if not RunBounds.canReachZone(reachFrom, now - run.startedAt, run.stats.speed, run.stats.beamRange) then
 		return { ok = false, reason = "unreachable" }
 	end
 	-- Heavy creatures resist longer (Config/Creatures resistMult, #68); same rule as the beam
@@ -432,6 +459,10 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	if now - run.lastCatchAt < gap then
 		return { ok = false, reason = "fast" }
 	end
+	-- an event spawn can't have been pulled for longer than it has been in the sky
+	if appearAt and now - run.startedAt < appearAt - EventSpawns.SLACK_EARLY + gap then
+		return { ok = false, reason = "fast" }
+	end
 	if EpicBlink.applies(rarity.id) then
 		-- Epics blink away while pulled (count from the run seed, never from the client):
 		-- the pull can't be shorter than the full pull + lost progress + re-grab delays,
@@ -444,7 +475,10 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	end
 
 	run.caught[spawn.id] = true
-	run.nextIndex[spawn.zone] = SpawnWindow.advance(zp.queue, nextIndex) -- mirrors CreatureSimClient.activateNext
+	if zp and nextIndex then
+		-- mirrors CreatureSimClient.activateNext (event spawns don't refill a zone queue)
+		run.nextIndex[spawn.zone] = SpawnWindow.advance(zp.queue, nextIndex)
+	end
 	run.lastCatchAt = now
 	run.lastGroup = spawn.group
 	if inBurst then
