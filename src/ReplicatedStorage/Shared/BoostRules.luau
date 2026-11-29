@@ -135,8 +135,12 @@ end
 -- Chance a catch gets a modifier: base x (1 + 4 % x infuser level), capped at MAX_CHANCE.
 function BoostRules.modifierChance(infuserLevel: number, extraMult: number?): number
 	local lvl = math.max(0, math.floor(infuserLevel))
-	local c = Modifiers.BASE_CHANCE * (1 + lvl * Boosts.modifierPerInfuserLevel) * (extraMult or 1)
-	return math.min(c, Modifiers.MAX_CHANCE)
+	local extra = extraMult or 1
+	if extra ~= extra or extra < 0 then
+		extra = 1 -- a bad multiplier never breaks the roll
+	end
+	local c = Modifiers.BASE_CHANCE * (1 + lvl * Boosts.modifierPerInfuserLevel) * extra
+	return math.clamp(c, 0, Modifiers.MAX_CHANCE)
 end
 
 -- Short lines for the boost display: { "+6% income", ... } sorted by family then stat.

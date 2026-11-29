@@ -116,8 +116,26 @@ local function registerDebug()
 			data.creatures[HttpService:GenerateGUID(false)] =
 				{ id = id, stage = st, caughtAt = now, modifiers = {}, size = "Normal" }
 		end
+		local entry = data.collection[id]
+		if typeof(entry) ~= "table" then
+			entry = { caught = 0, maxStage = 1, firstCaughtAt = now }
+			data.collection[id] = entry
+		end
+		entry.caught += n
+		entry.maxStage = math.max(entry.maxStage or 1, st)
 		DataService.changed(player, "creatures")
-		return ("gave %d x %s (stage %d)"):format(n, id, st)
+		DataService.changed(player, "collection")
+		-- same storage rule as a run end: extras beyond the cap are sold at once, not later
+		local economy = script.Parent:FindFirstChild("EconomyService")
+		local sold = if economy and economy:IsA("ModuleScript")
+			then (require(economy) :: any).enforceStorage(player)
+			else 0
+		return ("gave %d x %s (stage %d)%s"):format(
+			n,
+			id,
+			st,
+			if sold > 0 then (", storage full: sold " .. sold) else ""
+		)
 	end
 	cmds.habitat = function(player)
 		local data = DataService.get(player)

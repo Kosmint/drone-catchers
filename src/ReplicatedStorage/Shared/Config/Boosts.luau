@@ -24,7 +24,7 @@ Boosts.stats = {
 	income = { family = "Money", label = "income", cap = 1.0, mode = "more" },
 	sellPrice = { family = "Money", label = "sell price", cap = 0.5, mode = "more" },
 	-- Protection
-	armor = { family = "Protection", label = "hull", cap = 0.5, mode = "hits" },
+	armor = { family = "Protection", label = "hull", cap = 0.3, mode = "hits" }, -- at most +3 hits
 	batteryOnCatch = { family = "Protection", label = "battery back per catch", cap = 0.1, mode = "more" },
 	-- Speed
 	droneSpeed = { family = "Speed", label = "drone speed", cap = 0.3, mode = "more" },

@@ -97,6 +97,8 @@ check(w.Common == 60 and w.Rare == 20 and w.Epic == 8, "luck boosts Rare and rar
 check(near(BoostRules.modifierChance(0), Modifiers.BASE_CHANCE), "base modifier chance")
 check(near(BoostRules.modifierChance(10), Modifiers.BASE_CHANCE * 1.4), "+4 % per infuser level")
 check(BoostRules.modifierChance(1e6) == Modifiers.MAX_CHANCE, "modifier chance capped")
+check(near(BoostRules.modifierChance(0, 0 / 0), Modifiers.BASE_CHANCE), "NaN multiplier ignored")
+check(near(BoostRules.modifierChance(0, -3), Modifiers.BASE_CHANCE), "negative multiplier ignored")
 
 -- describe
 local lines = BoostRules.describe({ income = 0.06, armor = 0.2, launchCooldown = 0.03 })
