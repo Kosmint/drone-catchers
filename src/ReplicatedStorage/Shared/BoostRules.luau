@@ -1,0 +1,176 @@
+--!strict
+-- BoostRules (Stage 6 contract): pure boost maths shared by the server (authority: income, sell
+-- price, run stats, luck, modifier chance) and the client (aquarium boost display, HUD). No
+-- instances: covered by scripts/tests/BoostRules.spec.luau.
+--
+-- Hook points for Stage 6 helper Issues (not wired here yet):
+--   EconomyService: income x incomeMult, sell x sellMult, offline cap via offlineCapSeconds
+--   ExpeditionService.onRequestLaunch: effective drone stats via droneStats(), luck via luck()
+--     into the run (SpawnGen rarity weights via rarityWeights()), modifier chance via
+--     modifierChance(), cooldown via launchCooldown(), battery back per catch
+--   Evolution Lab (Stage 7): evolveTime
+
+local Shared = script.Parent
+local Boosts = require(Shared.Config.Boosts)
+local Balance = require(Shared.Config.Balance)
+local Creatures = require(Shared.Config.Creatures)
+local Modifiers = require(Shared.Config.Modifiers)
+local Rarities = require(Shared.Config.Rarities)
+
+export type Totals = { [string]: number } -- summed (capped) fraction per boost stat
+export type Owned = { id: string, stage: number? }
+
+local BoostRules = {}
+
+-- Placed uids that really exist (unknown / duplicate uids are ignored), at most `slots` of them.
+function BoostRules.validPlaced(creatures: { [string]: Owned }, placed: { string }?, slots: number): { string }
+	local out: { string } = {}
+	local seen: { [string]: boolean } = {}
+	if not placed then
+		return out
+	end
+	for _, uid in placed do
+		if #out >= slots then
+			break
+		end
+		if type(uid) == "string" and creatures[uid] and not seen[uid] then
+			seen[uid] = true
+			table.insert(out, uid)
+		end
+	end
+	return out
+end
+
+-- The boost one creature gives when placed: (stat, fraction) or nil.
+function BoostRules.boostOf(owned: Owned): (string?, number)
+	local c = Creatures.byId[owned.id]
+	local b = c and c.boost
+	if not b or not Boosts.stats[b.stat] then
+		return nil, 0
+	end
+	local mult = Boosts.stageMult[owned.stage or 1] or 1
+	return b.stat, b.amount * mult
+end
+
+-- Summed boost fractions of the placed creatures, each stat capped (Config/Boosts).
+function BoostRules.totals(creatures: { [string]: Owned }, placed: { string }?, slots: number): Totals
+	local t: Totals = {}
+	for _, uid in BoostRules.validPlaced(creatures, placed, slots) do
+		local stat, amount = BoostRules.boostOf(creatures[uid])
+		if stat then
+			t[stat] = (t[stat] or 0) + amount
+		end
+	end
+	for stat, v in t do
+		t[stat] = math.min(v, Boosts.stats[stat].cap)
+	end
+	return t
+end
+
+local function more(t: Totals, stat: string): number
+	return 1 + (t[stat] or 0)
+end
+
+local function less(t: Totals, stat: string): number
+	return math.max(0, 1 - (t[stat] or 0))
+end
+
+function BoostRules.incomeMult(t: Totals): number
+	return more(t, "income")
+end
+
+function BoostRules.sellMult(t: Totals): number
+	return more(t, "sellPrice")
+end
+
+function BoostRules.offlineCapSeconds(t: Totals): number
+	return Balance.economy.offlineCapSeconds * more(t, "offlineCap")
+end
+
+function BoostRules.launchCooldown(t: Totals): number
+	return Balance.launch.cooldownSeconds * less(t, "launchCooldown")
+end
+
+function BoostRules.evolveTimeMult(t: Totals): number
+	return less(t, "evolveTime")
+end
+
+-- Fraction of max battery given back per catch (0 = none).
+function BoostRules.batteryOnCatch(t: Totals): number
+	return t.batteryOnCatch or 0
+end
+
+-- Effective drone stats: base stats (Stats.drone) with the boosts applied.
+function BoostRules.droneStats(base: { [string]: number }, t: Totals): { [string]: number }
+	local out = table.clone(base)
+	if out.speed then
+		out.speed *= more(t, "droneSpeed")
+	end
+	if out.scanner then
+		out.scanner *= more(t, "scannerRange")
+	end
+	if out.armor then
+		out.armor += math.floor((t.armor or 0) / 0.1 + 1e-9)
+	end
+	return out
+end
+
+-- Total luck multiplier: 1 + reactor levels x 5 % + creature luck, capped (Balance.luck.cap).
+function BoostRules.luck(reactorLevel: number, t: Totals): number
+	local lvl = math.max(0, math.floor(reactorLevel))
+	local m = (1 + lvl * Boosts.luckPerReactorLevel) * more(t, "luck")
+	return math.min(m, Balance.luck.cap)
+end
+
+-- Spawn weights with luck: Rare and rarer get luck x their weight (Rarities.spawnWeights order).
+function BoostRules.rarityWeights(base: { [string]: number }, luck: number): { [string]: number }
+	local out: { [string]: number } = {}
+	for id, w in base do
+		local r = Rarities.byId[id]
+		out[id] = if r and r.rank >= Boosts.luckFromRank then w * luck else w
+	end
+	return out
+end
+
+-- Chance a catch gets a modifier: base x (1 + 4 % x infuser level), capped at MAX_CHANCE.
+function BoostRules.modifierChance(infuserLevel: number, extraMult: number?): number
+	local lvl = math.max(0, math.floor(infuserLevel))
+	local extra = extraMult or 1
+	if extra ~= extra or extra < 0 then
+		extra = 1 -- a bad multiplier never breaks the roll
+	end
+	local c = Modifiers.BASE_CHANCE * (1 + lvl * Boosts.modifierPerInfuserLevel) * extra
+	return math.clamp(c, 0, Modifiers.MAX_CHANCE)
+end
+
+-- Short lines for the boost display: { "+6% income", ... } sorted by family then stat.
+function BoostRules.describe(t: Totals): { string }
+	local keys = {}
+	for stat in t do
+		table.insert(keys, stat)
+	end
+	table.sort(keys, function(a, b)
+		local fa, fb = Boosts.stats[a].family, Boosts.stats[b].family
+		if fa ~= fb then
+			return fa < fb
+		end
+		return a < b
+	end)
+	local out = {}
+	for _, stat in keys do
+		local def = Boosts.stats[stat]
+		local v = t[stat]
+		if def.mode == "hits" then
+			local hits = math.floor(v / 0.1 + 1e-9)
+			if hits > 0 then
+				table.insert(out, ("+%d %s"):format(hits, def.label))
+			end
+		else
+			local sign = if def.mode == "less" then "-" else "+"
+			table.insert(out, ("%s%d%% %s"):format(sign, math.floor(v * 100 + 0.5), def.label))
+		end
+	end
+	return out
+end
+
+return BoostRules

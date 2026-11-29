@@ -309,7 +309,9 @@ function SkyController.update(dt: number)
 		local top = sky(alt + 330)
 		local _, bot = sky(alt - 330)
 		gradient.Color = ColorSequence.new(top, bot)
-		placeScreen(gradientCard, wUnits / 2, VIEW_UNITS / 2, wUnits + 40, VIEW_UNITS + 40)
+		-- 1.6x the flight view: the launch camera blend arrives with a wider FOV (40 vs 35) and the
+		-- card must still fill the screen (no base sky showing at the edges)
+		placeScreen(gradientCard, wUnits / 2, VIEW_UNITS / 2, wUnits * 1.6, VIEW_UNITS * 1.6)
 	end
 
 	-- stars
