@@ -97,7 +97,7 @@ for id in LeaderboardRules.RARITY_NUMBER do
 	check(Rarities.byId[id] ~= nil, "RARITY_NUMBER id exists: " .. id)
 end
 -- the stored scores are permanent: pin every number (add new rarities here, never change one)
-local PINNED = {
+local PINNED: { [string]: number } = {
 	Common = 10,
 	Uncommon = 20,
 	Rare = 30,
