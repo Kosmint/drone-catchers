@@ -1,29 +1,41 @@
 --!strict
--- BaseService (Stage 5 contract): plot assignment and station unlocks.
+-- BaseService (Stage 5): per-player plots and station unlocks.
 --
--- Contract (done here):
+-- Contract:
 --   * every player gets the lowest free plot index 1..Base.maxPlots on join (freed on leave);
 --     it is published as the player attribute "PlotIndex" and its centre as "PlotOrigin"
 --   * BaseService.plotOf(player) -> number?
 --   * BaseService.plotOrigin(index) -> Vector3
 --   * BaseService.stationUnlocked(data, stationId) -> boolean   (Config/Base unlock rules)
 --
--- TODO (Studio + helper Issues): clone Base.templatePath per player at plotOrigin, move the
--- character there on spawn, show locked stations greyed out, expansions framework.
+-- Plots (#189): at init the template is built ONCE from what designers edit in Studio:
+-- clones of Workspace.Base's children + Workspace.Map.Plateau + Workspace.SpawnLocation (renamed
+-- "PlotSpawn"), kept in ServerStorage (Base.templatePath). The originals are then removed, so
+-- nobody stands on a shared base. Each player's plot is a clone at Workspace.Plots["<index>"],
+-- pivoted to plotOrigin(index), with attribute OwnerUserId. Characters spawn on their own
+-- PlotSpawn (Player.RespawnLocation, plus a move on CharacterAdded if they landed elsewhere).
+-- Workspace.Map.CloudSea stays shared.
+--
+-- TODO (helper Issues): show locked stations greyed out, expansions framework.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Base = require(Shared.Config.Base)
+local PlotRules = require(Shared.PlotRules)
 
 local BaseService = {}
 
+local SPAWN_NAME = "PlotSpawn"
+local SPAWN_LIFT = 4 -- studs above the PlotSpawn top
 local plotOwner: { [number]: Player } = {}
 local plotByPlayer: { [Player]: number } = {}
+local plotModel: { [Player]: Model } = {}
+local template: Model? = nil
 
 function BaseService.plotOrigin(index: number): Vector3
-	return Base.plotOrigin + Vector3.new((index - 1) * Base.plotSpacing, 0, 0)
+	return PlotRules.origin(index)
 end
 
 function BaseService.plotOf(player: Player): number?
@@ -44,24 +56,190 @@ function BaseService.stationUnlocked(data: any, stationId: string): boolean
 	return true
 end
 
+----------------------------------------------------------------------------
+-- template
+----------------------------------------------------------------------------
+local function templateParent(): (Instance?, string)
+	local path = Base.templatePath
+	local node: Instance? = game:GetService(path[1] :: any)
+	for i = 2, #path - 1 do
+		local nxt = node and node:FindFirstChild(path[i])
+		if not nxt then
+			local f = Instance.new("Folder")
+			f.Name = path[i]
+			f.Parent = node
+			nxt = f
+		end
+		node = nxt
+	end
+	return node, path[#path]
+end
+
+local function addClone(model: Model, inst: Instance, name: string?): boolean
+	local ok, c = pcall(function()
+		return inst:Clone()
+	end)
+	if not ok or not c then
+		warn("[BaseService] can't clone " .. inst:GetFullName() .. " into the plot template")
+		return false
+	end
+	if name then
+		c.Name = name
+	end
+	c.Parent = model
+	return true
+end
+
+-- Build the plot template from Workspace (single source, never stale) and remove the originals.
+-- Falls back to an existing template in ServerStorage (e.g. a saved place without Workspace.Base).
+local function buildTemplate(): Model?
+	local parent, name = templateParent()
+	if not parent then
+		warn("[BaseService] bad Base.templatePath")
+		return nil
+	end
+	local base = workspace:FindFirstChild("Base")
+	local map = workspace:FindFirstChild("Map")
+	local plateau = map and map:FindFirstChild("Plateau")
+	local spawn = workspace:FindFirstChild("SpawnLocation")
+
+	if not base then
+		local existing = parent:FindFirstChild(name)
+		if existing and existing:IsA("Model") then
+			return existing
+		end
+		warn("[BaseService] no Workspace.Base and no plot template: players get no plot")
+		return nil
+	end
+
+	local model = Instance.new("Model")
+	model.Name = name
+	for _, child in base:GetChildren() do
+		addClone(model, child)
+	end
+	if plateau then
+		addClone(model, plateau)
+	else
+		warn("[BaseService] no Workspace.Map.Plateau: plots have no island")
+	end
+	if spawn and spawn:IsA("SpawnLocation") then
+		addClone(model, spawn, SPAWN_NAME)
+	else
+		warn("[BaseService] no Workspace.SpawnLocation: plots have no spawn point")
+	end
+	-- pivot at the plot origin: plot 1 stays exactly where designers placed the base
+	model.WorldPivot = CFrame.new(Base.plotOrigin)
+
+	local old = parent:FindFirstChild(name)
+	if old then
+		old:Destroy()
+	end
+	model.Parent = parent
+
+	base:Destroy()
+	if plateau then
+		plateau:Destroy()
+	end
+	if spawn then
+		spawn:Destroy()
+	end
+	return model
+end
+
+----------------------------------------------------------------------------
+-- plots and spawning
+----------------------------------------------------------------------------
+local function plotsFolder(): Folder
+	local f = workspace:FindFirstChild("Plots")
+	if f and f:IsA("Folder") then
+		return f
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "Plots"
+	folder.Parent = workspace
+	return folder
+end
+
+local function spawnOf(player: Player): SpawnLocation?
+	local m = plotModel[player]
+	local s = m and m:FindFirstChild(SPAWN_NAME)
+	return if s and s:IsA("SpawnLocation") then s else nil
+end
+
+-- RespawnLocation picks the spawn; if the character still lands off its own plot (spawn not
+-- ready yet, plot assigned late), move it onto its PlotSpawn.
+local function placeCharacter(player: Player, character: Model)
+	local index = plotByPlayer[player]
+	local spawn = spawnOf(player)
+	if not index or not spawn then
+		return
+	end
+	local root = character:WaitForChild("HumanoidRootPart", 10)
+	if not (root and root:IsA("BasePart")) or player.Character ~= character or plotByPlayer[player] ~= index then
+		return
+	end
+	if PlotRules.indexAt(root.Position) == index then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local lift = spawn.Size.Y / 2 + SPAWN_LIFT + (if humanoid then humanoid.HipHeight else 2)
+	character:PivotTo(CFrame.new(spawn.Position + Vector3.new(0, lift, 0)))
+end
+
+local function createPlot(player: Player, index: number)
+	local tpl = template
+	if not tpl then
+		return
+	end
+	local plot = tpl:Clone()
+	plot.Name = tostring(index)
+	plot:SetAttribute("OwnerUserId", player.UserId)
+	plot:PivotTo(CFrame.new(PlotRules.origin(index)))
+	local spawn = plot:FindFirstChild(SPAWN_NAME)
+	if spawn and spawn:IsA("SpawnLocation") then
+		-- neutral so RespawnLocation works without teams; other players never pick it because
+		-- every player has their own RespawnLocation (and placeCharacter fixes the rest)
+		spawn.Neutral = true
+		spawn.Enabled = true
+	end
+	plot.Parent = plotsFolder()
+	plotModel[player] = plot
+	if spawn and spawn:IsA("SpawnLocation") then
+		player.RespawnLocation = spawn
+	end
+end
+
 local function assign(player: Player)
 	if plotByPlayer[player] then
 		return
 	end
-	for i = 1, Base.maxPlots do
-		if not plotOwner[i] then
-			plotOwner[i] = player
-			plotByPlayer[player] = i
-			player:SetAttribute("PlotIndex", i)
-			player:SetAttribute("PlotOrigin", BaseService.plotOrigin(i))
-			return
-		end
+	local i = PlotRules.firstFree(plotOwner, Base.maxPlots)
+	if not i then
+		warn("[BaseService] no free plot for " .. player.Name .. " (raise Base.maxPlots or lower MaxPlayers)")
+		return
 	end
-	warn("[BaseService] no free plot for " .. player.Name .. " (raise Base.maxPlots or lower MaxPlayers)")
+	plotOwner[i] = player
+	plotByPlayer[player] = i
+	-- attributes before the plot appears, so clients know which Plots child is theirs
+	player:SetAttribute("PlotIndex", i)
+	player:SetAttribute("PlotOrigin", PlotRules.origin(i))
+	createPlot(player, i)
+	player.CharacterAdded:Connect(function(character: Model)
+		placeCharacter(player, character)
+	end)
+	local character = player.Character
+	if character then
+		task.spawn(placeCharacter, player, character)
+	end
 end
 
--- TODO (plot cloning): destroy the player's plot model BEFORE freeing the index
 local function release(player: Player)
+	-- destroy the plot model BEFORE freeing the index, so a new player never shares it
+	local plot = plotModel[player]
+	plotModel[player] = nil
+	if plot then
+		plot:Destroy()
+	end
 	local i = plotByPlayer[player]
 	if i then
 		plotOwner[i] = nil
@@ -78,6 +256,7 @@ function BaseService.init()
 			)
 		)
 	end
+	template = buildTemplate()
 	Players.PlayerAdded:Connect(assign)
 	Players.PlayerRemoving:Connect(release)
 	for _, p in Players:GetPlayers() do

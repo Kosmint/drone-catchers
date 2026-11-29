@@ -1,5 +1,5 @@
 --!strict
--- BaseAmbienceController (Stage 5, #179): calm idle motion for the base so it feels like a
+-- BaseAmbienceController (Stage 5, #179): calm idle motion for your own base (PlotLocator) so it feels like a
 -- living launch site (plan/00_GAME_DESIGN.md §5).
 --   - Pad steam: soft white puffs every 4-7 s around LaunchPad's rocket base (pooled emitters).
 --   - Beacon: LaunchPad.Beacon blinks on 0.6 s / off 1.4 s with a matching PointLight.
@@ -15,6 +15,7 @@ local RunService = game:GetService("RunService")
 
 local Controllers = script.Parent
 local FlightController = require(Controllers.FlightController)
+local PlotLocator = require(Controllers.PlotLocator)
 
 local BaseAmbienceController = {}
 
@@ -260,15 +261,10 @@ local started = false
 ----------------------------------------------------------------------------
 -- Base / geometry helpers
 ----------------------------------------------------------------------------
+-- only the player's own plot (PlotLocator) is animated: other islands stay still, which keeps
+-- the loop cheap with 8 plots
 local function isBaseRoot(inst: Instance): boolean
-	local p = inst.Parent
-	if p == workspace and inst.Name == "Base" then
-		return true
-	end
-	if p and p.Name == "Plots" and p.Parent == workspace then
-		return true
-	end
-	return false
+	return inst == PlotLocator.root()
 end
 
 local function findStation(inst: Instance): (string?, Instance?)
@@ -1323,9 +1319,9 @@ function BaseAmbienceController.start()
 	end
 	started = true
 
-	scanRoot(workspace:FindFirstChild("Base"))
-	scanRoot(workspace:FindFirstChild("Plots"))
+	scanRoot(PlotLocator.root())
 	workspace.DescendantAdded:Connect(inspectInstance)
+	PlotLocator.Changed:Connect(scanRoot) -- your plot appeared or changed (old hooks prune themselves)
 	RunService.Heartbeat:Connect(step)
 end
 

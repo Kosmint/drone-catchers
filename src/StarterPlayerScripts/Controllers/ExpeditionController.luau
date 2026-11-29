@@ -35,6 +35,7 @@ local ExplosionFx = require(Controllers.ExplosionFx)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local AscentDebris = require(Controllers.AscentDebris)
 local SilhouetteController = require(Controllers.SilhouetteController)
+local PlotLocator = require(Controllers.PlotLocator)
 
 local player = Players.LocalPlayer
 local ORIGIN = Balance.flight.origin
@@ -89,10 +90,10 @@ local function setCharacterControls(enabled: boolean)
 	end
 end
 
--- Workspace.Base.LaunchPad.RocketDisplay (#151) stands on the pad at the base; the ascent (#154)
--- flies its own clone, so the display hides during a launch and comes back at the base.
+-- <your plot>.LaunchPad.RocketDisplay (#151, PlotLocator) stands on the pad at the base; the ascent
+-- (#154) flies its own clone, so the display hides during a launch and comes back at the base.
 local function setPadDisplay(visible: boolean)
-	local base = workspace:FindFirstChild("Base")
+	local base = PlotLocator.root()
 	local pad = base and base:FindFirstChild("LaunchPad")
 	local display = pad and pad:FindFirstChild("RocketDisplay")
 	if not display then
