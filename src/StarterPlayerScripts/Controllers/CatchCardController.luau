@@ -21,6 +21,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Shared
 local CreatureLook = require(Shared.CreatureLook)
+local CreatureIdleRunner = require(script.Parent.CreatureIdleRunner)
 local Modifiers = require(Shared.Config.Modifiers)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
@@ -197,6 +198,10 @@ local function fillViewport(vp: ViewportFrame, info: CatchEvents.CatchInfo, trov
 	local dist = math.max(halfY / (FILL_HEIGHT * tanHalf), halfXZ / (FILL_WIDTH * tanHalf * aspect)) + halfXZ * 0.3
 	cam.CFrame = CFrame.lookAt(Vector3.new(0, dist * 0.1, dist), Vector3.zero)
 	m.Parent = vp
+	CreatureIdleRunner.attach(m, info.creature.id .. tostring(os.clock()), true)
+	trove:Add(function()
+		CreatureIdleRunner.detach(m)
+	end)
 
 	local firstModifier = info.modifiers[1]
 	if firstModifier then
