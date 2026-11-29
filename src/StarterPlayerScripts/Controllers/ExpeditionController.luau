@@ -87,6 +87,22 @@ local function setCharacterControls(enabled: boolean)
 	end
 end
 
+-- Workspace.Base.LaunchPad.RocketDisplay (#151) stands on the pad at the base; the ascent (#154)
+-- flies its own clone, so the display hides during a launch and comes back at the base.
+local function setPadDisplay(visible: boolean)
+	local base = workspace:FindFirstChild("Base")
+	local pad = base and base:FindFirstChild("LaunchPad")
+	local display = pad and pad:FindFirstChild("RocketDisplay")
+	if not display then
+		return
+	end
+	for _, d in display:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.LocalTransparencyModifier = if visible then 0 else 1
+		end
+	end
+end
+
 local function phaseIs(p: string): boolean
 	return phase == p
 end
@@ -236,8 +252,7 @@ local function launch(chapterId: number?)
 	-- Stage 4 launch sequence (#150): countdown -> timing mini-game -> ignition -> ascent.
 	-- Placeholder visuals (toasts + a fade) until #152 FX, #153 minigame UI, #154 ascent camera.
 	for n = Rocket.countdownSeconds, 1, -1 do
-		LaunchEvents.Countdown:Fire(n)
-		HUDController.toast(tostring(n), CYAN)
+		LaunchEvents.Countdown:Fire(n) -- the big number, steam and rumble are LaunchFx's (#152)
 		task.wait(1)
 	end
 	local params = if typeof(res.minigame) == "table"
@@ -258,10 +273,12 @@ local function launch(chapterId: number?)
 		res.maxAltitude = tonumber(reply.maxAltitude) or res.maxAltitude
 		res.stats.battery = tonumber(reply.battery) or res.stats.battery
 	end
-	LaunchEvents.MinigameResult:Fire(grade)
-	HUDController.toast(GRADE_TEXT[grade] or grade, if grade == "Perfect" then PEACH else CYAN)
+	LaunchEvents.MinigameResult:Fire(grade) -- LaunchFx (#152) shows the grade
+	if grade == "Perfect" then
+		HUDController.toast(GRADE_TEXT.Perfect, PEACH) -- explains the bonus once
+	end
 	LaunchEvents.Ignition:Fire()
-	HUDController.toast("Lift-off!", CYAN)
+	setPadDisplay(false) -- the ascent (#154) flies its own clone from here on
 	LaunchEvents.AscentStart:Fire(nil, Rocket.ascentSeconds)
 	local ascentT0 = os.clock()
 	while os.clock() - ascentT0 < Rocket.ascentSeconds do
@@ -273,6 +290,7 @@ local function launch(chapterId: number?)
 	if run ~= myRun or not phaseIs("launching") or forcedResults then
 		-- the server closed the run meanwhile (or it was replaced): back to the base
 		phase = "base"
+		setPadDisplay(true)
 		setCharacterControls(true)
 		InputController.setMode("base")
 		refreshLaunchButton()
@@ -280,21 +298,20 @@ local function launch(chapterId: number?)
 	end
 	-- the plan is built with the graded max altitude (the server rebuilt its world the same way)
 	local plan = SpawnGen.build(res.seed, res.chapter, res.maxAltitude)
-	HUDController.fade(1, 0.45)
 
 	FlightController.begin(res)
 	HazardClient.begin(res)
 	SkyController.begin()
 	CreatureSimClient.begin(plan)
 	BeamController.begin(res, FlightController.nozzleAttachment())
-	CameraController.enterFlight(FlightController.cameraTarget())
+	-- no fade: the ascent camera (#154) carries its framing of the drone into the flight view
+	CameraController.blendToFlight(Rocket.blendSeconds, FlightController.cameraTarget())
 	HUDController.beginFlight(res)
 	HUDController.setMode("flight")
 	connectLoop()
 
 	phase = "flight"
 	InputController.setMode("flight")
-	HUDController.fade(0, 0.6)
 	HUDController.toast("Drone deployed", CYAN)
 	LaunchEvents.Deployed:Fire()
 end
@@ -337,6 +354,7 @@ local function closeRun(reason: string)
 	HUDController.setMode("base")
 	phase = "results"
 	HUDController.fade(0, 0.5)
+	setPadDisplay(true) -- the rocket is back on the pad behind the results card
 	HUDController.showResults(results, function()
 		phase = "base"
 		InputController.setMode("base")
