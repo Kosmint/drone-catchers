@@ -61,6 +61,11 @@ Audio.sfx = {
 	TriumphSting = { id = "rbxassetid://87681931953984" }, -- Legendary+ catch over the ducked music (#134; placeholder #118 row 16)
 	-- creatures
 	CreatureCall = { id = "rbxassetid://9113844972", volume = 0.7 }, -- Chime Lark song (#69; placeholder #118 row 17)
+	-- launch sequence (LaunchFx, Stage 4 #152); placeholders until the humans pick by ear (#118)
+	LaunchCountdown = { id = "rbxassetid://9125530803", volume = 0.6 }, -- short beep, pitched up each second
+	LaunchIgnition = { id = "rbxassetid://9119379409", volume = 0.9 }, -- whoosh (same clip as MeteorWhoosh for now)
+	-- a SHORT (<= 6 s) rumble: one-shots are never stopped, so a long engine loop would run into the flight
+	LaunchRumble = { id = "" },
 	-- UI
 	Click = { id = "rbxassetid://88442833509532", volume = 0.5 }, -- placeholder (#118 row 14)
 	Warning = { id = "rbxassetid://98180814011947", volume = 0.6 }, -- placeholder (#118 row 15)
