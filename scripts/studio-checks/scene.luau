@@ -321,8 +321,12 @@ local function run(): string
 			notes[st.Name .. ": its Sign part is invisible, so only blockers in front of it are checked"] = true
 		end
 		-- centre and both ends: a board can clip one end of a wide sign while the centre stays clear
+		-- the width is the longer horizontal side (X normally, Z for a sign built turned)
+		local along = if sign.Size.X >= sign.Size.Z
+			then Vector3.new(sign.Size.X, 0, 0)
+			else Vector3.new(0, 0, sign.Size.Z)
 		for _, fx in { 0, -0.4, 0.4 } do
-			local pt = sign.CFrame:PointToWorldSpace(Vector3.new(fx * sign.Size.X, 0, 0))
+			local pt = sign.CFrame:PointToWorldSpace(along * fx)
 			local hit = workspace:Raycast(from, pt - from, sightParams)
 			if hit and hit.Instance ~= sign and not hit.Instance:IsDescendantOf(sign) then
 				err("sight", ("%s → %s sign: blocked by %s"):format(fromLabel, st.Name, label(hit.Instance)))
