@@ -242,11 +242,12 @@ local function creatureSignature(owned: Types.OwnedCreature): string
 	return string.format("%s|%d|%s|%s", owned.id, owned.stage or 1, owned.size or "Normal", mods)
 end
 
-local function computeScale(rarity: Rarities.Rarity, sizeId: string, domeRadius: number): number
+local function computeScale(rarity: Rarities.Rarity, sizeId: string, domeRadius: number, stage: number): number
 	local base = 0.62 + math.min(rarity.rank - 1, 8) * 0.045
 	local sizeMult = SIZE_SCALE[sizeId] or 1.0
 	local maxScale = math.clamp(domeRadius / 10, 0.9, 1.8)
-	return math.clamp(base * sizeMult, 0.45, maxScale)
+	-- the stage factor goes inside the clamp so a big Stage 3 creature still fits the dome
+	return math.clamp(base * sizeMult * CreatureLook.scaleFor(stage), 0.45, maxScale)
 end
 
 local function buildCreatureModel(def: Creatures.Creature, rarity: Rarities.Rarity, stage: number): Model?
@@ -535,7 +536,7 @@ local function openCard(uid: string)
 		}),
 	}) :: Frame
 
-	local stage = owned.stage or 1
+	local stage = CreatureLook.clampStage(owned.stage)
 	local titleText = if stage > 1 then string.format("%s  (Stage %d)", def.name, stage) else def.name
 	make("TextLabel", {
 		Name = "CreatureName",
@@ -838,8 +839,7 @@ local function syncCreatures()
 				local stage = CreatureLook.clampStage(owned.stage)
 				local model = acquireModel(def, rarity, stage)
 				if model then
-					local scale = computeScale(rarity, owned.size or "Normal", activeDome.radius)
-						* CreatureLook.scaleFor(stage)
+					local scale = computeScale(rarity, owned.size or "Normal", activeDome.radius, stage)
 					model:ScaleTo(scale)
 					model:SetAttribute(UID_ATTR, uid)
 
