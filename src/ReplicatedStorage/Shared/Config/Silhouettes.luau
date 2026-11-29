@@ -8,6 +8,8 @@ export type Shape = { name: string, image: string, pxW: number, pxH: number, uni
 
 local Silhouettes = {}
 
+-- pxW/pxH must match the uploaded PNG exactly: the right-to-left glide mirrors the image with
+-- ImageRectOffset/ImageRectSize in pixels (re-export the art -> update these numbers)
 Silhouettes.shapes = {
 	{ name = "Whale", image = "rbxassetid://71920520260786", pxW = 1024, pxH = 512, unitsW = 600 },
 	{ name = "RibbonFish", image = "rbxassetid://75062401037594", pxW = 1024, pxH = 384, unitsW = 720 },
