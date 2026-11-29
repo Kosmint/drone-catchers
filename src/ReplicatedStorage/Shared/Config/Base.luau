@@ -4,13 +4,16 @@
 -- from the player's data. Station models live in the plot (Studio work, lead): each station is a
 -- Model named after its id with a BasePart "Prompt" that carries the ProximityPrompt.
 
-export type Unlock = "start" | "firstRun" | "firstCatch"
+-- "edgeOfSpace" = Ch1 late: the player's best altitude reached Base.lateUnlockZone (StationRules)
+export type Unlock = "start" | "firstRun" | "firstCatch" | "edgeOfSpace"
 export type Station = {
 	id: string,
 	name: string,
 	unlock: Unlock,
 	prompt: string, -- ProximityPrompt ActionText
 	upgrades: string?, -- Config/Upgrades category this station sells ("drone", "rocket", "base")
+	-- single upgrades this station sells instead of the category's station (StationRules.stationFor)
+	sells: { category: string, ids: { string } }?,
 }
 
 local Base = {}
@@ -29,7 +32,24 @@ Base.stations = {
 	{ id = "Storage", name = "Storage Vault", unlock = "start", prompt = "Open Vault", upgrades = "base" },
 	{ id = "Workshop", name = "Rocket Workshop", unlock = "firstRun", prompt = "Upgrade Rocket", upgrades = "rocket" },
 	{ id = "Aquarium", name = "Galaxy Aquarium", unlock = "start", prompt = "Boost Slots" },
+	{
+		id = "ModifierInfuser",
+		name = "Modifier Infuser",
+		unlock = "edgeOfSpace",
+		prompt = "Infuse",
+		sells = { category = "base", ids = { "modifierInfuser" } },
+	},
+	{
+		id = "LuckReactor",
+		name = "Luck Reactor",
+		unlock = "edgeOfSpace",
+		prompt = "Boost Luck",
+		sells = { category = "base", ids = { "luckReactor" } },
+	},
 } :: { Station }
+
+-- zone (Config/Chapters) whose bottom the best altitude must reach for "edgeOfSpace" stations
+Base.lateUnlockZone = "EdgeOfSpace"
 
 local byId: { [string]: Station } = {}
 for _, s in Base.stations do
@@ -39,7 +59,7 @@ Base.stationById = byId
 
 -- What BuyUpgrade sells now (per Config/Upgrades category). Upgrades whose effect isn't in the
 -- game yet stay off this list, so nobody pays for nothing: fuel (Perfect window / steadier ascent)
--- and heat shield (Ch3) join when their effect lands; luck reactor / modifier infuser in Stage 6+.
+-- and heat shield (Ch3) join when their effect lands.
 Base.forSale = {
 	drone = {
 		battery = true,
@@ -51,7 +71,7 @@ Base.forSale = {
 		armor = true,
 	},
 	rocket = { engine = true },
-	base = { storage = true },
+	base = { storage = true, luckReactor = true, modifierInfuser = true },
 } :: { [string]: { [string]: boolean } }
 
 -- Storage: creatures beyond the cap are never lost. When a run brings home more than fits, the

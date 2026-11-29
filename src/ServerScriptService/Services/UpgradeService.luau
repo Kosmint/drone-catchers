@@ -8,7 +8,8 @@
 --   Reasons: "bad" (types), "no_data", "unknown" (not in Config/Base.forSale), "max", "coins",
 --   "locked" (station not unlocked yet), "busy" (mid-run).
 --   One level per call. Upgrades are refused during a run (stats are snapshotted at launch).
---   The Workshop's rocket upgrades need its station unlocked (Config/Base: unlock "firstRun").
+--   The Workshop's rocket upgrades need its station unlocked (Config/Base: unlock "firstRun");
+--   luckReactor / modifierInfuser need the Luck Reactor / Modifier Infuser (unlock "edgeOfSpace").
 --
 -- Data: drone.<id>, rocket.<id>, upgrades.<id> (base); see EconomyRules.levelOf.
 
@@ -19,6 +20,7 @@ local Net = require(Shared.Net)
 local Guard = require(Shared.Util.Guard)
 local EconomyRules = require(Shared.EconomyRules)
 local Base = require(Shared.Config.Base)
+local StationRules = require(Shared.StationRules)
 local DataService = require(script.Parent.DataService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
 local BaseService = require(script.Parent.BaseService)
@@ -28,14 +30,6 @@ local UpgradeService = {}
 type BuyResult = { ok: boolean, level: number?, cost: number?, reason: string? }
 
 local CATEGORIES: { [string]: string } = { drone = "drone", rocket = "rocket", base = "upgrades" }
-
--- the station that sells each category (Config/Base); its unlock rule gates the purchase
-local STATION_FOR: { [string]: string } = {}
-for _, s in Base.stations do
-	if s.upgrades then
-		STATION_FOR[s.upgrades] = s.id
-	end
-end
 
 local function onBuyUpgrade(player: Player, category: unknown, id: unknown): BuyResult
 	if not Guard.oneOf(category, CATEGORIES) or not Guard.string(id, 32) then
@@ -54,7 +48,8 @@ local function onBuyUpgrade(player: Player, category: unknown, id: unknown): Buy
 	if not (forSale and forSale[upgradeId]) then
 		return { ok = false, reason = "unknown" }
 	end
-	local station = STATION_FOR[cat]
+	-- the station that sells it (Config/Base `sells` / `upgrades`); its unlock rule gates the buy
+	local station = StationRules.stationFor(cat, upgradeId)
 	if station and not BaseService.stationUnlocked(data, station) then
 		return { ok = false, reason = "locked" }
 	end
