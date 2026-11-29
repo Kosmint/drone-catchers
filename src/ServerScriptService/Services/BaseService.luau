@@ -7,6 +7,9 @@
 --   * BaseService.plotOf(player) -> number?
 --   * BaseService.plotOrigin(index) -> Vector3
 --   * BaseService.stationUnlocked(data, stationId) -> boolean   (Config/Base unlock rules)
+--   * BaseService.plotModelOf(player) -> Model?                  (Workspace.Plots["<index>"])
+--   * BaseService.moveToPlot(player, owner) -> boolean           put player's character on owner's
+--     PlotSpawn (owner == player sends them home); false without a character or plot (#216 visits)
 --
 -- Plots (#189): at init the template is built ONCE from what designers edit in Studio:
 -- clones of Workspace.Base's children + Workspace.Map.Plateau + Workspace.SpawnLocation (renamed
@@ -195,6 +198,23 @@ local function placeCharacter(player: Player, character: Model)
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local lift = spawn.Size.Y / 2 + SPAWN_LIFT + (if humanoid then humanoid.HipHeight else 2)
 	character:PivotTo(CFrame.new(spawn.Position + Vector3.new(0, lift, 0)))
+end
+
+function BaseService.plotModelOf(player: Player): Model?
+	return plotModel[player]
+end
+
+-- Social visits (#216): teleport `player`'s character onto `owner`'s PlotSpawn.
+function BaseService.moveToPlot(player: Player, owner: Player): boolean
+	local spawn = spawnOf(owner)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not (spawn and character and humanoid and humanoid.Health > 0) then
+		return false
+	end
+	local lift = spawn.Size.Y / 2 + SPAWN_LIFT + humanoid.HipHeight
+	character:PivotTo(CFrame.new(spawn.Position + Vector3.new(0, lift, 0)))
+	return true
 end
 
 local function createPlot(player: Player, index: number)
