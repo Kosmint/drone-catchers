@@ -218,7 +218,13 @@ end
 local function addExhaust(m: Model)
 	local found = false
 	for _, d in m:GetDescendants() do
-		if d:IsA("Attachment") and string.sub(d.Name, 1, 7) == "Exhaust" then
+		-- only exhausts on visible parts: booster exhausts live on the booster bells (Stage2), which
+		-- applyEngineVisuals hides below their engine level, so a hidden booster never fires
+		local holder = d.Parent
+		local hidden = holder ~= nil
+			and holder:IsA("BasePart")
+			and (holder.Transparency >= 1 or holder.LocalTransparencyModifier >= 1)
+		if d:IsA("Attachment") and string.sub(d.Name, 1, 7) == "Exhaust" and not hidden then
 			found = true
 			local fire = Instance.new("ParticleEmitter")
 			fire.Name = "AscentFlame"
