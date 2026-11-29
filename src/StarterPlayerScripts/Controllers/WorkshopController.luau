@@ -616,8 +616,11 @@ local function refresh()
 
 	if previewCaptionLabel then
 		if preview.isMaxLook then
-			previewCaptionLabel.Text =
-				string.format("Preview: Tier %s Stage %d (all visual upgrades unlocked)", preview.tier.id, preview.stage)
+			previewCaptionLabel.Text = string.format(
+				"Preview: Tier %s Stage %d (all visual upgrades unlocked)",
+				preview.tier.id,
+				preview.stage
+			)
 			previewCaptionLabel.TextColor3 = C.success
 		else
 			local unlocksNext = preview.level == curEngine + 1
