@@ -150,6 +150,18 @@ local list: { Creature } = {
 		boost = { family = "Luck", stat = "luck", amount = 0.03 },
 		lore = "A shadow with wings, seen only at dusk.",
 	},
+	{
+		-- Conditional (#142): only in the sky during a meteor shower (Shared/EventSpawns)
+		id = "PebbleSurfer",
+		color = rgb(255, 176, 92),
+		name = "Pebble Surfer",
+		zone = "SunsetHeights",
+		rarity = "Rare",
+		behavior = "Conditional",
+		condition = "MeteorShower",
+		boost = { family = "Luck", stat = "luck", amount = 0.03 },
+		lore = "Catches a glowing pebble from every meteor shower and surfs it until the last spark fades.",
+	},
 	-- Edge of Space
 	{
 		id = "StarKrill",
