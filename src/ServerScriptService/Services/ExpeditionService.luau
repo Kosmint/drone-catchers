@@ -54,6 +54,7 @@ type Run = {
 	hazards: { HazardSchedule.Event }, -- this run's timed hazards (same schedule as the client)
 	hazardHits: HazardRules.HitLog, -- accepted hits per hazard event
 	predatorHits: { [number]: number }, -- last accepted predator bump time per spawnId
+	recallAt: number?, -- os.clock() when the player recalled (re-entry descent, #67); nil = still flying
 }
 
 local ExpeditionService = {}
@@ -65,6 +66,8 @@ local nextRunId = 0
 -- swarm members pulled together by one beam finish within this many seconds of each other
 local SWARM_BURST_WINDOW = 0.3
 local PREDATOR_COOLDOWN = 2 -- minimum seconds between bumps from the same Aggressive spawn
+-- re-entry (#67): catches the client finished just before Recall may arrive this late
+local RETURN_CATCH_GRACE = 1
 
 ----------------------------------------------------------------------------
 -- rolls (server RNG only)
@@ -130,10 +133,14 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 	end
 	runs[player] = nil
 
-	local elapsed = os.clock() - run.startedAt
+	-- the battery stops counting at Recall: the re-entry descent glides home (#67), so a player
+	-- who recalled in time is never towed because the descent took a while
+	local recallAt = run.recallAt
+	local elapsed = (if recallAt then recallAt else os.clock()) - run.startedAt
 	local exploded = run.hull <= 0
 	local batteryLimit = run.stats.battery + Balance.expedition.deployGrace + Balance.expedition.batteryGrace
-	local towed = not exploded and (reason == "battery" or reason == "timeout" or elapsed > batteryLimit)
+	local towed = not exploded
+		and (reason == "battery" or elapsed > batteryLimit or (reason == "timeout" and recallAt == nil))
 
 	local cargo, lost = run.cargo, {}
 	local saved: number? = nil
@@ -294,6 +301,11 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 
 	-- plausible timing: pulling takes resist / beamStrength seconds
 	local now = os.clock()
+	-- no catching on the way home (the beam is off during the re-entry descent)
+	local recallAt = run.recallAt
+	if recallAt and now - recallAt > RETURN_CATCH_GRACE then
+		return { ok = false, reason = "returning" }
+	end
 	local creature = Creatures.byId[spawn.creature]
 	local rarity = Rarities.byId[creature.rarity]
 	if now - run.startedAt < 1 then
@@ -414,6 +426,19 @@ local function onPredatorHit(player: Player, runId: unknown, spawnId: unknown): 
 	return { ok = true, hull = run.hull, hullMax = run.stats.armor, destroyed = run.hull <= 0 }
 end
 
+-- Stage 3 (#67): the player pressed Recall and the re-entry descent starts. Only the time
+-- is recorded (server clock, once per run); the run itself ends with EndRun on landing.
+local function onStartReturn(player: Player, runId: unknown): { ok: boolean }
+	local run = runs[player]
+	if not run or runId ~= run.id then
+		return { ok = false }
+	end
+	if not run.recallAt then
+		run.recallAt = os.clock()
+	end
+	return { ok = true }
+end
+
 local function onEndRun(player: Player, runId: unknown, reason: unknown, peakAltitude: unknown): Results?
 	local run = runs[player]
 	if not run or runId ~= run.id then
@@ -470,6 +495,7 @@ function ExpeditionService.init()
 	Net.on("EndRun", onEndRun)
 	Net.on("HazardHit", onHazardHit)
 	Net.on("PredatorHit", onPredatorHit)
+	Net.on("StartReturn", onStartReturn)
 	registerDebug()
 
 	-- leaving mid-run: cargo is kept (finalize before the final save)
