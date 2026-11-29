@@ -1,0 +1,1086 @@
+--!strict
+-- HangarController (Stage 5 #173): Drone Hangar station UI (plan/00_GAME_DESIGN.md §5,
+-- plan/02_CONTENT.md §4). Walk up to the player's Hangar station -> ProximityPrompt ->
+-- Mission Control panel listing all 7 drone stat upgrades in Config/Base.forSale.drone.
+-- Server is authoritative: UI shows EconomyRules quotes, invokes BuyUpgrade("drone", id),
+-- fires BaseEvents.UpgradeBought on ok, and refreshes from DataController.Changed.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage.Shared
+local Base = require(Shared.Config.Base)
+local Upgrades = require(Shared.Config.Upgrades)
+local EconomyRules = require(Shared.EconomyRules)
+local Net = require(Shared.Net)
+local NumberFormat = require(Shared.Util.NumberFormat)
+local Trove = require(Shared.Util.Trove)
+
+local Controllers = script.Parent
+local BaseEvents = require(Controllers.BaseEvents)
+local DataController = require(Controllers.DataController)
+local ExpeditionController = require(Controllers.ExpeditionController)
+local FlightController = require(Controllers.FlightController)
+local LaunchEvents = require(Controllers.LaunchEvents)
+
+local player = Players.LocalPlayer
+
+local HangarController = {}
+
+local STATION_ID = "Hangar"
+local STATION = Base.stationById[STATION_ID]
+
+-- Display order for the 7 drone upgrades (filtered by Config/Base.forSale.drone)
+local PREFERRED_ORDER = {
+	"battery",
+	"speed",
+	"beamStrength",
+	"beamRange",
+	"cargo",
+	"scanner",
+	"armor",
+}
+
+-- Mission Control palette (matches HUDController / LaunchConsoleController)
+local C = {
+	panel = Color3.fromRGB(11, 18, 32),
+	panelTop = Color3.fromRGB(18, 29, 50),
+	panelBot = Color3.fromRGB(8, 13, 24),
+	inset = Color3.fromRGB(16, 26, 46),
+	track = Color3.fromRGB(22, 34, 56),
+	fg = Color3.fromRGB(237, 244, 255),
+	muted = Color3.fromRGB(142, 164, 200),
+	cyan = Color3.fromRGB(57, 213, 255),
+	cyanDark = Color3.fromRGB(8, 18, 30),
+	amber = Color3.fromRGB(255, 184, 77),
+	danger = Color3.fromRGB(255, 77, 106),
+	success = Color3.fromRGB(102, 212, 156),
+	disabled = Color3.fromRGB(36, 49, 74),
+}
+
+local FONT = Enum.Font.GothamBold
+local FONT_HEAVY = Enum.Font.GothamBlack
+local FONT_BODY = Enum.Font.GothamMedium
+
+local POP = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local FLASH_OUT = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+local SPIN_SPEED = 0.7
+local FILL_HEIGHT = 0.68
+local FILL_WIDTH = 0.88
+
+type RowWidgets = {
+	id: string,
+	upgrade: Upgrades.Upgrade,
+	frame: Frame,
+	stroke: UIStroke,
+	scale: UIScale,
+	levelLabel: TextLabel,
+	statLabel: TextLabel,
+	costLabel: TextLabel,
+	buyButton: TextButton,
+}
+
+type BuyResult = {
+	ok: boolean,
+	level: number?,
+	cost: number?,
+	reason: string?,
+}
+
+local gui: ScreenGui? = nil
+local guiTrove: any = nil
+local viewportTrove: any = nil
+local cardScale: UIScale? = nil
+local coinsLabel: TextLabel? = nil
+local totalLevelLabel: TextLabel? = nil
+local summaryLine1: TextLabel? = nil
+local summaryLine2: TextLabel? = nil
+local statusLabel: TextLabel? = nil
+local viewportFrame: ViewportFrame? = nil
+local rows: { RowWidgets } = {}
+local prompts: { ProximityPrompt } = {}
+local buying: { [string]: boolean } = {}
+local isOpen = false
+local statusGen = 0
+
+----------------------------------------------------------------------------
+-- Helpers
+----------------------------------------------------------------------------
+local function make(className: string, props: { [string]: any }, children: { Instance }?): any
+	local inst = Instance.new(className)
+	for k, v in props do
+		if k ~= "Parent" then
+			(inst :: any)[k] = v
+		end
+	end
+	if children then
+		for _, c in children do
+			c.Parent = inst
+		end
+	end
+	if props.Parent then
+		inst.Parent = props.Parent
+	end
+	return inst
+end
+
+local function corner(r: number): Instance
+	return make("UICorner", { CornerRadius = UDim.new(0, r) })
+end
+
+local function stroke(color: Color3, transp: number, thickness: number?): Instance
+	return make("UIStroke", {
+		Color = color,
+		Transparency = transp,
+		Thickness = thickness or 1,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	})
+end
+
+local function addTopSheen(parent: Instance, color: Color3, zIndex: number)
+	local bar = make("Frame", {
+		Name = "AccentLine",
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.2,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(8, 0),
+		Size = UDim2.new(1, -16, 0, 2),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+	make("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.15, 0.15),
+			NumberSequenceKeypoint.new(0.85, 0.15),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Parent = bar,
+	})
+end
+
+local function addCornerTicks(parent: Instance, color: Color3, zIndex: number)
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(10, 2),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(2, 10),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(10, 2),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(2, 10),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+end
+
+local function makeLabel(props: { [string]: any }): TextLabel
+	props.BackgroundTransparency = 1
+	props.Font = props.Font or FONT
+	props.TextColor3 = props.TextColor3 or C.fg
+	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
+	return make("TextLabel", props)
+end
+
+local function isAtBase(): boolean
+	return ExpeditionController.isAtBase() and not FlightController.state.active
+end
+
+local function formatNumber(v: number): string
+	local rounded = math.floor(v + 0.5)
+	if math.abs(v - rounded) < 1e-4 then
+		return NumberFormat.short(rounded)
+	end
+	local s = string.format("%.3f", v)
+	s = s:gsub("0+$", ""):gsub("%.$", "")
+	return s
+end
+
+local function formatStat(v: number, unit: string?): string
+	local num = formatNumber(v)
+	if not unit or unit == "" then
+		return num
+	end
+	if unit == "s" or unit == "x" then
+		return num .. unit
+	end
+	return num .. " " .. unit
+end
+
+local function friendlyReason(reason: string?): string
+	if reason == "coins" then
+		return "Not enough coins"
+	elseif reason == "max" then
+		return "MAX"
+	elseif reason == "busy" then
+		return "Land first"
+	elseif reason == "locked" then
+		return "Station locked"
+	end
+	return "Unavailable"
+end
+
+local function droneUpgradeIds(): { string }
+	local forSale = Base.forSale.drone
+	local ids: { string } = {}
+	local added: { [string]: boolean } = {}
+	if not forSale then
+		return ids
+	end
+	for _, id in PREFERRED_ORDER do
+		if forSale[id] and Upgrades.drone[id] then
+			table.insert(ids, id)
+			added[id] = true
+		end
+	end
+	local extras: { string } = {}
+	for id, enabled in forSale do
+		if enabled and not added[id] and Upgrades.drone[id] then
+			table.insert(extras, id)
+		end
+	end
+	table.sort(extras)
+	for _, id in extras do
+		table.insert(ids, id)
+	end
+	return ids
+end
+
+local function setStatus(text: string, color: Color3, resetAfter: number?)
+	local lbl = statusLabel
+	if not lbl then
+		return
+	end
+	statusGen += 1
+	local gen = statusGen
+	lbl.Text = text
+	lbl.TextColor3 = color
+	if resetAfter and resetAfter > 0 then
+		task.delay(resetAfter, function()
+			if statusGen == gen and statusLabel then
+				statusLabel.Text = "Upgrade your drone systems for deeper flights"
+				statusLabel.TextColor3 = C.muted
+			end
+		end)
+	end
+end
+
+local function flashRow(row: RowWidgets)
+	row.scale.Scale = 0.96
+	TweenService:Create(row.scale, POP, { Scale = 1 }):Play()
+	row.frame.BackgroundColor3 = Color3.fromRGB(28, 64, 92)
+	row.stroke.Color = C.cyan
+	row.stroke.Transparency = 0
+	TweenService:Create(row.frame, FLASH_OUT, { BackgroundColor3 = C.inset }):Play()
+	TweenService:Create(row.stroke, FLASH_OUT, { Color = C.disabled, Transparency = 0.25 }):Play()
+end
+
+----------------------------------------------------------------------------
+-- Drone 3D preview (only ticks while the Hangar panel is open)
+----------------------------------------------------------------------------
+local function stopPreview()
+	if viewportTrove then
+		viewportTrove:Clean()
+		viewportTrove = nil
+	end
+end
+
+local function startPreview()
+	stopPreview()
+	local vp = viewportFrame
+	if not vp then
+		return
+	end
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local drones = assets and assets:FindFirstChild("Drones")
+	local tpl = drones and drones:FindFirstChild("Tier1")
+	if not (tpl and tpl:IsA("Model")) then
+		return
+	end
+
+	local trove = Trove.new()
+	viewportTrove = trove
+
+	local m = tpl:Clone()
+	m.Name = "PreviewDrone"
+	for _, d in m:GetDescendants() do
+		if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("ParticleEmitter") then
+			d:Destroy()
+		end
+	end
+	trove:Add(m)
+
+	local cam: Camera = trove:Add(make("Camera", { FieldOfView = 34, Parent = vp }))
+	vp.CurrentCamera = cam
+
+	m:PivotTo(CFrame.new())
+	local box, size = m:GetBoundingBox()
+	local centre = box.Position
+	local radius = math.max(size.Magnitude / 2, 0.5)
+	local tanHalf = math.tan(math.rad(cam.FieldOfView / 2))
+	local aspect = 116 / 72
+	local halfY = math.max(size.Y / 2, 0.25)
+	local halfXZ = math.max(math.sqrt(size.X * size.X + size.Z * size.Z) / 2, 0.25)
+	local dist = math.max(halfY / (FILL_HEIGHT * tanHalf), halfXZ / (FILL_WIDTH * tanHalf * aspect)) + halfXZ * 0.25
+	cam.CFrame = CFrame.lookAt(Vector3.new(0, dist * 0.22, dist), Vector3.zero)
+	m.Parent = vp
+
+	local t0 = os.clock()
+	trove:Connect(RunService.RenderStepped, function()
+		local t = os.clock() - t0
+		local spin = CFrame.Angles(math.sin(t * 1.4) * 0.06, t * SPIN_SPEED + 0.5, 0)
+		local bob = CFrame.new(0, math.sin(t * 2.0) * radius * 0.04, 0)
+		m:PivotTo(bob * spin * CFrame.new(-centre))
+	end)
+end
+
+----------------------------------------------------------------------------
+-- State -> UI refresh
+----------------------------------------------------------------------------
+local function refresh()
+	local data = DataController.get()
+	local atBase = isAtBase()
+	local coins = if data and typeof(data.coins) == "number" then data.coins else 0
+	if coinsLabel then
+		coinsLabel.Text = NumberFormat.short(coins) .. " COINS"
+	end
+
+	local totalLvl = 0
+	local totalMax = 0
+	local statValues: { [string]: string } = {}
+
+	for _, row in rows do
+		local u = row.upgrade
+		totalMax += u.maxLevel
+		if not data then
+			row.levelLabel.Text = "Lv - / " .. tostring(u.maxLevel)
+			row.statLabel.Text = "Loading..."
+			row.costLabel.Text = "-"
+			row.costLabel.TextColor3 = C.muted
+			row.buyButton.Text = "..."
+			row.buyButton.BackgroundColor3 = C.disabled
+			row.buyButton.TextColor3 = C.muted
+			row.buyButton.AutoButtonColor = false
+			continue
+		end
+
+		local q = EconomyRules.quote(data, "drone", row.id)
+		totalLvl += q.level
+		local curVal = u.value(q.level)
+		statValues[row.id] = formatStat(curVal, u.unit)
+
+		local isMax = q.reason == "max" or q.level >= q.maxLevel
+		if isMax then
+			row.levelLabel.Text = string.format("Lv %d / %d  MAX", q.level, q.maxLevel)
+			row.levelLabel.TextColor3 = C.amber
+			row.statLabel.Text = formatStat(curVal, u.unit) .. "  (MAX)"
+			row.statLabel.TextColor3 = C.fg
+			row.costLabel.Text = "MAX"
+			row.costLabel.TextColor3 = C.muted
+		else
+			local nextVal = u.value(q.level + 1)
+			row.levelLabel.Text = string.format("Lv %d / %d", q.level, q.maxLevel)
+			row.levelLabel.TextColor3 = C.cyan
+			row.statLabel.Text = string.format("%s -> %s", formatStat(curVal, u.unit), formatStat(nextVal, u.unit))
+			row.statLabel.TextColor3 = C.muted
+			row.costLabel.Text = NumberFormat.short(q.cost) .. " COINS"
+			row.costLabel.TextColor3 = if q.reason == "coins" then C.danger else C.amber
+		end
+
+		if buying[row.id] then
+			row.buyButton.Text = "..."
+			row.buyButton.BackgroundColor3 = C.disabled
+			row.buyButton.TextColor3 = C.muted
+			row.buyButton.AutoButtonColor = false
+		elseif not atBase then
+			row.buyButton.Text = friendlyReason("busy")
+			row.buyButton.BackgroundColor3 = C.disabled
+			row.buyButton.TextColor3 = C.amber
+			row.buyButton.AutoButtonColor = false
+		elseif isMax then
+			row.buyButton.Text = "MAX"
+			row.buyButton.BackgroundColor3 = C.disabled
+			row.buyButton.TextColor3 = C.muted
+			row.buyButton.AutoButtonColor = false
+		elseif not q.ok then
+			row.buyButton.Text = friendlyReason(q.reason)
+			row.buyButton.BackgroundColor3 = C.disabled
+			row.buyButton.TextColor3 = if q.reason == "coins" then C.danger else C.muted
+			row.buyButton.AutoButtonColor = false
+		else
+			row.buyButton.Text = "BUY"
+			row.buyButton.BackgroundColor3 = C.cyan
+			row.buyButton.TextColor3 = C.cyanDark
+			row.buyButton.AutoButtonColor = true
+		end
+	end
+
+	if totalLevelLabel then
+		totalLevelLabel.Text = string.format("TOTAL LV %d / %d", totalLvl, totalMax)
+	end
+	if summaryLine1 then
+		summaryLine1.Text = string.format(
+			"Battery %s  |  Speed %s  |  Beam %s (%s)",
+			statValues.battery or "-",
+			statValues.speed or "-",
+			statValues.beamStrength or "-",
+			statValues.beamRange or "-"
+		)
+	end
+	if summaryLine2 then
+		summaryLine2.Text = string.format(
+			"Cargo %s  |  Scanner %s  |  Hull %s",
+			statValues.cargo or "-",
+			statValues.scanner or "-",
+			statValues.armor or "-"
+		)
+	end
+end
+
+local function onBuyClicked(row: RowWidgets)
+	if buying[row.id] then
+		return
+	end
+	if not isAtBase() then
+		setStatus(friendlyReason("busy"), C.amber, 2.5)
+		refresh()
+		return
+	end
+	local data = DataController.get()
+	if data then
+		local q = EconomyRules.quote(data, "drone", row.id)
+		if not q.ok then
+			setStatus(friendlyReason(q.reason), if q.reason == "coins" then C.danger else C.muted, 2.5)
+			refresh()
+			return
+		end
+	end
+
+	buying[row.id] = true
+	refresh()
+
+	task.spawn(function()
+		local callOk, res = pcall(Net.invoke, "BuyUpgrade", "drone", row.id)
+		buying[row.id] = nil
+		if callOk and typeof(res) == "table" then
+			local r = res :: BuyResult
+			if r.ok then
+				local newLevel = r.level or 1
+				flashRow(row)
+				setStatus(string.format("Upgraded %s to Lv %d!", row.upgrade.name, newLevel), C.success, 2.5)
+				BaseEvents.UpgradeBought:Fire("drone", row.id, newLevel)
+			else
+				local msg = friendlyReason(r.reason)
+				setStatus(msg, if r.reason == "coins" or r.reason == "busy" then C.danger else C.amber, 3)
+			end
+		else
+			setStatus("Upgrade failed, try again", C.danger, 3)
+		end
+		refresh()
+	end)
+end
+
+----------------------------------------------------------------------------
+-- Open / Close
+----------------------------------------------------------------------------
+local function close()
+	if not isOpen then
+		return
+	end
+	isOpen = false
+	stopPreview()
+	if gui then
+		gui.Enabled = false
+	end
+	BaseEvents.StationClosed:Fire(STATION_ID)
+end
+
+local function buildGui(): ScreenGui
+	if guiTrove then
+		guiTrove:Clean()
+	end
+	local trove = Trove.new()
+	guiTrove = trove
+	table.clear(rows)
+
+	local pg = player:WaitForChild("PlayerGui")
+	local sg: ScreenGui = make("ScreenGui", {
+		Name = "HangarUI",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = false,
+		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = 15,
+		Enabled = false,
+	})
+	trove:Add(sg)
+
+	-- Match HUDController UIScale (0.65 on landscape phones, 1.0 on 1280x720 PC)
+	local uiScale: UIScale = make("UIScale", { Parent = sg })
+	local camConn: RBXScriptConnection? = nil
+	local function rescale()
+		local cam = workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		local vp = cam.ViewportSize
+		uiScale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
+	end
+	local function bindCamera()
+		if camConn then
+			camConn:Disconnect()
+			camConn = nil
+		end
+		local cam = workspace.CurrentCamera
+		if cam then
+			camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+		end
+		rescale()
+	end
+	trove:Add(function()
+		if camConn then
+			camConn:Disconnect()
+			camConn = nil
+		end
+	end)
+	trove:Connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
+	bindCamera()
+
+	-- Dimmed backdrop (tap outside to close)
+	local backdrop: TextButton = make("TextButton", {
+		Name = "Backdrop",
+		BackgroundColor3 = Color3.fromRGB(4, 8, 16),
+		BackgroundTransparency = 0.45,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 1,
+		Parent = sg,
+	})
+	trove:Connect(backdrop.Activated, close)
+
+	-- Main Mission Control panel (760x540 logical px -> fits 750x381 phone at 0.65 scale)
+	local panel: Frame = make("Frame", {
+		Name = "Panel",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.92, 0.92),
+		BackgroundColor3 = C.panel,
+		BackgroundTransparency = 0.04,
+		BorderSizePixel = 0,
+		Active = true,
+		ZIndex = 2,
+		Parent = sg,
+	}, {
+		make("UISizeConstraint", { MinSize = Vector2.new(460, 340), MaxSize = Vector2.new(760, 540) }),
+		corner(12),
+		make("UIGradient", {
+			Rotation = 90,
+			Color = ColorSequence.new(C.panelTop, C.panelBot),
+		}),
+		stroke(C.cyan, 0.35, 1.8),
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 14),
+			PaddingBottom = UDim.new(0, 14),
+			PaddingLeft = UDim.new(0, 18),
+			PaddingRight = UDim.new(0, 18),
+		}),
+	})
+	addTopSheen(panel, C.cyan, 3)
+	addCornerTicks(panel, C.cyan, 3)
+	cardScale = make("UIScale", { Scale = 1, Parent = panel })
+
+	-- Header (height 68 so Close button is 68x68 >= 44px at 0.65 UIScale)
+	local header: Frame = make("Frame", {
+		Name = "Header",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 68),
+		ZIndex = 3,
+		Parent = panel,
+	})
+	makeLabel({
+		Name = "Subtitle",
+		Text = "STATION // DRONE SYSTEMS",
+		Font = FONT,
+		TextSize = 12,
+		TextColor3 = C.cyan,
+		Position = UDim2.fromOffset(0, 6),
+		Size = UDim2.new(0.55, 0, 0, 16),
+		ZIndex = 4,
+		Parent = header,
+	})
+	makeLabel({
+		Name = "Title",
+		Text = string.upper(if STATION then STATION.name else "DRONE HANGAR"),
+		Font = FONT_HEAVY,
+		TextSize = 26,
+		TextColor3 = C.fg,
+		Position = UDim2.fromOffset(0, 22),
+		Size = UDim2.new(0.55, 0, 0, 32),
+		ZIndex = 4,
+		Parent = header,
+	})
+
+	local coinsPill: Frame = make("Frame", {
+		Name = "CoinsPill",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -80, 0.5, 0),
+		Size = UDim2.fromOffset(180, 42),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		ZIndex = 4,
+		Parent = header,
+	}, {
+		corner(8),
+		stroke(C.amber, 0.55, 1.2),
+		make("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }),
+	})
+	coinsLabel = makeLabel({
+		Name = "Coins",
+		Text = "0 COINS",
+		Font = FONT_HEAVY,
+		TextSize = 16,
+		TextColor3 = C.amber,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 5,
+		Parent = coinsPill,
+	})
+
+	local closeBtn: TextButton = make("TextButton", {
+		Name = "Close",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(68, 68),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		Text = "X",
+		TextColor3 = C.fg,
+		TextSize = 24,
+		ZIndex = 4,
+		Parent = header,
+	}, {
+		corner(10),
+		stroke(C.cyan, 0.65, 1.2),
+	})
+	trove:Connect(closeBtn.Activated, close)
+
+	-- Your Drone preview strip (ViewportFrame + live stat summary)
+	local preview: Frame = make("Frame", {
+		Name = "DronePreview",
+		Position = UDim2.fromOffset(0, 76),
+		Size = UDim2.new(1, 0, 0, 84),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+		Parent = panel,
+	}, {
+		corner(10),
+		stroke(C.cyan, 0.72, 1.2),
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 6),
+			PaddingBottom = UDim.new(0, 6),
+			PaddingLeft = UDim.new(0, 8),
+			PaddingRight = UDim.new(0, 12),
+		}),
+	})
+
+	local vpFrame: ViewportFrame = make("ViewportFrame", {
+		Name = "DroneViewport",
+		Size = UDim2.fromOffset(116, 72),
+		BackgroundColor3 = C.panelBot,
+		BackgroundTransparency = 0.15,
+		BorderSizePixel = 0,
+		Ambient = Color3.fromRGB(165, 185, 215),
+		LightColor = Color3.fromRGB(255, 250, 240),
+		LightDirection = Vector3.new(-1, -1.2, -1),
+		ZIndex = 4,
+		Parent = preview,
+	}, {
+		corner(8),
+		stroke(C.cyan, 0.75, 1),
+	})
+	viewportFrame = vpFrame
+
+	local infoBox: Frame = make("Frame", {
+		Name = "Summary",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(130, 0),
+		Size = UDim2.new(1, -130, 1, 0),
+		ZIndex = 4,
+		Parent = preview,
+	})
+	makeLabel({
+		Name = "Header",
+		Text = "YOUR DRONE",
+		Font = FONT_HEAVY,
+		TextSize = 15,
+		TextColor3 = C.cyan,
+		Position = UDim2.fromOffset(0, 2),
+		Size = UDim2.new(0.55, 0, 0, 20),
+		ZIndex = 5,
+		Parent = infoBox,
+	})
+	totalLevelLabel = makeLabel({
+		Name = "TotalLevel",
+		Text = "TOTAL LV 7 / 175",
+		Font = FONT,
+		TextSize = 13,
+		TextColor3 = C.amber,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 0, 0, 3),
+		Size = UDim2.new(0.45, 0, 0, 18),
+		ZIndex = 5,
+		Parent = infoBox,
+	})
+	summaryLine1 = makeLabel({
+		Name = "Line1",
+		Text = "",
+		Font = FONT_BODY,
+		TextSize = 13,
+		TextColor3 = C.fg,
+		Position = UDim2.fromOffset(0, 26),
+		Size = UDim2.new(1, 0, 0, 20),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 5,
+		Parent = infoBox,
+	})
+	summaryLine2 = makeLabel({
+		Name = "Line2",
+		Text = "",
+		Font = FONT_BODY,
+		TextSize = 13,
+		TextColor3 = C.muted,
+		Position = UDim2.fromOffset(0, 48),
+		Size = UDim2.new(1, 0, 0, 20),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 5,
+		Parent = infoBox,
+	})
+
+	-- Feedback / status line
+	statusLabel = makeLabel({
+		Name = "Status",
+		Text = "Upgrade your drone systems for deeper flights",
+		Font = FONT_BODY,
+		TextSize = 13,
+		TextColor3 = C.muted,
+		Position = UDim2.fromOffset(2, 166),
+		Size = UDim2.new(1, -4, 0, 20),
+		ZIndex = 4,
+		Parent = panel,
+	})
+
+	-- Upgrade rows list
+	local list: ScrollingFrame = make("ScrollingFrame", {
+		Name = "UpgradesList",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 192),
+		Size = UDim2.new(1, 0, 1, -192),
+		CanvasSize = UDim2.fromScale(0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 6,
+		ScrollBarImageColor3 = C.cyan,
+		ZIndex = 3,
+		Parent = panel,
+	}, {
+		make("UIListLayout", {
+			Padding = UDim.new(0, 8),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 2),
+			PaddingBottom = UDim.new(0, 4),
+			PaddingRight = UDim.new(0, 10),
+		}),
+	})
+
+	for idx, id in droneUpgradeIds() do
+		local u = Upgrades.drone[id]
+		local rowFrame: Frame = make("Frame", {
+			Name = "Row_" .. id,
+			LayoutOrder = idx,
+			Size = UDim2.new(1, 0, 0, 82),
+			BackgroundColor3 = C.inset,
+			BorderSizePixel = 0,
+			ZIndex = 4,
+			Parent = list,
+		}, {
+			corner(10),
+			make("UIPadding", {
+				PaddingTop = UDim.new(0, 7),
+				PaddingBottom = UDim.new(0, 7),
+				PaddingLeft = UDim.new(0, 14),
+				PaddingRight = UDim.new(0, 10),
+			}),
+		})
+		local rowStroke: UIStroke = make("UIStroke", {
+			Color = C.disabled,
+			Transparency = 0.25,
+			Thickness = 1.2,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			Parent = rowFrame,
+		})
+		local rowScale: UIScale = make("UIScale", { Scale = 1, Parent = rowFrame })
+
+		makeLabel({
+			Name = "Name",
+			Text = u.name,
+			Font = FONT_HEAVY,
+			TextSize = 18,
+			TextColor3 = C.fg,
+			Position = UDim2.fromOffset(0, 2),
+			Size = UDim2.new(0.46, 0, 0, 24),
+			ZIndex = 5,
+			Parent = rowFrame,
+		})
+		local lvlLbl = makeLabel({
+			Name = "Level",
+			Text = "Lv 1 / " .. tostring(u.maxLevel),
+			Font = FONT,
+			TextSize = 13,
+			TextColor3 = C.cyan,
+			Position = UDim2.fromOffset(0, 27),
+			Size = UDim2.new(0.46, 0, 0, 18),
+			ZIndex = 5,
+			Parent = rowFrame,
+		})
+		local statLbl = makeLabel({
+			Name = "Stat",
+			Text = "",
+			Font = FONT_BODY,
+			TextSize = 14,
+			TextColor3 = C.muted,
+			Position = UDim2.fromOffset(0, 47),
+			Size = UDim2.new(0.48, 0, 0, 18),
+			ZIndex = 5,
+			Parent = rowFrame,
+		})
+		local costLbl = makeLabel({
+			Name = "Cost",
+			Text = "",
+			Font = FONT_HEAVY,
+			TextSize = 16,
+			TextColor3 = C.amber,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -182, 0.5, 0),
+			Size = UDim2.fromOffset(150, 30),
+			ZIndex = 5,
+			Parent = rowFrame,
+		})
+
+		-- BUY button: 168x68 logical px -> 109x44.2 physical px at 0.65 UIScale
+		local buyBtn: TextButton = make("TextButton", {
+			Name = "Buy",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.fromScale(1, 0.5),
+			Size = UDim2.fromOffset(168, 68),
+			BackgroundColor3 = C.cyan,
+			BorderSizePixel = 0,
+			Font = FONT_HEAVY,
+			Text = "BUY",
+			TextColor3 = C.cyanDark,
+			TextSize = 16,
+			TextWrapped = true,
+			ZIndex = 5,
+			Parent = rowFrame,
+		}, {
+			corner(10),
+			make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) }),
+		})
+
+		local entry: RowWidgets = {
+			id = id,
+			upgrade = u,
+			frame = rowFrame,
+			stroke = rowStroke,
+			scale = rowScale,
+			levelLabel = lvlLbl,
+			statLabel = statLbl,
+			costLabel = costLbl,
+			buyButton = buyBtn,
+		}
+		table.insert(rows, entry)
+
+		trove:Connect(buyBtn.Activated, function()
+			onBuyClicked(entry)
+		end)
+	end
+
+	sg.Parent = pg
+	return sg
+end
+
+function HangarController.open()
+	if not isAtBase() then
+		return
+	end
+	local existing = gui
+	local sg: ScreenGui = if existing and existing.Parent then existing else buildGui()
+	gui = sg
+	refresh()
+	if not isOpen then
+		isOpen = true
+		sg.Enabled = true
+		startPreview()
+		if cardScale then
+			cardScale.Scale = 0.92
+			TweenService:Create(cardScale, POP, { Scale = 1 }):Play()
+		end
+		BaseEvents.StationOpened:Fire(STATION_ID)
+	end
+end
+
+function HangarController.close()
+	close()
+end
+
+function HangarController.isOpen(): boolean
+	return isOpen
+end
+
+----------------------------------------------------------------------------
+-- Station discovery & ProximityPrompt
+----------------------------------------------------------------------------
+local function stationContainer(): Instance?
+	local plots = workspace:FindFirstChild("Plots")
+	local plotIdx = player:GetAttribute("PlotIndex")
+	if plots and plotIdx ~= nil then
+		local myPlot = plots:FindFirstChild(tostring(plotIdx))
+		if myPlot then
+			return myPlot
+		end
+	end
+	return workspace:FindFirstChild("Base")
+end
+
+local function isHangarPromptPart(inst: Instance): boolean
+	if not (inst:IsA("BasePart") and inst.Name == "Prompt") then
+		return false
+	end
+	local model = inst.Parent
+	if not (model and model:IsA("Model") and model.Name == STATION_ID) then
+		return false
+	end
+	local container = stationContainer()
+	return container ~= nil and inst:IsDescendantOf(container)
+end
+
+local function hookPrompt(part: BasePart)
+	local existing = part:FindFirstChild("HangarPrompt")
+	if existing and existing:IsA("ProximityPrompt") then
+		return
+	end
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "HangarPrompt"
+	prompt.ActionText = if STATION then STATION.prompt else "Upgrade Drone"
+	prompt.ObjectText = if STATION then STATION.name else "Drone Hangar"
+	prompt.HoldDuration = 0.2
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Enabled = isAtBase()
+	prompt.Parent = part
+	prompt.Triggered:Connect(HangarController.open)
+	table.insert(prompts, prompt)
+end
+
+local function scanPrompts()
+	local container = stationContainer()
+	if not container then
+		return
+	end
+	for _, d in container:GetDescendants() do
+		if isHangarPromptPart(d) then
+			hookPrompt(d :: BasePart)
+		end
+	end
+end
+
+function HangarController.start()
+	scanPrompts()
+
+	workspace.DescendantAdded:Connect(function(d: Instance)
+		if isHangarPromptPart(d) then
+			hookPrompt(d :: BasePart)
+		end
+	end)
+
+	player:GetAttributeChangedSignal("PlotIndex"):Connect(scanPrompts)
+
+	-- Keep prompts enabled only at the base (and on the player's own plot); close panel on launch
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			local atBase = isAtBase()
+			local container = stationContainer()
+			for i = #prompts, 1, -1 do
+				local p = prompts[i]
+				local parent = p.Parent
+				if not parent then
+					table.remove(prompts, i)
+				else
+					local valid = atBase and container ~= nil and parent:IsDescendantOf(container)
+					if p.Enabled ~= valid then
+						p.Enabled = valid
+					end
+				end
+			end
+			if not atBase and isOpen then
+				close()
+			end
+		end
+	end)
+
+	LaunchEvents.ChapterChosen:Connect(close)
+	BaseEvents.StationOpened:Connect(function(stationId: string)
+		if stationId ~= STATION_ID then
+			close()
+		end
+	end)
+	DataController.Loaded:Connect(function()
+		if isOpen then
+			refresh()
+		end
+	end)
+	DataController.Changed:Connect(function(key: string)
+		if isOpen and (key == "drone" or key == "coins" or key == "stats") then
+			refresh()
+		end
+	end)
+end
+
+return HangarController
