@@ -3,8 +3,8 @@
 --  RequestLaunch(chapterId)        -> run { runId, seed, chapter, maxAltitude, stats, minigame,
 --                                           luck, cooldown, batteryOnCatch }
 --  ReportLaunchTiming(runId, pressAt?) -> { grade, maxAltitude, battery } (once; Stage 4 #150)
---  ReportCatch(runId, spawnId)     -> { modifiers, size, value, battery } (server rolls both;
---                                     battery = the run's battery allowance after battery back)
+--  ReportCatch(runId, spawnId)     -> { modifiers, size, value, batteryAllowance } (server rolls
+--                                     both; batteryAllowance = run's total flight seconds)
 --                                     (spawnId > EventSpawns.ID_OFFSET = sky-event spawn, #142)
 --  EndRun(runId, reason, peakAlt)  -> results; cargo moves into the inventory
 --                                     (hull 0 = exploded: the capsule saves half, #66)
@@ -265,7 +265,7 @@ type LaunchReply =
 	| { ok: boolean, reason: string, wait: number? }
 
 type CatchReply =
-	{ ok: boolean, modifiers: { string }, size: string, value: number, battery: number }
+	{ ok: boolean, modifiers: { string }, size: string, value: number, batteryAllowance: number }
 	| { ok: boolean, reason: string }
 
 local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
@@ -397,7 +397,7 @@ local function onReportLaunchTiming(
 	local deadline = run.minigameAt + run.minigame.timeout + M.clockSlack + 1
 	if now > deadline or run.recallAt or next(run.caught) ~= nil or #run.cargo > 0 then
 		-- too late to be a real launch report: Good, nothing changes (the clock stays at launch)
-		local late = { ok = true, grade = "Good", maxAltitude = run.maxAltitude, battery = run.stats.battery }
+		local late = { ok = true, grade = "Good", maxAltitude = run.maxAltitude, battery = run.batteryMax }
 		run.launchReply = late
 		return late
 	end
@@ -542,12 +542,13 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 		run.cargo,
 		{ spawnId = spawn.id, creature = spawn.creature, modifiers = modifiers, size = size, value = value }
 	)
-	-- battery back (#208): the allowance grows by the same seconds the client adds to its bar
-	-- (FlightController.addBattery), so the tow check stays in line with the client's battery
+	-- battery back (#208): the allowance grows by the seconds the client adds to its bar
+	-- (FlightController.addBattery). Uncapped on purpose: the client caps its bar at max, so the
+	-- server is only ever more lenient (it can't see the beam's extra drain to cap fairly)
 	if run.batteryOnCatch > 0 then
 		run.stats.battery += run.batteryOnCatch * run.batteryMax
 	end
-	return { ok = true, modifiers = modifiers, size = size, value = value, battery = run.stats.battery }
+	return { ok = true, modifiers = modifiers, size = size, value = value, batteryAllowance = run.stats.battery }
 end
 
 -- Stage 3 contract #58: the client says "hazard #id hit me"; the server checks it against

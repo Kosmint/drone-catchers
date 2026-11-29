@@ -624,7 +624,8 @@ function FlightController.setHull(hull: number, hullMax: number)
 end
 
 -- Battery back (#208): the server confirmed a catch and grew the run's battery allowance by
--- batteryOnCatch x batteryMax seconds (ExpeditionService); the bar gets the same, never above max.
+-- batteryOnCatch x batteryMax seconds (ExpeditionService); the bar gets the same seconds but never
+-- goes above max (the server doesn't cap, so it is only ever more lenient than the bar).
 function FlightController.addBattery(seconds: number)
 	if not state.active or state.batteryFired or seconds ~= seconds or seconds <= 0 then
 		return
