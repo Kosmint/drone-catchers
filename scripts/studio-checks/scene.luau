@@ -412,61 +412,109 @@ local function run(): string
 	local INTEGRITY_GAP = 0.05
 	local creatureFolder = game:GetService("ReplicatedStorage"):FindFirstChild("Assets")
 	creatureFolder = creatureFolder and creatureFolder:FindFirstChild("Creatures")
-	local function shapeOf(p: BasePart): string
-		local mesh = p:FindFirstChildOfClass("SpecialMesh")
-		if mesh and mesh.MeshType == Enum.MeshType.Sphere then
-			return "ellipsoid"
+	-- geometry of one part: shape kind, frame (SpecialMesh Offset applied), half extents
+	-- (SpecialMesh Scale applied), surface samples and the slack its sample spacing needs
+	type Geo = { kind: string, cf: CFrame, h: Vector3, pts: { Vector3 }, slack: number, reach: number }
+	local SPACING = 0.15 -- target distance between surface samples
+	local function fib(n: number): { Vector3 }
+		local dirs = {}
+		local golden = math.pi * (3 - math.sqrt(5))
+		for i = 0, n - 1 do
+			local y = 1 - (i / math.max(1, n - 1)) * 2
+			local r = math.sqrt(math.max(0, 1 - y * y))
+			table.insert(dirs, Vector3.new(math.cos(golden * i) * r, y, math.sin(golden * i) * r))
 		end
-		if p:IsA("Part") then
+		return dirs
+	end
+	local function geo(p: BasePart): Geo
+		local kind = "box"
+		local cf = p.CFrame
+		local h = p.Size / 2
+		local mesh = p:FindFirstChildOfClass("SpecialMesh")
+		if mesh then
+			h = Vector3.new(h.X * mesh.Scale.X, h.Y * mesh.Scale.Y, h.Z * mesh.Scale.Z)
+			cf = cf * CFrame.new(mesh.Offset)
+			if mesh.MeshType == Enum.MeshType.Sphere then
+				kind = "ellipsoid"
+			end
+		elseif p:IsA("Part") then
 			if p.Shape == Enum.PartType.Ball then
-				return "ball"
+				kind = "ball"
+				local r = math.min(h.X, h.Y, h.Z)
+				h = Vector3.new(r, r, r)
 			elseif p.Shape == Enum.PartType.Cylinder then
-				return "cylinder"
+				kind = "cylinder"
 			end
 		end
-		return "box"
-	end
-	local function inside(p: BasePart, kind: string, world: Vector3, slack: number): boolean
-		local l = p.CFrame:PointToObjectSpace(world)
-		local h = p.Size / 2
-		if kind == "ellipsoid" then
-			local a, b, c = h.X + slack, h.Y + slack, h.Z + slack
-			return (l.X / a) ^ 2 + (l.Y / b) ^ 2 + (l.Z / c) ^ 2 <= 1
-		elseif kind == "ball" then
-			return l.Magnitude <= math.min(h.X, h.Y, h.Z) + slack
+		local local_: { Vector3 } = { Vector3.zero }
+		local spacing = SPACING
+		if kind == "ellipsoid" or kind == "ball" then
+			-- Knud Thomsen's surface area approximation, one sample per SPACING^2, capped
+			local pp = 1.6075
+			local area = 4 * math.pi * (((h.X * h.Y) ^ pp + (h.X * h.Z) ^ pp + (h.Y * h.Z) ^ pp) / 3) ^ (1 / pp)
+			local n = math.clamp(math.ceil(area / (SPACING * SPACING)), 60, 900)
+			spacing = math.sqrt(area / n)
+			for _, d in fib(n) do
+				table.insert(local_, Vector3.new(d.X * h.X, d.Y * h.Y, d.Z * h.Z))
+			end
 		elseif kind == "cylinder" then
+			local r = math.min(h.Y, h.Z)
+			local nx = math.clamp(math.ceil(2 * h.X / SPACING), 1, 40)
+			local na = math.clamp(math.ceil(2 * math.pi * r / SPACING), 8, 60)
+			for i = 0, nx do
+				local x = -h.X + 2 * h.X * i / nx
+				for j = 0, na - 1 do
+					local t = 2 * math.pi * j / na
+					table.insert(local_, Vector3.new(x, math.cos(t) * r, math.sin(t) * r))
+				end
+			end
+			for _, x in { -h.X, h.X } do -- end caps
+				for k = 1, 3 do
+					local rr = r * k / 4
+					for j = 0, 7 do
+						local t = 2 * math.pi * j / 8
+						table.insert(local_, Vector3.new(x, math.cos(t) * rr, math.sin(t) * rr))
+					end
+				end
+			end
+		else
+			-- a grid on each of the six faces, edges and corners included
+			local function face(axis: number, sign: number)
+				local u = if axis == 1 then 2 else 1
+				local v = if axis == 3 then 2 else 3
+				local hv = { h.X, h.Y, h.Z }
+				local nu = math.clamp(math.ceil(2 * hv[u] / SPACING), 1, 30)
+				local nv = math.clamp(math.ceil(2 * hv[v] / SPACING), 1, 30)
+				for i = 0, nu do
+					for j = 0, nv do
+						local c = { 0, 0, 0 }
+						c[axis] = sign * hv[axis]
+						c[u] = -hv[u] + 2 * hv[u] * i / nu
+						c[v] = -hv[v] + 2 * hv[v] * j / nv
+						table.insert(local_, Vector3.new(c[1], c[2], c[3]))
+					end
+				end
+			end
+			for axis = 1, 3 do
+				face(axis, 1)
+				face(axis, -1)
+			end
+		end
+		local pts = table.create(#local_)
+		for i, l in local_ do
+			pts[i] = cf:PointToWorldSpace(l)
+		end
+		return { kind = kind, cf = cf, h = h, pts = pts, slack = spacing / 2, reach = h.Magnitude }
+	end
+	local function inside(g: Geo, world: Vector3, slack: number): boolean
+		local l = g.cf:PointToObjectSpace(world)
+		local h = g.h
+		if g.kind == "ellipsoid" or g.kind == "ball" then
+			return (l.X / (h.X + slack)) ^ 2 + (l.Y / (h.Y + slack)) ^ 2 + (l.Z / (h.Z + slack)) ^ 2 <= 1
+		elseif g.kind == "cylinder" then
 			return math.abs(l.X) <= h.X + slack and math.sqrt(l.Y * l.Y + l.Z * l.Z) <= math.min(h.Y, h.Z) + slack
 		end
 		return math.abs(l.X) <= h.X + slack and math.abs(l.Y) <= h.Y + slack and math.abs(l.Z) <= h.Z + slack
-	end
-	local SAMPLE_DIRS: { Vector3 } = {}
-	do -- Fibonacci sphere
-		local n = 160
-		local golden = math.pi * (3 - math.sqrt(5))
-		for i = 0, n - 1 do
-			local y = 1 - (i / (n - 1)) * 2
-			local r = math.sqrt(math.max(0, 1 - y * y))
-			local t = golden * i
-			table.insert(SAMPLE_DIRS, Vector3.new(math.cos(t) * r, y, math.sin(t) * r))
-		end
-	end
-	local function samples(p: BasePart, kind: string): { Vector3 }
-		local h = p.Size / 2
-		local out: { Vector3 } = { p.Position }
-		for _, d in SAMPLE_DIRS do
-			local l: Vector3
-			if kind == "ellipsoid" then
-				l = Vector3.new(d.X * h.X, d.Y * h.Y, d.Z * h.Z)
-			elseif kind == "ball" then
-				l = d * math.min(h.X, h.Y, h.Z)
-			else
-				-- box / cylinder: push the direction out to the box surface (good enough for touch)
-				local m = math.max(math.abs(d.X) / h.X, math.abs(d.Y) / h.Y, math.abs(d.Z) / h.Z)
-				l = Vector3.new(d.X / m, d.Y / m, d.Z / m)
-			end
-			table.insert(out, p.CFrame:PointToWorldSpace(l))
-		end
-		return out
 	end
 	local modelsChecked = 0
 	if creatureFolder then
@@ -480,13 +528,9 @@ local function run(): string
 						table.insert(list, d)
 					end
 				end
-				local kinds: { string } = {}
-				local pts: { { Vector3 } } = {}
-				local radius: { number } = {}
+				local geos: { Geo } = {}
 				for i, p in list do
-					kinds[i] = shapeOf(p)
-					pts[i] = samples(p, kinds[i])
-					radius[i] = (p.Size / 2).Magnitude
+					geos[i] = geo(p)
 				end
 				local up: { number } = {}
 				for i = 1, #list do
@@ -502,18 +546,18 @@ local function run(): string
 				for i = 1, #list do
 					for j = i + 1, #list do
 						if root(i) ~= root(j) then
-							local a, b = list[i], list[j]
-							if (a.Position - b.Position).Magnitude <= radius[i] + radius[j] + INTEGRITY_GAP then
+							local ga, gb = geos[i], geos[j]
+							if (ga.cf.Position - gb.cf.Position).Magnitude <= ga.reach + gb.reach + INTEGRITY_GAP then
 								local touch = false
-								for _, q in pts[i] do
-									if inside(b, kinds[j], q, INTEGRITY_GAP) then
+								for _, q in ga.pts do
+									if inside(gb, q, INTEGRITY_GAP + ga.slack) then
 										touch = true
 										break
 									end
 								end
 								if not touch then
-									for _, q in pts[j] do
-										if inside(a, kinds[i], q, INTEGRITY_GAP) then
+									for _, q in gb.pts do
+										if inside(ga, q, INTEGRITY_GAP + gb.slack) then
 											touch = true
 											break
 										end
