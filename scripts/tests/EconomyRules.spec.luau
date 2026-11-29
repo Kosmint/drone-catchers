@@ -1,0 +1,131 @@
+--!strict
+-- Unit tests for Shared/EconomyRules (run with lune).
+-- Run from the repo root:  lune run scripts/tests/EconomyRules.spec.luau
+
+local process = require("@lune/process")
+local MockShared = require("./lib/MockShared")
+
+local mock = MockShared.create()
+local EconomyRules = mock.require(mock.Shared.EconomyRules)
+local Market = mock.require(mock.Shared.Config.Market)
+local Balance = mock.require(mock.Shared.Config.Balance)
+local Stats = mock.require(mock.Shared.Stats)
+local Upgrades = mock.require(mock.Shared.Config.Upgrades)
+local Creatures = mock.require(mock.Shared.Config.Creatures)
+
+local failures, passed = 0, 0
+local function check(cond: boolean, msg: string)
+	if cond then
+		passed += 1
+	else
+		failures += 1
+		print("FAIL: " .. msg)
+	end
+end
+
+-- rotation slots
+local R = Market.rotationSeconds
+check(EconomyRules.slotAt(0) == 0 and EconomyRules.slotAt(R - 1) == 0, "first slot")
+check(EconomyRules.slotAt(R) == 1, "next slot at the rotation boundary")
+check(EconomyRules.slotEndsAt(4) == 5 * R, "slot end = next boundary")
+
+-- the board: deterministic, distinct entries, bonuses on the step grid
+local kinds = { creature = 0, rarity = 0, modifier = 0 }
+for slot = 1, 300 do
+	local a = EconomyRules.demandBoard(slot)
+	local b = EconomyRules.demandBoard(slot)
+	check(#a == Market.slots, "board has Market.slots entries")
+	local seen = {}
+	for i, e in a do
+		check(e.kind == b[i].kind and e.key == b[i].key and e.bonus == b[i].bonus, "same board for the same slot")
+		local tag = e.kind .. ":" .. e.key
+		check(not seen[tag], "entries are distinct")
+		seen[tag] = true
+		check(e.bonus >= Market.bonus.min - 1e-9 and e.bonus <= Market.bonus.max + 1e-9, "bonus in range")
+		local steps = (e.bonus - Market.bonus.min) / Market.bonus.step
+		check(math.abs(steps - math.floor(steps + 0.5)) < 1e-9, "bonus on the step grid")
+		kinds[e.kind] += 1
+	end
+end
+check(kinds.creature > 0 and kinds.rarity > 0 and kinds.modifier > 0, "all three kinds appear")
+local differ = false
+local b1, b2 = EconomyRules.demandBoard(10), EconomyRules.demandBoard(11)
+for i = 1, #b1 do
+	if b1[i].key ~= b2[i].key or b1[i].bonus ~= b2[i].bonus then
+		differ = true
+	end
+end
+check(differ, "the board changes between slots")
+
+-- demand bonus: biggest match, no stacking
+local puff = { id = "CloudPuff", stage = 1, modifiers = { "Glossy" }, size = "Normal" }
+local board = {
+	{ kind = "creature", key = "CloudPuff", bonus = 0.5 },
+	{ kind = "rarity", key = "Common", bonus = 1.0 },
+	{ kind = "modifier", key = "Glossy", bonus = 0.75 },
+}
+check(EconomyRules.demandBonus(puff, board) == 1.0, "biggest matching bonus")
+check(EconomyRules.demandBonus({ id = "CloudPuff" }, { board[3] }) == 0, "no modifiers -> no modifier match")
+check(EconomyRules.demandBonus({ id = "Nope" }, board) == 0, "unknown creature -> 0")
+
+-- sell price
+local base = Stats.creatureValue("CloudPuff", { "Glossy" }, "Normal", 1)
+check(EconomyRules.sellPrice(puff, {}) == base, "no board = plain value")
+check(EconomyRules.sellPrice(puff, board) == math.floor(base * 2 + 0.5), "x(1 + bonus)")
+check(EconomyRules.sellPrice(puff, board, 1.1) == math.floor(base * 2 * 1.1 + 0.5), "sell multiplier")
+check(EconomyRules.sellPrice({ id = "Nope" }, board) == 0, "unknown creature sells for 0")
+
+-- income
+local E = Balance.economy
+local owned = { a = puff, b = puff }
+local one = base / E.incomeDivisor
+check(math.abs(EconomyRules.incomePerSecond(owned) - 2 * one) < 1e-9, "income = value / divisor")
+check(math.abs(EconomyRules.incomePerSecond(owned, { "a" }) - (one * E.boostSlotIncomeMult + one)) < 1e-9, "habitat x2")
+check(EconomyRules.incomePerSecond({}) == 0, "no creatures, no income")
+
+-- offline
+check(EconomyRules.offlineEarnings(100, 2) == math.floor(100 * 2 * E.offlineRate), "offline = t x ips x rate")
+check(EconomyRules.offlineEarnings(1e9, 1) == math.floor(E.offlineCapSeconds * E.offlineRate), "offline capped")
+check(EconomyRules.offlineEarnings(-5, 1) == 0 and EconomyRules.offlineEarnings(0 / 0, 1) == 0, "bad time -> 0")
+check(EconomyRules.offlineEarnings(100, 0) == 0, "no income -> 0")
+
+-- upgrade quotes
+local data = {
+	coins = 1000,
+	drone = { battery = 1 },
+	rocket = { engine = 1, heatShield = 0 },
+	upgrades = { storage = 0 },
+}
+local q = EconomyRules.quote(data, "drone", "battery")
+check(q.ok and q.level == 1 and q.cost == Upgrades.cost(Upgrades.drone.battery, 1), "battery 1 -> 2 quote")
+local hs = EconomyRules.quote(data, "rocket", "heatShield")
+check(hs.level == 0 and hs.cost == Upgrades.cost(Upgrades.rocket.heatShield, 1), "0 -> 1 costs the base price")
+local hs2 = EconomyRules.quote({ coins = 1e9, rocket = { heatShield = 1 } }, "rocket", "heatShield")
+check(hs2.cost == Upgrades.cost(Upgrades.rocket.heatShield, 2), "0-start: 1 -> 2 is one growth step up")
+local st = EconomyRules.quote({ coins = 1e9, upgrades = { storage = 0 } }, "base", "storage")
+local st2 = EconomyRules.quote({ coins = 1e9, upgrades = { storage = 1 } }, "base", "storage")
+check(st.cost == Upgrades.base.storage.baseCost and st2.cost > st.cost, "storage 0->1 base price, 1->2 more")
+check(
+	EconomyRules.startLevel("drone", "battery") == 1 and EconomyRules.startLevel("base", "storage") == 0,
+	"start levels"
+)
+check(EconomyRules.quote(data, "drone", "nope").reason == "unknown", "unknown upgrade")
+check(EconomyRules.quote(data, "weird", "battery").reason == "unknown", "unknown category")
+check(EconomyRules.quote({ coins = 0, drone = { battery = 1 } }, "drone", "battery").reason == "coins", "too poor")
+local maxed = { coins = 1e12, drone = { battery = Upgrades.drone.battery.maxLevel } }
+check(EconomyRules.quote(maxed, "drone", "battery").reason == "max", "max level")
+check(EconomyRules.levelOf(data, "base", "storage") == 0, "base levels live in data.upgrades")
+
+-- storage
+check(EconomyRules.storageCap(data) == Upgrades.base.storage.value(0), "storage cap at level 0")
+check(EconomyRules.storageCap({ upgrades = { storage = 30 } }) == 500, "storage cap at max = 500")
+check(EconomyRules.creatureCount(owned) == 2 and EconomyRules.creatureCount({}) == 0, "count")
+
+-- config sanity
+check(#Creatures.list > 0 and Market.slots >= 1 and Market.maxPerSale >= 1, "market config")
+
+if failures > 0 then
+	print(("EconomyRules: %d failure(s), %d passed"):format(failures, passed))
+	process.exit(1)
+end
+print(("EconomyRules: %d passed"):format(passed))
