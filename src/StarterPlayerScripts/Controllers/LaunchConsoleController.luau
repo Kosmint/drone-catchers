@@ -16,6 +16,7 @@ local Controllers = script.Parent
 local DataController = require(Controllers.DataController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local ExpeditionController = require(Controllers.ExpeditionController)
 
 local LaunchConsoleController = {}
 
@@ -36,7 +37,8 @@ local FONT_HEAVY = Enum.Font.GothamBlack
 local FONT_BODY = Enum.Font.GothamMedium
 
 local gui: ScreenGui? = nil
-local cards: { { button: TextButton, stroke: UIStroke, chapter: number } } = {}
+local cards: { { button: TextButton, stroke: UIStroke, chapter: number, text: string, lockText: string } } = {}
+local prompts: { ProximityPrompt } = {}
 local tierLabel: TextLabel? = nil
 local selected = 1
 
@@ -81,6 +83,7 @@ local function refresh()
 		c.stroke.Color = if isSel then C.cyan else C.disabled
 		c.stroke.Thickness = if isSel then 3 else 1
 		c.button.TextColor3 = if open then C.fg else C.muted
+		c.button.Text = if open then c.text else c.text .. c.lockText
 	end
 	local tier = Rocket.tierFor(engineLevel())
 	if tierLabel then
@@ -174,18 +177,15 @@ local function build(): ScreenGui
 		end
 		local prev = Chapters.list[i - 1]
 		local lockText = if prev then string.format("  ·  locked: reach %s first", prev.name) else ""
+		local text =
+			string.format("  CHAPTER %d  ·  %s\n  %s", i, string.upper(ch.name), table.concat(zoneNames, " · "))
 		local btn = make("TextButton", {
 			Name = "Chapter" .. i,
 			LayoutOrder = i,
 			Size = UDim2.new(1, -8, 0, 56),
 			BackgroundColor3 = C.inset,
 			Font = FONT,
-			Text = string.format(
-				"  CHAPTER %d  ·  %s\n  %s",
-				i,
-				string.upper(ch.name),
-				table.concat(zoneNames, " · ")
-			),
+			Text = text,
 			TextColor3 = C.fg,
 			TextSize = 16,
 			TextWrapped = true,
@@ -194,9 +194,8 @@ local function build(): ScreenGui
 		corner(btn, 10)
 		local stroke =
 			make("UIStroke", { Color = C.disabled, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, btn)
-		local entry = { button = btn, stroke = stroke, chapter = i }
+		local entry = { button = btn, stroke = stroke, chapter = i, text = text, lockText = lockText }
 		table.insert(cards, entry)
-		btn:SetAttribute("LockText", lockText)
 		btn.Activated:Connect(function()
 			if i <= Stats.maxChapter(DataController.get()) then
 				selected = i
@@ -225,21 +224,13 @@ local function build(): ScreenGui
 end
 
 local function open()
-	if FlightController.state.active then
-		return -- only at the base
+	if FlightController.state.active or not ExpeditionController.isAtBase() then
+		return -- only at the base (not during the countdown, minigame, ascent, flight or results)
 	end
 	local existing = gui
 	local sg: ScreenGui = if existing and existing.Parent then existing else build()
 	gui = sg
 	refresh()
-	-- locked cards say what unlocks them
-	local unlocked = Stats.maxChapter(DataController.get())
-	for _, c in cards do
-		local lock = c.button:GetAttribute("LockText")
-		if c.chapter > unlocked and typeof(lock) == "string" and not string.find(c.button.Text, "locked", 1, true) then
-			c.button.Text ..= lock
-		end
-	end
 	sg.Enabled = true
 	LaunchEvents.ConsoleOpened:Fire()
 end
@@ -256,19 +247,51 @@ local function hookConsole(console: BasePart)
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = console
 	prompt.Triggered:Connect(open)
+	table.insert(prompts, prompt)
+end
+
+local function isConsole(inst: Instance): boolean
+	local pad = inst.Parent
+	return inst.Name == "Console" and inst:IsA("BasePart") and pad ~= nil and pad.Name == "LaunchPad"
 end
 
 function LaunchConsoleController.start()
-	task.spawn(function()
-		local base = workspace:WaitForChild("Base", 30)
-		local pad = base and base:WaitForChild("LaunchPad", 10)
-		local console = pad and pad:WaitForChild("Console", 10)
-		if console and console:IsA("BasePart") then
-			hookConsole(console)
+	-- hook the console now and whenever it (re)appears (StreamingEnabled can stream it out and in)
+	for _, d in workspace:GetDescendants() do
+		if isConsole(d) then
+			hookConsole(d :: BasePart)
+		end
+	end
+	workspace.DescendantAdded:Connect(function(d: Instance)
+		if isConsole(d) then
+			hookConsole(d :: BasePart)
 		end
 	end)
-	-- a launch (from anywhere) closes the panel
+	-- the prompt only shows at the base (not while launching, flying or on the results card)
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			local atBase = ExpeditionController.isAtBase() and not FlightController.state.active
+			for i = #prompts, 1, -1 do
+				local p = prompts[i]
+				if not p.Parent then
+					table.remove(prompts, i)
+				elseif p.Enabled ~= atBase then
+					p.Enabled = atBase
+				end
+			end
+			if not atBase then
+				close()
+			end
+		end
+	end)
+	-- a launch (from anywhere) closes the panel; data changes refresh an open panel
 	LaunchEvents.ChapterChosen:Connect(close)
+	DataController.Changed:Connect(function()
+		if gui and gui.Enabled then
+			refresh()
+		end
+	end)
 end
 
 return LaunchConsoleController
