@@ -13,6 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
+local PanelClose = require(Shared.Util.PanelClose)
 local Base = require(Shared.Config.Base)
 local Creatures = require(Shared.Config.Creatures)
 local Modifiers = require(Shared.Config.Modifiers)
@@ -1030,7 +1031,7 @@ local function buildGui(): ScreenGui
 	bindUiScale(sg, trove)
 
 	-- Dimmed backdrop (tap outside to close)
-	local backdrop: TextButton = make("TextButton", {
+	make("TextButton", {
 		Name = "Backdrop",
 		BackgroundColor3 = Color3.fromRGB(4, 8, 16),
 		BackgroundTransparency = 0.45,
@@ -1041,7 +1042,7 @@ local function buildGui(): ScreenGui
 		ZIndex = 1,
 		Parent = sg,
 	})
-	trove:Connect(backdrop.Activated, close)
+	PanelClose.bind(trove, close)
 
 	-- Main Mission Control panel (760x540 logical px -> fits 750x381 phone at 0.65 scale)
 	local panel: Frame = make("Frame", {

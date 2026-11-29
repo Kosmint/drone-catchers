@@ -20,6 +20,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Shared
+local CreatureLook = require(Shared.CreatureLook)
 local Modifiers = require(Shared.Config.Modifiers)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
@@ -146,6 +147,7 @@ local function cloneCreature(info: CatchEvents.CatchInfo): Model?
 		return nil
 	end
 	local m = tpl:Clone()
+	CreatureLook.apply(m, 1)
 	m.Name = info.creature.id
 	-- the viewport only needs the visuals
 	for _, d in m:GetDescendants() do

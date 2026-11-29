@@ -13,12 +13,13 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Shared
+local PanelClose = require(Shared.Util.PanelClose)
 local BoostRules = require(Shared.BoostRules)
 local Base = require(Shared.Config.Base)
 local Boosts = require(Shared.Config.Boosts)
+local CreatureLook = require(Shared.CreatureLook)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
 local Net = require(Shared.Net)
@@ -99,6 +100,7 @@ type PoolSlot = {
 	cam: Camera,
 	model: Model?,
 	creatureId: string?,
+	stage: number?,
 	inUse: boolean,
 }
 
@@ -427,7 +429,7 @@ end
 ----------------------------------------------------------------------------
 -- Pooled 3D ViewportFrames for filled slot cards (fallback `Placeholder`)
 ----------------------------------------------------------------------------
-local function cloneCreatureModel(creature: Creatures.Creature): Model?
+local function cloneCreatureModel(creature: Creatures.Creature, stage: number): Model?
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local folder = assets and assets:FindFirstChild("Creatures")
 	if not folder then
@@ -439,6 +441,7 @@ local function cloneCreatureModel(creature: Creatures.Creature): Model?
 	end
 	local m = tpl:Clone()
 	m.Name = creature.id
+	CreatureLook.apply(m, stage)
 	for _, d in m:GetDescendants() do
 		if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("ParticleEmitter") or d:IsA("Light") then
 			d:Destroy()
@@ -464,8 +467,8 @@ local function cloneCreatureModel(creature: Creatures.Creature): Model?
 	return m
 end
 
-local function frameModelInViewport(slot: PoolSlot, creature: Creatures.Creature)
-	if slot.creatureId == creature.id and slot.model then
+local function frameModelInViewport(slot: PoolSlot, creature: Creatures.Creature, stage: number)
+	if slot.creatureId == creature.id and slot.stage == stage and slot.model then
 		return
 	end
 	if slot.model then
@@ -473,6 +476,7 @@ local function frameModelInViewport(slot: PoolSlot, creature: Creatures.Creature
 		slot.model = nil
 	end
 	slot.creatureId = creature.id
+	slot.stage = stage
 
 	local vp = slot.vp
 	vp.ImageColor3 = Color3.new(1, 1, 1)
@@ -480,7 +484,7 @@ local function frameModelInViewport(slot: PoolSlot, creature: Creatures.Creature
 	vp.LightColor = Color3.fromRGB(255, 255, 250)
 	vp.LightDirection = Vector3.new(-1, -1.4, -1)
 
-	local m = cloneCreatureModel(creature)
+	local m = cloneCreatureModel(creature, stage)
 	if not m then
 		return
 	end
@@ -538,13 +542,13 @@ local function releaseAllViewports()
 	end
 end
 
-local function acquireViewport(creature: Creatures.Creature): PoolSlot?
+local function acquireViewport(creature: Creatures.Creature, stage: number): PoolSlot?
 	local fallback: PoolSlot? = nil
 	for _, slot in vpPool do
 		if not slot.inUse then
-			if slot.creatureId == creature.id then
+			if slot.creatureId == creature.id and slot.stage == stage then
 				slot.inUse = true
-				frameModelInViewport(slot, creature)
+				frameModelInViewport(slot, creature, stage)
 				return slot
 			end
 			if not fallback then
@@ -554,7 +558,7 @@ local function acquireViewport(creature: Creatures.Creature): PoolSlot?
 	end
 	if fallback then
 		fallback.inUse = true
-		frameModelInViewport(fallback, creature)
+		frameModelInViewport(fallback, creature, stage)
 	end
 	return fallback
 end
@@ -690,7 +694,7 @@ local function rebuildSlots(creatures: { [string]: Types.OwnedCreature }, placed
 					Color = ColorSequence.new(rarity.color:Lerp(C.panel, 0.65), rarity.color:Lerp(C.panel, 0.88)),
 				}),
 			})
-			local vpSlot = acquireViewport(def)
+			local vpSlot = acquireViewport(def, CreatureLook.clampStage(stage))
 			if vpSlot then
 				vpSlot.vp.Parent = vpHolder
 			end
@@ -1218,7 +1222,7 @@ local function buildPanel()
 	bindUiScale(sg, trove)
 
 	-- Dimmed backdrop (tap outside to close)
-	local backdrop: TextButton = make("TextButton", {
+	make("TextButton", {
 		Name = "Backdrop",
 		BackgroundColor3 = Color3.fromRGB(4, 8, 16),
 		BackgroundTransparency = 0.45,
@@ -1229,14 +1233,7 @@ local function buildPanel()
 		ZIndex = 1,
 		Parent = sg,
 	})
-	trove:Connect(backdrop.Activated, close)
-
-	-- Escape key to close (only connected while open)
-	trove:Connect(UserInputService.InputBegan, function(input: InputObject, gameProcessed: boolean)
-		if not gameProcessed and input.KeyCode == Enum.KeyCode.Escape then
-			close()
-		end
-	end)
+	PanelClose.bind(trove, close)
 
 	-- Main Mission Control panel (780x540 max -> fits 750x381 phone at 0.65 UIScale)
 	local panel: Frame = make("Frame", {

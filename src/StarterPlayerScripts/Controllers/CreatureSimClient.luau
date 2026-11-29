@@ -19,6 +19,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
 local Creatures = require(Shared.Config.Creatures)
+local CreatureLook = require(ReplicatedStorage.Shared.CreatureLook)
 local Rarities = require(Shared.Config.Rarities)
 local SkyArt = require(Shared.Config.SkyArt)
 local SpawnGen = require(Shared.SpawnGen)
@@ -280,6 +281,7 @@ local function buildModel(def: Creatures.Creature, rarity: Rarities.Rarity, scal
 	assert(tpl and tpl:IsA("Model"), "[CreatureSimClient] missing creature template")
 	local m = tpl:Clone()
 	m.Name = def.id
+	CreatureLook.apply(m, 1) -- wild creatures are always stage 1
 	if tpl.Name == "Placeholder" then
 		-- greybox tint (final models arrive in Stage 6)
 		local fin = def.color:Lerp(Color3.new(0, 0, 0), 0.25)

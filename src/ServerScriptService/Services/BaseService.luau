@@ -28,6 +28,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage.Shared
 local Base = require(Shared.Config.Base)
 local PlotRules = require(Shared.PlotRules)
+local StationRules = require(Shared.StationRules)
 
 local BaseService = {}
 
@@ -48,17 +49,7 @@ function BaseService.plotOf(player: Player): number?
 end
 
 function BaseService.stationUnlocked(data: any, stationId: string): boolean
-	local s = Base.stationById[stationId]
-	if not s then
-		return false
-	end
-	local stats = data and data.stats or {}
-	if s.unlock == "firstRun" then
-		return (stats.totalRuns or 0) > 0
-	elseif s.unlock == "firstCatch" then
-		return (stats.totalCatches or 0) > 0
-	end
-	return true
+	return StationRules.unlocked(data, stationId)
 end
 
 ----------------------------------------------------------------------------
