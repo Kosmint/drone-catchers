@@ -212,6 +212,12 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 		DataService.changed(player, "creatures")
 		DataService.changed(player, "collection")
 		DataService.changed(player, "stats")
+		-- storage overflow (#176): sell the cheapest extras. Lazy require found at run time:
+		-- EconomyService requires this module, so a static require would be a cycle.
+		local economy = script.Parent:FindFirstChild("EconomyService")
+		if economy and economy:IsA("ModuleScript") then
+			(require(economy) :: any).enforceStorage(player)
+		end
 	end
 
 	return {

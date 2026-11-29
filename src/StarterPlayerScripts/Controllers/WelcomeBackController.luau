@@ -1,0 +1,384 @@
+--!strict
+-- WelcomeBackController (Stage 5 #176): the "Welcome back" card for offline earnings, and a small
+-- base toast for the server's "Notify" messages (e.g. "Storage full: 3 creatures sold for 450 coins").
+--
+-- The server has already paid the offline coins when "OfflineEarnings"(coins, seconds) arrives; the
+-- card only tells the player. COLLECT (or Close) shuts it with a coin burst toward the coin counter.
+-- Mission Control look (colours/fonts from HUDController). Touch targets are >= 68 logical px, so
+-- they stay >= 44 px at the 0.65 phone UIScale.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage.Shared
+local Net = require(Shared.Net)
+local Balance = require(Shared.Config.Balance)
+local NumberFormat = require(Shared.Util.NumberFormat)
+
+local Controllers = script.Parent
+local AudioController = require(Controllers.AudioController)
+
+local WelcomeBackController = {}
+
+-- Mission Control colours (same as HUDController)
+local C = {
+	panelTop = Color3.fromRGB(18, 29, 50),
+	panelBot = Color3.fromRGB(8, 13, 24),
+	inset = Color3.fromRGB(16, 26, 46),
+	fg = Color3.fromRGB(237, 244, 255),
+	muted = Color3.fromRGB(142, 164, 200),
+	cyan = Color3.fromRGB(57, 213, 255),
+	amber = Color3.fromRGB(255, 184, 77),
+	amberDark = Color3.fromRGB(60, 38, 8),
+	gold = Color3.fromRGB(255, 214, 92),
+}
+local FONT = Enum.Font.GothamBold
+local FONT_HEAVY = Enum.Font.GothamBlack
+local FONT_BODY = Enum.Font.GothamMedium
+
+local TOAST_SECONDS = 4
+local BURST_COINS = 14
+
+local gui: ScreenGui? = nil
+local card: Frame? = nil
+local amountLabel: TextLabel? = nil
+local bodyLabel: TextLabel? = nil
+local awayLabel: TextLabel? = nil
+local collectBtn: TextButton? = nil
+local toast: Frame? = nil
+local toastLabel: TextLabel? = nil
+local toastToken = 0
+local closing = false
+
+local function make(className: string, props: { [string]: any }, parent: Instance?): any
+	local inst = Instance.new(className)
+	for k, v in props do
+		(inst :: any)[k] = v
+	end
+	if parent then
+		inst.Parent = parent
+	end
+	return inst
+end
+
+local function corner(parent: Instance, r: number)
+	make("UICorner", { CornerRadius = UDim.new(0, r) }, parent)
+end
+
+local function capText(): string
+	local h = Balance.economy.offlineCapSeconds / 3600
+	return if h == math.floor(h)
+		then string.format("%d h", h)
+		else NumberFormat.duration(Balance.economy.offlineCapSeconds)
+end
+
+----------------------------------------------------------------------------
+-- coin burst (screen space, outside the UIScale so it can reach the HUD's coin counter)
+----------------------------------------------------------------------------
+local function coinBurst(sg: ScreenGui, from: Vector2)
+	local cam = workspace.CurrentCamera
+	local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
+	-- the HUD wallet sits top-right (272 x 88 logical, 16 px from the edge, under the HUD's UIScale);
+	-- aim at its coin line
+	local s = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
+	local target = Vector2.new(vp.X - (16 + 136) * s, (12 + 43) * s)
+	local layer = make("Frame", {
+		Name = "CoinBurst",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 20,
+	}, sg)
+	for i = 1, BURST_COINS do
+		local coin = make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(from.X, from.Y),
+			Size = UDim2.fromOffset(22, 22),
+			BackgroundColor3 = C.gold,
+			BorderSizePixel = 0,
+			ZIndex = 21,
+		}, layer)
+		corner(coin, 11)
+		make("UIStroke", { Color = C.amber, Thickness = 2 }, coin)
+		local angle = (i / BURST_COINS) * math.pi * 2 + math.random() * 0.4
+		local dist = 50 + math.random() * 60
+		local scatter = from + Vector2.new(math.cos(angle), math.sin(angle)) * dist
+		local out = TweenService:Create(
+			coin,
+			TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Position = UDim2.fromOffset(scatter.X, scatter.Y) }
+		)
+		local fly =
+			TweenService:Create(coin, TweenInfo.new(0.45 + i * 0.025, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				Position = UDim2.fromOffset(target.X, target.Y),
+				Size = UDim2.fromOffset(12, 12),
+				BackgroundTransparency = 0.3,
+			})
+		out.Completed:Once(function()
+			fly:Play()
+		end)
+		out:Play()
+	end
+	task.delay(1.2, function()
+		layer:Destroy()
+	end)
+end
+
+----------------------------------------------------------------------------
+-- build
+----------------------------------------------------------------------------
+local function close()
+	local sg, c = gui, card
+	if not sg or not c or not c.Visible or closing then
+		return
+	end
+	closing = true
+	AudioController.play("Click")
+	local btn = collectBtn
+	local from = if btn then btn.AbsolutePosition + btn.AbsoluteSize / 2 else c.AbsolutePosition + c.AbsoluteSize / 2
+	coinBurst(sg, from)
+	c.Visible = false
+	closing = false
+end
+
+local function build(): ScreenGui
+	local pg = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local sg = make("ScreenGui", {
+		Name = "WelcomeBack",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = 6,
+	}, pg)
+
+	-- everything that scales lives in Root; the coin burst sits beside it in screen pixels
+	local root = make("Frame", {
+		Name = "Root",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(1280, 720),
+	}, sg)
+	local uiScale = make("UIScale", { Scale = 1 }, root)
+
+	local panel = make("Frame", {
+		Name = "Card",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(500, 360),
+		BackgroundColor3 = C.panelTop,
+		BorderSizePixel = 0,
+		Visible = false,
+	}, root)
+	corner(panel, 16)
+	make("UIStroke", { Color = C.amber, Thickness = 2, Transparency = 0.2 }, panel)
+	make("UIGradient", { Rotation = 90, Color = ColorSequence.new(C.panelTop, C.panelBot) }, panel)
+	card = panel
+
+	make("TextLabel", {
+		Name = "Title",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(24, 20),
+		Size = UDim2.new(1, -116, 0, 34),
+		Font = FONT_HEAVY,
+		Text = "WELCOME BACK!",
+		TextColor3 = C.cyan,
+		TextSize = 30,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, panel)
+
+	local closeBtn = make("TextButton", {
+		Name = "Close",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -8, 0, 8),
+		Size = UDim2.fromOffset(68, 68),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Font = FONT,
+		Text = "X",
+		TextColor3 = C.muted,
+		TextSize = 26,
+		AutoButtonColor = true,
+	}, panel)
+	corner(closeBtn, 12)
+	closeBtn.Activated:Connect(close)
+
+	-- the amount: a coin and the big number
+	local coin = make("Frame", {
+		Name = "Coin",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.fromOffset(24, 118),
+		Size = UDim2.fromOffset(54, 54),
+		BackgroundColor3 = C.gold,
+		BorderSizePixel = 0,
+	}, panel)
+	corner(coin, 27)
+	make("UIStroke", { Color = C.amber, Thickness = 3 }, coin)
+	make("TextLabel", {
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Font = FONT_HEAVY,
+		Text = "C",
+		TextColor3 = C.amberDark,
+		TextSize = 28,
+	}, coin)
+	amountLabel = make("TextLabel", {
+		Name = "Amount",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.fromOffset(92, 118),
+		Size = UDim2.new(1, -116, 0, 56),
+		Font = FONT_HEAVY,
+		Text = "+0",
+		TextColor3 = C.amber,
+		TextSize = 48,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, panel)
+
+	bodyLabel = make("TextLabel", {
+		Name = "Body",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(24, 156),
+		Size = UDim2.new(1, -48, 0, 56),
+		Font = FONT_BODY,
+		Text = "",
+		TextColor3 = C.fg,
+		TextSize = 20,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+	}, panel)
+	awayLabel = make("TextLabel", {
+		Name = "Away",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(24, 214),
+		Size = UDim2.new(1, -48, 0, 22),
+		Font = FONT_BODY,
+		Text = "",
+		TextColor3 = C.muted,
+		TextSize = 16,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, panel)
+
+	local btn = make("TextButton", {
+		Name = "Collect",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -22),
+		Size = UDim2.fromOffset(260, 72),
+		BackgroundColor3 = C.amber,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		Text = "COLLECT",
+		TextColor3 = C.amberDark,
+		TextSize = 30,
+		AutoButtonColor = true,
+	}, panel)
+	corner(btn, 14)
+	btn.Activated:Connect(close)
+	collectBtn = btn
+
+	-- base toast (Notify): top centre, under the HUD's top row
+	local t = make("Frame", {
+		Name = "Toast",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 112),
+		Size = UDim2.fromOffset(560, 56),
+		BackgroundColor3 = C.panelTop,
+		BorderSizePixel = 0,
+		Visible = false,
+	}, root)
+	corner(t, 12)
+	make("UIStroke", { Color = C.amber, Thickness = 2, Transparency = 0.2 }, t)
+	toastLabel = make("TextLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(16, 0),
+		Size = UDim2.new(1, -32, 1, 0),
+		Font = FONT,
+		Text = "",
+		TextColor3 = C.fg,
+		TextSize = 20,
+		TextWrapped = true,
+	}, t)
+	toast = t
+
+	-- same scaling rule as the HUD / Settings panel; Root always covers the screen
+	local function rescale()
+		local cam = workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		local vp = cam.ViewportSize
+		local s = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
+		uiScale.Scale = s
+		root.Size = UDim2.fromOffset(vp.X / s, vp.Y / s)
+	end
+	rescale()
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	end
+	return sg
+end
+
+local function ensureGui(): ScreenGui
+	local existing = gui
+	if existing then
+		return existing
+	end
+	local sg = build()
+	gui = sg
+	return sg
+end
+
+----------------------------------------------------------------------------
+-- events
+----------------------------------------------------------------------------
+local function showWelcome(coins: number, seconds: number)
+	ensureGui()
+	if not card or not amountLabel or not bodyLabel or not awayLabel then
+		return
+	end
+	local short = NumberFormat.short(coins)
+	amountLabel.Text = "+" .. short
+	bodyLabel.Text = string.format("Your creatures earned %s coins while you were away (%s max).", short, capText())
+	awayLabel.Text = string.format(
+		"Away %s  ·  offline pays %d%%",
+		NumberFormat.duration(seconds),
+		math.floor(Balance.economy.offlineRate * 100 + 0.5)
+	)
+	card.Visible = true
+	AudioController.play("Click")
+end
+
+local function showToast(text: string)
+	ensureGui()
+	local t, label = toast, toastLabel
+	if not t or not label then
+		return
+	end
+	toastToken += 1
+	local mine = toastToken
+	label.Text = text
+	t.Visible = true
+	task.delay(TOAST_SECONDS, function()
+		if toastToken == mine then
+			t.Visible = false
+		end
+	end)
+end
+
+function WelcomeBackController.init()
+	Net.on("OfflineEarnings", function(coins: unknown, seconds: unknown)
+		-- server data, but still check the shape before showing it
+		if type(coins) ~= "number" or coins ~= coins or coins <= 0 or coins == math.huge then
+			return
+		end
+		local away = if type(seconds) == "number" and seconds == seconds then math.max(0, seconds) else 0
+		-- give the HUD a moment to appear so the card isn't the first thing drawn on a blank screen
+		task.delay(1.5, showWelcome, coins, away)
+	end)
+	Net.on("Notify", function(text: unknown)
+		if type(text) == "string" and #text > 0 then
+			showToast(string.sub(text, 1, 160))
+		end
+	end)
+end
+
+return WelcomeBackController
