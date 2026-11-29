@@ -20,7 +20,8 @@
 --     A 12 x 10 x 12 box in front of it must hold no part of anything else. The station's own parts
 --     are allowed (its own planter in its own doorway is a design choice, not checked here).
 --  c. Sight lines: from the spawn (eye height 5) to every station's part named Sign, and from the
---     middle of each station's path to its own sign. The ray must reach the sign itself. Screens
+--     middle of each station's path to its own sign. Rays go to the sign's centre and both ends
+--     (40 % of its width each side) and must reach the sign itself. Screens
 --     tagged LeaderboardBoard must be visible from the spawn at six points each.
 --  d. Paths: nothing but the path, its station and the Paths model (plaza) stands on a BasePart
 --     named Path_<Station> (path width + 0.5 each side, 0.5 to 7 studs above it).
@@ -319,11 +320,18 @@ local function run(): string
 		if not visible(sign) then
 			notes[st.Name .. ": its Sign part is invisible, so only blockers in front of it are checked"] = true
 		end
-		local hit = workspace:Raycast(from, sign.Position - from, sightParams)
-		if not hit or hit.Instance == sign or hit.Instance:IsDescendantOf(sign) then
-			return
+		-- centre and both ends: a board can clip one end of a wide sign while the centre stays clear
+		-- the width is the longer horizontal side (X normally, Z for a sign built turned)
+		local along = if sign.Size.X >= sign.Size.Z
+			then Vector3.new(sign.Size.X, 0, 0)
+			else Vector3.new(0, 0, sign.Size.Z)
+		for _, fx in { 0, -0.4, 0.4 } do
+			local pt = sign.CFrame:PointToWorldSpace(along * fx)
+			local hit = workspace:Raycast(from, pt - from, sightParams)
+			if hit and hit.Instance ~= sign and not hit.Instance:IsDescendantOf(sign) then
+				err("sight", ("%s → %s sign: blocked by %s"):format(fromLabel, st.Name, label(hit.Instance)))
+			end
 		end
-		err("sight", ("%s → %s sign: blocked by %s"):format(fromLabel, st.Name, label(hit.Instance)))
 	end
 	-- boards meant to be read from the spawn (parts tagged LeaderboardBoard): six points on each
 	-- screen must be visible from the spawn eye
