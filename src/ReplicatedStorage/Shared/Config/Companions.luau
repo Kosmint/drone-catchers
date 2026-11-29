@@ -43,10 +43,14 @@ Companions.view = {
 	bobHeight = 0.35,
 	bobSpeed = 2.2,
 	scale = 2.4, -- size at the base (studs, longest side)
-	-- beside the drone in flight: behind (x, flipped with the drone's heading) and above (y); z < 0
-	-- puts it a little behind the flight plane (the camera looks from +z), so it never covers the beam
-	flightOffset = Vector3.new(-4.5, 3.4, -2.5),
+	-- beside the drone in flight: behind (x, flipped with the drone's heading) and above (y), ~9.5
+	-- studs out so it sits outside the drone's inner ring (~8 studs) and never reads as a wild
+	-- creature in the beam; z < 0 puts it a little behind the flight plane (camera looks from +z)
+	flightOffset = Vector3.new(-7, 6.5, -1),
 	flightScale = 3.2,
+	-- "this one is yours" in flight: pink outline + small ★ badge (wild creatures have neither)
+	flightOutline = Color3.fromRGB(255, 120, 190),
+	badgeSize = 22, -- px
 }
 
 return Companions

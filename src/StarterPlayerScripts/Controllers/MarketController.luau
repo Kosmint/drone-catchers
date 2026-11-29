@@ -5,7 +5,8 @@
 --   * High Demand board at the top: EconomyRules.demandBoard(slot) with live countdown to
 --     slotEndsAt (rebuilds automatically when the rotation slot rolls over).
 --   * Virtualized creature grid (pooled rows inside ScrollingFrame, smooth with 300+ creatures):
---     name, rarity colour, modifiers, EconomyRules.sellPrice, HIGH DEMAND badge, HABITAT tag.
+--     name, rarity colour, modifiers, EconomyRules.sellPrice, HIGH DEMAND badge, HABITAT tag,
+--     BUDDY tag (equipped companions, #229: never selected or sold).
 --   * Quick filters ("Common / Uncommon", "Select All", "Clear") and tap-to-select cards.
 --   * SELL (n) for X coins: confirms Epic+ (Market.confirmFromRank), warns about Habitat
 --     creatures, invokes SellCreatures in chunks of Market.maxPerSale (respecting rate limit),
@@ -29,6 +30,7 @@ local Trove = require(Shared.Util.Trove)
 local Controllers = script.Parent
 local AudioController = require(Controllers.AudioController)
 local BaseEvents = require(Controllers.BaseEvents)
+local CompanionController = require(Controllers.CompanionController)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
@@ -69,6 +71,8 @@ local C = {
 	dangerBg = Color3.fromRGB(54, 16, 28),
 	success = Color3.fromRGB(102, 212, 156),
 	disabled = Color3.fromRGB(36, 49, 74),
+	buddy = Color3.fromRGB(255, 120, 190), -- companion accent (CompanionController)
+	buddyBg = Color3.fromRGB(52, 18, 40),
 }
 
 local FONT = Enum.Font.GothamBold
@@ -99,6 +103,7 @@ type CreatureItem = {
 	price: number,
 	demandBonus: number,
 	inHabitat: boolean,
+	buddy: boolean, -- equipped companion: never selected or sold (#229)
 }
 
 type DemandCardWidgets = {
@@ -122,6 +127,7 @@ type CardSlotWidgets = {
 	demandTag: Frame,
 	demandText: TextLabel,
 	habitatTag: Frame,
+	buddyTag: Frame,
 	priceLabel: TextLabel,
 }
 
@@ -327,6 +333,8 @@ local function friendlyReason(reason: string?): string
 		return "Some creatures were already sold"
 	elseif reason == "no_data" then
 		return "Profile still loading, try again"
+	elseif reason == "equipped" then
+		return "Unequip your buddy first"
 	end
 	return "Couldn't complete sale, try again"
 end
@@ -396,6 +404,11 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 		end
 	end
 
+	local buddies: { [string]: boolean } = {}
+	for _, uid in CompanionController.equipped() do
+		buddies[uid] = true
+	end
+
 	for uid, owned in data.creatures do
 		if type(uid) == "string" and type(owned) == "table" then
 			local def = Creatures.byId[owned.id]
@@ -436,6 +449,7 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 					price = price,
 					demandBonus = bonus,
 					inHabitat = inHabitat[uid] == true,
+					buddy = buddies[uid] == true,
 				}
 				table.insert(entries, item)
 				entryByUid[uid] = item
@@ -459,9 +473,10 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 		return a.uid < b.uid
 	end)
 
-	-- Drop any stale selections for creatures no longer owned
+	-- Drop any stale selections for creatures no longer owned (or now equipped as a buddy)
 	for uid in selected do
-		if not entryByUid[uid] then
+		local item = entryByUid[uid]
+		if not item or item.buddy then
 			selected[uid] = nil
 		end
 	end
@@ -527,7 +542,14 @@ local function applyCardWidget(card: CardSlotWidgets, item: CreatureItem?)
 	end
 
 	card.habitatTag.Visible = item.inHabitat
-	card.nameLabel.Size = if item.inHabitat then UDim2.new(1, -104, 0, 22) else UDim2.new(1, -46, 0, 22)
+	card.buddyTag.Visible = item.buddy
+	-- BUDDY sits left of HABITAT when both show
+	card.buddyTag.Position = UDim2.new(1, if item.inHabitat then -98 else -36, 0, 8)
+	local tagWidth = (if item.inHabitat then 62 else 0) + (if item.buddy then 58 else 0)
+	card.nameLabel.Size = UDim2.new(1, -46 - tagWidth, 0, 22)
+	if item.buddy then
+		card.checkBox.BackgroundColor3 = C.buddyBg
+	end
 
 	card.priceLabel.Text = NumberFormat.short(item.price) .. " c"
 	card.priceLabel.TextColor3 = if item.demandBonus > 0 then C.gold else C.amber
@@ -674,6 +696,32 @@ local function createCardSlot(parent: Frame, colIndex: number): CardSlotWidgets
 		Parent = habitatTag,
 	})
 
+	local buddyTag: Frame = make("Frame", {
+		Name = "BuddyTag",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -36, 0, 8),
+		Size = UDim2.fromOffset(54, 22),
+		BackgroundColor3 = C.buddyBg,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 6,
+		Parent = btn,
+	}, {
+		corner(5),
+		stroke(C.buddy, 0.25, 1),
+	})
+	makeLabel({
+		Name = "Text",
+		Text = "★ BUDDY",
+		Font = FONT_HEAVY,
+		TextSize = 10,
+		TextColor3 = C.buddy,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 7,
+		Parent = buddyTag,
+	})
+
 	local priceLbl = makeLabel({
 		Name = "Price",
 		Text = "0 c",
@@ -700,6 +748,7 @@ local function createCardSlot(parent: Frame, colIndex: number): CardSlotWidgets
 		demandTag = demandTag,
 		demandText = demandText,
 		habitatTag = habitatTag,
+		buddyTag = buddyTag,
 		priceLabel = priceLbl,
 	}
 
@@ -709,6 +758,12 @@ local function createCardSlot(parent: Frame, colIndex: number): CardSlotWidgets
 				return
 			end
 			local uid = card.uid
+			local tapped = entryByUid[uid]
+			if tapped and tapped.buddy and not selected[uid] then
+				AudioController.play("Warning")
+				setStatus(friendlyReason("equipped"), C.buddy, 3)
+				return
+			end
 			if selected[uid] then
 				selected[uid] = nil
 			else
@@ -974,10 +1029,11 @@ local function executeSale()
 	end
 	hideConfirm()
 
-	-- Snapshot selected uids in deterministic display order
+	-- Snapshot selected uids in deterministic display order; equipped buddies never go to the server
+	local buddies = CompanionController.equipped()
 	local uids: { string } = {}
 	for _, item in entries do
-		if selected[item.uid] then
+		if selected[item.uid] and not item.buddy and not table.find(buddies, item.uid) then
 			table.insert(uids, item.uid)
 		end
 	end
@@ -1097,7 +1153,7 @@ local function selectCommonUncommon()
 	end
 	table.clear(selected)
 	for _, item in entries do
-		if item.rarityId == "Common" or item.rarityId == "Uncommon" then
+		if (item.rarityId == "Common" or item.rarityId == "Uncommon") and not item.buddy then
 			selected[item.uid] = true
 		end
 	end
@@ -1111,7 +1167,9 @@ local function selectAll()
 		return
 	end
 	for _, item in entries do
-		selected[item.uid] = true
+		if not item.buddy then
+			selected[item.uid] = true
+		end
 	end
 	AudioController.play("Click")
 	renderVisibleRows()
@@ -1799,7 +1857,7 @@ function MarketController.start()
 		end
 	end)
 	DataController.Changed:Connect(function(key: string)
-		if isOpen and (key == "creatures" or key == "habitat" or key == "coins") then
+		if isOpen and (key == "creatures" or key == "habitat" or key == "coins" or key == "companions") then
 			refreshAll()
 		end
 	end)

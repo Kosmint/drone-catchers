@@ -51,6 +51,9 @@ end
 
 commands.reset = function(player)
 	DataService.resetForDebug(player)
+	if player.Character then
+		player.Character:SetAttribute("Companions", nil) -- no equipped buddy after a reset (#229)
+	end
 	return "profile reset to defaults"
 end
 

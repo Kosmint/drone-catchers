@@ -80,6 +80,10 @@ type Pet = {
 	yaw: number,
 	mode: string, -- "base" | "flight" (scale + snap on change)
 	phase: number,
+	outline: Highlight, -- pink in flight, the model's own look at the base
+	baseOutline: Color3,
+	baseOutlineOn: boolean,
+	badge: BillboardGui, -- ★ above it, flight only
 }
 
 type Rec = {
@@ -264,6 +268,42 @@ local function acquire(id: string): Pet?
 	end
 	local ext = m:GetExtentsSize()
 	local longest = math.max(ext.X, ext.Y, ext.Z, 0.01)
+
+	-- reuse the model's own Highlight (Placeholder has one) so there's never two on one model
+	local hl = m:FindFirstChildOfClass("Highlight")
+	local baseOutlineOn = hl ~= nil and hl.Enabled
+	if not hl then
+		local nh = Instance.new("Highlight")
+		nh.FillTransparency = 1
+		nh.OutlineTransparency = 0
+		nh.DepthMode = Enum.HighlightDepthMode.Occluded
+		nh.Enabled = false
+		nh.Parent = m
+		hl = nh
+	end
+	local outline = hl :: Highlight
+	local baseOutline = outline.OutlineColor
+
+	local badge = Instance.new("BillboardGui")
+	badge.Name = "BuddyBadge"
+	badge.Size = UDim2.fromOffset(V.badgeSize, V.badgeSize)
+	badge.StudsOffsetWorldSpace = Vector3.new(0, 2.2, 0) -- above the head at flightScale
+	badge.AlwaysOnTop = true
+	badge.LightInfluence = 0
+	badge.Enabled = false
+	badge.Adornee = m.PrimaryPart :: BasePart -- checked above
+	local star = Instance.new("TextLabel")
+	star.BackgroundTransparency = 1
+	star.Size = UDim2.fromScale(1, 1)
+	star.Font = Enum.Font.GothamBlack
+	star.TextScaled = true
+	star.Text = "★"
+	star.TextColor3 = V.flightOutline
+	star.TextStrokeTransparency = 0.4
+	star.TextStrokeColor3 = Color3.fromRGB(60, 10, 40)
+	star.Parent = badge
+	badge.Parent = m
+
 	m:PivotTo(HIDDEN)
 	m.Parent = ensureFolder()
 	return {
@@ -274,6 +314,10 @@ local function acquire(id: string): Pet?
 		yaw = 0,
 		mode = "",
 		phase = math.random() * math.pi * 2,
+		outline = outline,
+		baseOutline = baseOutline,
+		baseOutlineOn = baseOutlineOn,
+		badge = badge,
 	}
 end
 
@@ -289,6 +333,9 @@ local function release(pet: Pet)
 	end
 	pet.model:PivotTo(HIDDEN)
 	pet.mode = ""
+	pet.badge.Enabled = false
+	pet.outline.OutlineColor = pet.baseOutline
+	pet.outline.Enabled = pet.baseOutlineOn
 	table.insert(pool, pet)
 end
 
@@ -318,7 +365,8 @@ end
 
 -- (re)build the pets of one record when the attribute changed
 local function syncRec(rec: Rec, value: string)
-	if rec.sig == value and #rec.pets > 0 then
+	-- built for this value already (even if no model could be built: never rebuild every frame)
+	if rec.sig == value then
 		return
 	end
 	clearRec(rec)
@@ -337,8 +385,13 @@ local function setMode(pet: Pet, mode: string, target: Vector3)
 	end
 	pet.mode = mode
 	pet.pos = target -- snap when switching between base and flight
-	local size = if mode == "flight" then V.flightScale else V.scale
+	local flight = mode == "flight"
+	local size = if flight then V.flightScale else V.scale
 	pet.model:ScaleTo(math.max(0.05, pet.unitScale * size))
+	-- flight: pink outline + ★ so it never reads as a wild creature; base: the model's own look
+	pet.badge.Enabled = flight
+	pet.outline.OutlineColor = if flight then V.flightOutline else pet.baseOutline
+	pet.outline.Enabled = flight or pet.baseOutlineOn
 end
 
 ----------------------------------------------------------------------------
@@ -486,7 +539,7 @@ local function buildChip()
 	chip.Name = "CompanionChip"
 	chip.AnchorPoint = Vector2.new(1, 0)
 	chip.Position = UDim2.new(1, -16, 0, 156)
-	chip.Size = UDim2.fromOffset(204, 40)
+	chip.Size = UDim2.fromOffset(236, 44)
 	chip.BackgroundColor3 = C.panel
 	chip.BackgroundTransparency = 0.14
 	chip.BorderSizePixel = 0
@@ -510,9 +563,9 @@ local function buildChip()
 	local icon = Instance.new("TextLabel")
 	icon.BackgroundTransparency = 1
 	icon.Position = UDim2.fromOffset(8, 0)
-	icon.Size = UDim2.fromOffset(22, 40)
+	icon.Size = UDim2.fromOffset(24, 44)
 	icon.Font = Enum.Font.GothamBlack
-	icon.TextSize = 18
+	icon.TextSize = 20
 	icon.TextColor3 = C.pink
 	icon.Text = "★"
 	icon.Parent = chip
@@ -522,7 +575,7 @@ local function buildChip()
 	lbl.Position = UDim2.fromOffset(32, 0)
 	lbl.Size = UDim2.new(1, -40, 1, 0)
 	lbl.Font = Enum.Font.GothamBold
-	lbl.TextSize = 14
+	lbl.TextSize = 16
 	lbl.TextColor3 = C.fg
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 	lbl.TextTruncate = Enum.TextTruncate.AtEnd

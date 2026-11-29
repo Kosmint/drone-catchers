@@ -728,7 +728,7 @@ local function rebuildGrid(entries: { CreatureEntry })
 				TextColor3 = C.amber,
 				TextTruncate = Enum.TextTruncate.AtEnd,
 				Position = UDim2.fromOffset(12, 47),
-				Size = UDim2.new(1, -96, 0, 16),
+				Size = UDim2.new(1, -102, 0, 16),
 				ZIndex = 6,
 				Parent = card,
 			})
@@ -744,7 +744,7 @@ local function rebuildGrid(entries: { CreatureEntry })
 					TextColor3 = C.muted,
 					TextTruncate = Enum.TextTruncate.AtEnd,
 					Position = UDim2.fromOffset(12, 64),
-					Size = UDim2.new(1, -96, 0, 14),
+					Size = UDim2.new(1, -102, 0, 14),
 					ZIndex = 6,
 					Parent = card,
 				})
@@ -757,13 +757,13 @@ local function rebuildGrid(entries: { CreatureEntry })
 			local buddyBtn: TextButton = make("TextButton", {
 				Name = "Buddy",
 				AnchorPoint = Vector2.new(1, 1),
-				Position = UDim2.new(1, -8, 1, -8),
-				Size = UDim2.fromOffset(78, 30),
+				Position = UDim2.new(1, -6, 1, -6),
+				Size = UDim2.fromOffset(88, 38), -- big enough to tap at the 0.65 phone UIScale floor
 				BackgroundColor3 = if on then C.buddy else C.track,
 				AutoButtonColor = true,
 				BorderSizePixel = 0,
 				Font = FONT_HEAVY,
-				TextSize = 12,
+				TextSize = 15,
 				TextColor3 = if on then C.cyanDark else C.fg,
 				Text = if on then "★ BUDDY" else "+ BUDDY",
 				ZIndex = 7,

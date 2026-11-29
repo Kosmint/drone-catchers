@@ -94,29 +94,6 @@ local function cleanEquipped(data: any): ({ string }, boolean)
 	return clean, changed
 end
 
-function CreatureService.totals(player: Player): BoostRules.Totals
-	local data = DataService.get(player)
-	if not data then
-		return {}
-	end
-	local equipped = cleanEquipped(data)
-	return BoostRules.totalsWith(
-		data.creatures :: any,
-		data.habitat and data.habitat.placed,
-		slotsOf(data),
-		equipped,
-		companionSlotsOf(data)
-	)
-end
-
-function CreatureService.equipped(player: Player): { string }
-	local data = DataService.get(player)
-	if not data then
-		return {}
-	end
-	return table.clone((cleanEquipped(data)))
-end
-
 -- character attribute "Companions" = comma-separated creature ids of the equipped companions
 local function replicate(player: Player)
 	local character = player.Character
@@ -148,6 +125,38 @@ function CreatureService.refreshCompanions(player: Player)
 		DataService.changed(player, "companions")
 	end
 	replicate(player)
+end
+
+-- the cleaned equipped list; when cleaning changed it, the client is told and the attribute updated
+local function equippedNow(player: Player, data: any): { string }
+	local equipped, changed = cleanEquipped(data)
+	if changed then
+		DataService.changed(player, "companions")
+		replicate(player)
+	end
+	return equipped
+end
+
+function CreatureService.totals(player: Player): BoostRules.Totals
+	local data = DataService.get(player)
+	if not data then
+		return {}
+	end
+	return BoostRules.totalsWith(
+		data.creatures :: any,
+		data.habitat and data.habitat.placed,
+		slotsOf(data),
+		equippedNow(player, data),
+		companionSlotsOf(data)
+	)
+end
+
+function CreatureService.equipped(player: Player): { string }
+	local data = DataService.get(player)
+	if not data then
+		return {}
+	end
+	return table.clone(equippedNow(player, data))
 end
 
 local function onEquip(player: Player, uid: unknown): CompanionResult
