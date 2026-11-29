@@ -70,7 +70,7 @@ local gui: ScreenGui? = nil
 local flashFrame: Frame? = nil
 
 local phase: Phase = "idle"
-local event: any = nil -- the HazardSchedule event being shown
+local event: HazardEvents.Event? = nil -- the HazardSchedule event being shown
 local targetX, targetY = 0, 0 -- strike point (flight coords)
 local cellX, cellY = 0, 0
 local driftFrom = 0 -- cell x offset at the start of the drift
@@ -81,6 +81,12 @@ local hitDone = false
 local moodCell = false
 local moodDanger = false
 local wasActive = false
+local flickerPhase = 0 -- accumulated flicker angle since the warning (never from the run clock)
+local shownAt = 0 -- hazard clock when the strike column appeared
+local cursor = 1 -- first schedule index scanIncoming still has to look at
+local lightningIndex: { [number]: number } = {} -- event id -> its ordinal among Lightning events
+local MIN_WARNING = 0.5 -- the column must have been visible this long before a strike can hit
+local FLICKER_MAX_HZ = 3 -- inner cloud flicker ends at about 3 flashes per second (kid-safe)
 
 local function inBand(y: number): boolean
 	return y >= BAND_FROM and y <= BAND_TO
@@ -240,18 +246,35 @@ local function cleanupRun()
 	end
 	folder, cellPart, cellImage, zonePart, zoneFrame = nil, nil, nil, nil, nil
 	table.clear(boltParts)
+	table.clear(lightningIndex)
+	cursor = 1
 	wasActive = false
 end
 
+-- Lightning-only ordinals (ids are shared by every hazard kind)
+local function buildIndex()
+	table.clear(lightningIndex)
+	local n = 0
+	for _, e in HazardClient.events() do
+		if e.kind == "Lightning" then
+			n += 1
+			lightningIndex[e.id] = n
+		end
+	end
+end
+
 -- pick the strike point near the drone: deterministic offset from the event. Like the meteor
--- balance (#63), only every 3rd strike aims at the drone itself; the others land a few studs
--- away (a near miss for a drone that doesn't move), so a still drone takes about 1 hit / 30 s
-local function aimAt(e: any)
+-- balance (#63), every 3rd Lightning strike aims at the drone itself; the others land to the
+-- SIDE (same altitude), so a drone that doesn't move gets a near miss and is never inside the
+-- visible column without being hit
+local function aimAt(e: HazardEvents.Event)
 	local fs = FlightController.state
 	local u = (math.abs(e.x) * 0.137) % 1
-	local r = if e.id % 3 == 0 then 3 * u else ZONE_RADIUS + 1 + (MAX_OFFSET - ZONE_RADIUS - 1) * u
-	targetX = fs.x + e.dirX * r
-	targetY = fs.y + e.dirY * r -- (not clamped to the band: that could pull a near miss onto the drone)
+	local ordinal = lightningIndex[e.id] or e.id
+	local side = if e.dirX >= 0 then 1 else -1
+	local r = if ordinal % 3 == 0 then 3 * u else ZONE_RADIUS + 1.5 + (MAX_OFFSET - ZONE_RADIUS - 1.5) * u
+	targetX = fs.x + side * r
+	targetY = fs.y
 	cellX = targetX
 	cellY = targetY + CELL_HEIGHT
 end
@@ -283,31 +306,37 @@ local function hideBolt()
 end
 
 local function strike()
+	local e = event
+	if not e then
+		return
+	end
 	local fs = FlightController.state
 	local dx, dy = fs.x - targetX, fs.y - targetY
 	local dist = math.sqrt(dx * dx + dy * dy)
+	-- after a long hitch Telegraph + Strike can fire in the same frame: never hit unwarned
+	local warned = HazardClient.clock() - shownAt >= MIN_WARNING
 	phase = "strike"
 	boltLeft = BOLT_TIME
 	flashLeft = FLASH_TIME
-	ensureGui()
 	placeBolt()
 	AudioController.play("LightningStrike")
-	if not hitDone and dist <= ZONE_RADIUS then
+	if not hitDone and warned and dist <= ZONE_RADIUS then
 		hitDone = true
-		HazardClient.hit(event)
+		HazardClient.hit(e)
 		CameraController.shake(0.5)
 		FlightController.impulse(if dx >= 0 then 10 else -10, 6)
 	elseif dist <= NEAR_RADIUS then
-		HazardClient.nearMiss(event)
+		HazardClient.nearMiss(e)
 		CameraController.shake(0.25)
 		flashLeft = FLASH_TIME * 0.6
 	else
 		CameraController.shake(0.08)
 		flashLeft = FLASH_TIME * 0.35
 	end
+	ensureGui()
 end
 
-local function onTelegraph(e: any)
+local function onTelegraph(e: HazardEvents.Event)
 	if e.kind ~= "Lightning" then
 		return
 	end
@@ -323,23 +352,20 @@ local function onTelegraph(e: any)
 	aimAt(e) -- lock the strike point now (the incoming cloud has been following the drone)
 	phase = "telegraph"
 	hitDone = false
+	flickerPhase = 0
+	shownAt = HazardClient.clock()
 	AudioController.play("LightningRumble", { position = FlightController.toWorld(cellX, cellY) })
-	local dx, dy = fs.x - targetX, fs.y - targetY
-	if dx * dx + dy * dy <= DANGER_RADIUS * DANGER_RADIUS and not moodDanger then
-		moodDanger = true
-		Mood.request("LightningStrike", "Danger", (e.t0 - e.warnAt) + BOLT_TIME)
-	end
 end
 
-local function onStrike(e: any)
+local function onStrike(e: HazardEvents.Event)
 	if e.kind ~= "Lightning" or not event or event.id ~= e.id or phase ~= "telegraph" then
 		return
 	end
 	strike()
 end
 
-local function onEnded(e: any)
-	if e.kind ~= "Lightning" or not event or event.id ~= e.id then
+local function onEnded(e: HazardEvents.Event)
+	if e.kind ~= "Lightning" or not event or event.id ~= e.id or phase == "fading" then
 		return
 	end
 	phase = "fading"
@@ -352,16 +378,24 @@ end
 
 -- start drifting a cloud in a few seconds before the next warning (only in the band)
 local function scanIncoming(now: number)
-	for _, e in HazardClient.events() do
-		if e.kind == "Lightning" and e.warnAt > now and e.warnAt - now <= CELL_LEAD then
+	local events = HazardClient.events()
+	if next(lightningIndex) == nil then
+		buildIndex()
+	end
+	while cursor <= #events do
+		local e = events[cursor]
+		if e.kind ~= "Lightning" or e.warnAt <= now then
+			cursor += 1 -- another kind, or already warned/struck
+		elseif e.warnAt - now <= CELL_LEAD then
+			cursor += 1
 			ensureWorld()
 			event = e
 			aimAt(e)
 			driftFrom = if e.dirX >= 0 then -CELL_DRIFT else CELL_DRIFT
 			phase = "incoming"
 			return
-		elseif e.warnAt > now + CELL_LEAD then
-			return
+		else
+			return -- the next Lightning is still more than CELL_LEAD away
 		end
 	end
 end
@@ -388,7 +422,9 @@ local function step(rawDt: number)
 			return
 		end
 	end
-	if not live and (phase == "incoming" or phase == "telegraph") then
+	local cur = event
+	local stale = phase == "incoming" and cur ~= nil and now > cur.warnAt + 0.5
+	if (not live or stale) and phase ~= "idle" and phase ~= "fading" then
 		-- left the band (or the tow dive / explosion locked it): let the cloud fade away
 		phase = "fading"
 		fadeLeft = FADE_TIME
@@ -424,10 +460,15 @@ local function step(rawDt: number)
 		alpha = 1 - driftK
 	elseif phase == "telegraph" then
 		local u = math.clamp((now - e.warnAt) / math.max(0.1, e.t0 - e.warnAt), 0, 1)
-		local rate = 6 + 18 * u
-		lit = if math.sin(now * rate * math.pi) > 0.55 - 0.4 * u then 0.6 + 0.4 * u else 0
+		-- flashes per second grow from 1 to FLICKER_MAX_HZ; accumulate the phase (no aliasing)
+		flickerPhase += (1 + (FLICKER_MAX_HZ - 1) * u) * 2 * math.pi * dt
+		lit = if math.sin(flickerPhase) > 0.3 then 0.35 + 0.35 * u else 0
 	elseif phase == "strike" then
-		lit = 1
+		lit = 0.8
+		if boltLeft <= 0 then -- don't depend on Ended (it doesn't come after a recall/explosion)
+			phase = "fading"
+			fadeLeft = FADE_TIME
+		end
 	elseif phase == "fading" then
 		fadeLeft -= dt
 		alpha = 1 - math.clamp(fadeLeft / FADE_TIME, 0, 1)
@@ -465,6 +506,17 @@ local function step(rawDt: number)
 		flashFrame.BackgroundTransparency = 1 - 0.55 * (flashLeft / FLASH_TIME)
 	end
 
+	-- mood: Danger while the drone is close to the strike column during the telegraph
+	local sdx, sdy = fs.x - targetX, fs.y - targetY
+	local danger = live and phase == "telegraph" and sdx * sdx + sdy * sdy <= DANGER_RADIUS * DANGER_RADIUS
+	if danger ~= moodDanger then
+		moodDanger = danger
+		if danger then
+			Mood.request("LightningStrike", "Danger")
+		else
+			Mood.release("LightningStrike")
+		end
+	end
 	-- mood: Tension while a cell hangs near the drone in the band
 	local ndx, ndy = fs.x - cx, fs.y - cellY
 	setMood(live and phase ~= "fading" and ndx * ndx + ndy * ndy <= TENSION_RADIUS * TENSION_RADIUS)
