@@ -1,0 +1,608 @@
+--!strict
+-- CompanionController (Stage 6 #229, plan/00_GAME_DESIGN.md §5d): renders companions and owns the
+-- equip / unequip calls.
+--   * At the base: every player's companions follow them (smooth damped follow beside the
+--     shoulder, gentle bob, facing where they walk). Read from the character attribute
+--     "Companions" (comma-separated creature ids, set by the server), so no remote is needed.
+--     Other players' companions render only within Config/Companions.view.baseRadius studs.
+--   * In flight: your own companions float beside the drone on the 2.5D plane, behind and above
+--     it and a little behind the plane, so they never cover the beam.
+--   * Base HUD chip ("Buddy 1/1 · +1% income"); the equip button lives on the Storage card
+--     (StorageController calls CompanionController.toggle).
+-- Models are pooled per creature id (Assets.Creatures[id], else the tinted Placeholder).
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage.Shared
+local BoostRules = require(Shared.BoostRules)
+local Companions = require(Shared.Config.Companions)
+local Creatures = require(Shared.Config.Creatures)
+local Rarities = require(Shared.Config.Rarities)
+local Net = require(Shared.Net)
+local Signal = require(Shared.Util.Signal)
+local Spring = require(Shared.Util.Spring)
+
+local Controllers = script.Parent
+local DataController = require(Controllers.DataController)
+local ExpeditionController = require(Controllers.ExpeditionController)
+local FlightController = require(Controllers.FlightController)
+local HUDController = require(Controllers.HUDController)
+
+local player = Players.LocalPlayer
+
+local CompanionController = {}
+CompanionController.Changed = Signal.new() -- equipped list or slots changed (UI refresh)
+
+local V = Companions.view
+local ATTRIBUTE = "Companions"
+local FOLDER_NAME = "Companions"
+local HIDDEN = CFrame.new(0, -10000, 0)
+local POOL_MAX = 4 -- spare models kept per creature id
+local FOLLOW_K = 7 -- damping rate of the base follow
+local FLIGHT_K = 9
+local TURN_K = 6
+local TELEPORT_DIST = 40 -- farther than this from the target: snap (respawn, visit teleport)
+local CAM_PITCH = CFrame.Angles(math.rad(10), 0, 0) -- same 3/4 tilt as flight creatures
+local YAW_RIGHT = math.rad(-12)
+local YAW_LEFT = -math.pi + math.rad(12)
+local FACE_X = CFrame.Angles(0, math.pi / 2, 0) -- creature models face +X; lookAt faces -Z
+
+local TINT_PARTS: { [string]: boolean } =
+	{ Body = true, Rear = true, Tuft1 = true, Tuft2 = true, Tuft3 = true, Tuft4 = true }
+local FIN_PARTS: { [string]: boolean } = { Fin = true, TailTop = true, TailBot = true }
+
+-- slot offsets at the base, in the root part's space (x right, y up, z back)
+local BASE_SLOTS: { Vector3 } = {
+	V.shoulder,
+	Vector3.new(-V.shoulder.X, V.shoulder.Y, V.shoulder.Z),
+	Vector3.new(0, V.shoulder.Y + 1.4, V.shoulder.Z + V.spread),
+}
+
+-- Mission Control palette (matches StorageController / HUDController)
+local C = {
+	panel = Color3.fromRGB(11, 18, 32),
+	panelTop = Color3.fromRGB(18, 29, 50),
+	panelBot = Color3.fromRGB(8, 13, 24),
+	fg = Color3.fromRGB(237, 244, 255),
+	muted = Color3.fromRGB(142, 164, 200),
+	pink = Color3.fromRGB(255, 120, 190),
+	danger = Color3.fromRGB(255, 77, 106),
+	success = Color3.fromRGB(102, 212, 156),
+}
+
+type Pet = {
+	id: string,
+	model: Model,
+	unitScale: number, -- model scale that makes the longest side 1 stud
+	pos: Vector3,
+	yaw: number,
+	mode: string, -- "base" | "flight" (scale + snap on change)
+	phase: number,
+}
+
+type Rec = {
+	sig: string, -- attribute value the pets were built for
+	pets: { Pet },
+}
+
+local folder: Folder? = nil
+local pools: { [string]: { Pet } } = {}
+local records: { [Player]: Rec } = {}
+local busy = false
+local heading = 1 -- 1 = the drone last moved right (+x), -1 = left; the companion trails behind
+local warned = false
+
+----------------------------------------------------------------------------
+-- data helpers (client copy; the server decides)
+----------------------------------------------------------------------------
+function CompanionController.slots(): number
+	local data = DataController.get()
+	return BoostRules.companionSlots(if data then data.collection else nil)
+end
+
+function CompanionController.equipped(): { string }
+	local data = DataController.get()
+	if not data or typeof(data.creatures) ~= "table" then
+		return {}
+	end
+	local comp = data.companions
+	local list = if typeof(comp) == "table" and typeof(comp.equipped) == "table" then comp.equipped else nil
+	return BoostRules.validCompanions(data.creatures, list, CompanionController.slots())
+end
+
+function CompanionController.isEquipped(uid: string): boolean
+	return table.find(CompanionController.equipped(), uid) ~= nil
+end
+
+-- short bonus lines of the equipped companions alone ("+1% income")
+function CompanionController.describe(): { string }
+	local data = DataController.get()
+	if not data or typeof(data.creatures) ~= "table" then
+		return {}
+	end
+	local t = BoostRules.totalsWith(data.creatures, {}, 0, CompanionController.equipped(), CompanionController.slots())
+	return BoostRules.describe(t)
+end
+
+-- the bonus one creature would give as a companion ("+1% income"), or ""
+function CompanionController.bonusText(uid: string): string
+	local data = DataController.get()
+	local owned = data and typeof(data.creatures) == "table" and data.creatures[uid]
+	if typeof(owned) ~= "table" then
+		return ""
+	end
+	local stat, amount = BoostRules.companionBonusOf(owned :: any)
+	if not stat then
+		return ""
+	end
+	local lines = BoostRules.describe({ [stat] = amount })
+	return lines[1] or ""
+end
+
+local REASONS: { [string]: string } = {
+	full = "All buddy slots are used. Unequip one first",
+	already = "Already your buddy",
+	not_owned = "You don't own that creature",
+	not_equipped = "Not your buddy",
+}
+
+-- Equip if not equipped, else unequip. Returns (ok, message).
+function CompanionController.toggle(uid: string): (boolean, string)
+	if busy then
+		return false, "..."
+	end
+	busy = true
+	local equipping = not CompanionController.isEquipped(uid)
+	local okInvoke, reply = pcall(Net.invoke, if equipping then "EquipCompanion" else "UnequipCompanion", uid)
+	busy = false
+	if not okInvoke or typeof(reply) ~= "table" then
+		return false, "Try again in a moment"
+	end
+	local r = reply :: any
+	if r.ok ~= true then
+		return false, REASONS[tostring(r.reason)] or "Unavailable"
+	end
+	-- update the local copy at once (the server's DataChanged follows)
+	local data = DataController.get()
+	if data and typeof(r.equipped) == "table" then
+		data.companions = data.companions or { slots = CompanionController.slots(), equipped = {} }
+		data.companions.equipped = r.equipped
+	end
+	CompanionController.Changed:Fire()
+	return true, if equipping then "Buddy equipped!" else "Buddy unequipped"
+end
+
+----------------------------------------------------------------------------
+-- models (pooled)
+----------------------------------------------------------------------------
+local function ensureFolder(): Folder
+	local f = folder
+	if f and f.Parent then
+		return f
+	end
+	local nf = Instance.new("Folder")
+	nf.Name = FOLDER_NAME
+	nf.Parent = workspace
+	folder = nf
+	return nf
+end
+
+local function buildModel(def: Creatures.Creature): Model?
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local creatures = assets and assets:FindFirstChild("Creatures")
+	local tpl = creatures and (creatures:FindFirstChild(def.id) or creatures:FindFirstChild("Placeholder"))
+	if not (tpl and tpl:IsA("Model")) then
+		return nil
+	end
+	local m = tpl:Clone()
+	m.Name = "Companion_" .. def.id
+	local first: BasePart? = nil
+	for _, d in m:GetDescendants() do
+		if d:IsA("LuaSourceContainer") or d:IsA("Sound") then
+			d:Destroy()
+		elseif d:IsA("BasePart") then
+			first = first or d
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanTouch = false
+			d.CanQuery = false -- never blocks clicks / aquarium taps
+			d.CastShadow = false
+		end
+	end
+	if not m.PrimaryPart and first then
+		m.PrimaryPart = first
+	end
+	if not m.PrimaryPart then
+		m:Destroy()
+		return nil
+	end
+	if tpl.Name == "Placeholder" then
+		local col = def.color
+		for _, p in m:GetDescendants() do
+			if p:IsA("BasePart") then
+				if TINT_PARTS[p.Name] then
+					p.Color = col
+				elseif FIN_PARTS[p.Name] then
+					p.Color = col:Lerp(Color3.new(0, 0, 0), 0.25)
+					p.Transparency = 0.1
+				elseif p.Name == "Belly" then
+					p.Color = col:Lerp(Color3.new(1, 1, 1), 0.5)
+				end
+			end
+		end
+		local hl = m:FindFirstChildOfClass("Highlight")
+		if hl then
+			hl.OutlineColor = col:Lerp(Color3.new(0, 0, 0), 0.45)
+		end
+	end
+	local rarity = Rarities.byId[def.rarity]
+	if rarity and rarity.rank >= 3 then
+		local light = Instance.new("PointLight")
+		light.Color = rarity.color
+		light.Range = 6
+		light.Brightness = 0.6
+		light.Shadows = false
+		light.Parent = m.PrimaryPart
+	end
+	return m
+end
+
+local function acquire(id: string): Pet?
+	local pool = pools[id]
+	if pool and #pool > 0 then
+		return table.remove(pool)
+	end
+	local def = Creatures.byId[id]
+	if not def then
+		return nil
+	end
+	local m = buildModel(def)
+	if not m then
+		return nil
+	end
+	local ext = m:GetExtentsSize()
+	local longest = math.max(ext.X, ext.Y, ext.Z, 0.01)
+	m:PivotTo(HIDDEN)
+	m.Parent = ensureFolder()
+	return {
+		id = id,
+		model = m,
+		unitScale = m:GetScale() / longest,
+		pos = HIDDEN.Position,
+		yaw = 0,
+		mode = "",
+		phase = math.random() * math.pi * 2,
+	}
+end
+
+local function release(pet: Pet)
+	local pool = pools[pet.id]
+	if not pool then
+		pool = {}
+		pools[pet.id] = pool
+	end
+	if #pool >= POOL_MAX then
+		pet.model:Destroy()
+		return
+	end
+	pet.model:PivotTo(HIDDEN)
+	pet.mode = ""
+	table.insert(pool, pet)
+end
+
+local function clearRec(rec: Rec)
+	for _, pet in rec.pets do
+		release(pet)
+	end
+	table.clear(rec.pets)
+	rec.sig = ""
+end
+
+local function parseIds(value: any): { string }
+	local out: { string } = {}
+	if type(value) ~= "string" or #value > 200 then
+		return out
+	end
+	for id in string.gmatch(value, "[^,]+") do
+		if #out >= Companions.slots.max then
+			break
+		end
+		if Creatures.byId[id] then
+			table.insert(out, id)
+		end
+	end
+	return out
+end
+
+-- (re)build the pets of one record when the attribute changed
+local function syncRec(rec: Rec, value: string)
+	if rec.sig == value and #rec.pets > 0 then
+		return
+	end
+	clearRec(rec)
+	rec.sig = value
+	for _, id in parseIds(value) do
+		local pet = acquire(id)
+		if pet then
+			table.insert(rec.pets, pet)
+		end
+	end
+end
+
+local function setMode(pet: Pet, mode: string, target: Vector3)
+	if pet.mode == mode then
+		return
+	end
+	pet.mode = mode
+	pet.pos = target -- snap when switching between base and flight
+	local size = if mode == "flight" then V.flightScale else V.scale
+	pet.model:ScaleTo(math.max(0.05, pet.unitScale * size))
+end
+
+----------------------------------------------------------------------------
+-- per-frame placement
+----------------------------------------------------------------------------
+local function placeAtBase(pet: Pet, index: number, root: BasePart, t: number, dt: number)
+	local offset = BASE_SLOTS[index] or BASE_SLOTS[#BASE_SLOTS]
+	local rootCf = root.CFrame
+	local target = rootCf:PointToWorldSpace(offset)
+	setMode(pet, "base", target)
+	if (pet.pos - target).Magnitude > TELEPORT_DIST then
+		pet.pos = target
+	end
+	local prev = pet.pos
+	pet.pos = Spring.dampVector(pet.pos, target, FOLLOW_K, dt)
+	-- face where it moves, else where the player looks
+	local move = pet.pos - prev
+	local dir = if move.Magnitude > 0.02 * math.max(dt * 60, 1) then move else rootCf.LookVector
+	local flat = Vector3.new(dir.X, 0, dir.Z)
+	if flat.Magnitude > 1e-3 then
+		local want = math.atan2(-flat.X, -flat.Z)
+		local diff = (want - pet.yaw + math.pi) % (2 * math.pi) - math.pi
+		pet.yaw += diff * (1 - math.exp(-TURN_K * dt))
+	end
+	local bob = math.sin(t * V.bobSpeed + pet.phase) * V.bobHeight
+	local tilt = math.sin(t * V.bobSpeed * 0.5 + pet.phase) * 0.08
+	pet.model:PivotTo(
+		CFrame.new(pet.pos + Vector3.new(0, bob, 0)) * CFrame.Angles(0, pet.yaw, 0) * FACE_X * CFrame.Angles(tilt, 0, 0)
+	)
+end
+
+local function placeInFlight(pet: Pet, index: number, drone: Vector3, t: number, dt: number)
+	local o = V.flightOffset
+	local k = index - 1
+	-- o.X < 0 = behind a drone heading right; flipped when it heads left
+	local offset = Vector3.new(o.X * heading * (1 + 0.55 * k), o.Y + (if k % 2 == 1 then -2.2 else 1.1 * k), o.Z)
+	local target = drone + offset
+	setMode(pet, "flight", target)
+	if (pet.pos - target).Magnitude > TELEPORT_DIST then
+		pet.pos = target
+	end
+	pet.pos = Spring.dampVector(pet.pos, target, FLIGHT_K, dt)
+	local wantYaw = if heading > 0 then YAW_RIGHT else YAW_LEFT -- faces the way the drone flies
+	local diff = (wantYaw - pet.yaw + math.pi) % (2 * math.pi) - math.pi
+	pet.yaw += diff * (1 - math.exp(-TURN_K * dt))
+	local bob = math.sin(t * V.bobSpeed * 1.3 + pet.phase) * V.bobHeight * 1.4
+	pet.model:PivotTo(CFrame.new(pet.pos + Vector3.new(0, bob, 0)) * CAM_PITCH * CFrame.Angles(0, pet.yaw, 0))
+end
+
+local function rootOf(p: Player): BasePart?
+	local char = p.Character
+	local r = char and char:FindFirstChild("HumanoidRootPart")
+	return if r and r:IsA("BasePart") then r else nil
+end
+
+local function step(dt: number)
+	local t = os.clock()
+	local flying = FlightController.state.active == true
+	local myRoot = rootOf(player)
+	if flying then
+		local vx = FlightController.state.vx
+		if type(vx) == "number" and math.abs(vx) > 1 then
+			heading = if vx > 0 then 1 else -1
+		end
+	end
+	for _, p in Players:GetPlayers() do
+		local rec = records[p]
+		if not rec then
+			rec = { sig = "", pets = {} }
+			records[p] = rec
+		end
+		local char = p.Character
+		local value = if char then char:GetAttribute(ATTRIBUTE) else nil
+		local root = rootOf(p)
+		local show: boolean
+		if p == player then
+			show = flying or root ~= nil
+		else
+			show = not flying
+				and root ~= nil
+				and myRoot ~= nil
+				and ((root :: BasePart).Position - (myRoot :: BasePart).Position).Magnitude <= V.baseRadius
+		end
+		if not show or type(value) ~= "string" or value == "" then
+			if #rec.pets > 0 then
+				clearRec(rec)
+			end
+			continue
+		end
+		syncRec(rec, value :: string)
+		if p == player and flying then
+			local drone = FlightController.dronePosition()
+			for i, pet in rec.pets do
+				placeInFlight(pet, i, drone, t, dt)
+			end
+		elseif root then
+			for i, pet in rec.pets do
+				placeAtBase(pet, i, root, t, dt)
+			end
+		end
+	end
+end
+
+local function onPlayerRemoving(p: Player)
+	local rec = records[p]
+	if rec then
+		clearRec(rec)
+		records[p] = nil
+	end
+end
+
+----------------------------------------------------------------------------
+-- base HUD chip
+----------------------------------------------------------------------------
+local chipGui: ScreenGui? = nil
+local chipLabel: TextLabel? = nil
+local chipStroke: UIStroke? = nil
+
+local function buildChip()
+	local sg = Instance.new("ScreenGui")
+	sg.Name = "CompanionChipUI"
+	sg.ResetOnSpawn = false
+	sg.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	sg.DisplayOrder = 4
+	sg.Enabled = false
+
+	local scale = Instance.new("UIScale")
+	scale.Parent = sg
+	local function rescale()
+		local cam = workspace.CurrentCamera
+		if cam then
+			local vp = cam.ViewportSize
+			scale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
+		end
+	end
+	rescale()
+	local cam = workspace.CurrentCamera
+	if cam then
+		cam:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	end
+
+	-- top-right, under the Wallet (y 12..100) and the Storage chip (y 108..148)
+	local chip = Instance.new("TextButton")
+	chip.Name = "CompanionChip"
+	chip.AnchorPoint = Vector2.new(1, 0)
+	chip.Position = UDim2.new(1, -16, 0, 156)
+	chip.Size = UDim2.fromOffset(204, 40)
+	chip.BackgroundColor3 = C.panel
+	chip.BackgroundTransparency = 0.14
+	chip.BorderSizePixel = 0
+	chip.AutoButtonColor = true
+	chip.Text = ""
+	chip.Parent = sg
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = chip
+	local grad = Instance.new("UIGradient")
+	grad.Rotation = 90
+	grad.Color = ColorSequence.new(C.panelTop, C.panelBot)
+	grad.Parent = chip
+	local st = Instance.new("UIStroke")
+	st.Color = C.pink
+	st.Transparency = 0.25
+	st.Thickness = 1.6
+	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	st.Parent = chip
+
+	local icon = Instance.new("TextLabel")
+	icon.BackgroundTransparency = 1
+	icon.Position = UDim2.fromOffset(8, 0)
+	icon.Size = UDim2.fromOffset(22, 40)
+	icon.Font = Enum.Font.GothamBlack
+	icon.TextSize = 18
+	icon.TextColor3 = C.pink
+	icon.Text = "★"
+	icon.Parent = chip
+
+	local lbl = Instance.new("TextLabel")
+	lbl.BackgroundTransparency = 1
+	lbl.Position = UDim2.fromOffset(32, 0)
+	lbl.Size = UDim2.new(1, -40, 1, 0)
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 14
+	lbl.TextColor3 = C.fg
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+	lbl.Text = "Buddy 0/1"
+	lbl.Parent = chip
+
+	chip.Activated:Connect(function()
+		if #CompanionController.equipped() == 0 then
+			HUDController.toast("Pick a buddy on a creature card in the Storage Vault", C.pink)
+		else
+			local lines = CompanionController.describe()
+			HUDController.toast("Buddy bonus: " .. (if #lines > 0 then table.concat(lines, ", ") else "none"), C.pink)
+		end
+	end)
+
+	sg.Parent = player:WaitForChild("PlayerGui")
+	chipGui, chipLabel, chipStroke = sg, lbl, st
+end
+
+local function refreshChip()
+	local data = DataController.get()
+	local show = data ~= nil and ExpeditionController.isAtBase() and not FlightController.state.active
+	if not show then
+		if chipGui then
+			chipGui.Enabled = false
+		end
+		return
+	end
+	if not chipGui or not chipGui.Parent then
+		buildChip()
+	end
+	local n, slots = #CompanionController.equipped(), CompanionController.slots()
+	local lines = CompanionController.describe()
+	if chipLabel then
+		chipLabel.Text = if n > 0
+			then string.format("Buddy %d/%d · %s", n, slots, table.concat(lines, ", "))
+			else string.format("Buddy %d/%d · pick one!", n, slots)
+	end
+	if chipStroke then
+		chipStroke.Color = if n > 0 then C.pink else C.muted
+	end
+	if chipGui then
+		chipGui.Enabled = true
+	end
+end
+
+----------------------------------------------------------------------------
+-- lifecycle
+----------------------------------------------------------------------------
+function CompanionController.init()
+	DataController.Changed:Connect(function(key: string)
+		if key == "companions" or key == "creatures" or key == "collection" then
+			CompanionController.Changed:Fire()
+		end
+	end)
+	DataController.Loaded:Connect(function()
+		CompanionController.Changed:Fire()
+	end)
+	CompanionController.Changed:Connect(refreshChip)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+end
+
+function CompanionController.start()
+	RunService.RenderStepped:Connect(function(dt: number)
+		local ok, err = pcall(step :: any, math.min(dt, 0.1))
+		if not ok and not warned then
+			warned = true -- once, never a warning every frame
+			warn("[CompanionController] " .. tostring(err))
+		end
+	end)
+	-- chip visibility follows base / flight; cheap check twice a second
+	local wasAtBase: boolean? = nil
+	while true do
+		local atBase = ExpeditionController.isAtBase() and not FlightController.state.active
+		if atBase ~= wasAtBase then
+			wasAtBase = atBase
+			refreshChip()
+		end
+		task.wait(0.5)
+	end
+end
+
+return CompanionController

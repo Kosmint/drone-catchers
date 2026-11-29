@@ -26,6 +26,7 @@ local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
 local BaseEvents = require(Controllers.BaseEvents)
+local CompanionController = require(Controllers.CompanionController)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
@@ -55,6 +56,7 @@ local C = {
 	danger = Color3.fromRGB(255, 77, 106),
 	success = Color3.fromRGB(102, 212, 156),
 	disabled = Color3.fromRGB(36, 49, 74),
+	buddy = Color3.fromRGB(255, 120, 190), -- Luck pink, the companion accent
 }
 
 local FONT = Enum.Font.GothamBold
@@ -86,6 +88,7 @@ type CreatureEntry = {
 	size: string,
 	modifiers: { string },
 	inHabitat: boolean,
+	companion: boolean, -- equipped as a companion (#229)
 }
 
 -- Panel state
@@ -466,6 +469,11 @@ local function collectCreatures(data: any): { CreatureEntry }
 		end
 	end
 
+	local buddies: { [string]: boolean } = {}
+	for _, uid in CompanionController.equipped() do
+		buddies[uid] = true
+	end
+
 	for uid, owned in data.creatures do
 		if typeof(uid) == "string" and typeof(owned) == "table" and typeof(owned.id) == "string" then
 			local def = Creatures.byId[owned.id]
@@ -490,6 +498,7 @@ local function collectCreatures(data: any): { CreatureEntry }
 				size = sizeStr,
 				modifiers = mods,
 				inHabitat = inHabitat[uid] == true,
+				companion = buddies[uid] == true,
 			})
 		end
 	end
@@ -628,6 +637,9 @@ local function formatTags(entry: CreatureEntry): string
 	if entry.inHabitat then
 		table.insert(parts, "Habitat")
 	end
+	if entry.companion then
+		table.insert(parts, "Buddy")
+	end
 	return table.concat(parts, " · ")
 end
 
@@ -716,7 +728,7 @@ local function rebuildGrid(entries: { CreatureEntry })
 				TextColor3 = C.amber,
 				TextTruncate = Enum.TextTruncate.AtEnd,
 				Position = UDim2.fromOffset(12, 47),
-				Size = UDim2.new(1, -20, 0, 16),
+				Size = UDim2.new(1, -96, 0, 16),
 				ZIndex = 6,
 				Parent = card,
 			})
@@ -732,11 +744,45 @@ local function rebuildGrid(entries: { CreatureEntry })
 					TextColor3 = C.muted,
 					TextTruncate = Enum.TextTruncate.AtEnd,
 					Position = UDim2.fromOffset(12, 64),
-					Size = UDim2.new(1, -20, 0, 14),
+					Size = UDim2.new(1, -96, 0, 14),
 					ZIndex = 6,
 					Parent = card,
 				})
 			end
+
+			-- Companion button (#229): equip / unequip this creature as your buddy
+			local uid = entry.uid
+			local bonus = CompanionController.bonusText(uid)
+			local on = entry.companion
+			local buddyBtn: TextButton = make("TextButton", {
+				Name = "Buddy",
+				AnchorPoint = Vector2.new(1, 1),
+				Position = UDim2.new(1, -8, 1, -8),
+				Size = UDim2.fromOffset(78, 30),
+				BackgroundColor3 = if on then C.buddy else C.track,
+				AutoButtonColor = true,
+				BorderSizePixel = 0,
+				Font = FONT_HEAVY,
+				TextSize = 12,
+				TextColor3 = if on then C.cyanDark else C.fg,
+				Text = if on then "★ BUDDY" else "+ BUDDY",
+				ZIndex = 7,
+				Parent = card,
+			}, {
+				corner(8),
+				stroke(C.buddy, if on then 0.2 else 0.45, 1.2),
+			})
+			buddyBtn.Activated:Connect(function()
+				buddyBtn.Text = "..."
+				local ok, msg = CompanionController.toggle(uid)
+				if ok then
+					local text = if bonus ~= "" and not on then (msg .. " " .. bonus) else msg
+					setStatus(text, C.buddy, 3)
+				else
+					setStatus(msg, C.danger, 3)
+				end
+				refresh()
+			end)
 
 			table.insert(gridCards, card)
 		end
@@ -1525,7 +1571,14 @@ function StorageController.start()
 		end
 	end)
 	DataController.Changed:Connect(function(key: string)
-		if key == "creatures" or key == "upgrades" or key == "coins" or key == "habitat" or key == "base" then
+		if
+			key == "creatures"
+			or key == "upgrades"
+			or key == "coins"
+			or key == "habitat"
+			or key == "base"
+			or key == "companions"
+		then
 			refreshChip()
 			if isOpen then
 				refresh()

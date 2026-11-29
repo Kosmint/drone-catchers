@@ -42,9 +42,11 @@ Companions.view = {
 	spread = 2.4, -- studs between companions of one player
 	bobHeight = 0.35,
 	bobSpeed = 2.2,
-	scale = 1.6, -- size at the base (studs, longest side)
-	flightOffset = Vector3.new(-4.5, 3.2, 0), -- beside the drone on the flight plane (behind + above)
-	flightScale = 2.2,
+	scale = 2.4, -- size at the base (studs, longest side)
+	-- beside the drone in flight: behind (x, flipped with the drone's heading) and above (y); z < 0
+	-- puts it a little behind the flight plane (the camera looks from +z), so it never covers the beam
+	flightOffset = Vector3.new(-4.5, 3.4, -2.5),
+	flightScale = 3.2,
 }
 
 return Companions
