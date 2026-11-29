@@ -885,7 +885,8 @@ local function step(dt: number)
 			local target = slot.targetPart
 			if not target or not target.Parent or slot.elapsed >= SCREEN_FLASH_DURATION then
 				slot.gui.Enabled = false
-				slot.gui.Adornee = nil
+				local sgAny: any = slot.gui
+				sgAny.Adornee = nil
 				slot.overlay.BackgroundTransparency = 1
 				slot.targetPart = nil
 				slot.active = false
