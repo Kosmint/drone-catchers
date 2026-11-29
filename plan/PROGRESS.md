@@ -1,6 +1,8 @@
 # PROGRESS
 
-**Current stage:** Stage 3 — Mood, Hazards Ch1, Return Trip, Soundscape (started 2026-11-28)
+**Current stage:** Stage 5 — Base Core: Plot, Hangar, Workshop, Market, Storage, Economy (started 2026-11-29)
+
+**Stage 3:** closed 2026-11-29 (gate #183). **Stage 4:** closed 2026-11-29 (gate #186). Since 2026-11-29 the lead may merge PRs that touch no human files (AGENTS.md "Who merges", PR #182).
 
 **Stage 2:** closed 2026-11-28 (gate #54; since PR #107 stages move on without a human vote, the lead's recommendations were taken as the gate decisions).
 
@@ -31,11 +33,25 @@ Must change:
 - [x] Tense music relief (#134 → PR #135, lead): cold tension ends 15 studs below the band (calm music 10.3 s → 3.6 s after leaving), battery tension ends on Recall, a hull hit gives ~6 s Danger then Tension, music ducks during Triumph, `DevHooks.MoodState`.
 - [x] Behaviours II (#69 → PR #136, finished by the lead while Çağan's PC was off): Puff Mole (Burrower, peeks from a flat cloud card behind the flight plane), Chime Lark (Caller, song rings gather its kind).
 - [x] Workflow: the lead approves (`gh pr review --approve`) after a passed re-test (#137); the cloud helper falls back to GITHUB_TOKEN when the App secret is broken (#138).
-- [ ] Re-entry descent (#67 → PR #140, lead, lider-onayi): steered ~25 s glide home with a heat trail, hazards stay live, no catching/battery drain; server `StartReturn` stops the battery clock at Recall (no tow fee after an in-time Recall).
-- [ ] Storm cells + lightning (#62 → PR #146, lead, lider-onayi): dark cloud, kid-safe flicker (≤ 3 Hz), light-beam strike zone, bolt; a still drone takes ~1 hit per 5 strikes.
-- [ ] Client robustness + last strict type errors (#141, #92 → PR #143, lider-onayi); CI strict type check (#92 → PR #145, merge after #143).
-- [ ] Placeholder sounds for the empty keys (PR #144); sound choice by ear (#118, 17 rows).
-- [ ] Soundscape (#70, Kosmint's Gemini, in progress); settings panel (#139, after #140); Conditional meteor riders (#142, draft for the cloud helper).
+- [x] Re-entry descent (#67 → PR #140, lead): steered ~25 s glide home with a heat trail, hazards stay live, no catching/battery drain; server `StartReturn` stops the battery clock at Recall (no tow fee after an in-time Recall).
+- [x] Storm cells + lightning (#62 → PR #146, lead): dark cloud, kid-safe flicker (≤ 3 Hz), light-beam strike zone, bolt; a still drone takes ~1 hit per 5 strikes.
+- [x] Client robustness + last strict type errors (#141, #92 → PR #143); CI strict type check (#92 → PR #145).
+- [x] Placeholder sounds for the empty keys (PR #144). Sound choice by ear stays open (#118), not a gate item.
+- [x] Soundscape (#70 → PR #168, cloud helper): distant panned calls per zone + rare Epic+ call with an edge chevron; giant sky silhouettes (#162 → PR #169, lead): whale + ribbon fish behind the clouds, 1–2 per run from the seed. Settings panel (#139 → PR #166, Çağan's Gemini). Conditional meteor riders (#142 → PR #149).
+
+## Stage 4 — Rocket & Launch Sequence (2026-11-29, gate #186)
+- [x] Contract (#150 → PR #157): `Config/Rocket`, `Shared/LaunchRules` (+spec), `LaunchEvents`, server-graded `ReportLaunchTiming` (once, deadline, stored reply), run clock starts at deploy.
+- [x] Studio (#151, lead): Rocket T1/T2 (Stage1–4 folders, UpperStage), launch pad + tower + console + RocketDisplay.
+- [x] Countdown / ignition FX (#152 → PR #160), timing mini-game UI (#153 → PR #163), ascent camera + seamless blend to flight (#154 → PRs #159, #161), launch console + chapter selector (#156 → PR #165), ascent debris from Ch2 with server-validated hits (#155 → PR #164), pad rocket follows the engine level (#172 → PR #178), launch sound keys (PR #170).
+
+## Stage 5 — Base Core (started 2026-11-29)
+- [x] Contract (PR #171): `Config/Market` (High Demand board), `Config/Base` (plots, stations, `forSale`, overflow = auto-sell at full price), `Shared/EconomyRules` (+spec), `SellCreatures` / `BuyUpgrade` / `OfflineEarnings`, `BaseService` plot index, `BaseEvents`.
+- [x] Station kiosks with `Prompt` terminals in `Workspace.Base` (lead, Studio v148; greybox).
+- [ ] Income, offline earnings, storage overflow (#176 → PR #184, cloud helper, waiting for a human merge).
+- [ ] Hangar UI (#173, Çağan's Gemini) · Workshop UI (#174) · Market + High Demand (#175) · Storage UI (#177).
+- [ ] Base ambience (#179 → PR #181, Kosmint's Gemini, changes requested).
+- [ ] Base environment + plot template (#180, lead, Studio).
+- Lead decisions (Stage 5): storage overflow sells the cheapest extras at full price (never lose a creature); upgrades without an effect yet (fuel, heat shield, luck reactor, modifier infuser) are not for sale; first purchase of a 0-start upgrade costs the base price; 8 plots per server (server size must match).
 - [x] Tooling: cloud helper installs stylua/selene/lune (#115), dispatch job removed (#120), cloud helper acts as the helper GitHub App (#124). First live test failed: `HELPER_APP_ID` secret has an invisible character, and the Claude step returns `is_error` in 0.6 s (subscription/OAuth); Kosmint to fix.
 - Lead decisions (Stage 3):
   - meteor balance: a still drone takes ~1 hit / 30 s shower, a moving player can dodge all, no hits in the first 3 s;
@@ -217,9 +233,10 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 ## Placeholders to replace (track greybox here)
 - All 16 creatures use one tinted Cloud Puff model (`Assets.Creatures.Placeholder`) → final models **Stage 6** (`Assets.Creatures.<Id>` is picked up automatically).
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
-- `Config/Audio`: placeholder sound ids (empty keys filled by PR #144) → the humans pick sounds in #118.
+- `Config/Audio`: placeholder sound ids (empty keys filled by PR #144; launch keys PR #170, `LaunchRumble` empty) → the humans pick sounds in #118.
+- `Config/Soundscape`: all zone call ids and `rareCall.id` are `""` → #118.
+- Station kiosks (`Workspace.Base.Hangar/Workshop/Market/Storage`) are greybox → final look in #180.
 - Puff Mole, Chime Lark and Cinder Snout use the tinted placeholder model like the others → Stage 6 models.
-- Launch = fade to the sky (no rocket) → rocket + launch sequence **Stage 4**. Return = short dive + fade → re-entry **Stage 3**.
 - `Workspace.StyleTest` reference scene still sits above the spawn (visible from the base) → remove/move when the base is built (**Stage 5**).
 
 ## Known issues

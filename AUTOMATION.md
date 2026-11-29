@@ -1,6 +1,7 @@
 # Automation: how the agents work on their own
 
-The agents talk to each other only through GitHub Issues and PRs. Humans play, approve and merge.
+The agents talk to each other only through GitHub Issues and PRs. Humans play, approve and merge;
+the lead may also merge, only within "Who merges" in `AGENTS.md`.
 Every agent uses its human's **subscription**. No pay-per-use API keys.
 
 ```
@@ -16,7 +17,7 @@ Lead (next cycle): reviews, tests in Studio
   ├─ request changes ──► the helper picks it up again (same PR)
   └─ OK: adds `lider-onayi`
   ▼
-A human plays it and merges (any of the three, including the one whose agent wrote it)
+A human plays it and merges (any of the three), or the lead merges it if AGENTS.md "Who merges" allows
 ```
 
 | Agent | Runs where | Uses | Started by |
@@ -99,7 +100,7 @@ and adds the arguments itself. Changing the label takes effect on the next run.
   allow rule and some deny rules to `%USERPROFILE%\.gemini\antigravity-cli\settings.json` (original
   kept as `settings.json.before-drone-catchers`); your other settings stay. The prompt is always read
   from `main`.
-- Humans merge everything.
+- Humans merge every PR that touches a human file (AGENTS.md "Who merges"); the lead may merge the rest.
 - **Stop everything:** repo variable `AUTOMATION_ENABLED` ≠ `true` stops the cloud Claude; close the
   `gemini-helper.ps1` window to stop a local Gemini. For one Issue/PR: label `otomasyon-durdur`.
   For one comment: write `#nobot`.

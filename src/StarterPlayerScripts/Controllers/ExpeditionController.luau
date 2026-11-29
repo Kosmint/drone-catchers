@@ -33,6 +33,8 @@ local HazardClient = require(Controllers.HazardClient)
 local HazardEvents = require(Controllers.HazardEvents)
 local ExplosionFx = require(Controllers.ExplosionFx)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local AscentDebris = require(Controllers.AscentDebris)
+local SilhouetteController = require(Controllers.SilhouetteController)
 
 local player = Players.LocalPlayer
 local ORIGIN = Balance.flight.origin
@@ -129,6 +131,7 @@ local function stepFlight(rawDt: number)
 	CameraController.updateFlight(dt, FlightController.cameraTarget())
 	FlightController.updateSky()
 	SkyController.update(dt)
+	SilhouetteController.update(dt)
 	local camPos = workspace.CurrentCamera.CFrame.Position
 	local speed = math.sqrt(fs.vx * fs.vx + fs.vy * fs.vy)
 	CreatureSimClient.update(dt, fs.x, fs.y, speed, nozzle, camPos.X - ORIGIN.X, camPos.Y - ORIGIN.Y)
@@ -295,12 +298,18 @@ local function launch(chapterId: number?)
 		refreshLaunchButton()
 		return
 	end
-	-- the plan is built with the graded max altitude (the server rebuilt its world the same way)
+	-- the plan is built with the graded max altitude, lowered by any ascent debris hits (#155);
+	-- the server rebuilt its world the same way
+	local debrisMax = AscentDebris.settledMaxAltitude()
+	if debrisMax then
+		res.maxAltitude = math.min(res.maxAltitude, debrisMax)
+	end
 	local plan = SpawnGen.build(res.seed, res.chapter, res.maxAltitude)
 
 	FlightController.begin(res)
 	HazardClient.begin(res)
 	SkyController.begin()
+	SilhouetteController.begin(res.seed) -- giant sky silhouettes (#162)
 	CreatureSimClient.begin(plan)
 	BeamController.begin(res, FlightController.nozzleAttachment())
 	-- no fade: the ascent camera (#154) carries its framing of the drone into the flight view
@@ -323,6 +332,7 @@ local function finishFlight()
 	TimeScale.reset()
 	BeamController.finish()
 	SkyController.finish()
+	SilhouetteController.finish()
 	CreatureSimClient.finish()
 	HazardClient.finish()
 	FlightController.finish()
