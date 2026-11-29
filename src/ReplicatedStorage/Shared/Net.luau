@@ -37,6 +37,8 @@ local DEFINITIONS: { [string]: Def } = {
 	SellCreatures = { kind = "function", rate = 2, burst = 4 }, -- Stage 5 Market (EconomyService)
 	BuyUpgrade = { kind = "function", rate = 4, burst = 8 }, -- Stage 5 Hangar/Workshop/Storage (UpgradeService)
 	OfflineEarnings = { kind = "event" }, -- Stage 5: server -> client "Welcome back" (coins, seconds)
+	PlaceInHabitat = { kind = "function", rate = 4, burst = 8 }, -- Stage 6 aquarium boost slots (CreatureService)
+	RemoveFromHabitat = { kind = "function", rate = 4, burst = 8 }, -- Stage 6 aquarium boost slots (CreatureService)
 }
 
 local FOLDER_NAME = "Remotes"
