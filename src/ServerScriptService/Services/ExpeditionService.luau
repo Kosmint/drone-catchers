@@ -44,6 +44,7 @@ local HazardRewards = require(Shared.HazardRewards)
 local CatchRules = require(Shared.CatchRules)
 local CapsuleRules = require(Shared.CapsuleRules)
 local BoostRules = require(Shared.BoostRules)
+local ResearchRules = require(Shared.ResearchRules)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local CreatureService = require(script.Parent.CreatureService)
@@ -308,7 +309,10 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 
 	nextRunId += 1
 	local seed = rng:NextInteger(1, 2 ^ 31 - 2)
-	local stats: Stats.DroneStats = BoostRules.droneStats(Stats.drone(data) :: any, totals) :: any
+	local stats: Stats.DroneStats = ResearchRules.droneStats(
+		BoostRules.droneStats(Stats.drone(data) :: any, totals),
+		ResearchRules.effects(data)
+	) :: any
 	local maxAltitude = Stats.maxAltitude(data, chapter)
 	local plan = SpawnGen.build(seed, chapter, maxAltitude, nil, luck)
 	local nextIndex: { [string]: number } = {}

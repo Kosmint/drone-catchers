@@ -31,6 +31,8 @@ Base.stations = {
 	{ id = "Market", name = "Market", unlock = "start", prompt = "Sell Creatures" },
 	{ id = "Storage", name = "Storage Vault", unlock = "start", prompt = "Open Vault", upgrades = "base" },
 	{ id = "Workshop", name = "Rocket Workshop", unlock = "firstRun", prompt = "Upgrade Rocket", upgrades = "rocket" },
+	-- Stage 7 (#266): timed tech tree; the model is Workspace.Base.ResearchStation (lead, Studio)
+	{ id = "ResearchStation", name = "Research Station", unlock = "firstRun", prompt = "Research" },
 	{ id = "Aquarium", name = "Galaxy Aquarium", unlock = "start", prompt = "Boost Slots" },
 	{
 		id = "ModifierInfuser",
