@@ -1,0 +1,225 @@
+--!strict
+-- EconomyRules (Stage 5 contract): pure economy maths shared by the server (EconomyService,
+-- UpgradeService) and the client (Market / Hangar / Workshop / Storage UIs). No instances, no
+-- data writes: covered by scripts/tests/EconomyRules.spec.luau.
+--   * High Demand board: rolled from the rotation slot, identical everywhere
+--   * sell price (value x demand bonus x sell multiplier), income per second, offline earnings
+--   * upgrade quotes (where a level lives in PlayerData, its cost, can the player buy it)
+--   * storage cap and counts
+
+local Shared = script.Parent
+local Balance = require(Shared.Config.Balance)
+local Market = require(Shared.Config.Market)
+local Creatures = require(Shared.Config.Creatures)
+local Rarities = require(Shared.Config.Rarities)
+local Modifiers = require(Shared.Config.Modifiers)
+local Upgrades = require(Shared.Config.Upgrades)
+local Stats = require(Shared.Stats)
+local Types = require(Shared.Types)
+
+export type DemandEntry = { kind: string, key: string, bonus: number }
+export type Owned = { id: string, stage: number?, modifiers: { string }?, size: string? }
+export type Category = "drone" | "rocket" | "base"
+export type Quote = { ok: boolean, reason: string?, level: number, maxLevel: number, cost: number }
+
+local EconomyRules = {}
+
+----------------------------------------------------------------------------
+-- High Demand board
+----------------------------------------------------------------------------
+function EconomyRules.slotAt(serverTime: number): number
+	return math.floor(serverTime / Market.rotationSeconds)
+end
+
+-- server time at which `slot` ends (the countdown target)
+function EconomyRules.slotEndsAt(slot: number): number
+	return (slot + 1) * Market.rotationSeconds
+end
+
+local function pickKind(rng: Random): string
+	local total = 0
+	for _, w in Market.kindWeights do
+		total += w
+	end
+	local r = rng:NextNumber() * total
+	for _, kind in { "creature", "rarity", "modifier" } do
+		r -= Market.kindWeights[kind] or 0
+		if r <= 0 then
+			return kind
+		end
+	end
+	return "creature"
+end
+
+local function candidates(kind: string): { string }
+	local out = {}
+	if kind == "creature" then
+		for _, c in Creatures.list do
+			if not c.condition then -- no sky-event-only creatures (they may not spawn this rotation)
+				table.insert(out, c.id)
+			end
+		end
+	elseif kind == "rarity" then
+		for _, r in Rarities.list do
+			if r.rank <= Market.rarityMaxRank and not r.rift then
+				table.insert(out, r.id)
+			end
+		end
+	else
+		for _, m in Modifiers.list do
+			if not m.riftOnly and (m.minChapter or 1) <= 1 then
+				table.insert(out, m.id)
+			end
+		end
+	end
+	return out
+end
+
+-- The board for one rotation slot: Market.slots distinct entries, same result everywhere.
+function EconomyRules.demandBoard(slot: number): { DemandEntry }
+	local rng = Random.new(slot * 7919 + 5)
+	local B = Market.bonus
+	local steps = math.floor((B.max - B.min) / B.step + 0.5)
+	local board: { DemandEntry } = {}
+	local used: { [string]: boolean } = {}
+	local tries = 0
+	while #board < Market.slots and tries < 50 do
+		tries += 1
+		local kind = pickKind(rng)
+		local list = candidates(kind)
+		if #list > 0 then
+			local key = list[rng:NextInteger(1, #list)]
+			local tag = kind .. ":" .. key
+			if not used[tag] then
+				used[tag] = true
+				table.insert(board, { kind = kind, key = key, bonus = B.min + rng:NextInteger(0, steps) * B.step })
+			end
+		end
+	end
+	return board
+end
+
+-- The biggest bonus on the board that matches this creature (0 = none). Entries never stack.
+function EconomyRules.demandBonus(owned: Owned, board: { DemandEntry }): number
+	local c = Creatures.byId[owned.id]
+	if not c then
+		return 0
+	end
+	local best = 0
+	for _, e in board do
+		local match = false
+		if e.kind == "creature" then
+			match = e.key == owned.id
+		elseif e.kind == "rarity" then
+			match = e.key == c.rarity
+		elseif owned.modifiers then
+			match = table.find(owned.modifiers, e.key) ~= nil
+		end
+		if match then
+			best = if Market.stack then best + e.bonus else math.max(best, e.bonus)
+		end
+	end
+	return best
+end
+
+----------------------------------------------------------------------------
+-- prices and income
+----------------------------------------------------------------------------
+-- Coins for selling one creature now. sellMult: research/boost multiplier (1 = none).
+function EconomyRules.sellPrice(owned: Owned, board: { DemandEntry }, sellMult: number?): number
+	local value = Stats.creatureValue(owned.id, owned.modifiers, owned.size, owned.stage)
+	local mult = (1 + EconomyRules.demandBonus(owned, board)) * (sellMult or 1)
+	return math.max(0, math.floor(value * mult + 0.5))
+end
+
+-- Coins per second from owned creatures (value / incomeDivisor; habitat-placed ones x2).
+function EconomyRules.incomePerSecond(creatures: { [string]: Owned }, placed: { string }?): number
+	local E = Balance.economy
+	local inHabitat: { [string]: boolean } = {}
+	if placed then
+		for _, uid in placed do
+			inHabitat[uid] = true
+		end
+	end
+	local total = 0
+	for uid, o in creatures do
+		local v = Stats.creatureValue(o.id, o.modifiers, o.size, o.stage) / E.incomeDivisor
+		total += if inHabitat[uid] then v * E.boostSlotIncomeMult else v
+	end
+	return total
+end
+
+-- Coins earned while away: min(seconds, cap) x income x offline rate, whole coins.
+function EconomyRules.offlineEarnings(seconds: number, incomePerSec: number, capSeconds: number?): number
+	if seconds ~= seconds or seconds <= 0 or incomePerSec <= 0 then
+		return 0
+	end
+	local E = Balance.economy
+	local t = math.min(seconds, capSeconds or E.offlineCapSeconds)
+	return math.floor(t * incomePerSec * E.offlineRate)
+end
+
+----------------------------------------------------------------------------
+-- upgrades
+----------------------------------------------------------------------------
+local TABLES: { [Category]: { [string]: Upgrades.Upgrade } } = {
+	drone = Upgrades.drone,
+	rocket = Upgrades.rocket,
+	base = Upgrades.base,
+}
+
+function EconomyRules.upgradeDef(category: string, id: string): Upgrades.Upgrade?
+	local t = TABLES[category :: Category]
+	return if t then t[id] else nil
+end
+
+-- Where a level lives in PlayerData: drone.<id>, rocket.<id>, upgrades.<id> (base).
+function EconomyRules.levelOf(data: any, category: Category, id: string): number
+	local bucket = if category == "drone" then data.drone elseif category == "rocket" then data.rocket else data.upgrades
+	local v = bucket and bucket[id]
+	return if type(v) == "number" then v else 0
+end
+
+-- The level a new player starts at (1 for most, 0 for heat shield, storage, luck reactor ...).
+function EconomyRules.startLevel(category: Category, id: string): number
+	return EconomyRules.levelOf(Types.DEFAULT_PROFILE, category, id)
+end
+
+-- Can this player buy the next level? The first purchase always costs the base price, whether
+-- the upgrade starts at level 0 or 1: cost = Upgrades.cost(u, level - start + 1).
+-- Reasons: "unknown", "max", "coins".
+function EconomyRules.quote(data: any, category: string, id: string): Quote
+	local u = EconomyRules.upgradeDef(category, id)
+	if not u then
+		return { ok = false, reason = "unknown", level = 0, maxLevel = 0, cost = 0 }
+	end
+	local level = EconomyRules.levelOf(data, category :: Category, id)
+	if level >= u.maxLevel then
+		return { ok = false, reason = "max", level = level, maxLevel = u.maxLevel, cost = 0 }
+	end
+	local start = EconomyRules.startLevel(category :: Category, id)
+	local cost = Upgrades.cost(u, math.max(1, level - start + 1))
+	local coins = if type(data.coins) == "number" then data.coins else 0
+	if coins < cost then
+		return { ok = false, reason = "coins", level = level, maxLevel = u.maxLevel, cost = cost }
+	end
+	return { ok = true, level = level, maxLevel = u.maxLevel, cost = cost }
+end
+
+----------------------------------------------------------------------------
+-- storage
+----------------------------------------------------------------------------
+function EconomyRules.storageCap(data: any): number
+	local level = EconomyRules.levelOf(data, "base", "storage")
+	return math.floor(Upgrades.base.storage.value(level))
+end
+
+function EconomyRules.creatureCount(creatures: { [string]: any }): number
+	local n = 0
+	for _ in creatures do
+		n += 1
+	end
+	return n
+end
+
+return EconomyRules
