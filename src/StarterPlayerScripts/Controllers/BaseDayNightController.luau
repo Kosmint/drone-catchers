@@ -21,6 +21,7 @@ local BaseDayNightController = {}
 local lamps: { PointLight } = {}
 local hooked: { [PointLight]: boolean } = {}
 local acc = 0
+local wasFlying = false
 
 local function isLampLight(inst: Instance): boolean
 	if not inst:IsA("PointLight") then
@@ -68,15 +69,18 @@ local function apply(s: DayNight.Sample)
 end
 
 local function step(dt: number)
+	if FlightController.state.active then
+		wasFlying = true
+		return -- flight lighting is FlightController's
+	end
 	acc += dt
-	local period = 1 / Config.updateHz
-	if acc < period then
+	-- right after landing FlightController restores the lighting from launch time (maybe minutes
+	-- old): apply the current values on that same frame instead of up to one period later
+	if acc < 1 / Config.updateHz and not wasFlying then
 		return
 	end
 	acc = 0
-	if FlightController.state.active then
-		return -- flight lighting is FlightController's
-	end
+	wasFlying = false
 	apply(DayNight.sample(DayNight.phaseAt(workspace:GetServerTimeNow())))
 end
 

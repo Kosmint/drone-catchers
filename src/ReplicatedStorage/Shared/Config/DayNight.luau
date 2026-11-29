@@ -27,7 +27,8 @@ local DayNight = {}
 DayNight.cycleSeconds = 15 * 60
 DayNight.updateHz = 5 -- the light changes slowly; 5 updates a second look smooth
 
--- the day key matches the place's Lighting (plan/03_ART_AND_AUDIO.md Low Sky baseline)
+-- the day colours and brightness match the place's Lighting (plan/03_ART_AND_AUDIO.md baseline);
+-- the sun now travels 09:30 -> 16:24 during the day instead of standing at 15:12
 local DAY = {
 	brightness = 2.6,
 	ambient = rgb(120, 110, 140),
@@ -39,7 +40,18 @@ local DAY = {
 	lampRange = 12,
 }
 
-local function key(at: number, hours: number, k: any): Key
+type Look = {
+	brightness: number,
+	ambient: Color3,
+	outdoorAmbient: Color3,
+	atmosColor: Color3,
+	atmosDecay: Color3,
+	tint: Color3,
+	lampBrightness: number,
+	lampRange: number,
+}
+
+local function key(at: number, hours: number, k: Look): Key
 	return {
 		at = at,
 		hours = hours,
