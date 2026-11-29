@@ -108,6 +108,18 @@ Rules:
 - **Quality as usual:** an independent review of your own diff (a separate sub-agent), a Studio
   test, and before every push `stylua`, `selene`, the lune specs and `luau-lsp analyze` (see
   `.github/agents/helper.md`). Merge your own PR only within `AGENTS.md` "Who merges".
+- **Every Studio change (scenery, models, moved objects)** never shows up in a PR, so it gets these
+  checks before it counts as done:
+  1. **Scene check:** run `scripts/studio-checks/scene.luau` in the Edit DataModel (pass the file's
+     text to `execute_luau`). It must say **0 errors**. Things that float on purpose (star points,
+     clouds, particle holders) get the CollectionService tag `Floating`; a new station gets an
+     `Entrance` attachment and a part named `Sign`.
+  2. **Player tour:** in a playtest, with the character camera at eye height, walk from the spawn
+     to every station and take screenshots; inside the Galaxy Aquarium turn 360°. Give the shots to
+     an independent sub-agent and ask: "Is anything floating, clipping into something, blocking a
+     path or a sign, or oddly scaled?" Fix what it finds and repeat.
+  3. **Studio change note:** on the work's Issue (open a `studio` Issue if there is none), comment
+     what changed, the scene check output and the tour screenshots. Save the place.
 
 ## When to stop
 Stop the loop (and say in one line what you are waiting for) only when:

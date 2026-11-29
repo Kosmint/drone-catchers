@@ -18,6 +18,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
+local PanelClose = require(Shared.Util.PanelClose)
 local Net = require(Shared.Net)
 local PlotRules = require(Shared.PlotRules)
 local Social = require(Shared.Config.Social)
@@ -437,9 +438,7 @@ local function buildPanel(gui: ScreenGui, trove: any)
 		Parent = gui,
 	})
 	trove:Add(backdrop)
-	trove:Connect(backdrop.Activated, function()
-		close()
-	end)
+	PanelClose.bind(trove, close)
 
 	local panel: Frame = make("Frame", {
 		Name = "PlayersPanel",
