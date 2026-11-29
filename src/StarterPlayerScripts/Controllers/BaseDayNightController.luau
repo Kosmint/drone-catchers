@@ -31,6 +31,7 @@ local lamps: { PointLight } = {}
 local hooked: { [PointLight]: boolean } = {}
 local nightLights: { [Light]: boolean } = {}
 local nightGlows: { [BasePart]: boolean } = {}
+local lastNight: number? = nil -- skip rewriting tagged lights/parts while the night value holds
 local acc = 0
 local wasFlying = false
 
@@ -68,15 +69,18 @@ local function apply(s: DayNight.Sample)
 		cc.TintColor = s.tint
 	end
 	local night = math.clamp(s.night, 0, 1)
-	for light in nightLights do
-		local full = light:GetAttribute("NightBrightness")
-		light.Brightness = night * (if typeof(full) == "number" then full else 1)
-		light.Enabled = night > 0.02
-	end
-	for part in nightGlows do
-		local target = part:GetAttribute("NightTransparency")
-		local t = if typeof(target) == "number" then target else 0
-		part.Transparency = 1 - night * (1 - t)
+	if night ~= lastNight then
+		lastNight = night
+		for light in nightLights do
+			local full = light:GetAttribute("NightBrightness")
+			light.Brightness = night * (if typeof(full) == "number" then full else 1)
+			light.Enabled = night > 0.02
+		end
+		for part in nightGlows do
+			local target = part:GetAttribute("NightTransparency")
+			local t = if typeof(target) == "number" then target else 0
+			part.Transparency = 1 - night * (1 - t)
+		end
 	end
 	for i = #lamps, 1, -1 do
 		local l = lamps[i]
@@ -135,11 +139,13 @@ function BaseDayNightController.start()
 	track("NightLight", function(inst: Instance)
 		if inst:IsA("Light") then
 			nightLights[inst] = true
+			lastNight = nil -- a new plot's lights: apply on the next tick
 		end
 	end)
 	track("NightGlow", function(inst: Instance)
 		if inst:IsA("BasePart") then
 			nightGlows[inst] = true
+			lastNight = nil
 		end
 	end)
 	CollectionService:GetInstanceRemovedSignal("NightLight"):Connect(function(inst: Instance)
