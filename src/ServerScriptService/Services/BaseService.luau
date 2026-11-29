@@ -11,7 +11,8 @@
 --   * BaseService.moveToPlot(player, owner) -> boolean           put player's character on owner's
 --     PlotSpawn (owner == player sends them home); false without a character or plot (#216 visits)
 --   * BaseService.refreshEngine(player)                          sync LaunchEngine attribute on plot
---   * BaseService.noteLaunch(player, grade)                      bump LaunchSeq / LaunchGrade / LaunchEngine (#215)
+--   * BaseService.setInFlight(player, inFlight)                  set InFlight attribute on plot (#215)
+--   * BaseService.noteLaunch(player, grade)                      set InFlight + bump LaunchSeq / LaunchGrade / LaunchEngine (#215)
 --
 -- Plots (#189): at init the template is built ONCE from what designers edit in Studio:
 -- clones of Workspace.Base's children + Workspace.Map.Plateau + Workspace.SpawnLocation (renamed
@@ -221,9 +222,16 @@ function BaseService.refreshEngine(player: Player)
 	end
 end
 
--- Social launches (#215): replicate launch grade, engine level and sequence via plot attributes.
--- LaunchGrade and LaunchEngine are set before LaunchSeq so clients reading them in the
--- LaunchSeq changed signal always see the matching values.
+function BaseService.setInFlight(player: Player, inFlight: boolean)
+	local plot = plotModel[player]
+	if plot then
+		plot:SetAttribute("InFlight", inFlight)
+	end
+end
+
+-- Social launches (#215): replicate launch grade, engine level, flight state and sequence via plot
+-- attributes. LaunchGrade, LaunchEngine and InFlight are set before LaunchSeq so clients reading
+-- them in the LaunchSeq changed signal always see the matching values.
 function BaseService.noteLaunch(player: Player, grade: string)
 	local plot = plotModel[player]
 	if not plot then
@@ -234,6 +242,7 @@ function BaseService.noteLaunch(player: Player, grade: string)
 	local nextSeq = (if typeof(prev) == "number" then prev else 0) + 1
 	plot:SetAttribute("LaunchGrade", validGrade)
 	plot:SetAttribute("LaunchEngine", engineOf(player))
+	plot:SetAttribute("InFlight", true)
 	plot:SetAttribute("LaunchSeq", nextSeq)
 end
 
@@ -259,6 +268,7 @@ local function createPlot(player: Player, index: number)
 	plot.Name = tostring(index)
 	plot:SetAttribute("OwnerUserId", player.UserId)
 	plot:SetAttribute("LaunchEngine", engineOf(player))
+	plot:SetAttribute("InFlight", false)
 	plot:SetAttribute("LaunchSeq", 0)
 	plot:PivotTo(CFrame.new(PlotRules.origin(index)))
 	local spawn = plot:FindFirstChild(SPAWN_NAME)

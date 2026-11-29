@@ -1,6 +1,6 @@
 --!strict
 -- SettingsController: base-screen gear button & Mission Control settings panel
--- for musicVolume, sfxVolume and shake (Stage 3, #139).
+-- for musicVolume, sfxVolume, shake and launchAlerts (Stage 3 #139, Stage 5 #215).
 -- Owns its own ScreenGui; never edits HUDController or AudioController.
 
 local Players = game:GetService("Players")
@@ -40,8 +40,9 @@ local POP = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local TOGGLE_TWEEN = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local DEBOUNCE_SECONDS = 0.25
 
-type SettingKey = "musicVolume" | "sfxVolume" | "shake"
+type SettingKey = "musicVolume" | "sfxVolume" | "shake" | "launchAlerts"
 type SliderKey = "musicVolume" | "sfxVolume"
+type ProfileSettings = { musicVolume: number, sfxVolume: number, shake: boolean, launchAlerts: boolean }
 
 type SliderWidgets = {
 	key: SliderKey,
@@ -76,23 +77,24 @@ local cardScale: UIScale? = nil
 local sliders: { [string]: SliderWidgets } = {}
 local shakeToggle: ToggleWidgets? = nil
 local launchAlertsToggle: ToggleWidgets? = nil
-local launchAlertsOn = true -- client-only toggle (#215), not persisted
 
 local panelOpen = false
 local wasInFlight: boolean? = nil
 local activeSlider: SliderWidgets? = nil
 local activeInput: InputObject? = nil
 
-local localValues: { musicVolume: number, sfxVolume: number, shake: boolean } = {
+local localValues: ProfileSettings = {
 	musicVolume = 0.7,
 	sfxVolume = 0.8,
 	shake = true,
+	launchAlerts = true,
 }
 
 local debounce: { [string]: DebounceState } = {
 	musicVolume = { lastSentAt = 0, lastSentValue = nil, pending = nil, timer = nil, seq = 0 },
 	sfxVolume = { lastSentAt = 0, lastSentValue = nil, pending = nil, timer = nil, seq = 0 },
 	shake = { lastSentAt = 0, lastSentValue = nil, pending = nil, timer = nil, seq = 0 },
+	launchAlerts = { lastSentAt = 0, lastSentValue = nil, pending = nil, timer = nil, seq = 0 },
 }
 
 local function getSliderValue(key: SliderKey): number
@@ -300,13 +302,14 @@ local function renderToggle(widgets: ToggleWidgets?, enabled: boolean, animate: 
 	end
 end
 
-local function readProfileSettings(): { musicVolume: number, sfxVolume: number, shake: boolean }
+local function readProfileSettings(): ProfileSettings
 	local data = DataController.get()
 	local s = if data then data.settings else nil
 	local musicVol = if s and typeof(s.musicVolume) == "number" then math.clamp(s.musicVolume, 0, 1) else 0.7
 	local sfxVol = if s and typeof(s.sfxVolume) == "number" then math.clamp(s.sfxVolume, 0, 1) else 0.8
 	local shakeOn = if s and typeof(s.shake) == "boolean" then s.shake else true
-	return { musicVolume = musicVol, sfxVolume = sfxVol, shake = shakeOn }
+	local alertsOn = if s and typeof(s.launchAlerts) == "boolean" then s.launchAlerts else true
+	return { musicVolume = musicVol, sfxVolume = sfxVol, shake = shakeOn, launchAlerts = alertsOn }
 end
 
 local function syncFromProfile(forceAll: boolean)
@@ -322,7 +325,8 @@ local function syncFromProfile(forceAll: boolean)
 	end
 	localValues.shake = prof.shake
 	renderToggle(shakeToggle, prof.shake, false)
-	renderToggle(launchAlertsToggle, launchAlertsOn, false)
+	localValues.launchAlerts = prof.launchAlerts
+	renderToggle(launchAlertsToggle, prof.launchAlerts, false)
 end
 
 ----------------------------------------------------------------------------
@@ -805,10 +809,12 @@ local function buildGui()
 		queueSetting("shake", nextVal, true)
 	end)
 
-	-- Launch Alerts toggle row (client-only, #215)
+	-- Launch Alerts toggle row (persisted in profile settings, #215)
 	launchAlertsToggle = buildToggleRow(card, "LaunchAlertsRow", "LaunchAlertsToggle", "Launch Alerts", 320, function()
-		launchAlertsOn = not launchAlertsOn
-		renderToggle(launchAlertsToggle, launchAlertsOn, true)
+		local nextVal = not localValues.launchAlerts
+		localValues.launchAlerts = nextVal
+		renderToggle(launchAlertsToggle, nextVal, true)
+		queueSetting("launchAlerts", nextVal, true)
 	end)
 
 	-- Close button (>= 44px even at 0.65 mobile UIScale -> 68px logical)
@@ -911,7 +917,7 @@ function SettingsController.init()
 end
 
 function SettingsController.launchAlertsEnabled(): boolean
-	return launchAlertsOn
+	return localValues.launchAlerts
 end
 
 function SettingsController.start()

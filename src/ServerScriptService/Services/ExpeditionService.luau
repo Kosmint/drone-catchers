@@ -172,6 +172,7 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 		return nil
 	end
 	runs[player] = nil
+	BaseService.setInFlight(player, false)
 
 	-- the battery stops counting at Recall: the re-entry descent glides home (#67), so a player
 	-- who recalled in time is never towed because the descent took a while
@@ -717,6 +718,8 @@ function ExpeditionService.init()
 		-- connection order vs DataService is not guaranteed: finalize here too
 		if runs[player] then
 			finalize(player, "left")
+		else
+			BaseService.setInFlight(player, false)
 		end
 		lastLaunch[player] = nil
 		launchCooldown[player] = nil

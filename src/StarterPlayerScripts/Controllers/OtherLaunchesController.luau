@@ -3,7 +3,7 @@
 -- everyone at the base sees their rocket rise from their own pad with a grade-matched flame and
 -- fading contrail, plus a small top-centre Mission Control toast ("<DisplayName> launched!").
 -- Driven purely by plot attributes replicated by BaseService (LaunchSeq, LaunchGrade,
--- LaunchEngine, OwnerUserId). Cleans up every instance and connection with Troves.
+-- LaunchEngine, InFlight, OwnerUserId). Cleans up every instance and connection with Troves.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -27,9 +27,10 @@ local localPlayer = Players.LocalPlayer
 local OtherLaunchesController = {}
 
 local DISPLAY_NAME = "RocketDisplay"
-local ASCENT_SECONDS = 5.5
-local TRAIL_FADE_SECONDS = 2.0 -- contrail lingers & fades after the rocket disappears (total ~7.5 s)
-local BASE_CLIMB = 275 -- studs climbed (253..297 across Bad/Good/Perfect)
+local BASE_ENABLED_ATTR = "_OtherLaunchBaseEnabled"
+local ASCENT_SECONDS = Rocket.ascentSeconds -- matches AscentController & server deploy clock (4.5 s)
+local TRAIL_FADE_SECONDS = 3.2 -- contrail lingers & fades after the rocket disappears (total ~7.7 s)
+local BASE_CLIMB = 260 -- studs climbed (matches AscentController; 221..299 across Bad/Good/Perfect)
 local TOAST_COOLDOWN = 60 -- seconds per player between launch alerts
 local TOAST_DURATION = 2.8
 local MAX_TOASTS = 3
@@ -57,14 +58,14 @@ local FALLBACK_ACCENT = Color3.fromRGB(255, 140, 92)
 -- Matches AscentController's grade feel (power, lean, flame scale, climb factor)
 type GradeLook = { power: number, lean: number, flame: number, climb: number }
 local GRADE_LOOK: { [string]: GradeLook } = {
-	Perfect = { power = 1.6, lean = 3, flame = 1.35, climb = 1.08 },
+	Perfect = { power = 1.6, lean = 3, flame = 1.35, climb = 1.15 },
 	Good = { power = 2, lean = 6, flame = 1, climb = 1 },
-	Bad = { power = 2.4, lean = 6, flame = 0.7, climb = 0.92 },
+	Bad = { power = 2.4, lean = 6, flame = 0.7, climb = 0.85 },
 }
 
-local BAD_COUGHS = { 0.2, 0.65, 1.15 }
+local BAD_COUGHS = { 0.15, 0.5, 0.9 }
 local WOBBLE_DEG, WOBBLE_HZ, WOBBLE_DECAY = 4, 1.4, 1.1
-local GLOW_SECONDS = 1.0
+local GLOW_SECONDS = 0.9
 
 local POP_IN = TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local FADE_OUT = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
@@ -181,7 +182,7 @@ local function prepareModel(m: Model)
 end
 
 -- Matches PadRocketController / AscentController Stage1..N visibility
-local function applyEngineVisuals(m: Model, shownStage: number, hidden: boolean)
+local function applyEngineVisuals(m: Model, shownStage: number)
 	local maxStages = math.max(4, #Rocket.engineVisuals)
 	for i = 1, maxStages do
 		local f = m:FindFirstChild("Stage" .. i)
@@ -203,16 +204,39 @@ local function applyEngineVisuals(m: Model, shownStage: number, hidden: boolean)
 			end
 		end
 	end
+end
+
+local function setModelHidden(display: Instance, shownStage: number, hidden: boolean)
 	if hidden then
-		for _, d in m:GetDescendants() do
+		for _, d in display:GetDescendants() do
 			if d:IsA("BasePart") then
 				d.LocalTransparencyModifier = 1
+			elseif d:IsA("ParticleEmitter") or d:IsA("Light") or d:IsA("Beam") then
+				if d:GetAttribute(BASE_ENABLED_ATTR) == nil then
+					d:SetAttribute(BASE_ENABLED_ATTR, (d :: any).Enabled)
+				end
+				(d :: any).Enabled = false
+			end
+		end
+		return
+	end
+
+	for _, d in display:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.LocalTransparencyModifier = 0
+		elseif d:IsA("ParticleEmitter") or d:IsA("Light") or d:IsA("Beam") then
+			local saved = d:GetAttribute(BASE_ENABLED_ATTR)
+			if typeof(saved) == "boolean" then
+				(d :: any).Enabled = saved
 			end
 		end
 	end
+	if display:IsA("Model") then
+		applyEngineVisuals(display, shownStage)
+	end
 end
 
-local function setPadDisplayHidden(plot: Instance, hidden: boolean)
+local function setPadDisplayHidden(plot: Instance, shownStage: number, hidden: boolean)
 	if not plot.Parent then
 		return
 	end
@@ -222,13 +246,22 @@ local function setPadDisplayHidden(plot: Instance, hidden: boolean)
 	end
 	for _, child in pad:GetChildren() do
 		if child.Name == DISPLAY_NAME then
-			for _, d in child:GetDescendants() do
-				if d:IsA("BasePart") then
-					d.LocalTransparencyModifier = if hidden then 1 else 0
-				end
-			end
+			setModelHidden(child, shownStage, hidden)
 		end
 	end
+end
+
+local function isPlotInFlight(plot: Instance): boolean
+	return plot:GetAttribute("InFlight") == true
+end
+
+local function shouldHidePad(entry: WatchedPlot): boolean
+	return entry.hiddenByLaunch or isPlotInFlight(entry.plot)
+end
+
+local function updatePadVisibility(entry: WatchedPlot)
+	local stage = entry.shownStage or Rocket.visualStage(engineLevelOf(entry.plot))
+	setPadDisplayHidden(entry.plot, stage, shouldHidePad(entry))
 end
 
 local function padCFrameOf(plot: Instance): CFrame?
@@ -280,6 +313,7 @@ local function syncPadRocket(entry: WatchedPlot)
 
 	local hasCurrent = entry.padDisplay ~= nil and entry.padDisplay.Parent == pad and not hasExtra
 	if hasCurrent and entry.shownTierModel == tier.model and entry.shownStage == stage then
+		updatePadVisibility(entry)
 		return
 	end
 
@@ -291,7 +325,10 @@ local function syncPadRocket(entry: WatchedPlot)
 	local clone = tpl:Clone()
 	clone.Name = DISPLAY_NAME
 	prepareModel(clone)
-	applyEngineVisuals(clone, stage, entry.hiddenByLaunch)
+	applyEngineVisuals(clone, stage)
+	if shouldHidePad(entry) then
+		setModelHidden(clone, stage, true)
+	end
 	clone:PivotTo(mount.WorldCFrame)
 	clone.Parent = pad
 
@@ -489,7 +526,7 @@ local function showLaunchToast(displayName: string, grade: string)
 end
 
 local function maybeShowToast(plot: Instance, grade: string)
-	if not SettingsController.launchAlertsEnabled() then
+	if isLocalFlying() or not SettingsController.launchAlertsEnabled() then
 		return
 	end
 	local ownerId = plot:GetAttribute("OwnerUserId")
@@ -512,15 +549,8 @@ end
 ----------------------------------------------------------------------------
 -- Cosmetic rocket launch FX
 ----------------------------------------------------------------------------
-local function attachExhaustAndContrail(
-	m: Model,
-	grade: string,
-	look: GradeLook
-): (ParticleEmitter?, PointLight?, { ParticleEmitter }, { Trail }, { Light })
+local function attachExhaustAndContrail(m: Model, grade: string, look: GradeLook): (ParticleEmitter?, PointLight?)
 	local kp = NumberSequenceKeypoint.new
-	local emitters: { ParticleEmitter } = {}
-	local trails: { Trail } = {}
-	local lights: { Light } = {}
 
 	local exhausts: { Attachment } = {}
 	local mainExhaust: Attachment? = nil
@@ -561,62 +591,59 @@ local function attachExhaustAndContrail(
 		end
 		fire.LightInfluence = 0
 		fire.EmissionDirection = Enum.NormalId.Bottom
-		fire.Speed = NumberRange.new(14, 22)
+		fire.Speed = NumberRange.new(15, 24)
 		fire.SpreadAngle = Vector2.new(10, 10)
-		fire.Lifetime = NumberRange.new(0.22, 0.38)
-		fire.Size = NumberSequence.new({ kp(0, 2.4 * flameScale), kp(1, 0.4 * flameScale) })
+		fire.Lifetime = NumberRange.new(0.28, 0.48)
+		fire.Size = NumberSequence.new({ kp(0, 3.0 * flameScale), kp(1, 0.6 * flameScale) })
 		fire.Transparency = NumberSequence.new({ kp(0, 0.1), kp(1, 1) })
-		fire.Rate = 75 * flameScale
+		fire.Rate = 85 * flameScale
 		fire.Parent = ex
-		table.insert(emitters, fire)
 	end
 
-	-- Soft contrail puffs behind the rocket
+	-- Chunky contrail puffs sized to read clearly from neighbouring plots (~400 studs away)
 	local contrailSmoke = Instance.new("ParticleEmitter")
 	contrailSmoke.Name = "OtherLaunchContrail"
 	contrailSmoke.Texture = SMOKE_TEX
 	contrailSmoke.Color = ColorSequence.new(CONTRAIL_WHITE)
 	contrailSmoke.LightInfluence = 0.65
 	contrailSmoke.EmissionDirection = Enum.NormalId.Bottom
-	contrailSmoke.Speed = NumberRange.new(3, 6)
-	contrailSmoke.SpreadAngle = Vector2.new(22, 22)
+	contrailSmoke.Speed = NumberRange.new(4, 8)
+	contrailSmoke.SpreadAngle = Vector2.new(24, 24)
 	contrailSmoke.Drag = 2.5
-	contrailSmoke.Lifetime = NumberRange.new(1.5, 2.0)
-	contrailSmoke.Size = NumberSequence.new({ kp(0, 2.2), kp(0.5, 4.8), kp(1, 7.5) })
-	contrailSmoke.Transparency = NumberSequence.new({ kp(0, 0.42), kp(0.55, 0.68), kp(1, 1) })
+	contrailSmoke.Lifetime = NumberRange.new(2.2, 3.0)
+	contrailSmoke.Size = NumberSequence.new({ kp(0, 3.6), kp(0.45, 7.8), kp(1, 13.0) })
+	contrailSmoke.Transparency = NumberSequence.new({ kp(0, 0.25), kp(0.55, 0.52), kp(1, 1) })
 	contrailSmoke.Rotation = NumberRange.new(0, 360)
 	contrailSmoke.RotSpeed = NumberRange.new(-24, 24)
-	contrailSmoke.Rate = 22
+	contrailSmoke.Rate = 30
 	contrailSmoke.Parent = main
-	table.insert(emitters, contrailSmoke)
 
-	-- Soft ribbon Trail behind the main nozzle
+	-- Thick, long ribbon Trail behind the main nozzle
 	local attA = Instance.new("Attachment")
 	attA.Name = "ContrailA"
 	attA.Parent = primary
-	attA.WorldCFrame = main.WorldCFrame * CFrame.new(-1.8, 0, 0)
+	attA.WorldCFrame = main.WorldCFrame * CFrame.new(-3.2, 0, 0)
 
 	local attB = Instance.new("Attachment")
 	attB.Name = "ContrailB"
 	attB.Parent = primary
-	attB.WorldCFrame = main.WorldCFrame * CFrame.new(1.8, 0, 0)
+	attB.WorldCFrame = main.WorldCFrame * CFrame.new(3.2, 0, 0)
 
 	local trail = Instance.new("Trail")
 	trail.Name = "OtherLaunchTrail"
 	trail.Attachment0 = attA
 	trail.Attachment1 = attB
 	trail.FaceCamera = true
-	trail.Lifetime = TRAIL_FADE_SECONDS
+	trail.Lifetime = 3.0
 	trail.MinLength = 0.6
-	trail.LightEmission = if grade == "Perfect" then 0.35 else 0.1
+	trail.LightEmission = if grade == "Perfect" then 0.45 else 0.2
 	trail.LightInfluence = 0.6
 	trail.Color = if grade == "Perfect"
 		then ColorSequence.new(GOLD_CORE, CONTRAIL_WHITE)
 		else ColorSequence.new(CONTRAIL_WHITE)
-	trail.Transparency = NumberSequence.new({ kp(0, 0.35), kp(0.45, 0.6), kp(1, 1) })
-	trail.WidthScale = NumberSequence.new({ kp(0, 0.9), kp(0.5, 1.8), kp(1, 2.8) })
+	trail.Transparency = NumberSequence.new({ kp(0, 0.18), kp(0.45, 0.42), kp(1, 1) })
+	trail.WidthScale = NumberSequence.new({ kp(0, 1.0), kp(0.45, 2.0), kp(1, 3.4) })
 	trail.Parent = primary
-	table.insert(trails, trail)
 
 	local baseLight = Instance.new("PointLight")
 	baseLight.Name = "OtherLaunchLight"
@@ -625,7 +652,6 @@ local function attachExhaustAndContrail(
 	baseLight.Brightness = 1.6
 	baseLight.Shadows = false
 	baseLight.Parent = main
-	table.insert(lights, baseLight)
 
 	local coughEmitter: ParticleEmitter? = nil
 	local glowLight: PointLight? = nil
@@ -644,7 +670,6 @@ local function attachExhaustAndContrail(
 		sparks.Size = NumberSequence.new({ kp(0, 1.8), kp(1, 0) })
 		sparks.Rate = 55
 		sparks.Parent = main
-		table.insert(emitters, sparks)
 
 		local glow = Instance.new("PointLight")
 		glow.Name = "OtherPerfectGlow"
@@ -653,7 +678,6 @@ local function attachExhaustAndContrail(
 		glow.Brightness = 0
 		glow.Shadows = false
 		glow.Parent = main
-		table.insert(lights, glow)
 		glowLight = glow
 	elseif grade == "Bad" then
 		local cough = Instance.new("ParticleEmitter")
@@ -673,7 +697,7 @@ local function attachExhaustAndContrail(
 		coughEmitter = cough
 	end
 
-	return coughEmitter, glowLight, emitters, trails, lights
+	return coughEmitter, glowLight
 end
 
 local function attachDistantRumble(parent: BasePart)
@@ -733,13 +757,13 @@ local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel
 	local launchTrove = Trove.new()
 	entry.launchTrove = launchTrove
 	entry.hiddenByLaunch = true
-	setPadDisplayHidden(plot, true)
+	updatePadVisibility(entry)
 
 	launchTrove:Add(function()
 		if entry.launchTrove == launchTrove then
 			entry.launchTrove = nil
 			entry.hiddenByLaunch = false
-			setPadDisplayHidden(plot, false)
+			updatePadVisibility(entry)
 		end
 	end)
 
@@ -752,11 +776,11 @@ local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel
 	local clone = if tpl then tpl:Clone() else buildFallbackRocket()
 	clone.Name = "RocketCopy"
 	prepareModel(clone)
-	applyEngineVisuals(clone, Rocket.visualStage(engineLevel), false)
+	applyEngineVisuals(clone, Rocket.visualStage(engineLevel))
 	clone:PivotTo(startCF)
 
 	local look = GRADE_LOOK[grade] or GRADE_LOOK.Good
-	local coughEmitter, glowLight, emitters, trails, lights = attachExhaustAndContrail(clone, grade, look)
+	local coughEmitter, glowLight = attachExhaustAndContrail(clone, grade, look)
 
 	clone.Parent = folder
 	folder.Parent = workspace
@@ -796,16 +820,11 @@ local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel
 			for _, d in clone:GetDescendants() do
 				if d:IsA("BasePart") then
 					d.LocalTransparencyModifier = 1
+				elseif d:IsA("Decal") then
+					d.Transparency = 1
+				elseif d:IsA("ParticleEmitter") or d:IsA("Light") or d:IsA("Beam") or d:IsA("Trail") then
+					(d :: any).Enabled = false
 				end
-			end
-			for _, e in emitters do
-				e.Enabled = false
-			end
-			for _, tr in trails do
-				tr.Enabled = false
-			end
-			for _, lt in lights do
-				lt.Enabled = false
 			end
 		end
 	end)
@@ -877,6 +896,14 @@ local function watchPlot(plot: Instance)
 		schedulePadSync(entry)
 	end)
 
+	plotTrove:Connect(plot:GetAttributeChangedSignal("InFlight"), function()
+		if not isOtherPlot(plot) then
+			unwatchPlot(plot)
+			return
+		end
+		updatePadVisibility(entry)
+	end)
+
 	plotTrove:Connect(plot.DescendantAdded, function(inst: Instance)
 		if inst.Name == "LaunchPad" or (inst.Name == "RocketMount" and inst:IsA("Attachment")) then
 			schedulePadSync(entry)
@@ -884,6 +911,7 @@ local function watchPlot(plot: Instance)
 	end)
 
 	syncPadRocket(entry)
+	updatePadVisibility(entry)
 end
 
 local function refreshAllPlots()

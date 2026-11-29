@@ -32,7 +32,7 @@ export type PlayerData = {
 	purchases: { processedReceiptIds: { [string]: number } },
 	retention: { [string]: any },
 	tutorial: { step: number, done: boolean },
-	settings: { musicVolume: number, sfxVolume: number, shake: boolean },
+	settings: { musicVolume: number, sfxVolume: number, shake: boolean, launchAlerts: boolean },
 	social: { reactions: { [string]: number } },
 	lastOnline: number,
 }
@@ -61,7 +61,7 @@ local DEFAULT_PROFILE: PlayerData = {
 	purchases = { processedReceiptIds = {} },
 	retention = { loginStreak = 0, lastLoginDay = 0, redeemedCodes = {}, groupRewardClaimed = false },
 	tutorial = { step = 0, done = false },
-	settings = { musicVolume = 0.7, sfxVolume = 0.8, shake = true },
+	settings = { musicVolume = 0.7, sfxVolume = 0.8, shake = true, launchAlerts = true },
 	social = { reactions = { Heart = 0, Star = 0, Clap = 0 } }, -- reactions received (#216)
 	lastOnline = 0,
 }
