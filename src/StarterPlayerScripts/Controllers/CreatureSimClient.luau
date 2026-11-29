@@ -407,10 +407,8 @@ end
 
 local function acquire(l: Live)
 	local pool = pools[l.def.id]
-	local m = if pool and #pool > 0 then table.remove(pool) else nil
-	if not m then
-		m = buildModel(l.def, l.rarity, l.scale)
-	end
+	local pooled: Model? = if pool and #pool > 0 then table.remove(pool) else nil
+	local m: Model = if pooled then pooled else buildModel(l.def, l.rarity, l.scale)
 	m.Parent = folder
 	l.model = m
 	l.root = m.PrimaryPart
