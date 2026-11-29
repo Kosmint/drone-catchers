@@ -1,0 +1,201 @@
+--!strict
+-- CloudTransition: the rocket climbs into a cloud layer at the end of the ascent, so the switch
+-- from the base sky to the flight sky happens behind the clouds instead of in one frame.
+--   * AscentStart: build the cloud cards once (flat low-poly demo clouds from Config/SkyArt, tinted
+--     like the Low Sky clouds) in an own ScreenGui, all off-screen; also start easing the base
+--     atmosphere toward the Low Sky colours at the deploy altitude (so the reveal matches).
+--   * AscentProgress 0.75 -> 0.86: a few wisps drift in from the edges;
+--     0.86 -> 0.97: the cards slide in and grow until the screen is fully covered (soft, no flash);
+--     ExpeditionController swaps the world (SkyController.begin, lighting, camera blend) after
+--     alpha 1, i.e. while covered.
+--   * Deployed: the clouds part outward and fade (~0.3 s), then everything is destroyed.
+--   * A launch that never deploys (server closed the run) clears the clouds after a few seconds.
+-- No white frames: the cards are pastel and only their position/size/alpha change smoothly.
+
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage.Shared
+local Balance = require(Shared.Config.Balance)
+local SkyArt = require(Shared.Config.SkyArt)
+
+local LaunchEvents = require(script.Parent.LaunchEvents)
+
+local CloudTransition = {}
+
+local WISP_FROM, COVER_FROM, COVER_AT = 0.75, 0.86, 0.97
+local REVEAL_SECONDS = 0.3
+local ABORT_SECONDS = 4 -- after alpha 1 without Deployed
+local CARD_COUNT = 12
+local DISPLAY_ORDER = 5 -- above the world, under the HUD panels and toasts
+
+type Card = { label: ImageLabel, home: Vector2, from: Vector2, size: number, wisp: boolean }
+
+local gui: ScreenGui? = nil
+local cards: { Card } = {}
+local cover = 0 -- 0..1 how far the clouds are in
+local revealing = false
+local revealT = 0
+local abortAt: number? = nil
+local renderConn: RBXScriptConnection? = nil
+local atmosFrom: { color: Color3, decay: Color3, density: number }? = nil
+local atmosTo: { color: Color3, decay: Color3, density: number }? = nil
+
+-- the flight sky colour at an altitude in demo units (same keys as SkyController)
+local function skyAt(a: number): (Color3, Color3)
+	local keys = SkyArt.sky
+	for i = 1, #keys - 1 do
+		local k, n = keys[i], keys[i + 1]
+		if a <= n.a then
+			local t = math.clamp((a - k.a) / (n.a - k.a), 0, 1)
+			return k.top:Lerp(n.top, t), k.bot:Lerp(n.bot, t)
+		end
+	end
+	local last = keys[#keys]
+	return last.top, last.bot
+end
+
+local DEPLOY_UNITS = Balance.flight.deployAltitude / (Balance.flight.viewHeight / 620)
+
+local function cleanup()
+	if renderConn then
+		renderConn:Disconnect()
+		renderConn = nil
+	end
+	if gui then
+		gui:Destroy()
+		gui = nil
+	end
+	table.clear(cards)
+	cover, revealing, revealT, abortAt = 0, false, 0, nil
+	atmosFrom, atmosTo = nil, nil
+end
+
+local function smooth(t: number): number
+	t = math.clamp(t, 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+local function build()
+	cleanup()
+	local player = Players.LocalPlayer
+	local sg = Instance.new("ScreenGui")
+	sg.Name = "LaunchClouds"
+	sg.IgnoreGuiInset = true
+	sg.ResetOnSpawn = false
+	sg.DisplayOrder = DISPLAY_ORDER
+	-- the Low Sky cloud tint at the deploy altitude, like SkyController: mix(white, sky bottom, .28)
+	local _, bot = skyAt(DEPLOY_UNITS)
+	local base = Color3.new(1, 1, 1):Lerp(bot, 0.28)
+	local tone = SkyArt.cloudBaseTone
+	local tint = Color3.new(math.min(1, base.R / tone), math.min(1, base.G / tone), math.min(1, base.B / tone))
+	local rng = Random.new(os.time())
+	for i = 1, CARD_COUNT do
+		local art = SkyArt.clouds[(i - 1) % #SkyArt.clouds + 1]
+		local wisp = i <= 4
+		-- home: a loose grid that fully covers the screen once the cards are big
+		local col = (i - 1) % 4
+		local row = math.floor((i - 1) / 4)
+		local home =
+			Vector2.new((col + 0.5) / 4 + rng:NextNumber(-0.06, 0.06), (row + 0.5) / 3 + rng:NextNumber(-0.06, 0.06))
+		-- start just outside the nearest edge
+		local dx, dy = home.X - 0.5, home.Y - 0.5
+		local len = math.max(math.abs(dx), math.abs(dy), 0.05)
+		local from = Vector2.new(0.5 + dx / len * 0.95, 0.5 + dy / len * 0.95)
+		local l = Instance.new("ImageLabel")
+		l.Name = "Cloud"
+		l.BackgroundTransparency = 1
+		l.Image = art.image
+		l.ImageColor3 = tint
+		l.ImageTransparency = 1
+		l.AnchorPoint = Vector2.new(0.5, 0.5)
+		l.ScaleType = Enum.ScaleType.Fit
+		l.ZIndex = if wisp then 1 else 2
+		l.Parent = sg
+		table.insert(cards, { label = l, home = home, from = from, size = rng:NextNumber(0.55, 0.75), wisp = wisp })
+	end
+	sg.Parent = player:WaitForChild("PlayerGui")
+	gui = sg
+
+	-- ease the base atmosphere toward the Low Sky colours during the climb
+	local atmos = Lighting:FindFirstChildOfClass("Atmosphere")
+	if atmos then
+		local top, bottom = skyAt(DEPLOY_UNITS)
+		atmosFrom = { color = atmos.Color, decay = atmos.Decay, density = atmos.Density }
+		atmosTo = { color = bottom, decay = top, density = math.max(atmos.Density, 0.38) }
+	end
+end
+
+local function render(dt: number)
+	if not gui then
+		return
+	end
+	if revealing then
+		revealT += dt
+		if revealT >= REVEAL_SECONDS then
+			cleanup()
+			return
+		end
+	elseif abortAt and os.clock() >= abortAt then
+		revealing, revealT = true, 0
+	end
+	local out = if revealing then smooth(revealT / REVEAL_SECONDS) else 0
+	for _, c in cards do
+		-- wisps lead (they start at WISP_FROM), the rest follow during the cover
+		local k = if c.wisp then smooth(cover * 1.6) else smooth(cover)
+		local pos = c.from:Lerp(c.home, k)
+		if out > 0 then
+			-- part outward (away from the centre) while fading
+			pos = pos + (pos - Vector2.new(0.5, 0.5)) * out * 0.9
+		end
+		local s = c.size * (0.6 + 0.65 * k)
+		c.label.Position = UDim2.fromScale(pos.X, pos.Y)
+		c.label.Size = UDim2.fromScale(s * 1.6, s * 1.6) -- Fit keeps the cloud's aspect
+		c.label.ImageTransparency = 1 - (math.min(1, k * 1.4)) * (1 - out)
+	end
+end
+
+local function onProgress(alpha: number)
+	if not gui or typeof(alpha) ~= "number" then
+		return
+	end
+	-- wisps from 0.75, full cover by 0.97
+	if alpha < COVER_FROM then
+		cover = math.clamp((alpha - WISP_FROM) / (COVER_FROM - WISP_FROM), 0, 1) * 0.35
+	else
+		cover = 0.35 + 0.65 * math.clamp((alpha - COVER_FROM) / (COVER_AT - COVER_FROM), 0, 1)
+	end
+	local from, to = atmosFrom, atmosTo
+	local atmos = Lighting:FindFirstChildOfClass("Atmosphere")
+	if atmos and from and to then
+		local t = smooth((alpha - 0.3) / 0.7)
+		atmos.Color = from.color:Lerp(to.color, t)
+		atmos.Decay = from.decay:Lerp(to.decay, t)
+		atmos.Density = from.density + (to.density - from.density) * t
+	end
+	if alpha >= 1 and not abortAt then
+		abortAt = os.clock() + ABORT_SECONDS
+	end
+end
+
+function CloudTransition.isCovered(): boolean
+	return gui ~= nil and cover >= 0.999 and not revealing
+end
+
+function CloudTransition.init()
+	LaunchEvents.AscentStart:Connect(function()
+		build()
+		renderConn = RunService.RenderStepped:Connect(render)
+	end)
+	LaunchEvents.AscentProgress:Connect(onProgress)
+	LaunchEvents.Deployed:Connect(function()
+		if gui then
+			cover = 1
+			revealing, revealT = true, 0
+		end
+	end)
+end
+
+return CloudTransition

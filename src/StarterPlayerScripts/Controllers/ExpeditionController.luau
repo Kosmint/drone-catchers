@@ -313,7 +313,8 @@ local function launch(chapterId: number?)
 	SilhouetteController.begin(res.seed) -- giant sky silhouettes (#162)
 	CreatureSimClient.begin(plan)
 	BeamController.begin(res, FlightController.nozzleAttachment())
-	-- no fade: the ascent camera (#154) carries its framing of the drone into the flight view
+	-- the world swap happens while CloudTransition covers the screen (end of the ascent); the
+	-- ascent camera (#154) carries its framing of the drone into the flight view
 	CameraController.blendToFlight(Rocket.blendSeconds, FlightController.cameraTarget())
 	HUDController.beginFlight(res)
 	HUDController.setMode("flight")

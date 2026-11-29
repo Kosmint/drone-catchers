@@ -15,6 +15,7 @@ local Config = require(Shared.Config.DayNight)
 local DayNight = require(Shared.DayNight)
 
 local FlightController = require(script.Parent.FlightController)
+local ExpeditionController = require(script.Parent.ExpeditionController)
 
 local BaseDayNightController = {}
 
@@ -69,9 +70,11 @@ local function apply(s: DayNight.Sample)
 end
 
 local function step(dt: number)
-	if FlightController.state.active then
+	-- only at the base: during the launch sequence CloudTransition eases the atmosphere toward the
+	-- flight sky, and in flight FlightController owns the lighting
+	if FlightController.state.active or not ExpeditionController.isAtBase() then
 		wasFlying = true
-		return -- flight lighting is FlightController's
+		return
 	end
 	acc += dt
 	-- right after landing FlightController restores the lighting from launch time (maybe minutes
