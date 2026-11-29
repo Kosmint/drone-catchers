@@ -196,7 +196,7 @@ local CALL_DRONE_AVOID_RADIUS = 7.5
 local CALL_DRONE_PUSH_RADIUS = 5.0
 local CALL_AUDIO_RADIUS = 50
 -- server refusals that can never turn into a catch: let the creature go for good
--- (destroyed = hull 0; returning = catch after Recall, #67/#140)
+-- (destroyed = hull 0; returning = catch after Recall, sent once #140's server change is merged)
 local FINAL_REJECT = { inactive = true, gone = true, norun = true, bad = true, destroyed = true, returning = true }
 -- "unreachable": the zone isn't reachable *yet* (Shared/RunBounds) -> wait before the beam re-grabs
 local UNREACHABLE_REGRAB_DELAY = 2
@@ -1014,9 +1014,10 @@ function CreatureSimClient.confirmCatch(l: Live, info: CatchEvents.CatchInfo)
 end
 
 -- Server refused. reason = the server's reply reason (nil = no reply / call failed).
--- "inactive" / "gone" / "norun" / "bad" can never become a catch: the creature flies
--- away and shrinks out (not caught, not beamable, no refill). Anything else ("fast",
--- "full", "early", no reply): let it go again, the beam can retry.
+-- FINAL_REJECT reasons ("inactive", "gone", "norun", "bad", "destroyed", "returning") can never
+-- become a catch: the creature flies away and shrinks out (not caught, not beamable, no refill).
+-- "unreachable" (zone not reachable yet): no beam re-grab for UNREACHABLE_REGRAB_DELAY s.
+-- Anything else ("fast", "full", "early", no reply): let it go again, the beam can retry.
 function CreatureSimClient.rejectCatch(l: Live, reason: string?)
 	l.pending = false
 	if reason and FINAL_REJECT[reason] then
