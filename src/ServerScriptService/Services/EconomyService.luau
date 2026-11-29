@@ -7,7 +7,8 @@
 --     Sells owned creatures at EconomyRules.sellPrice with the High Demand board of the current
 --     rotation slot (server clock). Every uid is checked: string, owned, listed once; at most
 --     Market.maxPerSale. All-or-nothing: one bad uid rejects the whole sale. Sold creatures also
---     leave the habitat. Reasons: "bad", "no_data", "too_many", "not_owned".
+--     leave the habitat. Refused during a run (sell at the base). Reasons: "bad", "no_data",
+--     "too_many", "not_owned", "busy".
 --
 -- API for other services (contract):
 --   EconomyService.sellValue(player, uid) -> number?   price the server would pay right now
@@ -26,6 +27,7 @@ local Net = require(Shared.Net)
 local Market = require(Shared.Config.Market)
 local EconomyRules = require(Shared.EconomyRules)
 local DataService = require(script.Parent.DataService)
+local ExpeditionService = require(script.Parent.ExpeditionService)
 
 local EconomyService = {}
 
@@ -109,6 +111,9 @@ local function onSellCreatures(player: Player, uids: unknown): SellResult
 	local data = DataService.get(player)
 	if not data then
 		return { ok = false, reason = "no_data" }
+	end
+	if ExpeditionService.hasRun(player) then
+		return { ok = false, reason = "busy" }
 	end
 	local seen: { [string]: boolean } = {}
 	local clean: { string } = {}

@@ -100,6 +100,15 @@ local q = EconomyRules.quote(data, "drone", "battery")
 check(q.ok and q.level == 1 and q.cost == Upgrades.cost(Upgrades.drone.battery, 1), "battery 1 -> 2 quote")
 local hs = EconomyRules.quote(data, "rocket", "heatShield")
 check(hs.level == 0 and hs.cost == Upgrades.cost(Upgrades.rocket.heatShield, 1), "0 -> 1 costs the base price")
+local hs2 = EconomyRules.quote({ coins = 1e9, rocket = { heatShield = 1 } }, "rocket", "heatShield")
+check(hs2.cost == Upgrades.cost(Upgrades.rocket.heatShield, 2), "0-start: 1 -> 2 is one growth step up")
+local st = EconomyRules.quote({ coins = 1e9, upgrades = { storage = 0 } }, "base", "storage")
+local st2 = EconomyRules.quote({ coins = 1e9, upgrades = { storage = 1 } }, "base", "storage")
+check(st.cost == Upgrades.base.storage.baseCost and st2.cost > st.cost, "storage 0->1 base price, 1->2 more")
+check(
+	EconomyRules.startLevel("drone", "battery") == 1 and EconomyRules.startLevel("base", "storage") == 0,
+	"start levels"
+)
 check(EconomyRules.quote(data, "drone", "nope").reason == "unknown", "unknown upgrade")
 check(EconomyRules.quote(data, "weird", "battery").reason == "unknown", "unknown category")
 check(EconomyRules.quote({ coins = 0, drone = { battery = 1 } }, "drone", "battery").reason == "coins", "too poor")

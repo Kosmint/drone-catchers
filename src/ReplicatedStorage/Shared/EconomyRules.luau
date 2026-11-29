@@ -15,6 +15,7 @@ local Rarities = require(Shared.Config.Rarities)
 local Modifiers = require(Shared.Config.Modifiers)
 local Upgrades = require(Shared.Config.Upgrades)
 local Stats = require(Shared.Stats)
+local Types = require(Shared.Types)
 
 export type DemandEntry = { kind: string, key: string, bonus: number }
 export type Owned = { id: string, stage: number?, modifiers: { string }?, size: string? }
@@ -179,8 +180,14 @@ function EconomyRules.levelOf(data: any, category: Category, id: string): number
 	return if type(v) == "number" then v else 0
 end
 
--- Can this player buy the next level? cost = Upgrades.cost at max(level, 1) (a 0 -> 1 level,
--- e.g. heat shield, costs the base price). Reasons: "unknown", "max", "coins".
+-- The level a new player starts at (1 for most, 0 for heat shield, storage, luck reactor ...).
+function EconomyRules.startLevel(category: Category, id: string): number
+	return EconomyRules.levelOf(Types.DEFAULT_PROFILE, category, id)
+end
+
+-- Can this player buy the next level? The first purchase always costs the base price, whether
+-- the upgrade starts at level 0 or 1: cost = Upgrades.cost(u, level - start + 1).
+-- Reasons: "unknown", "max", "coins".
 function EconomyRules.quote(data: any, category: string, id: string): Quote
 	local u = EconomyRules.upgradeDef(category, id)
 	if not u then
@@ -190,7 +197,8 @@ function EconomyRules.quote(data: any, category: string, id: string): Quote
 	if level >= u.maxLevel then
 		return { ok = false, reason = "max", level = level, maxLevel = u.maxLevel, cost = 0 }
 	end
-	local cost = Upgrades.cost(u, math.max(level, 1))
+	local start = EconomyRules.startLevel(category :: Category, id)
+	local cost = Upgrades.cost(u, math.max(1, level - start + 1))
 	local coins = if type(data.coins) == "number" then data.coins else 0
 	if coins < cost then
 		return { ok = false, reason = "coins", level = level, maxLevel = u.maxLevel, cost = cost }

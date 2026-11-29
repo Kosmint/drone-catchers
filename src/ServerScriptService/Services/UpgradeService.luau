@@ -5,7 +5,8 @@
 -- Remote:
 --   BuyUpgrade(category: "drone" | "rocket" | "base", id: string)
 --     -> { ok, level?, cost?, reason? }   level = the new level after buying
---   Reasons: "bad" (types), "no_data", "unknown", "max", "coins", "locked", "busy" (mid-run).
+--   Reasons: "bad" (types), "no_data", "unknown" (not in Config/Base.forSale), "max", "coins",
+--   "locked" (station not unlocked yet), "busy" (mid-run).
 --   One level per call. Upgrades are refused during a run (stats are snapshotted at launch).
 --   The Workshop's rocket upgrades need its station unlocked (Config/Base: unlock "firstRun").
 --
@@ -17,8 +18,10 @@ local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
 local Guard = require(Shared.Util.Guard)
 local EconomyRules = require(Shared.EconomyRules)
+local Base = require(Shared.Config.Base)
 local DataService = require(script.Parent.DataService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
+local BaseService = require(script.Parent.BaseService)
 
 local UpgradeService = {}
 
@@ -26,9 +29,12 @@ type BuyResult = { ok: boolean, level: number?, cost: number?, reason: string? }
 
 local CATEGORIES: { [string]: string } = { drone = "drone", rocket = "rocket", base = "upgrades" }
 
--- the Workshop opens after the first run (Config/Base); until then rocket upgrades are locked
-local function rocketUnlocked(data: any): boolean
-	return (data.stats and (data.stats.totalRuns or 0) > 0) == true
+-- the station that sells each category (Config/Base); its unlock rule gates the purchase
+local STATION_FOR: { [string]: string } = {}
+for _, s in Base.stations do
+	if s.upgrades then
+		STATION_FOR[s.upgrades] = s.id
+	end
 end
 
 local function onBuyUpgrade(player: Player, category: unknown, id: unknown): BuyResult
@@ -44,7 +50,12 @@ local function onBuyUpgrade(player: Player, category: unknown, id: unknown): Buy
 	if ExpeditionService.hasRun(player) then
 		return { ok = false, reason = "busy" }
 	end
-	if cat == "rocket" and not rocketUnlocked(data) then
+	local forSale = Base.forSale[cat]
+	if not (forSale and forSale[upgradeId]) then
+		return { ok = false, reason = "unknown" }
+	end
+	local station = STATION_FOR[cat]
+	if station and not BaseService.stationUnlocked(data, station) then
 		return { ok = false, reason = "locked" }
 	end
 	local q = EconomyRules.quote(data, cat, upgradeId)

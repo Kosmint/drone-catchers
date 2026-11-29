@@ -36,6 +36,23 @@ for _, s in Base.stations do
 end
 Base.stationById = byId
 
+-- What BuyUpgrade sells now (per Config/Upgrades category). Upgrades whose effect isn't in the
+-- game yet stay off this list, so nobody pays for nothing: fuel (Perfect window / steadier ascent)
+-- and heat shield (Ch3) join when their effect lands; luck reactor / modifier infuser in Stage 6+.
+Base.forSale = {
+	drone = {
+		battery = true,
+		speed = true,
+		beamStrength = true,
+		beamRange = true,
+		cargo = true,
+		scanner = true,
+		armor = true,
+	},
+	rocket = { engine = true },
+	base = { storage = true },
+} :: { [string]: { [string]: boolean } }
+
 -- Storage: creatures beyond the cap are never lost. When a run brings home more than fits, the
 -- overflow is sold at its full Market price (High Demand included) with a toast that says so.
 Base.overflow = "autoSell"

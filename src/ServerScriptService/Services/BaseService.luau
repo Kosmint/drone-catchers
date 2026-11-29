@@ -60,6 +60,7 @@ local function assign(player: Player)
 	warn("[BaseService] no free plot for " .. player.Name .. " (raise Base.maxPlots or lower MaxPlayers)")
 end
 
+-- TODO (plot cloning): destroy the player's plot model BEFORE freeing the index
 local function release(player: Player)
 	local i = plotByPlayer[player]
 	if i then
@@ -69,6 +70,14 @@ local function release(player: Player)
 end
 
 function BaseService.init()
+	if Players.MaxPlayers > Base.maxPlots then
+		warn(
+			("[BaseService] MaxPlayers %d > Base.maxPlots %d: some players get no plot"):format(
+				Players.MaxPlayers,
+				Base.maxPlots
+			)
+		)
+	end
 	Players.PlayerAdded:Connect(assign)
 	Players.PlayerRemoving:Connect(release)
 	for _, p in Players:GetPlayers() do
