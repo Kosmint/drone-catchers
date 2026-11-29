@@ -543,10 +543,16 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 		{ spawnId = spawn.id, creature = spawn.creature, modifiers = modifiers, size = size, value = value }
 	)
 	-- battery back (#208): the allowance grows by the seconds the client adds to its bar
-	-- (FlightController.addBattery). Uncapped on purpose: the client caps its bar at max, so the
-	-- server is only ever more lenient (it can't see the beam's extra drain to cap fairly)
+	-- (FlightController.addBattery), capped at a full bar right now: allowance <= elapsed + max,
+	-- so a modified client can't bank bonus from catches made at full battery.
+	-- Never costs a real player: the client drains at least 1 s/s (idle 1, beam and cold more),
+	-- so before the catch bar <= allowance - elapsed, and after it
+	-- min(max, bar + bonus) <= min(allowance + bonus, elapsed + max) - elapsed.
+	-- elapsed doesn't subtract the deploy grace, so the cap is a bit more lenient still.
 	if run.batteryOnCatch > 0 then
-		run.stats.battery += run.batteryOnCatch * run.batteryMax
+		local battery = run.stats.battery
+		local full = (now - run.startedAt) + run.batteryMax
+		run.stats.battery = math.max(battery, math.min(battery + run.batteryOnCatch * run.batteryMax, full))
 	end
 	return { ok = true, modifiers = modifiers, size = size, value = value, batteryAllowance = run.stats.battery }
 end

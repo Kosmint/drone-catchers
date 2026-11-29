@@ -146,10 +146,18 @@ do
 		samePlan(SpawnGen.build(12345, 1, MAX_ALT, nil, 3), SpawnGen.build(12345, 1, MAX_ALT, nil, 3)),
 		"same seed + luck -> identical plan"
 	)
-	check(
-		samePlan(SpawnGen.build(12345, 1, MAX_ALT, nil, 1e9), SpawnGen.build(12345, 1, MAX_ALT, nil, 50)),
-		"luck is capped at Balance.luck.cap"
-	)
+	local cap = Balance.luck.cap
+	local function sameAt(a: number, b: number): boolean
+		for seed = 1, 20 do
+			if not samePlan(SpawnGen.build(seed, 1, MAX_ALT, nil, a), SpawnGen.build(seed, 1, MAX_ALT, nil, b)) then
+				return false
+			end
+		end
+		return true
+	end
+	check(sameAt(cap, cap + 0.5), "luck above Balance.luck.cap = the cap")
+	check(sameAt(cap, 1e9), "huge luck = the cap")
+	check(not sameAt(cap - 1, cap), "luck just below the cap still differs from the cap")
 	local function rareCount(luck: number): number
 		local n = 0
 		for seed = 1, 40 do
