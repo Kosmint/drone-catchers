@@ -197,6 +197,14 @@ function CameraController.updateAscent(dt: number, target: Vector3)
 		cam.CFrame = shot
 		cam.FieldOfView = fov
 	end
+	-- shake (ignition, a coughing engine): a small camera-space jitter that fades out
+	if shakeAmount > 0 then
+		if shakeEnabled() then
+			local s = shakeAmount * 1.4
+			cam.CFrame *= CFrame.new(rng:NextNumber(-s, s), rng:NextNumber(-s, s), 0)
+		end
+		shakeAmount = math.max(0, shakeAmount - dt * 1.6)
+	end
 end
 
 -- Carry the ascent framing into the flight camera over `seconds` (Rocket.blendSeconds). The

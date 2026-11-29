@@ -5,12 +5,14 @@
 -- never scary: warm colours, soft puffs. Emitters live on ONE pooled holder part (built once per
 -- launch, never per frame) and everything is removed on Deployed.
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local LaunchEvents = require(script.Parent.LaunchEvents)
 local CameraController = require(script.Parent.CameraController)
 local AudioController = require(script.Parent.AudioController)
 local PlotLocator = require(script.Parent.PlotLocator)
+local Balance = require(ReplicatedStorage.Shared.Config.Balance)
 
 local LaunchFx = {}
 
@@ -18,10 +20,25 @@ local SOFT_TEX = "rbxasset://textures/particles/smoke_main.dds"
 local SPARK_TEX = "rbxasset://textures/particles/sparkles_main.dds"
 local STEAM = Color3.fromRGB(245, 248, 255)
 local GOLD = Color3.fromRGB(255, 214, 80)
-local GRADES: { [string]: { text: string, color: Color3 } } = {
-	Perfect = { text = "PERFECT LAUNCH!", color = GOLD },
-	Good = { text = "GOOD!", color = Color3.fromRGB(120, 230, 150) },
-	Bad = { text = "LIFT OFF!", color = Color3.fromRGB(150, 200, 255) }, -- never harsh
+local L = Balance.launch
+local function pct(f: number): string
+	return tostring(math.floor(f * 100 + 0.5)) .. "%"
+end
+-- the numbers come from Balance (the server applies the same ones), so the text never lies
+-- headline (big) + detail (smaller line under it), so a long detail never shrinks the headline
+local GRADES: { [string]: { text: string, detail: string?, color: Color3 } } = {
+	Perfect = {
+		text = "PERFECT LAUNCH!",
+		detail = ("+%s max altitude, +%s battery"):format(pct(L.perfectAltitudeBonus), pct(L.perfectBatteryBonus)),
+		color = GOLD,
+	},
+	Good = { text = "GOOD LAUNCH!", color = Color3.fromRGB(120, 230, 150) },
+	-- a soft lavender, never red: the player should notice, not feel punished
+	Bad = {
+		text = "Wobbly launch!",
+		detail = ("-%s max altitude"):format(pct(L.badAltitudePenalty)),
+		color = Color3.fromRGB(196, 176, 255),
+	},
 }
 
 type Pool = {
@@ -36,6 +53,7 @@ type Pool = {
 local pool: Pool? = nil
 local gui: ScreenGui? = nil
 local label: TextLabel? = nil
+local detailLabel: TextLabel? = nil
 local generation = 0 -- bumps on every launch end so late tweens/tasks do nothing
 
 -- your own plot's pad (PlotLocator)
@@ -165,13 +183,30 @@ local function getLabel(): TextLabel?
 	local cap = Instance.new("UITextSizeConstraint")
 	cap.MaxTextSize = 200
 	cap.Parent = l
+	-- the grade's detail line (bonus / penalty) under the headline
+	local d = Instance.new("TextLabel")
+	d.Name = "Detail"
+	d.AnchorPoint = Vector2.new(0.5, 0.5)
+	d.Position = UDim2.fromScale(0.5, 0.36)
+	d.Size = UDim2.fromScale(0.6, 0.075)
+	d.BackgroundTransparency = 1
+	d.Font = Enum.Font.FredokaOne
+	d.TextScaled = true
+	d.TextStrokeColor3 = Color3.fromRGB(30, 40, 80)
+	d.TextTransparency = 1
+	d.TextStrokeTransparency = 1
+	d.Text = ""
+	d.Parent = sg
+	local dcap = Instance.new("UITextSizeConstraint")
+	dcap.MaxTextSize = 64
+	dcap.Parent = d
 	sg.Parent = pg
-	gui, label = sg, l
+	gui, label, detailLabel = sg, l, d
 	return l
 end
 
 -- pop in (scale down from big, fade in), hold, fade out
-local function showText(text: string, color: Color3, holdSeconds: number)
+local function showText(text: string, color: Color3, holdSeconds: number, detail: string?)
 	local l = getLabel()
 	if not l then
 		return
@@ -181,21 +216,29 @@ local function showText(text: string, color: Color3, holdSeconds: number)
 	l.TextColor3 = color
 	l.TextTransparency = 0
 	l.TextStrokeTransparency = 0
-	l.Size = UDim2.fromScale(0.9, 0.5)
-	TweenService:Create(
-		l,
-		TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-		{ Size = UDim2.fromScale(0.6, 0.3) }
-	):Play()
+	-- with a detail line the headline sits higher and slimmer (clear of the minigame bar)
+	local finalSize = if detail then UDim2.fromScale(0.6, 0.16) else UDim2.fromScale(0.6, 0.3)
+	l.Position = if detail then UDim2.fromScale(0.5, 0.24) else UDim2.fromScale(0.5, 0.38)
+	l.Size = if detail then UDim2.fromScale(0.85, 0.26) else UDim2.fromScale(0.9, 0.5)
+	TweenService:Create(l, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = finalSize })
+		:Play()
+	local d = detailLabel
+	if d then
+		d.Text = detail or ""
+		d.TextColor3 = color
+		d.TextTransparency = if detail then 0 else 1
+		d.TextStrokeTransparency = if detail then 0 else 1
+	end
 	task.delay(holdSeconds, function()
 		if mine ~= generation or not l.Parent then
 			return
 		end
-		TweenService:Create(
-			l,
-			TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-			{ TextTransparency = 1, TextStrokeTransparency = 1 }
-		):Play()
+		local fadeOut = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		TweenService:Create(l, fadeOut, { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+		local dl = detailLabel
+		if dl and dl.Parent then
+			TweenService:Create(dl, fadeOut, { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+		end
 	end)
 end
 
@@ -207,7 +250,7 @@ function LaunchFx.cleanup()
 	end
 	if gui then
 		gui:Destroy()
-		gui, label = nil, nil
+		gui, label, detailLabel = nil, nil, nil
 	end
 end
 
@@ -227,7 +270,7 @@ end
 
 local function onResult(grade: string)
 	local g = GRADES[grade] or GRADES.Good
-	showText(g.text, g.color, 1.0)
+	showText(g.text, g.color, if grade == "Good" then 1.0 else 1.6, g.detail)
 	if grade == "Perfect" then
 		getPool().burst:Emit(40)
 	end

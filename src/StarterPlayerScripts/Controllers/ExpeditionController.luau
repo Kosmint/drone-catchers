@@ -217,9 +217,6 @@ local function runMinigame(params: { speed: number, timeout: number }): number?
 	return pressAt
 end
 
-local GRADE_TEXT =
-	{ Perfect = "PERFECT LAUNCH! Higher sky + extra battery", Good = "Good launch", Bad = "Wobbly launch" }
-
 local function launch(chapterId: number?)
 	if not phaseIs("base") then
 		return
@@ -277,10 +274,15 @@ local function launch(chapterId: number?)
 		res.maxAltitude = tonumber(reply.maxAltitude) or res.maxAltitude
 		res.stats.battery = tonumber(reply.battery) or res.stats.battery
 	end
-	LaunchEvents.MinigameResult:Fire(grade) -- LaunchFx (#152) shows the grade
-	if grade == "Perfect" then
-		HUDController.toast(GRADE_TEXT.Perfect, PEACH) -- explains the bonus once
+	-- LaunchFx (#152) shows the grade with its bonus/penalty, AscentController flies it.
+	-- QA (Studio only, visuals only: the server already applied the real grade):
+	-- workspace:SetAttribute("ForceLaunchGrade", "Perfect" | "Good" | "Bad")
+	local shownGrade = grade
+	local forced = if RunService:IsStudio() then workspace:GetAttribute("ForceLaunchGrade") else nil
+	if forced == "Perfect" or forced == "Good" or forced == "Bad" then
+		shownGrade = forced
 	end
+	LaunchEvents.MinigameResult:Fire(shownGrade)
 	LaunchEvents.Ignition:Fire()
 	setPadDisplay(false) -- the ascent (#154) flies its own clone from here on
 	LaunchEvents.AscentStart:Fire(nil, Rocket.ascentSeconds)

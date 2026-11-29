@@ -40,6 +40,26 @@ local PLACEHOLDER_WHITE = Color3.fromRGB(236, 240, 246)
 local PLACEHOLDER_ACCENT = Color3.fromRGB(255, 140, 92)
 local PLACEHOLDER_DARK = Color3.fromRGB(56, 66, 86)
 local FLAME = Color3.fromRGB(255, 196, 110)
+local GOLD = Color3.fromRGB(255, 214, 80)
+local COUGH_GREY = Color3.fromRGB(118, 118, 132)
+
+-- The launch grade (MinigameResult, fired before AscentStart) changes how the climb LOOKS only;
+-- the server applies the real bonus/penalty. Every grade takes the same time (the run clock is
+-- tied to Rocket.ascentSeconds): the difference is in the shape of the curve.
+--   power: height = CLIMB * a^power (a = 0..1): < 2 = quicker off the pad, > 2 = sluggish start
+--   lean:  degrees it leans toward orbit at the end (a Perfect launch climbs straighter)
+--   flame: scale of the engine flame (size and rate)
+--   climb: how high it gets by the end of the ascent (x CLIMB): a Perfect launch goes higher in the
+--          same time, a Bad one lower, so a sluggish start never ends in a faster finish
+type GradeLook = { power: number, lean: number, flame: number, climb: number }
+local GRADE_LOOK: { [string]: GradeLook } = {
+	Perfect = { power = 1.6, lean = 3, flame = 1.35, climb = 1.15 },
+	Good = { power = 2, lean = 6, flame = 1, climb = 1 },
+	Bad = { power = 2.4, lean = 6, flame = 0.7, climb = 0.85 },
+}
+local COUGHS = { 0.15, 0.5, 0.9 } -- Bad: soft grey puffs + a small shake at these times (s)
+local WOBBLE_DEG, WOBBLE_HZ, WOBBLE_DECAY = 4, 1.4, 1.1 -- Bad: a gentle roll that settles
+local GLOW_SECONDS = 0.9 -- Perfect: one soft golden glow at lift-off (no flashing)
 
 type Rotor = { motor: Motor6D, base: CFrame, axis: Vector3, dir: number }
 
@@ -59,6 +79,12 @@ local seconds = Rocket.ascentSeconds
 local t = 0
 local t0 = 0 -- os.clock() at AscentStart
 local separatedAt = -1 -- t of the separation, -1 = not yet
+local grade = "Good" -- the grade of the ascent in progress
+local pendingGrade = "Good" -- from MinigameResult; taken by the next AscentStart, then reset
+local look: GradeLook = GRADE_LOOK.Good
+local coughsDone = 0
+local coughEmitter: ParticleEmitter? = nil
+local glowLight: PointLight? = nil
 local separationSignalAt = -1 -- t of LaunchEvents.Separation, -1 = not yet
 local dronePos = Vector3.zero
 local droneVel = Vector3.zero
@@ -337,16 +363,97 @@ local function cleanup()
 	end
 	folder, rocket, upper, droneRoot, puff = nil, nil, nil, nil, nil
 	table.clear(rotors)
+	coughEmitter, glowLight, coughsDone = nil, nil, 0
 end
 
 local function ease(a: number): number
-	return a * a -- ease-in: height = CLIMB * a^2, speed grows linearly
+	return math.max(a, 0) ^ look.power -- ease-in; the grade sets the power (Good = a^2)
+end
+
+-- climb speed (studs/s) at ascent time tt: d/dt of CLIMB * (tt / seconds)^power
+local function climbSpeed(tt: number): number
+	local a = math.max(tt, 1e-3) / seconds
+	return CLIMB * look.climb * look.power * a ^ (look.power - 1) / seconds
 end
 
 local function rocketCFrame(a: number): CFrame
 	-- a gentle lean away from the pad in the last part (it reads as heading for orbit)
-	local lean = math.rad(6) * ease(math.max(0, (a - 0.5) / 0.5))
-	return startCF * CFrame.new(0, CLIMB * ease(a), 0) * CFrame.Angles(0, 0, -lean)
+	local lean = math.rad(look.lean) * math.max(0, (a - 0.5) / 0.5) ^ 2
+	local pose = startCF * CFrame.new(0, CLIMB * look.climb * ease(a), 0) * CFrame.Angles(0, 0, -lean)
+	if grade == "Bad" then
+		-- a wobbly start: a soft roll that dies out within a couple of seconds (never violent)
+		local tt = a * seconds
+		local amp = math.rad(WOBBLE_DEG) * math.exp(-tt * WOBBLE_DECAY)
+		local w = tt * WOBBLE_HZ * 2 * math.pi
+		pose *= CFrame.Angles(amp * 0.4 * math.sin(w * 1.3), 0, amp * math.sin(w))
+	end
+	return pose
+end
+
+-- the grade's look on the engines: flame scale; Perfect adds a gold spark trail and a soft glow,
+-- Bad gets a grey "cough" emitter on the main nozzle
+local function applyGradeLook(m: Model)
+	local main: Attachment? = nil
+	for _, d in m:GetDescendants() do
+		if d:IsA("ParticleEmitter") and d.Name == "AscentFlame" then
+			local k = look.flame
+			d.Size =
+				NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.6 * k), NumberSequenceKeypoint.new(1, 0.4 * k) })
+			d.Rate = 90 * k
+			if grade == "Perfect" then
+				-- a golden flame (warm core, gold tail); full light emission washes it to white
+				d.Color = ColorSequence.new(Color3.fromRGB(255, 232, 150), Color3.fromRGB(255, 176, 40))
+				d.LightEmission = 0.5
+			end
+			local holder = d.Parent
+			if holder and holder:IsA("Attachment") and holder.Name == "Exhaust1" then
+				main = holder
+			end
+		end
+	end
+	if not main then
+		return
+	end
+	if grade == "Perfect" then
+		local sparks = Instance.new("ParticleEmitter")
+		sparks.Name = "PerfectSparks"
+		sparks.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		sparks.Color = ColorSequence.new(GOLD, Color3.fromRGB(255, 244, 200))
+		sparks.LightEmission = 1
+		sparks.LightInfluence = 0
+		sparks.EmissionDirection = Enum.NormalId.Bottom
+		sparks.Speed = NumberRange.new(8, 14)
+		sparks.SpreadAngle = Vector2.new(18, 18)
+		sparks.Lifetime = NumberRange.new(0.6, 1.1)
+		sparks.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.2), NumberSequenceKeypoint.new(1, 0) })
+		sparks.Rate = 70
+		sparks.Parent = main
+		local glow = Instance.new("PointLight")
+		glow.Name = "PerfectGlow"
+		glow.Color = GOLD
+		glow.Range = 26
+		glow.Brightness = 0
+		glow.Shadows = false
+		glow.Parent = main
+		glowLight = glow
+	elseif grade == "Bad" then
+		local cough = Instance.new("ParticleEmitter")
+		cough.Name = "BadCough"
+		cough.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		cough.Color = ColorSequence.new(COUGH_GREY)
+		cough.LightInfluence = 0.5
+		cough.EmissionDirection = Enum.NormalId.Bottom
+		cough.Speed = NumberRange.new(6, 11)
+		cough.SpreadAngle = Vector2.new(85, 85)
+		cough.Lifetime = NumberRange.new(0.9, 1.4)
+		cough.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 3.5), NumberSequenceKeypoint.new(1, 8) })
+		cough.Transparency =
+			NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 1) })
+		cough.Rate = 0
+		cough.Enabled = false
+		cough.Parent = main
+		coughEmitter = cough
+	end
 end
 
 local function separate(now: CFrame)
@@ -363,7 +470,7 @@ local function separate(now: CFrame)
 	elseif us and us:IsA("Model") and us.PrimaryPart then
 		usPart = us.PrimaryPart
 	end
-	local rocketVel = now.UpVector * (2 * CLIMB * t / (seconds * seconds))
+	local rocketVel = startCF.UpVector * climbSpeed(t)
 	if us and usPart then
 		-- take the stage off the rocket and weld it to one part so it moves as one piece
 		us.Parent = folder
@@ -428,6 +535,19 @@ local function step(rawDt: number)
 	if separatedAt < 0 and a >= SEPARATE_AT then
 		separate(now)
 	end
+	-- Bad: the engine coughs a few times (puff + a small shake; the flame itself never blinks)
+	local cough = coughEmitter
+	if cough and coughsDone < #COUGHS and t >= COUGHS[coughsDone + 1] then
+		coughsDone += 1
+		cough:Emit(16)
+		CameraController.shake(0.18)
+	end
+	-- Perfect: one soft golden glow that rises and fades over GLOW_SECONDS
+	local glow = glowLight
+	if glow then
+		local g = math.clamp(t / GLOW_SECONDS, 0, 1)
+		glow.Brightness = 4 * math.sin(g * math.pi)
+	end
 
 	local focus = now.Position + now.UpVector * 8
 	if separatedAt >= 0 then
@@ -456,7 +576,7 @@ local function step(rawDt: number)
 		focus = focus:Lerp(dronePos, f * f * (3 - 2 * f))
 	elseif t > 0 then
 		-- lead the rocket slightly so it sits a bit above centre as it accelerates
-		focus += now.UpVector * math.min(6, 2 * CLIMB * t / (seconds * seconds) * 0.04)
+		focus += now.UpVector * math.min(6, climbSpeed(t) * 0.04)
 	end
 
 	if blending then
@@ -468,6 +588,8 @@ end
 
 local function onAscentStart(given: unknown, secs: unknown)
 	cleanup()
+	grade, pendingGrade = pendingGrade, "Good"
+	look = GRADE_LOOK[grade]
 	seconds = if typeof(secs) == "number" and secs > 0 then secs else Rocket.ascentSeconds
 	t, separatedAt, separationSignalAt = 0, -1, -1
 	t0 = os.clock()
@@ -490,6 +612,7 @@ local function onAscentStart(given: unknown, secs: unknown)
 	m.Name = "AscentRocket"
 	prepare(m)
 	applyEngineVisuals(m, engineLevel())
+	coughsDone, coughEmitter, glowLight = 0, nil, nil
 	if not addExhaust(m) then
 		local primary = m.PrimaryPart :: BasePart
 		local ex = Instance.new("Attachment")
@@ -500,6 +623,7 @@ local function onAscentStart(given: unknown, secs: unknown)
 		ex.WorldCFrame = CFrame.new(m:GetPivot().Position) * m:GetPivot().Rotation
 		addExhaust(m)
 	end
+	applyGradeLook(m)
 	local primary = m.PrimaryPart :: BasePart
 	local bay = m:FindFirstChild("DroneBay", true)
 	local pivot = m:GetPivot()
@@ -523,6 +647,9 @@ local function onAscentStart(given: unknown, secs: unknown)
 end
 
 function AscentController.init()
+	LaunchEvents.MinigameResult:Connect(function(g: unknown)
+		pendingGrade = if typeof(g) == "string" and GRADE_LOOK[g] then g else "Good"
+	end)
 	LaunchEvents.AscentStart:Connect(onAscentStart)
 	LaunchEvents.Separation:Connect(function()
 		if conn then
