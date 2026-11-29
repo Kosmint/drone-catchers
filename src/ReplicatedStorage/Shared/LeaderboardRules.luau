@@ -34,7 +34,7 @@ LeaderboardRules.BOARDS = {
 		title = "RICHEST",
 		subtitle = "coins earned",
 		accent = Color3.fromRGB(255, 196, 64),
-		icon = "🪙",
+		icon = "💰",
 	},
 	{
 		id = "HighestAltitude",

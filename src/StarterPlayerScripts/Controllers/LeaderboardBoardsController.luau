@@ -20,8 +20,12 @@ local DataController = require(Controllers.DataController)
 local LeaderboardBoardsController = {}
 
 local TAG = "LeaderboardBoard"
-local PPS = 50 -- SurfaceGui pixels per stud
-local ROW_H = 28
+-- 30 px per stud on a 7.3 x 10 stud screen = 219 x 300 px; row text 14 px = 0.47 studs,
+-- readable from ~10 studs away.
+local PPS = 30 -- SurfaceGui pixels per stud
+local ROW_H = 19
+local HEADER_H = 48
+local FOOTER_H = 22
 local FONT = Enum.Font.GothamBold
 local FONT_HEAVY = Enum.Font.GothamBlack
 local FONT_BODY = Enum.Font.GothamMedium
@@ -85,7 +89,7 @@ local function render(view: View)
 			Text = "No scores yet.\nLaunch and be the first!",
 			TextColor3 = MUTED,
 			Font = FONT_BODY,
-			TextSize = 18,
+			TextSize = 14,
 			TextWrapped = true,
 			TextTruncate = Enum.TextTruncate.None,
 		})
@@ -104,33 +108,33 @@ local function render(view: View)
 		row.BackgroundTransparency = if isMe then 0.72 elseif i % 2 == 0 then 0.96 else 1
 		row.BorderSizePixel = 0
 		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 6)
+		corner.CornerRadius = UDim.new(0, 4)
 		corner.Parent = row
 		row.Parent = view.rows
 
 		label(row, {
-			Size = UDim2.new(0, 34, 1, 0),
-			Position = UDim2.fromOffset(6, 0),
+			Size = UDim2.new(0, 22, 1, 0),
+			Position = UDim2.fromOffset(3, 0),
 			Text = tostring(e.rank or i),
 			TextColor3 = MEDALS[i] or MUTED,
 			Font = FONT_HEAVY,
-			TextSize = 18,
+			TextSize = 15,
 			TextXAlignment = Enum.TextXAlignment.Left,
 		})
 		label(row, {
-			Size = UDim2.new(0.58, -40, 1, 0),
-			Position = UDim2.fromOffset(40, 0),
+			Size = UDim2.new(0.56, -26, 1, 0),
+			Position = UDim2.fromOffset(26, 0),
 			Text = tostring(e.name or "?"),
 			Font = if isMe then FONT else FONT_BODY,
-			TextSize = 17,
+			TextSize = 14,
 			TextXAlignment = Enum.TextXAlignment.Left,
 		})
 		label(row, {
-			Size = UDim2.new(0.42, -8, 1, 0),
-			Position = UDim2.fromScale(0.58, 0),
+			Size = UDim2.new(0.44, -4, 1, 0),
+			Position = UDim2.fromScale(0.56, 0),
 			Text = LeaderboardRules.display(view.boardId, tonumber(e.score) or 0),
 			TextColor3 = LeaderboardRules.rarityColor(view.boardId, tonumber(e.score) or 0) or TEXT,
-			TextSize = 17,
+			TextSize = 14,
 			TextXAlignment = Enum.TextXAlignment.Right,
 		})
 	end
@@ -159,32 +163,32 @@ local function build(screen: BasePart)
 	gui.Adornee = screen
 
 	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft = UDim.new(0, 14)
-	pad.PaddingRight = UDim.new(0, 14)
-	pad.PaddingTop = UDim.new(0, 12)
-	pad.PaddingBottom = UDim.new(0, 10)
+	pad.PaddingLeft = UDim.new(0, 8)
+	pad.PaddingRight = UDim.new(0, 8)
+	pad.PaddingTop = UDim.new(0, 7)
+	pad.PaddingBottom = UDim.new(0, 5)
 	pad.Parent = gui
 
 	label(gui, {
 		Name = "Title",
-		Size = UDim2.new(1, 0, 0, 34),
-		Text = board.icon .. "  " .. board.title,
+		Size = UDim2.new(1, 0, 0, 26),
+		Text = board.icon .. " " .. board.title,
 		TextColor3 = board.accent,
 		Font = FONT_HEAVY,
-		TextSize = 26,
+		TextSize = 19,
 	})
 	label(gui, {
 		Name = "Subtitle",
-		Size = UDim2.new(1, 0, 0, 18),
-		Position = UDim2.fromOffset(0, 34),
+		Size = UDim2.new(1, 0, 0, 13),
+		Position = UDim2.fromOffset(0, 26),
 		Text = string.upper(board.subtitle) .. " · TOP 10",
 		TextColor3 = MUTED,
 		Font = FONT_BODY,
-		TextSize = 14,
+		TextSize = 11,
 	})
 	local line = Instance.new("Frame")
 	line.Size = UDim2.new(1, 0, 0, 2)
-	line.Position = UDim2.fromOffset(0, 58)
+	line.Position = UDim2.fromOffset(0, HEADER_H - 6)
 	line.BackgroundColor3 = board.accent
 	line.BackgroundTransparency = 0.3
 	line.BorderSizePixel = 0
@@ -193,8 +197,8 @@ local function build(screen: BasePart)
 	local rows = Instance.new("Frame")
 	rows.Name = "Rows"
 	rows.BackgroundTransparency = 1
-	rows.Position = UDim2.fromOffset(0, 66)
-	rows.Size = UDim2.new(1, 0, 1, -66 - 34)
+	rows.Position = UDim2.fromOffset(0, HEADER_H)
+	rows.Size = UDim2.new(1, 0, 1, -HEADER_H - FOOTER_H)
 	rows.Parent = gui
 	local list = Instance.new("UIListLayout")
 	list.SortOrder = Enum.SortOrder.LayoutOrder
@@ -203,10 +207,10 @@ local function build(screen: BasePart)
 
 	local mine = label(gui, {
 		Name = "Mine",
-		Size = UDim2.new(1, 0, 0, 28),
-		Position = UDim2.new(0, 0, 1, -28),
+		Size = UDim2.new(1, 0, 0, FOOTER_H),
+		Position = UDim2.new(0, 0, 1, -FOOTER_H),
 		TextColor3 = board.accent,
-		TextSize = 18,
+		TextSize = 15,
 	})
 
 	gui.Parent = player:WaitForChild("PlayerGui")
