@@ -69,5 +69,7 @@ jobs:
         shell: bash
         run: |
           rojo sourcemap default.project.json -o sourcemap.json
-          curl -fsSL -o globalTypes.d.luau             https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/1.70.1/scripts/globalTypes.None.d.luau
+          # luau-lsp 1.70.1 = commit 0382dc76ca9b (pinned by SHA like the actions above)
+          DEFS=https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/0382dc76ca9b73df3c8e7c9cd85a8dd493cbd0ae/scripts/globalTypes.None.d.luau
+          curl -fsSL --retry 3 --retry-all-errors -o globalTypes.d.luau "$DEFS"
           luau-lsp analyze --sourcemap=sourcemap.json --definitions=@roblox=globalTypes.d.luau src
