@@ -6,7 +6,7 @@
 -- Only free-to-use Creator Store audio or original audio.
 
 export type MusicSet = { calm: string, tension: string, danger: string }
-export type Sfx = { id: string, volume: number? }
+export type Sfx = { id: string, volume: number?, maxDuration: number?, fadeOut: number? }
 
 local Audio = {}
 
@@ -46,9 +46,9 @@ Audio.sfx = {
 	HullHit = { id = "rbxassetid://9113100017" }, -- placeholder (#118 row 13)
 	Explosion = { id = "rbxassetid://9116774591" }, -- placeholder (#118 row 12)
 	-- catch tiers T0..T5 (Config/Celebrations `sound` slots point here)
-	CatchT0 = { id = "rbxassetid://9040193225" },
-	CatchT1 = { id = "rbxassetid://9040193225" },
-	CatchT2 = { id = "rbxassetid://9040193225" },
+	CatchT0 = { id = "rbxassetid://9040193225", volume = 0.5, maxDuration = 0.55, fadeOut = 0.12 },
+	CatchT1 = { id = "rbxassetid://9040193225", volume = 0.5, maxDuration = 0.55, fadeOut = 0.12 },
+	CatchT2 = { id = "rbxassetid://9040193225", volume = 0.5, maxDuration = 0.55, fadeOut = 0.12 },
 	CatchT3 = { id = "rbxassetid://9038467993" },
 	CatchT4 = { id = "rbxassetid://9038467993" },
 	CatchT5 = { id = "rbxassetid://9038469500" },

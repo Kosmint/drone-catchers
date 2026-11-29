@@ -17,6 +17,7 @@ local SoundService = game:GetService("SoundService")
 
 local Shared = ReplicatedStorage.Shared
 local Audio = require(Shared.Config.Audio)
+local SfxLimiter = require(Shared.SfxLimiter)
 
 local Controllers = script.Parent
 local DataController = require(Controllers.DataController)
@@ -28,6 +29,7 @@ local AudioController = {}
 local FADE_SECONDS = 1.5
 local MAX_SFX_VOICES = 24
 local SFX_BUSY_TIMEOUT = 30 -- a voice whose Ended never fired is reused after this
+local DEFAULT_CUT_FADE = 0.12 -- fade-out seconds when an SFX has a maxDuration cutoff
 local TRIUMPH_DUCK = 0.35 -- music volume factor during a triumph
 local DUCK_RATE = 3 -- volume factor change per second (in ~0.2 s, out ~0.2 s)
 
@@ -117,12 +119,22 @@ local music: Layer
 local ambience: Layer
 
 ----------------------------------------------------------------------------
--- SFX pool
+-- SFX pool + rate limiter (#244)
 ----------------------------------------------------------------------------
-type SfxVoice = { sound: Sound, part: Part, attachment: Attachment, busyUntil: number }
+type SfxVoice = {
+	sound: Sound,
+	part: Part,
+	attachment: Attachment,
+	busyUntil: number,
+	activeKey: string?,
+	baseVol: number,
+	stopAt: number,
+	fadeStart: number,
+}
 
 local pool: { SfxVoice } = {}
 local emitterFolder: Folder? = nil
+local sfxLimiter = SfxLimiter.new()
 
 local function getEmitterFolder(): Folder
 	local existing = emitterFolder
@@ -134,6 +146,42 @@ local function getEmitterFolder(): Folder
 	f.Parent = workspace
 	emitterFolder = f
 	return f
+end
+
+local function releaseVoice(voice: SfxVoice)
+	local activeKey = voice.activeKey
+	if activeKey then
+		voice.activeKey = nil
+		sfxLimiter:release(activeKey)
+	end
+	voice.busyUntil = 0
+	voice.stopAt = 0
+	voice.fadeStart = 0
+end
+
+local function updateSfxVoices(now: number)
+	for _, v in pool do
+		if not v.activeKey then
+			continue
+		end
+		if v.stopAt > 0 then
+			if now >= v.stopAt then
+				v.sound:Stop()
+				releaseVoice(v)
+				continue
+			elseif now >= v.fadeStart then
+				local fadeLen = v.stopAt - v.fadeStart
+				local remain = if fadeLen > 0 then math.clamp((v.stopAt - now) / fadeLen, 0, 1) else 0
+				v.sound.Volume = v.baseVol * remain
+			end
+		end
+		if v.busyUntil > 0 and now >= v.busyUntil then
+			if v.sound.IsPlaying then
+				v.sound:Stop()
+			end
+			releaseVoice(v)
+		end
+	end
 end
 
 local function newSfxVoice(): SfxVoice
@@ -152,17 +200,28 @@ local function newSfxVoice(): SfxVoice
 	part.Parent = getEmitterFolder()
 	local attachment = Instance.new("Attachment")
 	attachment.Parent = part
-	local voice: SfxVoice = { sound = sound, part = part, attachment = attachment, busyUntil = 0 }
+	local voice: SfxVoice = {
+		sound = sound,
+		part = part,
+		attachment = attachment,
+		busyUntil = 0,
+		activeKey = nil,
+		baseVol = 1,
+		stopAt = 0,
+		fadeStart = 0,
+	}
 	sound.Ended:Connect(function()
-		voice.busyUntil = 0
+		if not sound.IsPlaying then
+			releaseVoice(voice)
+		end
 	end)
 	return voice
 end
 
-local function acquireSfxVoice(): SfxVoice?
-	local now = os.clock()
+local function acquireSfxVoice(now: number): SfxVoice?
 	for _, v in pool do
 		if v.busyUntil <= now then
+			releaseVoice(v)
 			return v
 		end
 	end
@@ -182,15 +241,26 @@ function AudioController.play(key: string?, opts: PlayOptions?)
 	if not def or def.id == "" then
 		return
 	end
-	local v = acquireSfxVoice()
+	local now = os.clock()
+	updateSfxVoices(now)
+	local allowed, pitchMult = sfxLimiter:request(key, now)
+	if not allowed then
+		return
+	end
+	local v = acquireSfxVoice(now)
 	if not v then
+		sfxLimiter:release(key)
 		return
 	end
 	local s = v.sound
+	local sameId = s.SoundId == def.id
 	s:Stop()
+	s.TimePosition = 0
 	s.SoundId = def.id
-	s.Volume = (def.volume or 1) * (if opts and opts.volume then opts.volume else 1)
-	s.PlaybackSpeed = if opts and opts.pitch then opts.pitch else 1
+	local vol = (def.volume or 1) * (if opts and opts.volume then opts.volume else 1)
+	local speed = (if opts and opts.pitch then opts.pitch else 1) * pitchMult
+	s.Volume = vol
+	s.PlaybackSpeed = speed
 	local pos = if opts then opts.position else nil
 	if pos then
 		v.part.CFrame = CFrame.new(pos)
@@ -201,7 +271,25 @@ function AudioController.play(key: string?, opts: PlayOptions?)
 	else
 		s.Parent = SoundService
 	end
-	v.busyUntil = os.clock() + SFX_BUSY_TIMEOUT
+	v.activeKey = key
+	v.baseVol = vol
+	v.stopAt = 0
+	v.fadeStart = 0
+	local maxDur = def.maxDuration
+	if maxDur and maxDur > 0 then
+		local playLen = math.huge
+		if sameId and s.IsLoaded and s.TimeLength > 0 then
+			playLen = s.TimeLength / math.max(0.01, speed)
+		end
+		if playLen > maxDur then
+			local fade = math.min(def.fadeOut or DEFAULT_CUT_FADE, maxDur * 0.5)
+			v.stopAt = now + maxDur
+			v.fadeStart = now + maxDur - fade
+		end
+		v.busyUntil = now + maxDur + 0.1
+	else
+		v.busyUntil = now + SFX_BUSY_TIMEOUT
+	end
 	s:Play()
 end
 
@@ -245,6 +333,7 @@ local function tick(dt: number)
 	end
 	updateLayer(music, dt)
 	updateLayer(ambience, dt)
+	updateSfxVoices(os.clock())
 
 	local duckTarget = if state.active and MoodController.triumph() then TRIUMPH_DUCK else 1
 	if duck ~= duckTarget then
