@@ -54,9 +54,9 @@ Must change:
 - [x] Launch fixes from a player report: rocket attachments on the right body axis + Studio AssetSanity check (PR #201), cloud transition hiding the sky switch (PR #202), Perfect/Good/Bad visuals (PR #203).
 
 ## Stage 6 — Creatures, Galaxy Aquarium, Boosts, Modifiers, Collection (started 2026-11-29)
-- [ ] Contract (PR #198, waiting for a human merge): `Config/Boosts`, `Shared/BoostRules` (+spec), `CreatureService` PlaceInHabitat/RemoveFromHabitat, QA `give` / `habitat`.
+- [x] Contract (PR #198): `Config/Boosts`, `Shared/BoostRules` (+spec), `CreatureService` PlaceInHabitat/RemoveFromHabitat, QA `give` / `habitat`.
 - [ ] Modifier visual presets (#205, Kosmint's Gemini) · Collection Book (#206, Çağan's Gemini).
-- [ ] Galaxy Aquarium (lead, Studio) · boosts wired into income/runs (cloud helper after #198) · Infuser + Luck Reactor stations · final creature models.
+- [ ] Galaxy Aquarium (lead, Studio) · boosts wired into income/runs (cloud helper) · Infuser + Luck Reactor stations · final creature models.
 - Lead decisions (Stage 5): storage overflow sells the cheapest extras at full price (never lose a creature); upgrades without an effect yet (fuel, heat shield, luck reactor, modifier infuser) are not for sale; first purchase of a 0-start upgrade costs the base price; 8 plots per server (server size must match).
 - [x] Tooling: cloud helper installs stylua/selene/lune (#115), dispatch job removed (#120), cloud helper acts as the helper GitHub App (#124). First live test failed: `HELPER_APP_ID` secret has an invisible character, and the Claude step returns `is_error` in 0.6 s (subscription/OAuth); Kosmint to fix.
 - Lead decisions (Stage 3):
