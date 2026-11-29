@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Tests for scripts/gemini-helper.ps1: who wakes the helper (Find-Work / Get-Activity) and the
-  model tier arguments (Get-TierArgs).
+  model tier arguments (Get-TierArgs) and the quota / fallback detection (Get-QuotaLine).
 .DESCRIPTION
   Loads only the functions from gemini-helper.ps1 (its main loop never runs) and replaces Invoke-Gh
   with a fake that serves fixtures, so nothing touches GitHub or agy. Exit code = failed cases.
@@ -15,7 +15,7 @@ $Path = (Resolve-Path (Join-Path $PSScriptRoot '..\gemini-helper.ps1')).Path
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
 if ($errors -and $errors.Count -gt 0) { throw ('gemini-helper.ps1 has parse errors: ' + ($errors | Out-String)) }
-$want = @('New-Event', 'Test-TeamMember', 'Get-Activity', 'Find-Work', 'Get-TierArgs')
+$want = @('New-Event', 'Test-TeamMember', 'Get-Activity', 'Find-Work', 'Get-TierModel', 'Get-TierArgs', 'Get-QuotaLine')
 $funcs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
 foreach ($f in $funcs) { if ($want -contains $f.Name) { . ([scriptblock]::Create($f.Extent.Text)) } }
 foreach ($w in $want) { if (-not (Get-Command $w -CommandType Function -ErrorAction SilentlyContinue)) { throw "function $w not found in gemini-helper.ps1" } }
@@ -28,6 +28,9 @@ $script:Me = 'Cagan2112'
 $script:ContinueRuns = @{}
 $Model = ''
 $StrongModel = ''
+# -QuotaPatterns default, read from the script itself so the tests follow it
+$QuotaPatterns = ($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'QuotaPatterns' }).DefaultValue.SafeGetValue()
+$QuotaOnSuccess = $false
 function Write-Log([string]$Message) { }
 
 # ---------------- fake gh ----------------
@@ -139,7 +142,31 @@ Check 'guclu falls back to -Model' (Get-TierArgs 'guclu') '--effort high --model
 $StrongModel = 'gemini-pro-y'
 Check 'guclu with -StrongModel' (Get-TierArgs 'guclu') '--effort high --model "gemini-pro-y" '
 Check 'normal ignores -StrongModel' (Get-TierArgs 'normal') '--model "gemini-x" '
+Check 'fallback override, normal' (Get-TierArgs 'normal' 'opus-z') '--model "opus-z" '
+Check 'fallback override keeps effort on guclu' (Get-TierArgs 'guclu' 'opus-z') '--effort high --model "opus-z" '
+Check 'tier model, guclu with -StrongModel' (Get-TierModel 'guclu') 'gemini-pro-y'
 $Model = ''; $StrongModel = ''
+
+# ---------------- quota detection (-FallbackModel) ----------------
+$qlog = Join-Path ([System.IO.Path]::GetTempPath()) ('quota-test-{0}.log' -f [guid]::NewGuid())
+function QuotaOf([string]$Text, $Code) {
+    [System.IO.File]::WriteAllText($qlog, $Text)
+    return (Get-QuotaLine $qlog $Code)
+}
+Check 'quota: 429 on a failed run' (QuotaOf "working`nError: 429 Too Many Requests" 1) 'Error: 429 Too Many Requests'
+Check 'quota: RESOURCE_EXHAUSTED' (QuotaOf 'status: RESOURCE_EXHAUSTED' 1) 'status: RESOURCE_EXHAUSTED'
+Check 'quota: exceeded your quota' (QuotaOf 'You exceeded your current quota' 1) 'You exceeded your current quota'
+Check 'quota: rate limit exceeded' (QuotaOf 'Rate limit exceeded, retry later' 1) 'Rate limit exceeded, retry later'
+Check 'no quota: exit 0 is never quota' (QuotaOf 'Error: 429 Too Many Requests' 0) ''
+Check 'no quota: time-out is never quota' (QuotaOf 'Error: 429 Too Many Requests' $null) ''
+Check 'no quota: rate limit prose' (QuotaOf 'Done: sells in chunks to respect the Net rate limit.' 1) ''
+Check 'no quota: PR number 429' (QuotaOf 'Opened PR #429' 1) ''
+Check 'no quota: DataStore request quota' (QuotaOf 'DataStore request quota' 1) ''
+Check 'no quota: only the last 15 lines count' (QuotaOf ("RESOURCE_EXHAUSTED`n" + (("line`n") * 20)) 1) ''
+$QuotaOnSuccess = $true
+Check 'quota on exit 0 with -QuotaOnSuccess' (QuotaOf 'Error: 429 Too Many Requests' 0) 'Error: 429 Too Many Requests'
+$QuotaOnSuccess = $false
+Remove-Item $qlog -ErrorAction SilentlyContinue
 
 Write-Host ("gemini-helper.ps1: {0} passed, {1} failed" -f $script:Passed, $script:Failed)
 exit $script:Failed
