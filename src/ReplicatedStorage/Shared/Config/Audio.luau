@@ -13,24 +13,18 @@ local Audio = {}
 -- SoundGroups (AudioController creates them under SoundService)
 Audio.groups = { "Music", "Ambience", "SFX", "UI" }
 
--- music layers per zone (crossfade on Mood and zone change) + the base theme
+-- music layers per zone (crossfade on Mood change; the zones share the same tracks for now) + the base theme.
+-- Calm on purpose (#245): soft lo-fi / ambient everywhere; tension and danger are told by tempo,
+-- not harshness. Temporary picks chosen by title (agents can't listen); the candidates per slot
+-- are in #118 and the humans pick by ear. All DistroKid / APM tracks licensed for Roblox use.
+local CALM = "rbxassetid://113643532013687" -- Calmdust Horizon (90 s)
+local TENSION = "rbxassetid://78826342743412" -- beat 3377: a lo-fi beat, a bit more tempo (87 s)
+local DANGER = "rbxassetid://1841106773" -- Watching Your Step (a): light, quick, sneaky (61 s)
 Audio.music = {
-	base = "rbxassetid://1835176977",
-	LowSky = {
-		calm = "rbxassetid://1842008726",
-		tension = "rbxassetid://103012997729456",
-		danger = "rbxassetid://9043602056",
-	} :: MusicSet,
-	SunsetHeights = {
-		calm = "rbxassetid://1842008726",
-		tension = "rbxassetid://103012997729456",
-		danger = "rbxassetid://9043602056",
-	} :: MusicSet,
-	EdgeOfSpace = {
-		calm = "rbxassetid://1842008726",
-		tension = "rbxassetid://103012997729456",
-		danger = "rbxassetid://9043602056",
-	} :: MusicSet,
+	base = "rbxassetid://87083199878076", -- Quiet Library Clouds (202 s)
+	LowSky = { calm = CALM, tension = TENSION, danger = DANGER } :: MusicSet,
+	SunsetHeights = { calm = CALM, tension = TENSION, danger = DANGER } :: MusicSet,
+	EdgeOfSpace = { calm = CALM, tension = TENSION, danger = DANGER } :: MusicSet,
 }
 
 -- looping ambience per zone (wind, distant calls; SoundscapeController #70 adds more)
