@@ -594,7 +594,7 @@ local function buildGui(): ScreenGui
 		Name = "Panel",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(0.92, 0, 0.92, 0),
+		Size = UDim2.fromScale(0.92, 0.92),
 		BackgroundColor3 = C.panel,
 		BackgroundTransparency = 0.04,
 		BorderSizePixel = 0,
