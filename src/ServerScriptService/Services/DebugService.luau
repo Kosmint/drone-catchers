@@ -22,8 +22,10 @@ local function isAllowed(player: Player): boolean
 	return false -- group-owned: add an explicit UserId allowlist here if needed
 end
 
--- commands that only read: running them doesn't mark the profile as debug-touched
-local READ_ONLY: { [string]: boolean } = { help = true, dump = true, habitat = true }
+-- commands that don't change progress: running them doesn't mark the profile as debug-touched
+-- (lbremove changes the boards, not the caller's profile)
+local READ_ONLY: { [string]: boolean } =
+	{ help = true, dump = true, habitat = true, save = true, setting = true, lbremove = true }
 
 -- Each command: (player, arg) -> string result
 local commands: { [string]: (Player, any) -> string } = {}

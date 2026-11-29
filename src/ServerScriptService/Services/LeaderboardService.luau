@@ -142,6 +142,10 @@ local function fetchNames(userIds: { number })
 	if #missing == 0 then
 		return
 	end
+	if nameCount + #missing > NAME_CACHE_MAX then
+		table.clear(names) -- clear before the batch, so no name of this batch is lost
+		nameCount = 0
+	end
 	local ok, infos = pcall(function()
 		return UserService:GetUserInfosByUserIdsAsync(missing)
 	end)
@@ -258,9 +262,15 @@ local function registerDebugCommand()
 				end
 			end
 		end
+		-- an online target is flagged too, or the next write loop would put the score straight back
+		-- (offline players are flagged only if they are QA-touched; a ban keeps them out anyway)
 		local online = Players:GetPlayerByUserId(userId)
 		if online then
-			state[online] = nil -- don't trust the "already written" memory any more
+			local data = DataService.get(online)
+			if data and typeof(data.stats) == "table" then
+				data.stats.debugUsed = 1
+			end
+			state[online] = nil
 		end
 		return ("lbremove %d: removed from %d/%d boards (shows after the next refresh)"):format(
 			userId,

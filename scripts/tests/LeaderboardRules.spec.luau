@@ -96,10 +96,40 @@ check(numbersOk, "RARITY_NUMBER: one unique integer per rarity, rising with rank
 for id in LeaderboardRules.RARITY_NUMBER do
 	check(Rarities.byId[id] ~= nil, "RARITY_NUMBER id exists: " .. id)
 end
-check(
-	LeaderboardRules.RARITY_NUMBER.Common == 10 and LeaderboardRules.RARITY_NUMBER.Null == 280,
-	"numbers never change"
-)
+-- the stored scores are permanent: pin every number (add new rarities here, never change one)
+local PINNED = {
+	Common = 10,
+	Uncommon = 20,
+	Rare = 30,
+	Epic = 40,
+	Legendary = 50,
+	Mythic = 60,
+	Celestial = 70,
+	Cosmic = 80,
+	Astral = 90,
+	Galactic = 100,
+	Supernova = 110,
+	Eclipse = 120,
+	Quantum = 130,
+	Interdimensional = 140,
+	Singularity = 150,
+	Void = 160,
+	Transcendent = 170,
+	Apex = 180,
+	Secret = 190,
+	Anomalous = 200,
+	Flickering = 210,
+	Static = 220,
+	Echo = 230,
+	Mirage = 240,
+	Prismatic = 250,
+	Abyssal = 260,
+	Hollow = 270,
+	Null = 280,
+}
+for id, n in PINNED do
+	check(LeaderboardRules.RARITY_NUMBER[id] == n, "RARITY_NUMBER." .. id .. " never changes")
+end
 local top = Rarities.list[#Rarities.list]
 check(
 	LeaderboardRules.display("RarestFind", LeaderboardRules.RARITY_NUMBER[top.id] * 1e10 + 5) == top.name,
