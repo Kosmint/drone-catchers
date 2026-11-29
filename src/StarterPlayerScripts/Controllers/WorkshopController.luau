@@ -32,6 +32,7 @@ local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local PlotLocator = require(Controllers.PlotLocator)
 
 local player = Players.LocalPlayer
 
@@ -1349,16 +1350,9 @@ end
 ----------------------------------------------------------------------------
 -- Station discovery, ProximityPrompt, and world locked look
 ----------------------------------------------------------------------------
+-- the player's own plot (PlotLocator); other plots' Workshops never open this UI
 local function stationContainer(): Instance?
-	local plots = workspace:FindFirstChild("Plots")
-	local plotIdx = player:GetAttribute("PlotIndex")
-	if plots and plotIdx ~= nil then
-		local myPlot = plots:FindFirstChild(tostring(plotIdx))
-		if myPlot then
-			return myPlot
-		end
-	end
-	return workspace:FindFirstChild("Base")
+	return PlotLocator.root()
 end
 
 local function isWorkshopPromptPart(inst: Instance): boolean
@@ -1526,12 +1520,11 @@ end
 
 local function scanPrompts()
 	local container = stationContainer()
-	if not container then
-		return
-	end
-	for _, d in container:GetDescendants() do
-		if isWorkshopPromptPart(d) then
-			hookPrompt(d :: BasePart)
+	if container then
+		for _, d in container:GetDescendants() do
+			if isWorkshopPromptPart(d) then
+				hookPrompt(d :: BasePart)
+			end
 		end
 	end
 	syncStationState()
@@ -1546,7 +1539,7 @@ function WorkshopController.start()
 		end
 	end)
 
-	player:GetAttributeChangedSignal("PlotIndex"):Connect(scanPrompts)
+	PlotLocator.Changed:Connect(scanPrompts)
 
 	-- Keep prompt & locked look synced with base phase, plot ownership, and unlock state
 	task.spawn(function()
