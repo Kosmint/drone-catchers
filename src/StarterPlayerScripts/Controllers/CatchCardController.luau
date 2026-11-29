@@ -26,6 +26,7 @@ local Trove = require(Shared.Util.Trove)
 
 local CameraController = require(script.Parent.CameraController)
 local CatchEvents = require(script.Parent.CatchEvents)
+local ModifierFx = require(script.Parent.ModifierFx)
 
 local AUTO_CLOSE = 4 -- seconds a card stays up without a tap
 local TAP_GRACE = 0.4 -- ignore taps right after the card appears (no accidental skips)
@@ -194,6 +195,11 @@ local function fillViewport(vp: ViewportFrame, info: CatchEvents.CatchInfo, trov
 	local dist = math.max(halfY / (FILL_HEIGHT * tanHalf), halfXZ / (FILL_WIDTH * tanHalf * aspect)) + halfXZ * 0.3
 	cam.CFrame = CFrame.lookAt(Vector3.new(0, dist * 0.1, dist), Vector3.zero)
 	m.Parent = vp
+
+	local firstModifier = info.modifiers[1]
+	if firstModifier then
+		trove:Add(ModifierFx.apply(m, firstModifier))
+	end
 
 	local t0 = os.clock()
 	trove:Connect(RunService.RenderStepped, function()
