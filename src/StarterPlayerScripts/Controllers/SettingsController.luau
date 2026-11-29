@@ -79,7 +79,7 @@ local activeSlider: SliderWidgets? = nil
 local activeInput: InputObject? = nil
 
 local localValues: { musicVolume: number, sfxVolume: number, shake: boolean } = {
-	musicVolume = 0.7,
+	musicVolume = 0.5,
 	sfxVolume = 0.8,
 	shake = true,
 }
@@ -302,7 +302,7 @@ end
 local function readProfileSettings(): { musicVolume: number, sfxVolume: number, shake: boolean }
 	local data = DataController.get()
 	local s = if data then data.settings else nil
-	local musicVol = if s and typeof(s.musicVolume) == "number" then math.clamp(s.musicVolume, 0, 1) else 0.7
+	local musicVol = if s and typeof(s.musicVolume) == "number" then math.clamp(s.musicVolume, 0, 1) else 0.5
 	local sfxVol = if s and typeof(s.sfxVolume) == "number" then math.clamp(s.sfxVolume, 0, 1) else 0.8
 	local shakeOn = if s and typeof(s.shake) == "boolean" then s.shake else true
 	return { musicVolume = musicVol, sfxVolume = sfxVol, shake = shakeOn }

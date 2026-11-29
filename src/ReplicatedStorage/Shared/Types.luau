@@ -61,7 +61,7 @@ local DEFAULT_PROFILE: PlayerData = {
 	purchases = { processedReceiptIds = {} },
 	retention = { loginStreak = 0, lastLoginDay = 0, redeemedCodes = {}, groupRewardClaimed = false },
 	tutorial = { step = 0, done = false },
-	settings = { musicVolume = 0.7, sfxVolume = 0.8, shake = true },
+	settings = { musicVolume = 0.5, sfxVolume = 0.8, shake = true },
 	social = { reactions = { Heart = 0, Star = 0, Clap = 0 } }, -- reactions received (#216)
 	lastOnline = 0,
 }
