@@ -61,6 +61,7 @@ check(LaunchRules.serverGrade(nil, 2, p1) == "Good", "no press = Good")
 check(LaunchRules.serverGrade(0.05, 0.1, p1) == "Good", "faster than minPress = Good")
 check(LaunchRules.serverGrade(p1.timeout + 0.1, p1.timeout + 0.2, p1) == "Good", "after timeout = Good")
 check(LaunchRules.serverGrade(tPerfect, tPerfect + 3, p1) == "Good", "report far from the server clock = Good")
+check(LaunchRules.serverGrade(tPerfect, tPerfect - 0.5, p1) == "Good", "report before the press happened = Good")
 check(LaunchRules.serverGrade(0 / 0, 1, p1) == "Good", "NaN = Good")
 check(LaunchRules.serverGrade("x" :: any, 1, p1) == "Good", "non-number = Good")
 

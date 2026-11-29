@@ -62,6 +62,7 @@ type Run = {
 	minigame: LaunchRules.Params,
 	minigameAt: number, -- os.clock() when the client's bar starts (launch reply + countdown)
 	graded: boolean,
+	launchReply: { ok: boolean, grade: string?, maxAltitude: number?, battery: number? }?, -- repeated on a retry
 }
 
 local ExpeditionService = {}
@@ -129,6 +130,18 @@ export type Results = {
 	saved: number?, -- spawnId the capsule always saves (the rarest), exploded runs only
 }
 
+-- Seconds between startedAt and the battery clock. After a graded launch (#150) startedAt is
+-- already the deploy moment, so no deploy grace; without a report the old grace applies.
+local function deployGraceFor(run: Run): number
+	return if run.graded then 0 else Balance.expedition.deployGrace
+end
+
+-- Still in the launch sequence (countdown, minigame, ascent): nothing can be caught or hit yet.
+local function launching(run: Run, now: number): boolean
+	local M = Rocket.minigame
+	return not run.graded and now < run.minigameAt + run.minigame.timeout + M.clockSlack + 1
+end
+
 -- Moves cargo into the inventory and closes the run. Generous by design:
 -- leaving or timing out still keeps every creature (plan: "never lose everything").
 -- Hull 0 (server-tracked, never the client's word) = exploded: the emergency capsule
@@ -145,7 +158,7 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 	local recallAt = run.recallAt
 	local elapsed = (if recallAt then recallAt else os.clock()) - run.startedAt
 	local exploded = run.hull <= 0
-	local batteryLimit = run.stats.battery + Balance.expedition.deployGrace + Balance.expedition.batteryGrace
+	local batteryLimit = run.stats.battery + deployGraceFor(run) + Balance.expedition.batteryGrace
 	local towed = not exploded
 		and (reason == "battery" or elapsed > batteryLimit or (reason == "timeout" and recallAt == nil))
 
@@ -233,7 +246,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 	if runs[player] then
 		-- a stale run (client lost it) is closed generously before a new one starts
 		local r = runs[player]
-		if os.clock() - r.startedAt < r.stats.battery + Balance.expedition.deployGrace then
+		if os.clock() - r.startedAt < r.stats.battery + deployGraceFor(r) then
 			return { ok = false, reason = "inflight" }
 		end
 		finalize(player, "timeout")
@@ -320,31 +333,53 @@ local function onReportLaunchTiming(
 	pressAt: unknown
 ): { ok: boolean, grade: string?, maxAltitude: number?, battery: number? }
 	local run = runs[player]
-	if not run or runId ~= run.id or run.graded then
+	if not run or runId ~= run.id then
 		return { ok = false }
 	end
-	run.graded = true
-	local press: number? = if Guard.number(pressAt, 0, 60) then pressAt :: number else nil
+	local stored = run.launchReply
+	if stored then
+		return stored -- a retry after a lost reply gets the same answer (client = server)
+	end
 	local now = os.clock()
+	local M = Rocket.minigame
+	local deadline = run.minigameAt + run.minigame.timeout + M.clockSlack + 1
+	if now > deadline or run.recallAt or next(run.caught) ~= nil or #run.cargo > 0 then
+		-- too late to be a real launch report: Good, nothing changes (the clock stays at launch)
+		local late = { ok = true, grade = "Good", maxAltitude = run.maxAltitude, battery = run.stats.battery }
+		run.launchReply = late
+		return late
+	end
+	local press: number? = if Guard.number(pressAt, 0, 60) then pressAt :: number else nil
 	local grade = LaunchRules.serverGrade(press, now - run.minigameAt, run.minigame)
+	-- compute first, commit at the end (a throw must not leave half a launch applied)
 	local L = Balance.launch
+	local maxAltitude, battery = run.maxAltitude, run.stats.battery
 	if grade == "Perfect" then
-		run.maxAltitude = math.floor(run.maxAltitude * (1 + L.perfectAltitudeBonus))
-		run.stats.battery *= 1 + L.perfectBatteryBonus
+		maxAltitude = math.floor(maxAltitude * (1 + L.perfectAltitudeBonus))
+		battery *= 1 + L.perfectBatteryBonus
 	elseif grade == "Bad" then
-		run.maxAltitude = math.floor(run.maxAltitude * (1 - L.badAltitudePenalty))
+		maxAltitude = math.floor(maxAltitude * (1 - L.badAltitudePenalty))
 	end
-	if grade ~= "Good" then
-		rebuildWorld(run)
+	if maxAltitude ~= run.maxAltitude then
+		run.maxAltitude = maxAltitude
+		rebuildWorld(run) -- nothing was caught or hit yet (launching() refused it)
 	end
-	run.startedAt = now + Rocket.ascentSeconds -- the run clock starts when the drone deploys
-	return { ok = true, grade = grade, maxAltitude = run.maxAltitude, battery = run.stats.battery }
+	run.stats.battery = battery
+	-- the run clock starts when the drone deploys (never later than the minigame could end)
+	run.startedAt = math.min(now, deadline) + Rocket.ascentSeconds
+	run.graded = true
+	local reply = { ok = true, grade = grade, maxAltitude = run.maxAltitude, battery = run.stats.battery }
+	run.launchReply = reply
+	return reply
 end
 
 local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): CatchReply
 	local run = runs[player]
 	if not run or runId ~= run.id then
 		return { ok = false, reason = "norun" }
+	end
+	if launching(run, os.clock()) then
+		return { ok = false, reason = "early" }
 	end
 	if run.hull <= 0 then
 		return { ok = false, reason = "destroyed" } -- the drone exploded: no more catches
@@ -439,6 +474,9 @@ local function onHazardHit(player: Player, runId: unknown, hazardId: unknown): H
 	if not run or runId ~= run.id then
 		return { ok = false, reason = "norun" }
 	end
+	if launching(run, os.clock()) then
+		return { ok = false, reason = "early" }
+	end
 	if run.hull <= 0 then
 		return { ok = false, reason = "destroyed" }
 	end
@@ -465,6 +503,9 @@ local function onPredatorHit(player: Player, runId: unknown, spawnId: unknown): 
 	local run = runs[player]
 	if not run or runId ~= run.id then
 		return { ok = false, reason = "norun" }
+	end
+	if launching(run, os.clock()) then
+		return { ok = false, reason = "early" }
 	end
 	if run.hull <= 0 then
 		return { ok = false, reason = "destroyed" }
@@ -589,10 +630,7 @@ function ExpeditionService.start()
 		task.wait(5)
 		local now = os.clock()
 		for player, run in runs do
-			if
-				now - run.startedAt
-				> run.stats.battery + Balance.expedition.deployGrace + Balance.expedition.timeoutExtra
-			then
+			if now - run.startedAt > run.stats.battery + deployGraceFor(run) + Balance.expedition.timeoutExtra then
 				local results = finalize(player, "timeout")
 				if results and player.Parent then
 					Net.fire(player, "RunEnded", results)

@@ -166,7 +166,10 @@ local function runMinigame(params: { speed: number, timeout: number }): number?
 				pressAt = t
 			end
 		end),
-		UserInputService.InputBegan:Connect(function(input: InputObject)
+		UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+			if gameProcessed then
+				return -- typing in chat or tapping a HUD button isn't the launch press
+			end
 			local k = input.KeyCode
 			local t = input.UserInputType
 			if
@@ -267,7 +270,12 @@ local function launch(chapterId: number?)
 	end
 	LaunchEvents.AscentProgress:Fire(1)
 	LaunchEvents.Separation:Fire()
-	if run ~= myRun or not phaseIs("launching") then
+	if run ~= myRun or not phaseIs("launching") or forcedResults then
+		-- the server closed the run meanwhile (or it was replaced): back to the base
+		phase = "base"
+		setCharacterControls(true)
+		InputController.setMode("base")
+		refreshLaunchButton()
 		return
 	end
 	-- the plan is built with the graded max altitude (the server rebuilt its world the same way)

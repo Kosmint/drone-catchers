@@ -43,8 +43,9 @@ function LaunchRules.serverGrade(pressAt: number?, serverElapsed: number, params
 	if pressAt < M.minPress or pressAt > params.timeout then
 		return "Good"
 	end
-	if math.abs(serverElapsed - pressAt) > M.clockSlack + 0.5 then
-		-- the report must arrive about when the press happened (+ latency)
+	local lag = serverElapsed - pressAt
+	if lag < -0.2 or lag > M.clockSlack + 0.5 then
+		-- the report arrives after the press (+ latency), never before it
 		return "Good"
 	end
 	return LaunchRules.gradeAt(LaunchRules.barPosition(pressAt, params.speed))
