@@ -139,6 +139,8 @@ end
 local panels: { [string]: Panel } = {}
 local openId: string? = nil
 local statusGen: { [string]: number } = {}
+local statusPending: { [string]: boolean } = {} -- a timed status is showing; refresh leaves it alone
+local shownChips: { [string]: string } = {} -- found-modifier list the chips were built for
 local buying: { [string]: boolean } = {}
 local stationHooks: { StationHook } = {}
 local coreHooks: { CoreHook } = {}
@@ -249,10 +251,12 @@ local function setStatus(def: StationDef, text: string, color: Color3, resetAfte
 	statusGen[def.id] = gen
 	p.status.Text = text
 	p.status.TextColor3 = color
+	statusPending[def.id] = resetAfter ~= nil
 	if resetAfter then
 		task.delay(resetAfter, function()
 			local panel = panels[def.id]
 			if statusGen[def.id] == gen and panel then
+				statusPending[def.id] = nil
 				local t, col = defaultStatus(def, StationRules.unlocked(DataController.get(), def.id))
 				panel.status.Text = t
 				panel.status.TextColor3 = col
@@ -265,6 +269,12 @@ end
 -- panel refresh
 ----------------------------------------------------------------------------
 local function refreshChips(def: StationDef, p: Panel, data: any)
+	local found = if def.id == "ModifierInfuser" then StationRules.foundModifiers(data and data.creatures) else {}
+	local key = table.concat(found, ",")
+	if shownChips[def.id] == key then
+		return
+	end
+	shownChips[def.id] = key
 	for _, c in p.chips:GetChildren() do
 		if c:IsA("Frame") then
 			c:Destroy()
@@ -276,7 +286,6 @@ local function refreshChips(def: StationDef, p: Panel, data: any)
 		)
 		return
 	end
-	local found = StationRules.foundModifiers(data and data.creatures)
 	p.chipsHint.Text = if #found == 0
 		then "Catch creatures with modifiers to light up the Infuser"
 		else ("MODIFIERS FOUND  %d / %d"):format(#found, #Modifiers.list)
@@ -367,7 +376,7 @@ local function refresh(def: StationDef)
 	else
 		setBtn("BUY", def.accent, C.cyanDark, true)
 	end
-	if (statusGen[def.id] or 0) == 0 then
+	if not statusPending[def.id] then
 		local t, col = defaultStatus(def, unlocked)
 		p.status.Text = t
 		p.status.TextColor3 = col
@@ -534,7 +543,7 @@ local function buildPanel(def: StationDef): Panel
 		TextSize = 12,
 		TextColor3 = def.accent,
 		Position = UDim2.fromOffset(0, 6),
-		Size = UDim2.new(0.6, 0, 0, 16),
+		Size = UDim2.new(1, -240, 0, 16),
 		ZIndex = 4,
 		Parent = header,
 	})
@@ -544,7 +553,7 @@ local function buildPanel(def: StationDef): Panel
 		Font = FONT_HEAVY,
 		TextSize = 26,
 		Position = UDim2.fromOffset(0, 22),
-		Size = UDim2.new(0.6, 0, 0, 32),
+		Size = UDim2.new(1, -240, 0, 32),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 4,
 		Parent = header,
@@ -688,7 +697,7 @@ local function buildPanel(def: StationDef): Panel
 		Parent = panel,
 	}, {
 		make("UIGridLayout", {
-			CellSize = UDim2.fromOffset(96, 20),
+			CellSize = UDim2.new(0.2, -4, 0, 20), -- always 5 per row
 			CellPadding = UDim2.fromOffset(5, 5),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
@@ -776,6 +785,7 @@ local function open(def: StationDef)
 		end
 		panel = buildPanel(def)
 		panels[def.id] = panel
+		shownChips[def.id] = nil
 	end
 	refresh(def)
 	if openId ~= def.id then
@@ -871,6 +881,7 @@ local function syncStations()
 	for i = #stationHooks, 1, -1 do
 		local h = stationHooks[i]
 		if not (h.part.Parent and h.model.Parent and h.prompt.Parent) then
+			h.prompt:Destroy()
 			h.banner:Destroy()
 			h.shade:Destroy()
 			hookedPrompt[h.part] = nil
@@ -896,7 +907,7 @@ local function syncStations()
 end
 
 local function hookPrompt(def: StationDef, model: Model, part: BasePart)
-	if hookedPrompt[part] then
+	if hookedPrompt[part] or part:FindFirstChild("StationUpgradePrompt") then
 		return
 	end
 	hookedPrompt[part] = true
@@ -1044,7 +1055,7 @@ function StationUpgradesController.start()
 	PlotLocator.Changed:Connect(scan)
 	task.spawn(function()
 		while true do
-			task.wait(0.25)
+			task.wait(0.5) -- prompt on/off at the base edge + pruning; data changes come by event
 			syncStations()
 			syncCores()
 		end
