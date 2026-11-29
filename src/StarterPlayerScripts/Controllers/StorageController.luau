@@ -1318,7 +1318,7 @@ local function buildGui(): ScreenGui
 		TextSize = 13,
 		TextColor3 = C.muted,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Size = UDim2.new(0.55, 0, 1, 0),
+		Size = UDim2.fromScale(0.55, 1),
 		ZIndex = 4,
 		Parent = metaRow,
 	})
@@ -1331,7 +1331,7 @@ local function buildGui(): ScreenGui
 		TextXAlignment = Enum.TextXAlignment.Right,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Position = UDim2.fromScale(0.55, 0),
-		Size = UDim2.new(0.45, 0, 1, 0),
+		Size = UDim2.fromScale(0.45, 1),
 		ZIndex = 4,
 		Parent = metaRow,
 	})
