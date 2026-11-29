@@ -20,6 +20,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local Base = require(Shared.Config.Base)
@@ -32,6 +33,7 @@ local SPAWN_LIFT = 4 -- studs above the PlotSpawn top
 local plotOwner: { [number]: Player } = {}
 local plotByPlayer: { [Player]: number } = {}
 local plotModel: { [Player]: Model } = {}
+local charConn: { [Player]: RBXScriptConnection } = {}
 local template: Model? = nil
 
 function BaseService.plotOrigin(index: number): Vector3
@@ -106,6 +108,13 @@ local function buildTemplate(): Model?
 	if not base then
 		local existing = parent:FindFirstChild(name)
 		if existing and existing:IsA("Model") then
+			-- the saved template already has the island and spawn: drop Workspace copies
+			if plateau then
+				plateau:Destroy()
+			end
+			if spawn then
+				spawn:Destroy()
+			end
 			return existing
 		end
 		warn("[BaseService] no Workspace.Base and no plot template: players get no plot")
@@ -175,6 +184,8 @@ local function placeCharacter(player: Player, character: Model)
 		return
 	end
 	local root = character:WaitForChild("HumanoidRootPart", 10)
+	-- let the engine finish placing the character at its spawn before checking where it is
+	RunService.Heartbeat:Wait()
 	if not (root and root:IsA("BasePart")) or player.Character ~= character or plotByPlayer[player] ~= index then
 		return
 	end
@@ -224,7 +235,7 @@ local function assign(player: Player)
 	player:SetAttribute("PlotIndex", i)
 	player:SetAttribute("PlotOrigin", PlotRules.origin(i))
 	createPlot(player, i)
-	player.CharacterAdded:Connect(function(character: Model)
+	charConn[player] = player.CharacterAdded:Connect(function(character: Model)
 		placeCharacter(player, character)
 	end)
 	local character = player.Character
@@ -240,10 +251,22 @@ local function release(player: Player)
 	if plot then
 		plot:Destroy()
 	end
+	local conn = charConn[player]
+	charConn[player] = nil
+	if conn then
+		conn:Disconnect()
+	end
 	local i = plotByPlayer[player]
 	if i then
 		plotOwner[i] = nil
 		plotByPlayer[player] = nil
+		-- a player who joined while every plot was taken gets the freed one
+		for _, p in Players:GetPlayers() do
+			if p ~= player and not plotByPlayer[p] then
+				assign(p) -- also moves their character onto the new plot
+				break
+			end
+		end
 	end
 end
 

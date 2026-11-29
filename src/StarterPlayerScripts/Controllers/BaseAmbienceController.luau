@@ -359,7 +359,12 @@ local function chooseScreenFace(part: BasePart, station: Instance): Enum.NormalI
 		return if outward:Dot(normalA) >= outward:Dot(normalB) then faceA else faceB
 	end
 
-	local spawnLoc = workspace:FindFirstChildOfClass("SpawnLocation")
+	-- your plot's PlotSpawn (BaseService), else the Studio SpawnLocation
+	local root = PlotLocator.root()
+	local plotSpawn = root and root:FindFirstChild("PlotSpawn")
+	local spawnLoc = if plotSpawn and plotSpawn:IsA("BasePart")
+		then plotSpawn
+		else workspace:FindFirstChildOfClass("SpawnLocation")
 	if spawnLoc then
 		local toSpawn = spawnLoc.Position - part.Position
 		return if toSpawn:Dot(normalA) >= toSpawn:Dot(normalB) then faceA else faceB
