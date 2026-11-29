@@ -203,7 +203,6 @@ local function runMinigame(params: { speed: number, timeout: number }): number?
 		end),
 	}
 	LaunchEvents.MinigameStart:Fire({ speed = params.speed, timeout = params.timeout, startedAt = startedAt })
-	HUDController.toast("Press in the green for a Perfect Launch!", CYAN)
 	while pressAt == nil and os.clock() - startedAt < params.timeout do
 		task.wait()
 	end
@@ -462,6 +461,12 @@ end
 ----------------------------------------------------------------------------
 -- lifecycle
 ----------------------------------------------------------------------------
+-- true only at the base (not launching, flying, closing or on the results card): the launch
+-- console (#156) uses it to show its prompt
+function ExpeditionController.isAtBase(): boolean
+	return phase == "base"
+end
+
 function ExpeditionController.init()
 	InputController.action("Launch").Pressed:Connect(function()
 		task.spawn(launch, 1)
