@@ -1,0 +1,1560 @@
+--!strict
+-- CollectionBookController (Stage 6 #206): base-HUD "Book" button and Mission Control
+-- Collection Book panel (plan/00_GAME_DESIGN.md §5).
+--   * Own ScreenGui ("CollectionBook") at the left edge under the Settings gear; visible at base only.
+--   * Zone tabs for Chapter 1 (Low Sky / Sunset Heights / Edge of Space) with per-zone and total counts.
+--   * Caught cards: name, rarity colour, pooled 3D ViewportFrame, times caught, max stage, boost, lore.
+--   * Unknown cards: dark 3D silhouette, "???", zone + rarity hint, and sky-event hint if conditional.
+--   * Builds cards once per open, pools ViewportFrames for visible cards only, zero per-frame work.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage.Shared
+local CollectionRules = require(Shared.CollectionRules)
+local Boosts = require(Shared.Config.Boosts)
+local Creatures = require(Shared.Config.Creatures)
+local Rarities = require(Shared.Config.Rarities)
+local Trove = require(Shared.Util.Trove)
+
+local Controllers = script.Parent
+local BaseEvents = require(Controllers.BaseEvents)
+local DataController = require(Controllers.DataController)
+local ExpeditionController = require(Controllers.ExpeditionController)
+local FlightController = require(Controllers.FlightController)
+local LaunchEvents = require(Controllers.LaunchEvents)
+
+local player = Players.LocalPlayer
+
+local CollectionBookController = {}
+
+local CHAPTER_ID = 1
+local STATION_ID = "CollectionBook"
+local POOL_SIZE = 12
+local VIEWPORT_MARGIN = 48
+local FILL_HEIGHT = 0.68
+local FILL_WIDTH = 0.86
+
+-- Mission Control palette (matches SettingsController / StorageController / HUDController)
+local C = {
+	panel = Color3.fromRGB(11, 18, 32),
+	panelTop = Color3.fromRGB(18, 29, 50),
+	panelBot = Color3.fromRGB(8, 13, 24),
+	inset = Color3.fromRGB(16, 26, 46),
+	track = Color3.fromRGB(22, 34, 56),
+	fg = Color3.fromRGB(237, 244, 255),
+	muted = Color3.fromRGB(142, 164, 200),
+	cyan = Color3.fromRGB(57, 213, 255),
+	cyanDark = Color3.fromRGB(8, 18, 30),
+	amber = Color3.fromRGB(255, 184, 77),
+	success = Color3.fromRGB(102, 212, 156),
+	disabled = Color3.fromRGB(36, 49, 74),
+	dark = Color3.fromRGB(16, 20, 32),
+	silhouette = Color3.fromRGB(10, 15, 28),
+	silhouetteBgTop = Color3.fromRGB(34, 48, 76),
+	silhouetteBgBot = Color3.fromRGB(18, 27, 46),
+}
+
+local FONT = Enum.Font.GothamBold
+local FONT_HEAVY = Enum.Font.GothamBlack
+local FONT_BODY = Enum.Font.GothamMedium
+
+local POP = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+local TINT_PARTS: { [string]: boolean } = {
+	Body = true,
+	Rear = true,
+	Tuft1 = true,
+	Tuft2 = true,
+	Tuft3 = true,
+	Tuft4 = true,
+}
+local FIN_PARTS: { [string]: boolean } = {
+	Fin = true,
+	TailTop = true,
+	TailBot = true,
+}
+
+type PoolSlot = {
+	vp: ViewportFrame,
+	cam: Camera,
+	model: Model?,
+	creatureId: string?,
+	isSilhouette: boolean?,
+	card: CardWidget?,
+}
+
+type CardWidget = {
+	creature: Creatures.Creature,
+	zoneId: string,
+	zoneName: string,
+	caught: boolean,
+	frame: Frame,
+	cardStroke: UIStroke,
+	backdropGrad: UIGradient,
+	viewportSlot: Frame,
+	nameLabel: TextLabel,
+	caughtBox: Frame,
+	caughtCountLabel: TextLabel,
+	stageLabel: TextLabel,
+	unknownBox: Frame,
+	poolSlot: PoolSlot?,
+}
+
+type TabWidget = {
+	zoneId: string,
+	zoneName: string,
+	button: TextButton,
+	stroke: UIStroke,
+	titleLabel: TextLabel,
+	countLabel: TextLabel,
+}
+
+-- Persistent base-button ScreenGui state
+local rootGui: ScreenGui? = nil
+local rootTrove: any = nil
+local lifecycleTrove: any = nil
+local bookBtn: TextButton? = nil
+local badgeLabel: TextLabel? = nil
+
+-- Open-panel state (all owned by openTrove; cleaned completely on close)
+local openTrove: any = nil
+local isOpen = false
+local activeZoneId: string? = nil
+local totalProgressLabel: TextLabel? = nil
+local totalFillBar: Frame? = nil
+local zoneHeaderLabel: TextLabel? = nil
+local zoneHintLabel: TextLabel? = nil
+local gridScroll: ScrollingFrame? = nil
+local tabWidgets: { TabWidget } = {}
+local cardsByZone: { [string]: { CardWidget } } = {}
+local pool: { PoolSlot } = {}
+
+----------------------------------------------------------------------------
+-- UI primitives
+----------------------------------------------------------------------------
+local function make(className: string, props: { [string]: any }, children: { Instance }?): any
+	local inst = Instance.new(className)
+	for k, v in props do
+		if k ~= "Parent" then
+			(inst :: any)[k] = v
+		end
+	end
+	if children then
+		for _, c in children do
+			c.Parent = inst
+		end
+	end
+	if props.Parent then
+		inst.Parent = props.Parent
+	end
+	return inst
+end
+
+local function corner(r: number): Instance
+	return make("UICorner", { CornerRadius = UDim.new(0, r) })
+end
+
+local function roundCorner(): Instance
+	return make("UICorner", { CornerRadius = UDim.new(0.5, 0) })
+end
+
+local function stroke(color: Color3, transp: number, thickness: number?): UIStroke
+	return make("UIStroke", {
+		Color = color,
+		Transparency = transp,
+		Thickness = thickness or 1,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	})
+end
+
+local function makeLabel(props: { [string]: any }): TextLabel
+	props.BackgroundTransparency = 1
+	props.Font = props.Font or FONT
+	props.TextColor3 = props.TextColor3 or C.fg
+	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
+	return make("TextLabel", props)
+end
+
+local function lighten(c: Color3, t: number): Color3
+	return c:Lerp(Color3.new(1, 1, 1), t)
+end
+
+local function textOn(bg: Color3): Color3
+	local lum = 0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B
+	return if lum > 0.55 then C.dark else C.fg
+end
+
+local function addTopSheen(parent: Instance, color: Color3, zIndex: number)
+	local bar = make("Frame", {
+		Name = "AccentLine",
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.2,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(8, 0),
+		Size = UDim2.new(1, -16, 0, 2),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+	make("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.15, 0.15),
+			NumberSequenceKeypoint.new(0.85, 0.15),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Parent = bar,
+	})
+end
+
+local function addCornerTicks(parent: Instance, color: Color3, zIndex: number)
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(10, 2),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(2, 10),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(10, 2),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+	make("Frame", {
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(2, 10),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+end
+
+local function bindUiScale(sg: ScreenGui, trove: any)
+	local uiScale: UIScale = make("UIScale", { Parent = sg })
+	local camConn: RBXScriptConnection? = nil
+	local function rescale()
+		local cam = workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		local vp = cam.ViewportSize
+		uiScale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
+	end
+	local function bindCamera()
+		if camConn then
+			camConn:Disconnect()
+			camConn = nil
+		end
+		local cam = workspace.CurrentCamera
+		if cam then
+			camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+		end
+		rescale()
+	end
+	trove:Add(function()
+		if camConn then
+			camConn:Disconnect()
+			camConn = nil
+		end
+	end)
+	trove:Connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
+	bindCamera()
+end
+
+-- Crisp geometric open-book icon (no external image asset needed)
+local function buildBookIcon(parent: Instance)
+	local holder: Frame = make("Frame", {
+		Name = "BookIcon",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.42, 0),
+		Size = UDim2.fromOffset(36, 28),
+		ZIndex = 3,
+		Parent = parent,
+	})
+	-- Left page
+	make("Frame", {
+		Name = "LeftPage",
+		BackgroundColor3 = C.cyan,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(2, 2),
+		Size = UDim2.fromOffset(15, 22),
+		Rotation = -5,
+		ZIndex = 3,
+		Parent = holder,
+	}, {
+		corner(3),
+		make("Frame", {
+			BackgroundColor3 = C.panel,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(3, 4),
+			Size = UDim2.fromOffset(9, 2),
+			ZIndex = 4,
+		}),
+		make("Frame", {
+			BackgroundColor3 = C.panel,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(3, 9),
+			Size = UDim2.fromOffset(9, 2),
+			ZIndex = 4,
+		}),
+		make("Frame", {
+			BackgroundColor3 = C.panel,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(3, 14),
+			Size = UDim2.fromOffset(7, 2),
+			ZIndex = 4,
+		}),
+	})
+	-- Right page
+	make("Frame", {
+		Name = "RightPage",
+		BackgroundColor3 = C.cyan,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(19, 2),
+		Size = UDim2.fromOffset(15, 22),
+		Rotation = 5,
+		ZIndex = 3,
+		Parent = holder,
+	}, {
+		corner(3),
+		make("Frame", {
+			BackgroundColor3 = C.panel,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(3, 4),
+			Size = UDim2.fromOffset(9, 2),
+			ZIndex = 4,
+		}),
+		make("Frame", {
+			BackgroundColor3 = C.panel,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(3, 9),
+			Size = UDim2.fromOffset(9, 2),
+			ZIndex = 4,
+		}),
+		make("Frame", {
+			BackgroundColor3 = C.panel,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(3, 14),
+			Size = UDim2.fromOffset(7, 2),
+			ZIndex = 4,
+		}),
+	})
+	-- Center spine
+	make("Frame", {
+		Name = "Spine",
+		BackgroundColor3 = C.fg,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(3, 24),
+		ZIndex = 5,
+		Parent = holder,
+	}, { corner(2) })
+end
+
+local function isAtBase(): boolean
+	return ExpeditionController.isAtBase() and not FlightController.state.active
+end
+
+local function currentCollection(): { [string]: any }?
+	local data = DataController.get()
+	if data and typeof(data.collection) == "table" then
+		return data.collection
+	end
+	return nil
+end
+
+----------------------------------------------------------------------------
+-- Pooled 3D creature ViewportFrames (only visible cards render)
+----------------------------------------------------------------------------
+local function cloneCreatureModel(creature: Creatures.Creature, isSilhouette: boolean): Model?
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local folder = assets and assets:FindFirstChild("Creatures")
+	if not folder then
+		return nil
+	end
+	local tpl = folder:FindFirstChild(creature.id) or folder:FindFirstChild("Placeholder")
+	if not (tpl and tpl:IsA("Model")) then
+		return nil
+	end
+	local m = tpl:Clone()
+	m.Name = creature.id
+	for _, d in m:GetDescendants() do
+		if
+			d:IsA("LuaSourceContainer")
+			or d:IsA("Sound")
+			or d:IsA("ParticleEmitter")
+			or d:IsA("Light")
+		then
+			d:Destroy()
+		elseif isSilhouette and (d:IsA("SurfaceAppearance") or d:IsA("Texture") or d:IsA("Decal")) then
+			d:Destroy()
+		end
+	end
+
+	if isSilhouette then
+		for _, p in m:GetDescendants() do
+			if p:IsA("BasePart") then
+				p.Color = C.silhouette
+				p.Material = Enum.Material.SmoothPlastic
+				p.Reflectance = 0
+			end
+		end
+	elseif tpl.Name == "Placeholder" then
+		local col = creature.color
+		local fin = col:Lerp(Color3.new(0, 0, 0), 0.25)
+		for _, p in m:GetDescendants() do
+			if p:IsA("BasePart") then
+				if TINT_PARTS[p.Name] then
+					p.Color = col
+				elseif FIN_PARTS[p.Name] then
+					p.Color = fin
+					p.Transparency = 0.1
+				elseif p.Name == "Belly" then
+					p.Color = lighten(col, 0.5)
+				end
+			end
+		end
+	end
+	return m
+end
+
+local function frameModelInViewport(slot: PoolSlot, creature: Creatures.Creature, isSilhouette: boolean, aspect: number)
+	if slot.creatureId == creature.id and slot.isSilhouette == isSilhouette and slot.model then
+		return
+	end
+	if slot.model then
+		slot.model:Destroy()
+		slot.model = nil
+	end
+	slot.creatureId = creature.id
+	slot.isSilhouette = isSilhouette
+
+	local vp = slot.vp
+	if isSilhouette then
+		vp.ImageColor3 = C.silhouette
+		vp.Ambient = Color3.new(1, 1, 1)
+		vp.LightColor = Color3.new(0, 0, 0)
+	else
+		vp.ImageColor3 = Color3.new(1, 1, 1)
+		vp.Ambient = Color3.fromRGB(205, 210, 225)
+		vp.LightColor = Color3.fromRGB(255, 255, 250)
+		vp.LightDirection = Vector3.new(-1, -1.4, -1)
+	end
+
+	local m = cloneCreatureModel(creature, isSilhouette)
+	if not m then
+		return
+	end
+	m:PivotTo(CFrame.new())
+	local box, size = m:GetBoundingBox()
+	local centre = box.Position
+	local tanHalf = math.tan(math.rad(slot.cam.FieldOfView / 2))
+	local halfY = math.max(size.Y / 2, 0.25)
+	local halfXZ = math.max(math.sqrt(size.X * size.X + size.Z * size.Z) / 2, 0.25)
+	local safeAspect = math.max(aspect, 0.5)
+	local dist = math.max(halfY / (FILL_HEIGHT * tanHalf), halfXZ / (FILL_WIDTH * tanHalf * safeAspect)) + halfXZ * 0.3
+
+	m:PivotTo(CFrame.Angles(0.08, 0.55, 0) * CFrame.new(-centre))
+	slot.cam.CFrame = CFrame.lookAt(Vector3.new(0, dist * 0.12, dist), Vector3.zero)
+	m.Parent = vp
+	slot.model = m
+end
+
+local function createPool(trove: any)
+	table.clear(pool)
+	for i = 1, POOL_SIZE do
+		local vp: ViewportFrame = make("ViewportFrame", {
+			Name = "PooledViewport_" .. i,
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ZIndex = 4,
+		})
+		local cam: Camera = make("Camera", {
+			FieldOfView = 34,
+			Parent = vp,
+		})
+		vp.CurrentCamera = cam
+		local slot: PoolSlot = {
+			vp = vp,
+			cam = cam,
+			model = nil,
+			creatureId = nil,
+			isSilhouette = nil,
+			card = nil,
+		}
+		trove:Add(function()
+			if slot.model then
+				slot.model:Destroy()
+				slot.model = nil
+			end
+			vp:Destroy()
+		end)
+		table.insert(pool, slot)
+	end
+end
+
+local function releaseSlot(slot: PoolSlot)
+	if slot.card then
+		slot.card.poolSlot = nil
+		slot.card = nil
+	end
+	slot.vp.Parent = nil
+end
+
+local function findFreeSlot(preferredCreatureId: string, preferredSilhouette: boolean): PoolSlot?
+	local fallback: PoolSlot? = nil
+	for _, slot in pool do
+		if slot.card == nil then
+			if slot.creatureId == preferredCreatureId and slot.isSilhouette == preferredSilhouette then
+				return slot
+			end
+			if fallback == nil then
+				fallback = slot
+			end
+		end
+	end
+	return fallback
+end
+
+local function isCardVisibleInScroll(card: CardWidget, scroll: ScrollingFrame): boolean
+	if not card.frame.Visible then
+		return false
+	end
+	local scrollSize = scroll.AbsoluteSize
+	if scrollSize.Y <= 0 or card.frame.AbsoluteSize.Y <= 0 then
+		return false
+	end
+	local top = scroll.AbsolutePosition.Y - VIEWPORT_MARGIN
+	local bottom = scroll.AbsolutePosition.Y + scrollSize.Y + VIEWPORT_MARGIN
+	local cTop = card.frame.AbsolutePosition.Y
+	local cBottom = cTop + card.frame.AbsoluteSize.Y
+	return cBottom >= top and cTop <= bottom
+end
+
+local function syncVisibleViewports()
+	if not isOpen then
+		return
+	end
+	local scroll = gridScroll
+	if not scroll then
+		return
+	end
+
+	-- 1. Release slots from cards that are no longer visible (or in another zone tab)
+	for _, slot in pool do
+		local c = slot.card
+		if c and (c.zoneId ~= activeZoneId or not isCardVisibleInScroll(c, scroll)) then
+			releaseSlot(slot)
+		end
+	end
+
+	-- 2. Assign slots to visible cards in the active zone
+	local activeCards = if activeZoneId then cardsByZone[activeZoneId] else nil
+	if not activeCards then
+		return
+	end
+	for _, card in activeCards do
+		if isCardVisibleInScroll(card, scroll) then
+			local wantSilhouette = not card.caught
+			local slot = card.poolSlot
+			if not slot then
+				slot = findFreeSlot(card.creature.id, wantSilhouette)
+				if slot then
+					slot.card = card
+					card.poolSlot = slot
+				end
+			end
+			if slot then
+				local sz = card.viewportSlot.AbsoluteSize
+				local aspect = if sz.Y > 0 then sz.X / sz.Y else 1.7
+				frameModelInViewport(slot, card.creature, wantSilhouette, aspect)
+				if slot.vp.Parent ~= card.viewportSlot then
+					slot.vp.Parent = card.viewportSlot
+				end
+			end
+		end
+	end
+end
+
+----------------------------------------------------------------------------
+-- Card & tab rendering (in-place refresh; cards built once per open)
+----------------------------------------------------------------------------
+local function applyCardState(card: CardWidget, entry: CollectionRules.CollectionEntry?)
+	local caught = entry ~= nil
+	card.caught = caught
+	local rarity = Rarities.get(card.creature.rarity)
+
+	if caught and entry then
+		card.cardStroke.Color = rarity.color
+		card.cardStroke.Transparency = 0.35
+		card.backdropGrad.Color = ColorSequence.new(
+			rarity.color:Lerp(C.panel, 0.56),
+			rarity.color:Lerp(C.panel, 0.86)
+		)
+		card.nameLabel.Text = card.creature.name
+		card.nameLabel.TextColor3 = C.fg
+		card.caughtCountLabel.Text = "Caught: " .. tostring(entry.caught)
+		card.stageLabel.Text = "Max Stage: " .. tostring(entry.maxStage)
+		card.caughtBox.Visible = true
+		card.unknownBox.Visible = false
+	else
+		card.cardStroke.Color = C.disabled
+		card.cardStroke.Transparency = 0.3
+		card.backdropGrad.Color = ColorSequence.new(C.silhouetteBgTop, C.silhouetteBgBot)
+		card.nameLabel.Text = "???"
+		card.nameLabel.TextColor3 = C.muted
+		card.caughtBox.Visible = false
+		card.unknownBox.Visible = true
+	end
+
+	-- If this card already owns a pooled viewport, update it immediately (e.g. silhouette -> caught)
+	local slot = card.poolSlot
+	if slot then
+		local sz = card.viewportSlot.AbsoluteSize
+		local aspect = if sz.Y > 0 then sz.X / sz.Y else 1.7
+		frameModelInViewport(slot, card.creature, not caught, aspect)
+	end
+end
+
+local function buildCreatureCard(
+	parent: Instance,
+	creature: Creatures.Creature,
+	zoneId: string,
+	zoneName: string,
+	layoutOrder: number
+): CardWidget
+	local rarity = Rarities.get(creature.rarity)
+	local familyColors = Boosts.familyColors :: { [string]: Color3 }
+	local boostFamily, boostEffect = CollectionRules.formatBoost(creature.boost)
+	local boostColor = familyColors[boostFamily] or C.cyan
+	local condHint = CollectionRules.conditionHint(creature.condition)
+
+	local frame: Frame = make("Frame", {
+		Name = "Card_" .. creature.id,
+		BackgroundColor3 = C.inset,
+		BackgroundTransparency = 0.08,
+		BorderSizePixel = 0,
+		LayoutOrder = layoutOrder,
+		Visible = false,
+		ZIndex = 13,
+		Parent = parent,
+	}, {
+		corner(8),
+		make("UIGradient", {
+			Rotation = 90,
+			Color = ColorSequence.new(Color3.fromRGB(20, 32, 56), Color3.fromRGB(11, 18, 32)),
+		}),
+	})
+	local cardStroke = stroke(C.disabled, 0.3, 1.4)
+	cardStroke.Parent = frame
+
+	-- Viewport backdrop
+	local backdrop: Frame = make("Frame", {
+		Name = "Backdrop",
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 0,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(8, 8),
+		Size = UDim2.new(1, -16, 0, 108),
+		ClipsDescendants = true,
+		ZIndex = 14,
+		Parent = frame,
+	}, {
+		corner(6),
+	})
+	local backdropGrad: UIGradient = make("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new(C.silhouetteBgTop, C.silhouetteBgBot),
+		Parent = backdrop,
+	})
+
+	local viewportSlot: Frame = make("Frame", {
+		Name = "ViewportSlot",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 15,
+		Parent = backdrop,
+	})
+
+	-- Rarity chip in top-right of backdrop (shown for both caught and unknown as rarity hint)
+	local rarityChip: Frame = make("Frame", {
+		Name = "RarityChip",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -6, 0, 6),
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 20),
+		BackgroundColor3 = rarity.color,
+		BackgroundTransparency = 0.08,
+		BorderSizePixel = 0,
+		ZIndex = 18,
+		Parent = backdrop,
+	}, {
+		corner(10),
+		make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }),
+	})
+	makeLabel({
+		Name = "RarityText",
+		Text = string.upper(rarity.name),
+		Font = FONT_HEAVY,
+		TextSize = 10,
+		TextColor3 = textOn(rarity.color),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromScale(0, 1),
+		ZIndex = 19,
+		Parent = rarityChip,
+	})
+
+	-- Creature name ("???" when unknown)
+	local nameLabel = makeLabel({
+		Name = "CreatureName",
+		Text = "???",
+		Font = FONT_HEAVY,
+		TextSize = 16,
+		TextColor3 = C.muted,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(10, 122),
+		Size = UDim2.new(1, -20, 0, 22),
+		ZIndex = 14,
+		Parent = frame,
+	})
+
+	-- Caught details container
+	local caughtBox: Frame = make("Frame", {
+		Name = "CaughtBox",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(10, 146),
+		Size = UDim2.new(1, -20, 1, -154),
+		Visible = false,
+		ZIndex = 14,
+		Parent = frame,
+	})
+	local caughtCountLabel = makeLabel({
+		Name = "TimesCaught",
+		Text = "Caught: 0",
+		Font = FONT,
+		TextSize = 12,
+		TextColor3 = C.cyan,
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(0.5, 0, 0, 18),
+		ZIndex = 14,
+		Parent = caughtBox,
+	})
+	local stageLabel = makeLabel({
+		Name = "MaxStage",
+		Text = "Max Stage: 1",
+		Font = FONT,
+		TextSize = 12,
+		TextColor3 = C.amber,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.new(0.5, 0, 0, 18),
+		ZIndex = 14,
+		Parent = caughtBox,
+	})
+
+	-- Boost pill (family + "+3% income" style)
+	local boostPill: Frame = make("Frame", {
+		Name = "BoostPill",
+		BackgroundColor3 = C.panel,
+		BackgroundTransparency = 0.2,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 22),
+		Size = UDim2.new(1, 0, 0, 24),
+		ZIndex = 14,
+		Parent = caughtBox,
+	}, {
+		corner(5),
+		stroke(boostColor, 0.55, 1),
+	})
+	make("Frame", {
+		Name = "Dot",
+		BackgroundColor3 = boostColor,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 7, 0.5, 0),
+		Size = UDim2.fromOffset(7, 7),
+		ZIndex = 15,
+		Parent = boostPill,
+	}, { roundCorner() })
+	makeLabel({
+		Name = "BoostText",
+		Text = string.format("%s · %s", boostFamily, boostEffect),
+		Font = FONT,
+		TextSize = 11,
+		TextColor3 = boostColor,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(19, 0),
+		Size = UDim2.new(1, -24, 1, 0),
+		ZIndex = 15,
+		Parent = boostPill,
+	})
+
+	-- Lore line
+	makeLabel({
+		Name = "Lore",
+		Text = creature.lore,
+		Font = FONT_BODY,
+		TextSize = 11,
+		TextColor3 = C.muted,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(0, 52),
+		Size = UDim2.new(1, 0, 1, -52),
+		ZIndex = 14,
+		Parent = caughtBox,
+	})
+
+	-- Unknown details container (zone + rarity hint only, plus sky-event hint if conditional)
+	local unknownBox: Frame = make("Frame", {
+		Name = "UnknownBox",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(10, 146),
+		Size = UDim2.new(1, -20, 1, -154),
+		Visible = true,
+		ZIndex = 14,
+		Parent = frame,
+	})
+	makeLabel({
+		Name = "ZoneHint",
+		Text = "Zone: " .. zoneName,
+		Font = FONT_BODY,
+		TextSize = 12,
+		TextColor3 = C.muted,
+		Position = UDim2.fromOffset(0, 2),
+		Size = UDim2.new(1, 0, 0, 18),
+		ZIndex = 14,
+		Parent = unknownBox,
+	})
+	makeLabel({
+		Name = "RarityHint",
+		Text = "Rarity: " .. rarity.name,
+		Font = FONT,
+		TextSize = 12,
+		TextColor3 = rarity.color,
+		Position = UDim2.fromOffset(0, 22),
+		Size = UDim2.new(1, 0, 0, 18),
+		ZIndex = 14,
+		Parent = unknownBox,
+	})
+
+	if condHint then
+		local condPill: Frame = make("Frame", {
+			Name = "ConditionHint",
+			BackgroundColor3 = Color3.fromRGB(48, 34, 16),
+			BackgroundTransparency = 0.15,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(0, 48),
+			Size = UDim2.new(1, 0, 0, 38),
+			ZIndex = 14,
+			Parent = unknownBox,
+		}, {
+			corner(6),
+			stroke(C.amber, 0.35, 1),
+		})
+		makeLabel({
+			Name = "Text",
+			Text = condHint,
+			Font = FONT,
+			TextSize = 11,
+			TextColor3 = C.amber,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Position = UDim2.fromOffset(6, 2),
+			Size = UDim2.new(1, -12, 1, -4),
+			ZIndex = 15,
+			Parent = condPill,
+		})
+	end
+
+	return {
+		creature = creature,
+		zoneId = zoneId,
+		zoneName = zoneName,
+		caught = false,
+		frame = frame,
+		cardStroke = cardStroke,
+		backdropGrad = backdropGrad,
+		viewportSlot = viewportSlot,
+		nameLabel = nameLabel,
+		caughtBox = caughtBox,
+		caughtCountLabel = caughtCountLabel,
+		stageLabel = stageLabel,
+		unknownBox = unknownBox,
+		poolSlot = nil,
+	}
+end
+
+local function updateButtonBadge()
+	local lbl = badgeLabel
+	if not lbl then
+		return
+	end
+	local summary = CollectionRules.chapterSummary(CHAPTER_ID, currentCollection())
+	lbl.Text = string.format("%d/%d", summary.caught, summary.total)
+end
+
+local function refreshOpenPanel()
+	if not isOpen then
+		return
+	end
+	local collection = currentCollection()
+	local summary = CollectionRules.chapterSummary(CHAPTER_ID, collection)
+
+	if totalProgressLabel then
+		totalProgressLabel.Text = string.format("%d / %d caught", summary.caught, summary.total)
+	end
+	if totalFillBar then
+		local frac = if summary.total > 0 then math.clamp(summary.caught / summary.total, 0, 1) else 0
+		totalFillBar.Size = UDim2.fromScale(frac, 1)
+		totalFillBar.BackgroundColor3 = if summary.caught >= summary.total and summary.total > 0
+			then C.success
+			else C.cyan
+	end
+
+	local activeZoneSummary: CollectionRules.ZoneSummary? = nil
+	for idx, zs in summary.zones do
+		local tab = tabWidgets[idx]
+		local isSelected = zs.zone.id == activeZoneId
+		if isSelected then
+			activeZoneSummary = zs
+		end
+		if tab then
+			tab.countLabel.Text = string.format("%d / %d", zs.caught, zs.total)
+			tab.button.BackgroundColor3 = if isSelected then Color3.fromRGB(22, 42, 70) else C.inset
+			tab.stroke.Color = if isSelected then C.cyan else C.disabled
+			tab.stroke.Transparency = if isSelected then 0.1 else 0.45
+			tab.titleLabel.TextColor3 = if isSelected then C.fg else C.muted
+			tab.countLabel.TextColor3 = if zs.caught >= zs.total and zs.total > 0
+				then C.success
+				elseif isSelected then C.cyan
+				else C.muted
+		end
+
+		local cards = cardsByZone[zs.zone.id]
+		if cards then
+			for _, card in cards do
+				card.frame.Visible = isSelected
+				applyCardState(card, CollectionRules.entryOf(collection, card.creature.id))
+			end
+		end
+	end
+
+	if activeZoneSummary then
+		if zoneHeaderLabel then
+			zoneHeaderLabel.Text = string.format(
+				"%s · %d / %d caught",
+				activeZoneSummary.zone.name,
+				activeZoneSummary.caught,
+				activeZoneSummary.total
+			)
+		end
+		if zoneHintLabel then
+			if activeZoneSummary.caught >= activeZoneSummary.total and activeZoneSummary.total > 0 then
+				zoneHintLabel.Text = "Zone complete!"
+				zoneHintLabel.TextColor3 = C.success
+			else
+				zoneHintLabel.Text = "Explore this layer to uncover silhouettes"
+				zoneHintLabel.TextColor3 = C.muted
+			end
+		end
+	end
+
+	task.defer(syncVisibleViewports)
+end
+
+local function selectZone(zoneId: string)
+	if activeZoneId == zoneId then
+		return
+	end
+	activeZoneId = zoneId
+	if gridScroll then
+		gridScroll.CanvasPosition = Vector2.zero
+	end
+	refreshOpenPanel()
+end
+
+----------------------------------------------------------------------------
+-- Open / Close modal panel (builds cards once per open; cleans all on close)
+----------------------------------------------------------------------------
+local function close()
+	if not isOpen then
+		return
+	end
+	isOpen = false
+	if openTrove then
+		openTrove:Clean()
+		openTrove = nil
+	end
+	totalProgressLabel = nil
+	totalFillBar = nil
+	zoneHeaderLabel = nil
+	zoneHintLabel = nil
+	gridScroll = nil
+	table.clear(tabWidgets)
+	table.clear(cardsByZone)
+	table.clear(pool)
+	BaseEvents.StationClosed:Fire(STATION_ID)
+end
+
+local function open()
+	if isOpen or not isAtBase() then
+		return
+	end
+	local gui = rootGui
+	if not gui or not gui.Parent then
+		return
+	end
+
+	isOpen = true
+	local trove = Trove.new()
+	openTrove = trove
+
+	local summary = CollectionRules.chapterSummary(CHAPTER_ID, currentCollection())
+	if not activeZoneId and summary.zones[1] then
+		activeZoneId = summary.zones[1].zone.id
+	end
+
+	-- Modal overlay
+	local overlay: Frame = make("Frame", {
+		Name = "BookOverlay",
+		BackgroundColor3 = Color3.fromRGB(6, 10, 20),
+		BackgroundTransparency = 0.42,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 10,
+		Parent = gui,
+	})
+	trove:Add(overlay)
+
+	local backdropBtn: TextButton = make("TextButton", {
+		Name = "Backdrop",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 10,
+		Parent = overlay,
+	})
+	trove:Connect(backdropBtn.Activated, close)
+
+	-- Responsive Mission Control card
+	local card: Frame = make("Frame", {
+		Name = "BookPanel",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(0.92, 0, 0.88, 0),
+		BackgroundColor3 = C.panel,
+		BackgroundTransparency = 0.05,
+		BorderSizePixel = 0,
+		Active = true,
+		ZIndex = 11,
+		Parent = overlay,
+	}, {
+		make("UISizeConstraint", {
+			MaxSize = Vector2.new(940, 600),
+			MinSize = Vector2.new(360, 320),
+		}),
+		corner(10),
+		make("UIGradient", {
+			Rotation = 90,
+			Color = ColorSequence.new(C.panelTop, C.panelBot),
+		}),
+		stroke(C.cyan, 0.42, 1.5),
+	})
+	addTopSheen(card, C.cyan, 12)
+	addCornerTicks(card, C.cyan, 12)
+
+	local cardScale: UIScale = make("UIScale", { Scale = 0.92, Parent = card })
+	local popTween = TweenService:Create(cardScale, POP, { Scale = 1 })
+	trove:Add(function()
+		popTween:Cancel()
+		popTween:Destroy()
+	end)
+	popTween:Play()
+
+	-- Header
+	local header: Frame = make("Frame", {
+		Name = "Header",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(18, 10),
+		Size = UDim2.new(1, -36, 0, 64),
+		ZIndex = 12,
+		Parent = card,
+	})
+	makeLabel({
+		Name = "Eyebrow",
+		Text = string.upper(string.format("CHAPTER %d · %s", summary.chapter.id, summary.chapter.name)),
+		Font = FONT,
+		TextSize = 12,
+		TextColor3 = C.cyan,
+		Position = UDim2.fromOffset(0, 4),
+		Size = UDim2.new(0.5, 0, 0, 16),
+		ZIndex = 12,
+		Parent = header,
+	})
+	makeLabel({
+		Name = "Title",
+		Text = "COLLECTION BOOK",
+		Font = FONT_HEAVY,
+		TextSize = 23,
+		TextColor3 = C.fg,
+		Position = UDim2.fromOffset(0, 22),
+		Size = UDim2.new(0.5, 0, 0, 28),
+		ZIndex = 12,
+		Parent = header,
+	})
+
+	-- Total progress box (left of Close button)
+	local progBox: Frame = make("Frame", {
+		Name = "TotalProgress",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -116, 0.5, 0),
+		Size = UDim2.fromOffset(186, 44),
+		BackgroundColor3 = C.inset,
+		BackgroundTransparency = 0.2,
+		BorderSizePixel = 0,
+		ZIndex = 12,
+		Parent = header,
+	}, {
+		corner(7),
+		stroke(C.cyan, 0.65, 1),
+	})
+	totalProgressLabel = makeLabel({
+		Name = "Count",
+		Text = "0 / 0 caught",
+		Font = FONT_HEAVY,
+		TextSize = 14,
+		TextColor3 = C.fg,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(8, 5),
+		Size = UDim2.new(1, -16, 0, 18),
+		ZIndex = 13,
+		Parent = progBox,
+	})
+	local progTrack: Frame = make("Frame", {
+		Name = "Track",
+		BackgroundColor3 = C.track,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(10, 28),
+		Size = UDim2.new(1, -20, 0, 8),
+		ZIndex = 13,
+		Parent = progBox,
+	}, { corner(4) })
+	totalFillBar = make("Frame", {
+		Name = "Fill",
+		BackgroundColor3 = C.cyan,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(0, 1),
+		ZIndex = 14,
+		Parent = progTrack,
+	}, { corner(4) })
+
+	-- Close button: 68px tall hit target (>= 44px on phone at 0.65 UIScale) wrapping a crisp pill
+	local closeHit: TextButton = make("TextButton", {
+		Name = "Close",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(104, 68),
+		ZIndex = 13,
+		Parent = header,
+	})
+	local closeVisual: Frame = make("Frame", {
+		Name = "Pill",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(100, 44),
+		BackgroundColor3 = C.cyan,
+		BorderSizePixel = 0,
+		ZIndex = 13,
+		Parent = closeHit,
+	}, {
+		corner(8),
+		stroke(Color3.fromRGB(165, 238, 255), 0.3, 1.5),
+	})
+	makeLabel({
+		Text = "CLOSE",
+		Font = FONT_HEAVY,
+		TextSize = 15,
+		TextColor3 = C.cyanDark,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 14,
+		Parent = closeVisual,
+	})
+	trove:Connect(closeHit.Activated, close)
+
+	-- Divider
+	make("Frame", {
+		Name = "Divider",
+		BackgroundColor3 = C.cyan,
+		BackgroundTransparency = 0.78,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(18, 76),
+		Size = UDim2.new(1, -36, 0, 1),
+		ZIndex = 12,
+		Parent = card,
+	})
+
+	-- Zone tabs
+	local tabBar: Frame = make("Frame", {
+		Name = "ZoneTabs",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(18, 84),
+		Size = UDim2.new(1, -36, 0, 52),
+		ZIndex = 12,
+		Parent = card,
+	}, {
+		make("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Left,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 8),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+
+	table.clear(tabWidgets)
+	local zoneCount = math.max(1, #summary.zones)
+	local gapTotal = 8 * (zoneCount - 1)
+	for idx, zs in summary.zones do
+		local tabBtn: TextButton = make("TextButton", {
+			Name = "Tab_" .. zs.zone.id,
+			Text = "",
+			AutoButtonColor = false,
+			BackgroundColor3 = C.inset,
+			BackgroundTransparency = 0.08,
+			BorderSizePixel = 0,
+			Size = UDim2.new(1 / zoneCount, -gapTotal / zoneCount, 1, 0),
+			LayoutOrder = idx,
+			ZIndex = 12,
+			Parent = tabBar,
+		}, { corner(8) })
+		local tabStroke = stroke(C.disabled, 0.45, 1.4)
+		tabStroke.Parent = tabBtn
+
+		local titleLbl = makeLabel({
+			Name = "ZoneName",
+			Text = zs.zone.name,
+			Font = FONT_HEAVY,
+			TextSize = 14,
+			TextColor3 = C.muted,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(6, 7),
+			Size = UDim2.new(1, -12, 0, 18),
+			ZIndex = 13,
+			Parent = tabBtn,
+		})
+		local countLbl = makeLabel({
+			Name = "ZoneCount",
+			Text = string.format("%d / %d", zs.caught, zs.total),
+			Font = FONT,
+			TextSize = 12,
+			TextColor3 = C.muted,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Position = UDim2.fromOffset(6, 28),
+			Size = UDim2.new(1, -12, 0, 16),
+			ZIndex = 13,
+			Parent = tabBtn,
+		})
+
+		local targetZoneId = zs.zone.id
+		trove:Connect(tabBtn.Activated, function()
+			selectZone(targetZoneId)
+		end)
+
+		table.insert(tabWidgets, {
+			zoneId = zs.zone.id,
+			zoneName = zs.zone.name,
+			button = tabBtn,
+			stroke = tabStroke,
+			titleLabel = titleLbl,
+			countLabel = countLbl,
+		})
+	end
+
+	-- Zone progress strip
+	local strip: Frame = make("Frame", {
+		Name = "ZoneStrip",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(20, 142),
+		Size = UDim2.new(1, -40, 0, 22),
+		ZIndex = 12,
+		Parent = card,
+	})
+	zoneHeaderLabel = makeLabel({
+		Name = "ZoneProgress",
+		Text = "",
+		Font = FONT_HEAVY,
+		TextSize = 14,
+		TextColor3 = C.fg,
+		Size = UDim2.new(0.5, 0, 1, 0),
+		ZIndex = 12,
+		Parent = strip,
+	})
+	zoneHintLabel = makeLabel({
+		Name = "ZoneHint",
+		Text = "",
+		Font = FONT_BODY,
+		TextSize = 12,
+		TextColor3 = C.muted,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.new(0.5, 0, 1, 0),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 12,
+		Parent = strip,
+	})
+
+	-- Scrollable creature grid
+	local scroll: ScrollingFrame = make("ScrollingFrame", {
+		Name = "CreatureGrid",
+		BackgroundColor3 = C.panelBot,
+		BackgroundTransparency = 0.45,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(18, 168),
+		Size = UDim2.new(1, -36, 1, -184),
+		CanvasSize = UDim2.fromOffset(0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 6,
+		ScrollBarImageColor3 = C.cyan,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ClipsDescendants = true,
+		ZIndex = 12,
+		Parent = card,
+	}, {
+		corner(8),
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 10),
+			PaddingBottom = UDim.new(0, 10),
+			PaddingLeft = UDim.new(0, 10),
+			PaddingRight = UDim.new(0, 14),
+		}),
+		make("UIGridLayout", {
+			CellSize = UDim2.fromOffset(206, 266),
+			CellPadding = UDim2.fromOffset(12, 12),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			HorizontalAlignment = Enum.HorizontalAlignment.Left,
+		}),
+	})
+	gridScroll = scroll
+
+	-- Build cards once per open & create pooled viewports
+	createPool(trove)
+	table.clear(cardsByZone)
+	for _, zs in summary.zones do
+		local list: { CardWidget } = {}
+		for order, creature in zs.creatures do
+			table.insert(list, buildCreatureCard(scroll, creature, zs.zone.id, zs.zone.name, order))
+		end
+		cardsByZone[zs.zone.id] = list
+	end
+
+	trove:Connect(scroll:GetPropertyChangedSignal("CanvasPosition"), syncVisibleViewports)
+	trove:Connect(scroll:GetPropertyChangedSignal("AbsoluteSize"), syncVisibleViewports)
+
+	BaseEvents.StationOpened:Fire(STATION_ID)
+	refreshOpenPanel()
+end
+
+----------------------------------------------------------------------------
+-- Base HUD "Book" button (own ScreenGui at left edge under Settings gear)
+----------------------------------------------------------------------------
+local function buildRootGui()
+	if rootTrove then
+		rootTrove:Clean()
+	end
+	local trove = Trove.new()
+	rootTrove = trove
+
+	local gui: ScreenGui = make("ScreenGui", {
+		Name = "CollectionBook",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = false,
+		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = 14,
+	})
+	trove:Add(gui)
+	bindUiScale(gui, trove)
+
+	-- Positioned directly under SettingsController's GearButton (x=16, y=12, h=70 -> y=94)
+	-- 70x70 logical = 45.5px at 0.65 mobile UIScale (>= 44px touch target)
+	local btn: TextButton = make("TextButton", {
+		Name = "BookButton",
+		Text = "",
+		AutoButtonColor = false,
+		BackgroundColor3 = C.panel,
+		BackgroundTransparency = 0.14,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(16, 94),
+		Size = UDim2.fromOffset(70, 70),
+		ZIndex = 2,
+		Parent = gui,
+	}, {
+		corner(16),
+		make("UIGradient", {
+			Rotation = 90,
+			Color = ColorSequence.new(C.panelTop, C.panelBot),
+		}),
+		stroke(C.cyan, 0.35, 1.8),
+	})
+	local btnScale: UIScale = make("UIScale", { Scale = 1, Parent = btn })
+	buildBookIcon(btn)
+
+	makeLabel({
+		Name = "Label",
+		Text = "BOOK",
+		Font = FONT_HEAVY,
+		TextSize = 11,
+		TextColor3 = C.fg,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -6),
+		Size = UDim2.new(1, -6, 0, 13),
+		ZIndex = 4,
+		Parent = btn,
+	})
+
+	-- Compact progress badge on top-right corner of the Book button
+	local badge: Frame = make("Frame", {
+		Name = "Badge",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, -4, 0, 4),
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 18),
+		BackgroundColor3 = C.cyan,
+		BorderSizePixel = 0,
+		ZIndex = 6,
+		Parent = btn,
+	}, {
+		corner(9),
+		make("UIPadding", { PaddingLeft = UDim.new(0, 5), PaddingRight = UDim.new(0, 5) }),
+		stroke(C.panel, 0, 1.5),
+	})
+	badgeLabel = makeLabel({
+		Name = "Count",
+		Text = "0/18",
+		Font = FONT_HEAVY,
+		TextSize = 10,
+		TextColor3 = C.cyanDark,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromScale(0, 1),
+		ZIndex = 7,
+		Parent = badge,
+	})
+
+	trove:Connect(btn.MouseButton1Down, function()
+		btnScale.Scale = 0.92
+		TweenService:Create(btnScale, POP, { Scale = 1 }):Play()
+	end)
+	trove:Connect(btn.Activated, function()
+		if isOpen then
+			close()
+		else
+			open()
+		end
+	end)
+
+	bookBtn = btn
+	rootGui = gui
+	gui.Parent = player:WaitForChild("PlayerGui")
+
+	updateButtonBadge()
+	btn.Visible = isAtBase()
+end
+
+----------------------------------------------------------------------------
+-- Public API & Lifecycle
+----------------------------------------------------------------------------
+function CollectionBookController.open()
+	open()
+end
+
+function CollectionBookController.close()
+	close()
+end
+
+function CollectionBookController.isOpen(): boolean
+	return isOpen
+end
+
+function CollectionBookController.init()
+	if lifecycleTrove then
+		lifecycleTrove:Clean()
+	end
+	lifecycleTrove = Trove.new()
+
+	buildRootGui()
+
+	lifecycleTrove:Connect(DataController.Loaded, function()
+		updateButtonBadge()
+		if isOpen then
+			refreshOpenPanel()
+		end
+	end)
+	lifecycleTrove:Connect(DataController.Changed, function(key: string)
+		if key == "collection" then
+			updateButtonBadge()
+			if isOpen then
+				refreshOpenPanel()
+			end
+		end
+	end)
+	lifecycleTrove:Connect(LaunchEvents.ChapterChosen, close)
+	lifecycleTrove:Connect(BaseEvents.StationOpened, function(stationId: string)
+		if stationId ~= STATION_ID then
+			close()
+		end
+	end)
+end
+
+function CollectionBookController.start()
+	-- Low-frequency base visibility check (no per-frame Heartbeat/RenderStepped work)
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			local atBase = isAtBase()
+			local btn = bookBtn
+			if btn and btn.Visible ~= atBase then
+				btn.Visible = atBase
+			end
+			if not atBase and isOpen then
+				close()
+			end
+		end
+	end)
+end
+
+return CollectionBookController
