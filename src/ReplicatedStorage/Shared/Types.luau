@@ -11,6 +11,16 @@ export type OwnedCreature = {
 	size: string,
 }
 
+export type EvolutionJob = {
+	uid: string,
+	creatureId: string,
+	fromStage: number,
+	toStage: number,
+	startedAt: number,
+	endsAt: number,
+	keepModifiers: { string },
+}
+
 export type PlayerData = {
 	version: number,
 	coins: number,
@@ -23,7 +33,7 @@ export type PlayerData = {
 	base: { unlockedStations: { [string]: boolean }, expansions: { [string]: boolean } },
 	upgrades: { [string]: number },
 	research: { active: any, done: { [string]: boolean } },
-	lab: { evolutions: { any }, fusions: { any } },
+	lab: { evolutions: { EvolutionJob }, fusions: { any } },
 	potions: { owned: { [string]: number }, active: { [string]: number } },
 	achievements: { [string]: any },
 	quests: { [string]: any },
