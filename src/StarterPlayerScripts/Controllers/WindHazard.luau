@@ -84,7 +84,7 @@ local fadeShowAll = false
 ----------------------------------------------------------------------------
 local function inBand(): boolean
 	local fs = FlightController.state
-	if not fs.active or fs.diving then
+	if not fs.active or (fs.diving and not fs.reentry) then -- gusts stay live on the re-entry descent (#67)
 		return false
 	end
 	return fs.y >= DEF.bandFrom and fs.y <= DEF.bandTo
@@ -311,7 +311,7 @@ local function step(rawDt: number)
 		return
 	end
 	local activeGust = phase == "telegraph" or phase == "strike"
-	if activeGust and (fs.diving or not inBand()) then
+	if activeGust and not inBand() then
 		activeEventId = nil
 		FlightController.clearPush("wind")
 		Mood.release("Wind")
