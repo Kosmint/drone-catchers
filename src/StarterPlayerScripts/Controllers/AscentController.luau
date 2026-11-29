@@ -1,7 +1,7 @@
 --!strict
 -- AscentController (Stage 4 #154): films the rocket ascent after ignition, side-on.
 --   AscentStart(rocket?, seconds) -> clone the rocket for this engine level (or build a simple
---   placeholder) on Workspace.Base.LaunchPad.RocketMount and fly it up on an ease-in curve;
+--   placeholder) on <your plot>.LaunchPad.RocketMount and fly it up on an ease-in curve;
 --   alpha ~0.85 -> the upper stage pops off with a puff, the drone slides out of `DroneBay` and
 --   its rotors spin up; the camera moves from the rocket to the drone;
 --   Separation -> keep filming the drone until the flight camera takes over (blendToFlight, or
@@ -23,6 +23,7 @@ local LaunchEvents = require(Controllers.LaunchEvents)
 local CameraController = require(Controllers.CameraController)
 local FlightController = require(Controllers.FlightController)
 local DataController = require(Controllers.DataController)
+local PlotLocator = require(Controllers.PlotLocator)
 
 local AscentController = {}
 
@@ -193,9 +194,9 @@ local function rocketTemplate(): Model?
 	return if m and m:IsA("Model") and m.PrimaryPart then m else nil
 end
 
--- pad pose: Workspace.Base.LaunchPad.RocketMount, else the pad itself, else beside the player
+-- pad pose: <your plot>.LaunchPad.RocketMount (PlotLocator), else the pad itself, else beside the player
 local function padCFrame(): (CFrame, number?)
-	local base = workspace:FindFirstChild("Base")
+	local base = PlotLocator.root()
 	local pad = base and base:FindFirstChild("LaunchPad")
 	local mount = pad and pad:FindFirstChild("RocketMount", true)
 	if mount and mount:IsA("Attachment") then

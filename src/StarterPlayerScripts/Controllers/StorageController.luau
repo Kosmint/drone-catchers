@@ -30,6 +30,7 @@ local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local PlotLocator = require(Controllers.PlotLocator)
 
 local player = Players.LocalPlayer
 
@@ -1427,16 +1428,9 @@ end
 ----------------------------------------------------------------------------
 -- Station discovery & ProximityPrompt
 ----------------------------------------------------------------------------
+-- the player's own plot (PlotLocator); other plots' Storage stations never open this UI
 local function stationContainer(): Instance?
-	local plots = workspace:FindFirstChild("Plots")
-	local plotIdx = player:GetAttribute("PlotIndex")
-	if plots and plotIdx ~= nil then
-		local myPlot = plots:FindFirstChild(tostring(plotIdx))
-		if myPlot then
-			return myPlot
-		end
-	end
-	return workspace:FindFirstChild("Base")
+	return PlotLocator.root()
 end
 
 local function isStoragePromptPart(inst: Instance): boolean
@@ -1491,7 +1485,7 @@ function StorageController.start()
 		end
 	end)
 
-	player:GetAttributeChangedSignal("PlotIndex"):Connect(scanPrompts)
+	PlotLocator.Changed:Connect(scanPrompts)
 
 	-- Keep prompts enabled only at the base (and on the player's own plot); sync chip & close on launch
 	task.spawn(function()
