@@ -15,23 +15,82 @@
 --   EconomyService.board() -> { DemandEntry }          the current High Demand board
 --   EconomyService.autoSell(player, uids) -> number    sells without the remote's checks (storage
 --                                                       overflow, Base.overflow = "autoSell")
+--   EconomyService.enforceStorage(player) -> number    storage overflow (#176): sells the
+--                                                       lowest-value creatures beyond the cap
 --
--- TODO (helper Issues): income tick every Base.incomeTickSeconds (EconomyRules.incomePerSecond),
--- offline earnings on join (EconomyRules.offlineEarnings from data.lastOnline) + an
--- "OfflineEarnings" event for the Welcome back card, storage overflow after a run.
+-- Income (#176):
+--   * online: every Base.incomeTickSeconds each loaded player earns
+--     EconomyRules.incomePerSecond x elapsed; the fraction carries over per player, so small
+--     incomes still add up; whole coins only (DataService.addCoins)
+--   * offline: once per load, EconomyRules.offlineEarnings(now - lastOnline) is paid and the client
+--     gets "OfflineEarnings"(coins, seconds) for the Welcome back card. lastOnline is moved to now
+--     right away, so nothing in this session can pay the same time twice.
+--
+-- Pure helpers (scripts/tests/EconomyService.spec.luau): EconomyService.accrue, .overflowPick.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
 local Market = require(Shared.Config.Market)
+local Base = require(Shared.Config.Base)
 local EconomyRules = require(Shared.EconomyRules)
+local NumberFormat = require(Shared.Util.NumberFormat)
 local DataService = require(script.Parent.DataService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
 
 local EconomyService = {}
 
 type SellResult = { ok: boolean, coins: number?, sold: number?, reason: string? }
+export type OverflowEntry = { uid: string, price: number, placed: boolean, caughtAt: number }
+
+-- online income state per loaded player
+local lastTick: { [Player]: number } = {} -- os.clock() of the last income payment
+local carry: { [Player]: number } = {} -- fraction of a coin not paid yet (0 <= carry < 1)
+local offlineDone: { [Player]: boolean } = {} -- offline earnings handled for this session
+
+----------------------------------------------------------------------------
+-- pure helpers
+----------------------------------------------------------------------------
+local function finite(n: number): boolean
+	return n == n and math.abs(n) ~= math.huge
+end
+
+-- Income for `seconds` at `perSecond`, plus the fraction carried from earlier ticks.
+-- Returns (whole coins to pay now, new carry in [0, 1)).
+function EconomyService.accrue(prevCarry: number, perSecond: number, seconds: number): (number, number)
+	local c = if finite(prevCarry) and prevCarry > 0 then prevCarry else 0
+	if not finite(perSecond) or perSecond <= 0 or not finite(seconds) or seconds <= 0 then
+		return 0, c
+	end
+	local total = c + perSecond * seconds
+	local whole = math.floor(total)
+	return whole, math.clamp(total - whole, 0, 1)
+end
+
+-- Which creatures storage overflow sells: the `extra` cheapest. Ties: creatures outside the
+-- habitat go first, then the newest catch, then uid (so the pick is always the same).
+function EconomyService.overflowPick(entries: { OverflowEntry }, extra: number): { string }
+	local list = table.clone(entries)
+	table.sort(list, function(a, b)
+		if a.price ~= b.price then
+			return a.price < b.price
+		end
+		if a.placed ~= b.placed then
+			return not a.placed
+		end
+		if a.caughtAt ~= b.caughtAt then
+			return a.caughtAt > b.caughtAt
+		end
+		return a.uid < b.uid
+	end)
+	local out: { string } = {}
+	for i = 1, math.min(math.max(0, math.floor(extra)), #list) do
+		out[i] = list[i].uid
+	end
+	return out
+end
 
 function EconomyService.board(): { EconomyRules.DemandEntry }
 	return EconomyRules.demandBoard(EconomyRules.slotAt(workspace:GetServerTimeNow()))
@@ -88,6 +147,99 @@ function EconomyService.autoSell(player: Player, uids: { string }): number
 	return sell(player, data, uids)
 end
 
+----------------------------------------------------------------------------
+-- storage overflow
+----------------------------------------------------------------------------
+function EconomyService.enforceStorage(player: Player): number
+	local data = DataService.get(player)
+	if not data then
+		return 0
+	end
+	local extra = EconomyRules.creatureCount(data.creatures) - EconomyRules.storageCap(data)
+	if extra <= 0 then
+		return 0
+	end
+	local inHabitat: { [string]: boolean } = {}
+	local placed: { string } = if data.habitat and data.habitat.placed then data.habitat.placed else {}
+	for _, uid in placed do
+		inHabitat[uid] = true
+	end
+	local board = EconomyService.board()
+	local entries: { OverflowEntry } = {}
+	for uid, owned in data.creatures do
+		local caughtAt = (owned :: any).caughtAt
+		table.insert(entries, {
+			uid = uid,
+			price = EconomyRules.sellPrice(owned, board),
+			placed = inHabitat[uid] == true,
+			caughtAt = if type(caughtAt) == "number" then caughtAt else 0,
+		})
+	end
+	local uids = EconomyService.overflowPick(entries, extra)
+	local coins = sell(player, data, uids)
+	if player.Parent then
+		Net.fire(
+			player,
+			"Notify",
+			string.format(
+				"Storage full: %d creature%s sold for %s coins",
+				#uids,
+				if #uids == 1 then "" else "s",
+				NumberFormat.commas(coins)
+			)
+		)
+	end
+	return #uids
+end
+
+----------------------------------------------------------------------------
+-- income
+----------------------------------------------------------------------------
+local function incomeOf(data: any): number
+	return EconomyRules.incomePerSecond(data.creatures, data.habitat and data.habitat.placed)
+end
+
+local function payIncome(player: Player, now: number)
+	local prev = lastTick[player]
+	local data = DataService.get(player)
+	if not prev or not data then
+		return
+	end
+	lastTick[player] = now
+	-- a stalled server never pays more than a few ticks at once
+	local elapsed = math.clamp(now - prev, 0, Base.incomeTickSeconds * 3)
+	local whole, rest = EconomyService.accrue(carry[player] or 0, incomeOf(data), elapsed)
+	carry[player] = rest
+	if whole > 0 then
+		DataService.addCoins(player, whole)
+	end
+end
+
+-- Once per load: pay what the creatures earned while the player was away.
+local function onLoaded(player: Player, data: any)
+	if offlineDone[player] then
+		return
+	end
+	offlineDone[player] = true
+	lastTick[player] = os.clock()
+	carry[player] = 0
+	local now = os.time()
+	local last = data.lastOnline
+	data.lastOnline = now
+	if type(last) ~= "number" or last <= 0 then
+		return -- new player: nothing to pay
+	end
+	local seconds = math.max(0, now - last) -- clock skew between servers never goes negative
+	local coins = EconomyRules.offlineEarnings(seconds, incomeOf(data))
+	if coins <= 0 then
+		return
+	end
+	if DataService.addCoins(player, coins) and player.Parent then
+		-- a RemoteEvent queues until the client connects its listener, so the card is never missed
+		Net.fire(player, "OfflineEarnings", coins, seconds)
+	end
+end
+
 local function onSellCreatures(player: Player, uids: unknown): SellResult
 	if type(uids) ~= "table" then
 		return { ok = false, reason = "bad" }
@@ -134,6 +286,29 @@ end
 
 function EconomyService.init()
 	Net.on("SellCreatures", onSellCreatures)
+	DataService.Loaded:Connect(onLoaded)
+	Players.PlayerRemoving:Connect(function(player: Player)
+		lastTick[player] = nil
+		carry[player] = nil
+		offlineDone[player] = nil
+	end)
+	-- players whose profile loaded before this service connected
+	for _, player in Players:GetPlayers() do
+		local data = DataService.get(player)
+		if data then
+			onLoaded(player, data)
+		end
+	end
+end
+
+function EconomyService.start()
+	while true do
+		task.wait(Base.incomeTickSeconds)
+		local now = os.clock()
+		for player in lastTick do
+			payIncome(player, now)
+		end
+	end
 end
 
 return EconomyService
