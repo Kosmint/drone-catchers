@@ -702,15 +702,16 @@ local function buildArmorPlates(folder: Folder, tier: number, geom: DroneGeometr
 	local u = geom.scale
 	local hull = math.min(geom.bodySize.X, geom.bodySize.Y, geom.bodySize.Z)
 	local thick = math.min((0.07 + (tier - 1) * 0.025) * u, geom.bodyHalfX * 0.22)
-	local height = hull * math.min(0.42 + (tier - 1) * 0.06, 0.54)
-	local length = hull * math.min(0.5 + (tier - 1) * 0.06, 0.62)
+	-- kept small enough that the corners still sit close to the curve (|h|,|l| / diameter <= ~0.44)
+	local height = hull * math.min(0.32 + (tier - 1) * 0.04, 0.4)
+	local length = hull * math.min(0.36 + (tier - 1) * 0.04, 0.44)
 	local trim = math.min(0.05 * u, height * 0.08)
 
 	for _, side in { -1, 1 } do
 		local tag = if side < 0 then "L" else "R"
 		-- the plate's inner face sinks a little into the curved hull side
 		local plateCF = CFrame.new(
-			geom.bodyCenter.X + side * (geom.bodyHalfX * 0.92 + thick * 0.5),
+			geom.bodyCenter.X + side * (geom.bodyHalfX * 0.86 + thick * 0.5),
 			geom.bodyCenter.Y,
 			geom.bodyCenter.Z
 		)
