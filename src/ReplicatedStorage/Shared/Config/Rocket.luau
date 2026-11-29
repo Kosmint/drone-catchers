@@ -34,8 +34,10 @@ Rocket.minigame = {
 Rocket.ascentSeconds = 4.5 -- ignition -> drone deployed (the run clock starts at deploy)
 Rocket.blendSeconds = 1.2 -- ascent camera -> flight camera
 
--- ascent debris (Stage 4 #155): off in Chapter 1
-Rocket.debris = { fromChapter = 2 }
+-- ascent debris (Stage 4 #155): off in Chapter 1. `count` pieces per ascent (AscentDebris builds
+-- them from the run seed); a hit lowers the run's max altitude by `altitudePenalty` (a fraction),
+-- at most `maxHits` times per run (server-validated by AscentService).
+Rocket.debris = { fromChapter = 2, count = 5, altitudePenalty = 0.03, maxHits = 3 }
 
 -- the tier for an engine level
 function Rocket.tierFor(engineLevel: number): Tier

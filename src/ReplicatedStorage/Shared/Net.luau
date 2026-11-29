@@ -31,6 +31,7 @@ local DEFINITIONS: { [string]: Def } = {
 	HazardHit = { kind = "function", rate = 4, burst = 6 }, -- Stage 3 contract #58
 	PredatorHit = { kind = "function", rate = 2, burst = 3 }, -- Stage 3 sky predators #64
 	StartReturn = { kind = "function", rate = 1, burst = 3 }, -- Stage 3 re-entry descent #67
+	AscentDebrisHit = { kind = "function", rate = 4, burst = 6 }, -- Stage 4 ascent debris #155
 	ReportLaunchTiming = { kind = "function", rate = 1, burst = 2 }, -- Stage 4 launch mini-game #150
 }
 
