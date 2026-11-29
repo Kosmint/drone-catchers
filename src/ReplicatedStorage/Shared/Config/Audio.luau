@@ -13,7 +13,7 @@ local Audio = {}
 -- SoundGroups (AudioController creates them under SoundService)
 Audio.groups = { "Music", "Ambience", "SFX", "UI" }
 
--- music layers per zone (crossfade on Mood and zone change) + the base theme.
+-- music layers per zone (crossfade on Mood change; the zones share the same tracks for now) + the base theme.
 -- Calm on purpose (#245): soft lo-fi / ambient everywhere; tension and danger are told by tempo,
 -- not harshness. Temporary picks chosen by title (agents can't listen); the candidates per slot
 -- are in #118 and the humans pick by ear. All DistroKid / APM tracks licensed for Roblox use.
