@@ -209,6 +209,13 @@ jobs:
         with:
           cache: "true"
 
+      # strict type check like checks.yml (#92): luau-lsp's Roblox definitions at the pinned
+      # luau-lsp 1.70.1 commit, so the helper can run `luau-lsp analyze` before pushing
+      - name: Type-check definitions
+        run: |
+          curl -fsSL --retry 3 --retry-all-errors -o globalTypes.d.luau \
+            https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/0382dc76ca9b73df3c8e7c9cd85a8dd493cbd0ae/scripts/globalTypes.None.d.luau
+
       - name: Build prompt
         id: prompt
         env:
@@ -232,7 +239,7 @@ jobs:
             echo "- Trigger: $TRIGGER"
             echo "- GitHub identity: $BOT (your gh commands, commits, comments and PRs appear under this name)"
             echo "- Plugin: roblox-dev is installed. Use its skills for Luau work (roblox-security, roblox-performance, luau-strict-typing, roblox-architecture, roblox-ui, roblox-testing, roblox-datastores) and the roblox-dev:roblox-reviewer agent to check your diff before you push."
-            echo "- Tools: stylua, selene and lune are installed. Before every push run \`stylua src scripts\`, then \`selene src scripts/tests\`, then \`lune run scripts/tests/<Name>.spec.luau\` for each spec (one command each); all must pass."
+            echo "- Tools: stylua, selene, lune, rojo and luau-lsp are installed. Before every push run \`stylua src scripts\`, then \`selene src scripts/tests\` (0 errors and 0 warnings), then \`lune run scripts/tests/<Name>.spec.luau\` for each spec, then \`rojo sourcemap default.project.json -o sourcemap.json\` and \`luau-lsp analyze --sourcemap=sourcemap.json --definitions=@roblox=globalTypes.d.luau src\` (no TypeError); one command each; all must pass."
             echo
             # Always read the instructions from main, so a branch can't rewrite its own prompt.
             git show origin/main:.github/agents/helper.md
@@ -253,7 +260,7 @@ jobs:
           claude_args: >-
             --model ${{ needs.route.outputs.model }}
             --max-turns ${{ vars.HELPER_MAX_TURNS || '80' }}
-            --allowedTools "Bash(git:*),Bash(gh:*),Bash(stylua:*),Bash(selene:*),Bash(lune run:*),Edit,Write,Read,Glob,Grep,Skill,Agent,Task"
+            --allowedTools "Bash(git:*),Bash(gh:*),Bash(stylua:*),Bash(selene:*),Bash(lune run:*),Bash(rojo sourcemap:*),Bash(luau-lsp analyze:*),Edit,Write,Read,Glob,Grep,Skill,Agent,Task"
 
       - name: Report failure on the Issue
         if: failure()

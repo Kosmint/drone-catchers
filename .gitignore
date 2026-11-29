@@ -7,3 +7,5 @@ backups/
 .claude/settings.local.json
 # Rojo sourcemap for luau-lsp (generate locally: rojo sourcemap default.project.json -o sourcemap.json)
 sourcemap.json
+# luau-lsp Roblox definitions (downloaded for the strict type check, see checks.yml)
+globalTypes.d.luau
