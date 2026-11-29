@@ -44,7 +44,9 @@ EventSpawns.APPEAR_AFTER = 2 -- first possible appearance: t0 + this
 EventSpawns.APPEAR_BEFORE_END = 4 -- last possible appearance: t1 - this
 -- server clock slack (the client clock runs a little behind the server's, see HazardSchedule)
 EventSpawns.SLACK_EARLY = Hazards.hitSlackEarly
-EventSpawns.SLACK_LATE = Hazards.hitSlackLate
+-- late: a legit catch is sent before the client's leaveAt, so it arrives within ~2x latency;
+-- tighter than hazard hits so a modified client can't keep catching after the shower
+EventSpawns.SLACK_LATE = 1.5
 
 local SALT = 7919 -- separates this RNG stream from SpawnGen / HazardSchedule streams
 local MARGIN = 2 -- studs kept from the hazard band edges

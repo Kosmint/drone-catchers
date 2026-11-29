@@ -108,6 +108,9 @@ export type Live = {
 	callCount: number, -- deterministic counter for next song interval
 	callGatherLeft: number, -- seconds left drifting toward a Caller
 	callTarget: Live?, -- the Caller this creature is gathering toward (followed while it sings/wanders)
+	embers: ParticleEmitter?, -- Conditional rider: pebble ember trail (pooled model)
+	emberLight: PointLight?,
+	emberBrightness: number, -- last Brightness written to EmberGlow
 	leaveAt: number?, -- Conditional (#142): hazard clock time it flies away (nil = normal spawn)
 	leaving: number, -- seconds left of the fly-away after the server refused it for good (0 = not leaving)
 	scale: number,
@@ -202,6 +205,7 @@ local CALL_AUDIO_RADIUS = 50
 -- Conditional meteor riders (#142): surf on a glowing pebble, meteor colours (MeteorHazard)
 local SURF_SPEED = 7 -- studs/s horizontal glide
 local SURF_WAVE = 3.2 -- studs/s vertical wave
+local EMBER_LIGHT = 1.6 -- EmberGlow brightness at full alpha
 local EMBER_ORANGE = Color3.fromRGB(255, 132, 42)
 local EMBER_HALO = Color3.fromRGB(255, 212, 74)
 local EMBER_SEQ = ColorSequence.new({
@@ -316,7 +320,7 @@ local function buildModel(def: Creatures.Creature, rarity: Rarities.Rarity, scal
 		glow.Name = "EmberGlow"
 		glow.Color = EMBER_ORANGE
 		glow.Range = 12
-		glow.Brightness = 1.6
+		glow.Brightness = EMBER_LIGHT
 		glow.Shadows = false
 		glow.Parent = pebble
 		-- world-space particles: they stay behind as the rider moves = a trail
@@ -473,6 +477,10 @@ local function acquire(l: Live)
 	l.model = m
 	l.root = m.PrimaryPart
 	l.light = (m.PrimaryPart :: BasePart):FindFirstChild("RarityGlow") :: PointLight?
+	local pebble = m:FindFirstChild("Pebble")
+	l.embers = if pebble then pebble:FindFirstChild("Embers") :: ParticleEmitter? else nil
+	l.emberLight = if pebble then pebble:FindFirstChild("EmberGlow") :: PointLight? else nil
+	l.emberBrightness = -1
 	l.appliedScale = l.scale
 	l.appliedAlpha = 1
 	l.appliedDisguise = false
@@ -516,10 +524,18 @@ local function release(l: Live)
 	if l.light then
 		l.light.Enabled = true
 	end
+	if l.embers then
+		l.embers.Enabled = true
+		l.embers:Clear()
+	end
+	if l.emberLight then
+		l.emberLight.Brightness = EMBER_LIGHT
+	end
 	m.Parent = nil
 	pools[l.def.id] = pools[l.def.id] or {}
 	table.insert(pools[l.def.id], m)
 	l.model, l.root, l.light = nil, nil, nil
+	l.embers, l.emberLight = nil, nil
 end
 
 ----------------------------------------------------------------------------
@@ -667,6 +683,9 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 		callCount = 0,
 		callGatherLeft = 0,
 		callTarget = nil,
+		embers = nil,
+		emberLight = nil,
+		emberBrightness = -1,
 		leaveAt = if es then es.leaveAt else nil,
 		leaving = 0,
 		revealed = not (def.behavior == "Hidden" and Balance.scanner.hideHidden),
@@ -947,7 +966,7 @@ function CreatureSimClient.begin(plan: SpawnGen.Plan)
 	em.Parent = fp
 	fp.Parent = f
 	flash, flashLight, flashEmitter, flashLeft = fp, fl, em, 0
-	blinkFx = { buildBlinkFx(f), buildBlinkFx(f) }
+	blinkFx = { buildBlinkFx(f), buildBlinkFx(f), buildBlinkFx(f) } -- [3] = sky-event pop-in (#142)
 	phaseFx = { buildBlinkFx(f), buildBlinkFx(f) }
 	for _ = 1, MAX_PHASE_RINGS do
 		table.insert(phaseRings, buildPhaseRing(f))
@@ -1624,7 +1643,7 @@ function CreatureSimClient.update(
 		if hazardClock < es.leaveAt then
 			local l = activate(es.spawn, es)
 			if math.abs(l.x - camX) < VIEW_X and math.abs(l.y - camY) < VIEW_Y then
-				playBlinkFx(blinkFx[2], l.x, l.y, EMBER_ORANGE)
+				playBlinkFx(blinkFx[3], l.x, l.y, EMBER_ORANGE)
 			end
 		end
 	end
@@ -1944,6 +1963,25 @@ function CreatureSimClient.update(
 					ring2.stroke.Color = l.def.color:Lerp(WHITE, 0.55)
 					ring2.stroke.Transparency = 0.25 + 0.75 * (su2 * su2)
 					ring2.bb.Enabled = true
+				end
+			end
+			if l.embers then
+				-- the trail stops while it pops in, is swallowed or flies away; the glow follows the body
+				local trailOn = not l.caught and l.leaving <= 0 and l.appear >= 1
+				if l.embers.Enabled ~= trailOn then
+					l.embers.Enabled = trailOn
+				end
+				local emberLight = l.emberLight
+				if emberLight then
+					local k = if l.caught
+						then 1 - l.intake
+						elseif l.leaving > 0 then l.leaving / LEAVE_TIME
+						else l.appear
+					local b = EMBER_LIGHT * math.clamp(k, 0, 1) * renderAlpha
+					if math.abs(b - l.emberBrightness) >= LIGHT_EPS then
+						emberLight.Brightness = b
+						l.emberBrightness = b
+					end
 				end
 			end
 			if l.light and l.mimicState ~= "disguised" then

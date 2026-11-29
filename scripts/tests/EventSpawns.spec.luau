@@ -163,6 +163,7 @@ do
 	check(EventSpawns.canCatch(ep, id, es.appearAt - 0.2, caught) == "ok", "small early slack -> ok")
 	check(EventSpawns.canCatch(ep, id, es.appearAt - 5, caught) == "early", "before it appears -> early")
 	check(EventSpawns.canCatch(ep, id, es.leaveAt + 1, caught) == "ok", "late slack -> ok")
+	check(EventSpawns.canCatch(ep, id, es.leaveAt + 2, caught) == "late", "past the late slack -> late")
 	check(EventSpawns.canCatch(ep, id, es.leaveAt + 10, caught) == "late", "after it left -> late")
 	check(EventSpawns.canCatch(ep, EventSpawns.MAX_ID, mid, caught) == "unknown", "unknown id -> unknown")
 	check(EventSpawns.canCatch(ep, 5, mid, caught) == "unknown", "a SpawnGen id is not an event spawn")
