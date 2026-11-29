@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Shared
+local PanelClose = require(Shared.Util.PanelClose)
 local Net = require(Shared.Net)
 local Trove = require(Shared.Util.Trove)
 local DataController = require(script.Parent.DataController)
@@ -632,7 +633,7 @@ local function buildGui()
 	})
 	overlayFrame = overlay
 
-	local backdropBtn: TextButton = make("TextButton", {
+	make("TextButton", {
 		Name = "Backdrop",
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
@@ -642,7 +643,7 @@ local function buildGui()
 		ZIndex = 10,
 		Parent = overlay,
 	})
-	guiTrove:Connect(backdropBtn.Activated, function()
+	PanelClose.bind(guiTrove, function()
 		setPanelOpen(false)
 	end)
 
