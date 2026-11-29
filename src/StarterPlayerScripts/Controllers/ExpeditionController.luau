@@ -253,8 +253,7 @@ local function launch(chapterId: number?)
 	-- Stage 4 launch sequence (#150): countdown -> timing mini-game -> ignition -> ascent.
 	-- Placeholder visuals (toasts + a fade) until #152 FX, #153 minigame UI, #154 ascent camera.
 	for n = Rocket.countdownSeconds, 1, -1 do
-		LaunchEvents.Countdown:Fire(n)
-		HUDController.toast(tostring(n), CYAN)
+		LaunchEvents.Countdown:Fire(n) -- the big number, steam and rumble are LaunchFx's (#152)
 		task.wait(1)
 	end
 	local params = if typeof(res.minigame) == "table"
@@ -275,10 +274,11 @@ local function launch(chapterId: number?)
 		res.maxAltitude = tonumber(reply.maxAltitude) or res.maxAltitude
 		res.stats.battery = tonumber(reply.battery) or res.stats.battery
 	end
-	LaunchEvents.MinigameResult:Fire(grade)
-	HUDController.toast(GRADE_TEXT[grade] or grade, if grade == "Perfect" then PEACH else CYAN)
+	LaunchEvents.MinigameResult:Fire(grade) -- LaunchFx (#152) shows the grade
+	if grade == "Perfect" then
+		HUDController.toast(GRADE_TEXT.Perfect, PEACH) -- explains the bonus once
+	end
 	LaunchEvents.Ignition:Fire()
-	HUDController.toast("Lift-off!", CYAN)
 	LaunchEvents.AscentStart:Fire(nil, Rocket.ascentSeconds)
 	local ascentT0 = os.clock()
 	while os.clock() - ascentT0 < Rocket.ascentSeconds do
