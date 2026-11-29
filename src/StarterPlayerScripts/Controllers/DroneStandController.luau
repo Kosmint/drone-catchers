@@ -697,17 +697,23 @@ local function buildArmorPlates(folder: Folder, tier: number, geom: DroneGeometr
 	end
 	-- Thin plates flush against the hull sides (#246). Every size is a fraction of the hull, so a
 	-- plate never gets taller or longer than the body it sits on, at any armor tier.
+	-- The hull is round: its smallest extent is the ball's diameter (bodySize.Y can include the
+	-- canopy), and the flat plate has to fit the narrower side of the curve.
 	local u = geom.scale
+	local hull = math.min(geom.bodySize.X, geom.bodySize.Y, geom.bodySize.Z)
 	local thick = math.min((0.07 + (tier - 1) * 0.025) * u, geom.bodyHalfX * 0.22)
-	local height = geom.bodySize.Y * math.min(0.5 + (tier - 1) * 0.08, 0.68)
-	local length = geom.bodySize.Z * math.min(0.56 + (tier - 1) * 0.07, 0.72)
+	local height = hull * math.min(0.42 + (tier - 1) * 0.06, 0.54)
+	local length = hull * math.min(0.5 + (tier - 1) * 0.06, 0.62)
 	local trim = math.min(0.05 * u, height * 0.08)
 
 	for _, side in { -1, 1 } do
 		local tag = if side < 0 then "L" else "R"
-		-- the plate's inner face touches the hull side
-		local plateCF =
-			CFrame.new(geom.bodyCenter.X + side * (geom.bodyHalfX + thick * 0.5), geom.bodyCenter.Y, geom.bodyCenter.Z)
+		-- the plate's inner face sinks a little into the curved hull side
+		local plateCF = CFrame.new(
+			geom.bodyCenter.X + side * (geom.bodyHalfX * 0.92 + thick * 0.5),
+			geom.bodyCenter.Y,
+			geom.bodyCenter.Z
+		)
 
 		-- Dark rim just behind the red plate (a hair larger, half as thick, against the hull)
 		makePart(
