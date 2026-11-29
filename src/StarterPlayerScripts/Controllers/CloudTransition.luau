@@ -20,12 +20,13 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
 local SkyArt = require(Shared.Config.SkyArt)
+local ZoneLighting = require(Shared.Config.ZoneLighting)
 
 local LaunchEvents = require(script.Parent.LaunchEvents)
 
 local CloudTransition = {}
 
-local WISP_FROM, COVER_FROM, COVER_AT = 0.75, 0.86, 0.97
+local WISP_FROM, COVER_FROM, COVER_AT = 0.75, 0.9, 0.985
 local REVEAL_SECONDS = 0.3
 local ABORT_SECONDS = 4 -- after alpha 1 without Deployed
 local CARD_COUNT = 12
@@ -42,6 +43,9 @@ local abortAt: number? = nil
 local renderConn: RBXScriptConnection? = nil
 local atmosFrom: { color: Color3, decay: Color3, density: number }? = nil
 local atmosTo: { color: Color3, decay: Color3, density: number }? = nil
+type LightState = { clock: number, brightness: number, ambient: Color3, outdoor: Color3 }
+local lightFrom: LightState? = nil
+local lightTo: LightState? = nil
 
 -- the flight sky colour at an altitude in demo units (same keys as SkyController)
 local function skyAt(a: number): (Color3, Color3)
@@ -71,6 +75,7 @@ local function cleanup()
 	table.clear(cards)
 	cover, revealing, revealT, abortAt = 0, false, 0, nil
 	atmosFrom, atmosTo = nil, nil
+	lightFrom, lightTo = nil, nil
 end
 
 local function smooth(t: number): number
@@ -88,7 +93,7 @@ local function build()
 	sg.DisplayOrder = DISPLAY_ORDER
 	-- the Low Sky cloud tint at the deploy altitude, like SkyController: mix(white, sky bottom, .28)
 	local _, bot = skyAt(DEPLOY_UNITS)
-	local base = Color3.new(1, 1, 1):Lerp(bot, 0.28)
+	local base = Color3.new(1, 1, 1):Lerp(bot, 0.42)
 	local tone = SkyArt.cloudBaseTone
 	local tint = Color3.new(math.min(1, base.R / tone), math.min(1, base.G / tone), math.min(1, base.B / tone))
 	local rng = Random.new(os.time())
@@ -125,6 +130,22 @@ local function build()
 		local top, bottom = skyAt(DEPLOY_UNITS)
 		atmosFrom = { color = atmos.Color, decay = atmos.Decay, density = atmos.Density }
 		atmosTo = { color = bottom, decay = top, density = math.max(atmos.Density, 0.38) }
+	end
+	-- and the light itself toward the Low Sky preset (a night launch climbs into morning light)
+	local low = ZoneLighting.presets.LowSky
+	if low then
+		lightFrom = {
+			clock = Lighting.ClockTime,
+			brightness = Lighting.Brightness,
+			ambient = Lighting.Ambient,
+			outdoor = Lighting.OutdoorAmbient,
+		}
+		lightTo = {
+			clock = low.clockTime,
+			brightness = low.brightness,
+			ambient = low.ambient,
+			outdoor = low.outdoorAmbient,
+		}
 	end
 end
 
@@ -174,6 +195,16 @@ local function onProgress(alpha: number)
 		atmos.Color = from.color:Lerp(to.color, t)
 		atmos.Decay = from.decay:Lerp(to.decay, t)
 		atmos.Density = from.density + (to.density - from.density) * t
+	end
+	local lf, lt = lightFrom, lightTo
+	if lf and lt then
+		local t = smooth((alpha - 0.2) / 0.8)
+		-- the clock takes the short way round (e.g. 22:00 -> 08:36 goes through midnight)
+		local d = (lt.clock - lf.clock + 12) % 24 - 12
+		Lighting.ClockTime = (lf.clock + d * t) % 24
+		Lighting.Brightness = lf.brightness + (lt.brightness - lf.brightness) * t
+		Lighting.Ambient = lf.ambient:Lerp(lt.ambient, t)
+		Lighting.OutdoorAmbient = lf.outdoor:Lerp(lt.outdoor, t)
 	end
 	if alpha >= 1 and not abortAt then
 		abortAt = os.clock() + ABORT_SECONDS
