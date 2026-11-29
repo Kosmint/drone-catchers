@@ -102,7 +102,6 @@ local rotorAngle = 0
 -- blinking nav lights on the outer rotor caps, rotor spin-up when it deploys
 local THRUST_COLOR = Color3.fromRGB(110, 220, 255)
 local HEAT_COLOR = Color3.fromRGB(255, 150, 60) -- re-entry glow (#67): warm and friendly, not fiery-red
-local REENTRY_PITCH = math.rad(-18) -- nose-down lean while descending
 local NAV_LEFT = Color3.fromRGB(255, 70, 85)
 local NAV_RIGHT = Color3.fromRGB(80, 255, 150)
 local NAV_PERIOD = 1.1 -- seconds per blink cycle
@@ -466,11 +465,10 @@ local function updateModel(dt: number)
 		bounceY = dip + hop
 		bounceTilt = math.sin(e * math.pi * 2) * 0.16 * state.bounce
 	end
-	-- re-entry: ease into a nose-down lean, with a light shake while it's hot
-	local ease = if state.reentry then math.clamp(state.reentryT / RE.easeIn, 0, 1) else 0
-	local shake = if state.reentry then math.sin(state.t * 31) * 0.035 * heatLevel else 0
+	-- re-entry: a light rattle while it's hot (the lean comes from steering, like normal flight)
+	local shake = if state.reentry then math.sin(state.t * 31) * 0.05 * heatLevel else 0
 	local cf = CFrame.new(FlightController.dronePosition() + Vector3.new(0, bounceY, 0))
-		* CFrame.Angles(REENTRY_PITCH * ease + shake, 0, -state.tilt + bounceTilt)
+		* CFrame.Angles(0, 0, -state.tilt + bounceTilt + shake)
 		* POSE
 	root.CFrame = cf
 	-- deploy: rotors spin up from rest, glow and nav lights come on
@@ -517,7 +515,10 @@ local function updateModel(dt: number)
 				heatLight.Brightness = hb
 			end
 		end
-		heatEmitter.Rate = if on then 20 + 110 * heatLevel else 0
+		local rate = if on then math.floor(20 + 110 * heatLevel) else 0
+		if heatEmitter.Rate ~= rate then
+			heatEmitter.Rate = rate
+		end
 	end
 	-- nav lights: short blinks, left and right half a cycle apart; on once deployed halfway
 	navT += dt
@@ -642,6 +643,9 @@ function FlightController.startReentry()
 	state.reentryT = 0
 	state.landed = false
 	state.beaming = false
+	if state.pvy > 0 then
+		state.pvy = 0 -- a gust still pushing up would lift it over the ceiling (no spring while diving)
+	end
 end
 
 function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
@@ -712,6 +716,12 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 		-- keep the side walls while steering home; touch down at landY
 		if math.abs(state.x) > F.halfWidth then
 			state.vx -= math.sign(state.x) * F.edgePush * dt
+			-- steering beats the soft wall over a long descent: hard stop a little past it
+			local limit = F.halfWidth + 8
+			if math.abs(state.x) > limit then
+				state.x = math.sign(state.x) * limit
+				state.vx = 0
+			end
 		end
 		if not state.landed and state.y <= RE.landY then
 			state.landed = true

@@ -215,6 +215,11 @@ end
 
 -- Fade out, ask the server for the results (unless it already sent them), back to the base.
 local function closeRun(reason: string)
+	-- once per run: an explosion and a landing/tow can race (both yield before closing)
+	if phaseIs("closing") or phaseIs("results") or phaseIs("base") then
+		return
+	end
+	phase = "closing" -- not flight/returning: no more hazards, explosions or catches
 	HUDController.fade(1, 0.5)
 
 	local results = forcedResults
@@ -248,8 +253,11 @@ local function endRun(reason: string)
 		InputController.setMode("none")
 		FlightController.startDive()
 		HUDController.toast("Battery empty: emergency tow", DANGER, true)
+		local towRun = run
 		task.wait(1.1)
-		closeRun(reason)
+		if phaseIs("returning") and run == towRun then -- not exploded meanwhile
+			closeRun(reason)
+		end
 		return
 	end
 
@@ -257,7 +265,14 @@ local function endRun(reason: string)
 	-- (the beam is off outside the "flight" phase); the server stops the battery clock now.
 	local myRun = run
 	task.spawn(function()
-		pcall(Net.invoke, "StartReturn", myRun.runId)
+		-- the server stops the battery clock here; retry once if the call failed
+		for _ = 1, 2 do
+			local ok, res = pcall(Net.invoke, "StartReturn", myRun.runId)
+			if (ok and typeof(res) == "table" and res.ok) or run ~= myRun then
+				return
+			end
+			task.wait(0.5)
+		end
 	end)
 	FlightController.startReentry()
 	HUDController.toast(
@@ -267,7 +282,7 @@ local function endRun(reason: string)
 		CYAN
 	)
 	local started = os.clock()
-	while phaseIs("returning") and run == myRun and not FlightController.state.landed do
+	while phaseIs("returning") and run == myRun and not FlightController.state.landed and not forcedResults do
 		if os.clock() - started > Balance.reentry.maxSeconds then
 			break -- safety net: never strand the player in the sky
 		end
@@ -276,8 +291,13 @@ local function endRun(reason: string)
 	if not phaseIs("returning") or run ~= myRun then
 		return -- exploded on the way down (explode() closes the run) or the run was replaced
 	end
-	HUDController.toast("Touchdown!", CYAN)
-	task.wait(0.6)
+	if FlightController.state.landed then
+		HUDController.toast("Touchdown!", CYAN)
+		task.wait(0.6)
+		if not phaseIs("returning") or run ~= myRun then
+			return -- exploded during the touchdown pause
+		end
+	end
 	closeRun(reason)
 end
 
@@ -296,7 +316,7 @@ local function explode()
 	local model = nozzle and nozzle:FindFirstAncestorOfClass("Model")
 	HUDController.toast("Hull broken: emergency capsule!", DANGER, true)
 	task.wait(ExplosionFx.play(FlightController.dronePosition(), model))
-	closeRun("exploded")
+	closeRun("exploded") -- no-op if the run already closed meanwhile
 end
 
 ----------------------------------------------------------------------------

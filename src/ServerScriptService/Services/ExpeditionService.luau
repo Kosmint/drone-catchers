@@ -139,7 +139,8 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 	local elapsed = (if recallAt then recallAt else os.clock()) - run.startedAt
 	local exploded = run.hull <= 0
 	local batteryLimit = run.stats.battery + Balance.expedition.deployGrace + Balance.expedition.batteryGrace
-	local towed = not exploded and (reason == "battery" or reason == "timeout" or elapsed > batteryLimit)
+	local towed = not exploded
+		and (reason == "battery" or elapsed > batteryLimit or (reason == "timeout" and recallAt == nil))
 
 	local cargo, lost = run.cargo, {}
 	local saved: number? = nil
