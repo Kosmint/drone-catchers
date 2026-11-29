@@ -1,0 +1,62 @@
+--!strict
+-- Rocket: Stage 4 launch sequence data (contract #150; plan/00_GAME_DESIGN.md §3, §5b).
+-- Models live in ReplicatedStorage.Assets.Rockets.<model> (Studio, #151): PrimaryPart `Body`,
+-- attachments `Exhaust1..n` and `DroneBay`, folders `Stage1..4` shown by engine level.
+-- The launch pad is Workspace.Base.LaunchPad with a `RocketMount` attachment and a `Console` part.
+
+export type Tier = { id: string, model: string, fromEngine: number }
+
+local Rocket = {}
+
+-- propulsion tiers by engine upgrade level (highest `fromEngine` <= level wins)
+Rocket.tiers = {
+	{ id = "T1", model = "T1", fromEngine = 1 }, -- scrappy
+	{ id = "T2", model = "T2", fromEngine = 10 }, -- clean
+} :: { Tier }
+
+-- engine levels where the model shows one more stage of engines/fins/lights (Stage1..4)
+Rocket.engineVisuals = { 1, 5, 10, 20 }
+
+Rocket.countdownSeconds = 3
+
+-- timing mini-game (Shared/LaunchRules): the bar sweeps 0 -> 1 -> 0 at `speed` cycles/s;
+-- sweet spot = 0.5 +- sweetWidth/2 (Perfect), good = 0.5 +- goodWidth/2, else Bad
+Rocket.minigame = {
+	baseSpeed = 0.9,
+	perChapter = 0.12,
+	sweetWidth = 0.12,
+	goodWidth = 0.36,
+	timeout = 4, -- no press by then = Good (never fails the launch)
+	minPress = 0.2, -- a press faster than this is not a real reaction -> Good
+	clockSlack = 0.6, -- reported press time vs the server's own clock
+}
+
+Rocket.ascentSeconds = 4.5 -- ignition -> drone deployed (the run clock starts at deploy)
+Rocket.blendSeconds = 1.2 -- ascent camera -> flight camera
+
+-- ascent debris (Stage 4 #155): off in Chapter 1
+Rocket.debris = { fromChapter = 2 }
+
+-- the tier for an engine level
+function Rocket.tierFor(engineLevel: number): Tier
+	local best = Rocket.tiers[1]
+	for _, t in Rocket.tiers do
+		if engineLevel >= t.fromEngine and t.fromEngine >= best.fromEngine then
+			best = t
+		end
+	end
+	return best
+end
+
+-- how many Stage folders are visible at this engine level (1..#engineVisuals)
+function Rocket.visualStage(engineLevel: number): number
+	local n = 0
+	for _, lvl in Rocket.engineVisuals do
+		if engineLevel >= lvl then
+			n += 1
+		end
+	end
+	return math.max(1, n)
+end
+
+return Rocket

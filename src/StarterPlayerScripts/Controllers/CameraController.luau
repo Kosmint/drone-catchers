@@ -76,6 +76,17 @@ function CameraController.setFovOffset(deg: number)
 	workspace.CurrentCamera.FieldOfView = F.fov + math.clamp(deg, -10, 10)
 end
 
+-- Stage 4 ascent camera interface (contract #150). Stubs for now: #154 films the rocket
+-- side-on during the ascent and blends into the flight camera without a cut.
+function CameraController.enterAscent(_rocket: Model?) end
+
+function CameraController.updateAscent(_dt: number, _focus: Vector3) end
+
+-- placeholder: switch straight to the flight camera (#154 blends over `seconds`)
+function CameraController.blendToFlight(_seconds: number, flightTarget: Vector3)
+	CameraController.enterFlight(flightTarget)
+end
+
 function CameraController.exitFlight()
 	if not inFlight then
 		return

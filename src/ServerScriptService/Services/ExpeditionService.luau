@@ -1,6 +1,7 @@
 --!strict
 -- ExpeditionService: server authority over a run (plan/01_ARCHITECTURE.md §3).
---  RequestLaunch(chapterId)        -> run { runId, seed, chapter, maxAltitude, stats }
+--  RequestLaunch(chapterId)        -> run { runId, seed, chapter, maxAltitude, stats, minigame }
+--  ReportLaunchTiming(runId, pressAt?) -> { grade, maxAltitude, battery } (once; Stage 4 #150)
 --  ReportCatch(runId, spawnId)     -> { modifiers, size, value } (server rolls both)
 --  EndRun(runId, reason, peakAlt)  -> results; cargo moves into the inventory
 --                                     (hull 0 = exploded: the capsule saves half, #66)
@@ -27,6 +28,8 @@ local EpicBlink = require(Shared.EpicBlink)
 local RunBounds = require(Shared.RunBounds)
 local HazardSchedule = require(Shared.HazardSchedule)
 local HazardRules = require(Shared.HazardRules)
+local LaunchRules = require(Shared.LaunchRules)
+local Rocket = require(Shared.Config.Rocket)
 local HazardRewards = require(Shared.HazardRewards)
 local CatchRules = require(Shared.CatchRules)
 local CapsuleRules = require(Shared.CapsuleRules)
@@ -55,6 +58,10 @@ type Run = {
 	hazardHits: HazardRules.HitLog, -- accepted hits per hazard event
 	predatorHits: { [number]: number }, -- last accepted predator bump time per spawnId
 	recallAt: number?, -- os.clock() when the player recalled (re-entry descent, #67); nil = still flying
+	-- launch sequence (Stage 4 #150): the timing mini-game is graded once, before the deploy
+	minigame: LaunchRules.Params,
+	minigameAt: number, -- os.clock() when the client's bar starts (launch reply + countdown)
+	graded: boolean,
 }
 
 local ExpeditionService = {}
@@ -205,7 +212,15 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 end
 
 type LaunchReply =
-	{ ok: boolean, runId: number, seed: number, chapter: number, maxAltitude: number, stats: Stats.DroneStats }
+	{
+		ok: boolean,
+		runId: number,
+		seed: number,
+		chapter: number,
+		maxAltitude: number,
+		stats: Stats.DroneStats,
+		minigame: LaunchRules.Params,
+	}
 	| { ok: boolean, reason: string, wait: number? }
 
 type CatchReply = { ok: boolean, modifiers: { string }, size: string, value: number } | { ok: boolean, reason: string }
@@ -247,6 +262,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		-- same deploy activation as CreatureSimClient.begin
 		nextIndex[zp.zone] = SpawnWindow.initial(zp.queue, zp.active)
 	end
+	local minigame = LaunchRules.params(chapter)
 	local run: Run = {
 		id = nextRunId,
 		seed = seed,
@@ -266,10 +282,63 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		hazards = HazardSchedule.build(seed, maxAltitude),
 		hazardHits = {},
 		predatorHits = {},
+		minigame = minigame,
+		minigameAt = os.clock() + Rocket.countdownSeconds,
+		graded = false,
 	}
 	runs[player] = run
 	lastLaunch[player] = os.clock()
-	return { ok = true, runId = run.id, seed = seed, chapter = chapter, maxAltitude = maxAltitude, stats = stats }
+	return {
+		ok = true,
+		runId = run.id,
+		seed = seed,
+		chapter = chapter,
+		maxAltitude = maxAltitude,
+		stats = stats,
+		minigame = minigame,
+	}
+end
+
+-- (Re)build the run's deterministic world for its max altitude: spawn plan, zone windows and
+-- hazard schedule. Called again when the launch grade changes the max altitude, before deploy.
+local function rebuildWorld(run: Run)
+	run.plan = SpawnGen.build(run.seed, run.chapter, run.maxAltitude)
+	table.clear(run.nextIndex)
+	for _, zp in run.plan.zones do
+		run.nextIndex[zp.zone] = SpawnWindow.initial(zp.queue, zp.active)
+	end
+	run.hazards = HazardSchedule.build(run.seed, run.maxAltitude)
+end
+
+-- Stage 4 (#150): the client reports when it pressed in the timing mini-game (nil = no press).
+-- The server grades it itself (LaunchRules.serverGrade clamps implausible reports to Good),
+-- applies Perfect/Bad once, and starts the run clock at the deploy moment (after the ascent),
+-- so hazards, catches and the battery line up with the flight. No report = Good, clock unchanged.
+local function onReportLaunchTiming(
+	player: Player,
+	runId: unknown,
+	pressAt: unknown
+): { ok: boolean, grade: string?, maxAltitude: number?, battery: number? }
+	local run = runs[player]
+	if not run or runId ~= run.id or run.graded then
+		return { ok = false }
+	end
+	run.graded = true
+	local press: number? = if Guard.number(pressAt, 0, 60) then pressAt :: number else nil
+	local now = os.clock()
+	local grade = LaunchRules.serverGrade(press, now - run.minigameAt, run.minigame)
+	local L = Balance.launch
+	if grade == "Perfect" then
+		run.maxAltitude = math.floor(run.maxAltitude * (1 + L.perfectAltitudeBonus))
+		run.stats.battery *= 1 + L.perfectBatteryBonus
+	elseif grade == "Bad" then
+		run.maxAltitude = math.floor(run.maxAltitude * (1 - L.badAltitudePenalty))
+	end
+	if grade ~= "Good" then
+		rebuildWorld(run)
+	end
+	run.startedAt = now + Rocket.ascentSeconds -- the run clock starts when the drone deploys
+	return { ok = true, grade = grade, maxAltitude = run.maxAltitude, battery = run.stats.battery }
 end
 
 local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): CatchReply
@@ -496,6 +565,7 @@ function ExpeditionService.init()
 	Net.on("HazardHit", onHazardHit)
 	Net.on("PredatorHit", onPredatorHit)
 	Net.on("StartReturn", onStartReturn)
+	Net.on("ReportLaunchTiming", onReportLaunchTiming)
 	registerDebug()
 
 	-- leaving mid-run: cargo is kept (finalize before the final save)
