@@ -19,6 +19,7 @@ local AquariumBoids = require(Shared.AquariumBoids)
 local BoostRules = require(Shared.BoostRules)
 local Boosts = require(Shared.Config.Boosts)
 local CreatureLook = require(Shared.CreatureLook)
+local CreatureIdleRunner = require(script.Parent.CreatureIdleRunner)
 local Creatures = require(Shared.Config.Creatures)
 local Modifiers = require(Shared.Config.Modifiers)
 local Rarities = require(Shared.Config.Rarities)
@@ -350,6 +351,7 @@ local function releaseEntry(entry: Entry)
 		entry.highlight.OutlineColor = entry.baseOutlineColor
 		entry.highlight.OutlineTransparency = entry.baseOutlineTrans
 	end
+	CreatureIdleRunner.detach(m)
 	m:SetAttribute(UID_ATTR, nil)
 	if math.abs(entry.scale - 1) > 1e-3 then
 		m:ScaleTo(1)
@@ -848,6 +850,7 @@ local function syncCreatures()
 					local cf = CFrame.new(worldPos) * CFrame.Angles(0, boid.yaw, 0) * CFrame.Angles(0, 0, boid.pitch)
 					model:PivotTo(cf)
 					model.Parent = folder
+					CreatureIdleRunner.attach(model, uid)
 
 					local hl = model:FindFirstChildOfClass("Highlight")
 					activeEntries[uid] = {

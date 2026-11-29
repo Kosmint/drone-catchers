@@ -20,6 +20,7 @@ local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
 local Creatures = require(Shared.Config.Creatures)
 local CreatureLook = require(ReplicatedStorage.Shared.CreatureLook)
+local CreatureIdleRunner = require(script.Parent.CreatureIdleRunner)
 local Rarities = require(Shared.Config.Rarities)
 local SkyArt = require(Shared.Config.SkyArt)
 local SpawnGen = require(Shared.SpawnGen)
@@ -486,6 +487,7 @@ local function acquire(l: Live)
 	local pooled: Model? = if pool and #pool > 0 then table.remove(pool) else nil
 	local m: Model = if pooled then pooled else buildModel(l.def, l.rarity, l.scale)
 	m.Parent = folder
+	CreatureIdleRunner.attach(m, l.spawn.id)
 	l.model = m
 	l.root = m.PrimaryPart
 	l.light = (m.PrimaryPart :: BasePart):FindFirstChild("RarityGlow") :: PointLight?
@@ -523,6 +525,7 @@ local function release(l: Live)
 		return
 	end
 	clearModifierFx(l)
+	CreatureIdleRunner.detach(m)
 	if l.root then
 		l.root.CFrame = HIDDEN
 	end
