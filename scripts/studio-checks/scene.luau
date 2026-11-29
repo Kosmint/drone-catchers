@@ -18,7 +18,8 @@
 --     A 12 x 10 x 12 box in front of it must hold no part of anything else. The station's own parts
 --     are allowed (its own planter in its own doorway is a design choice, not checked here).
 --  c. Sight lines: from the spawn (eye height 5) to every station's part named Sign, and from the
---     middle of each station's path to its own sign. The ray must reach the sign itself.
+--     middle of each station's path to its own sign. The ray must reach the sign itself. Screens
+--     tagged LeaderboardBoard must be visible from the spawn at six points each.
 --  d. Paths: nothing but the path, its station and the Paths model (plaza) stands on a BasePart
 --     named Path_<Station> (path width + 0.5 each side, 0.5 to 7 studs above it).
 -- The check briefly turns CanQuery on for parts that have it off (spatial queries skip those) and
@@ -306,6 +307,35 @@ local function run(): string
 		end
 		err("sight", ("%s → %s sign: blocked by %s"):format(fromLabel, st.Name, label(hit.Instance)))
 	end
+	-- boards meant to be read from the spawn (parts tagged LeaderboardBoard): six points on each
+	-- screen must be visible from the spawn eye
+	local boardCount = 0
+	if spawnPart then
+		local eye = spawnPart.Position + Vector3.new(0, EYE, 0)
+		for _, screen in CollectionService:GetTagged("LeaderboardBoard") do
+			if screen:IsA("BasePart") and screen:IsDescendantOf(workspace) then
+				boardCount += 1
+				local owner: Instance = screen.Parent or screen
+				local params = RaycastParams.new()
+				params.FilterType = Enum.RaycastFilterType.Exclude
+				local list = table.clone(excludeAlways)
+				table.insert(list, owner)
+				params.FilterDescendantsInstances = list
+				for _, fx in { -0.35, 0, 0.35 } do
+					for _, fy in { -0.3, 0.2 } do
+						local pt =
+							screen.CFrame:PointToWorldSpace(Vector3.new(fx * screen.Size.X, fy * screen.Size.Y, 0))
+						local hit = workspace:Raycast(eye, pt - eye, params)
+						if hit then
+							err("sight", ("spawn → %s screen: blocked by %s"):format(owner.Name, label(hit.Instance)))
+						end
+					end
+				end
+			end
+		end
+	end
+	notes[("%d LeaderboardBoard screen(s) checked from the spawn"):format(boardCount)] = true
+
 	for _, st in stations do
 		if spawnPart then
 			sight(spawnPart.Position + Vector3.new(0, EYE, 0), st, "spawn")
