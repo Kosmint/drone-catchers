@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 local LaunchEvents = require(script.Parent.LaunchEvents)
 local CameraController = require(script.Parent.CameraController)
 local AudioController = require(script.Parent.AudioController)
+local PlotLocator = require(script.Parent.PlotLocator)
 
 local LaunchFx = {}
 
@@ -37,8 +38,9 @@ local gui: ScreenGui? = nil
 local label: TextLabel? = nil
 local generation = 0 -- bumps on every launch end so late tweens/tasks do nothing
 
+-- your own plot's pad (PlotLocator)
 local function padPosition(): Vector3
-	local base = workspace:FindFirstChild("Base")
+	local base = PlotLocator.root()
 	local pad = base and base:FindFirstChild("LaunchPad")
 	if pad and pad:IsA("BasePart") then
 		return pad.Position + Vector3.new(0, pad.Size.Y / 2, 0)
