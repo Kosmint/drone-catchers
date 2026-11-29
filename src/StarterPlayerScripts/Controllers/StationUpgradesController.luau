@@ -18,6 +18,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
+local PanelClose = require(Shared.Util.PanelClose)
 local Base = require(Shared.Config.Base)
 local Modifiers = require(Shared.Config.Modifiers)
 local Upgrades = require(Shared.Config.Upgrades)
@@ -492,7 +493,7 @@ local function buildPanel(def: StationDef): Panel
 	trove:Connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
 	bindCamera()
 
-	local backdrop: TextButton = make("TextButton", {
+	make("TextButton", {
 		Name = "Backdrop",
 		BackgroundColor3 = Color3.fromRGB(4, 8, 16),
 		BackgroundTransparency = 0.45,
@@ -503,7 +504,7 @@ local function buildPanel(def: StationDef): Panel
 		ZIndex = 1,
 		Parent = sg,
 	})
-	trove:Connect(backdrop.Activated, close)
+	PanelClose.bind(trove, close)
 
 	-- 640x430 logical px -> 416x280 on a landscape phone at 0.65
 	local panel: Frame = make("Frame", {
