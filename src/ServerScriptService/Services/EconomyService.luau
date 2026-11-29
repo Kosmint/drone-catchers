@@ -26,6 +26,11 @@
 --     gets "OfflineEarnings"(coins, seconds) for the Welcome back card. lastOnline is moved to now
 --     right away, so nothing in this session can pay the same time twice.
 --
+-- Aquarium boosts (Stage 6 #208, Shared/BoostRules), read live from the saved habitat:
+--   income x incomeMult, every sale (remote and auto-sell) x sellMult, offline cap via
+--   offlineCapSeconds. The placed list is trimmed to the slot count first (same rule as
+--   CreatureService), so a longer saved list never pays extra.
+--
 -- Pure helpers (scripts/tests/EconomyService.spec.luau): EconomyService.accrue, .overflowPick.
 
 local Players = game:GetService("Players")
@@ -36,6 +41,8 @@ local Net = require(Shared.Net)
 local Market = require(Shared.Config.Market)
 local Base = require(Shared.Config.Base)
 local EconomyRules = require(Shared.EconomyRules)
+local BoostRules = require(Shared.BoostRules)
+local Boosts = require(Shared.Config.Boosts)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local DataService = require(script.Parent.DataService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
@@ -92,6 +99,26 @@ function EconomyService.overflowPick(entries: { OverflowEntry }, extra: number):
 	return out
 end
 
+----------------------------------------------------------------------------
+-- aquarium boosts (same rule as CreatureService.totals; computed from the profile so this
+-- works on DataService.Loaded too)
+----------------------------------------------------------------------------
+local function slotsOf(data: any): number
+	local s = data.habitat and data.habitat.slots
+	if type(s) ~= "number" or s ~= s then
+		return Boosts.slots.start
+	end
+	return math.clamp(math.floor(s), 0, Boosts.slots.max)
+end
+
+local function placedOf(data: any): { string }
+	return BoostRules.validPlaced(data.creatures, data.habitat and data.habitat.placed, slotsOf(data))
+end
+
+local function boostsOf(data: any): BoostRules.Totals
+	return BoostRules.totals(data.creatures, data.habitat and data.habitat.placed, slotsOf(data))
+end
+
 function EconomyService.board(): { EconomyRules.DemandEntry }
 	return EconomyRules.demandBoard(EconomyRules.slotAt(workspace:GetServerTimeNow()))
 end
@@ -102,18 +129,19 @@ function EconomyService.sellValue(player: Player, uid: string): number?
 	if not owned then
 		return nil
 	end
-	return EconomyRules.sellPrice(owned, EconomyService.board())
+	return EconomyRules.sellPrice(owned, EconomyService.board(), BoostRules.sellMult(boostsOf(data)))
 end
 
 -- Removes the creatures and pays for them. Caller has validated the uids.
 local function sell(player: Player, data: any, uids: { string }): number
 	local board = EconomyService.board()
+	local sellMult = BoostRules.sellMult(boostsOf(data)) -- read before anything leaves the habitat
 	local total = 0
 	local removed: { [string]: boolean } = {}
 	for _, uid in uids do
 		local owned = data.creatures[uid]
 		if owned then
-			total += EconomyRules.sellPrice(owned, board)
+			total += EconomyRules.sellPrice(owned, board, sellMult)
 			data.creatures[uid] = nil
 			removed[uid] = true
 		end
@@ -165,12 +193,13 @@ function EconomyService.enforceStorage(player: Player): number
 		inHabitat[uid] = true
 	end
 	local board = EconomyService.board()
+	local sellMult = BoostRules.sellMult(boostsOf(data))
 	local entries: { OverflowEntry } = {}
 	for uid, owned in data.creatures do
 		local caughtAt = (owned :: any).caughtAt
 		table.insert(entries, {
 			uid = uid,
-			price = EconomyRules.sellPrice(owned, board),
+			price = EconomyRules.sellPrice(owned, board, sellMult),
 			placed = inHabitat[uid] == true,
 			caughtAt = if type(caughtAt) == "number" then caughtAt else 0,
 		})
@@ -196,7 +225,8 @@ end
 -- income
 ----------------------------------------------------------------------------
 local function incomeOf(data: any): number
-	return EconomyRules.incomePerSecond(data.creatures, data.habitat and data.habitat.placed)
+	local base = EconomyRules.incomePerSecond(data.creatures, placedOf(data))
+	return base * BoostRules.incomeMult(boostsOf(data))
 end
 
 local function payIncome(player: Player, now: number)
@@ -230,7 +260,7 @@ local function onLoaded(player: Player, data: any)
 		return -- new player: nothing to pay
 	end
 	local seconds = math.max(0, now - last) -- clock skew between servers never goes negative
-	local coins = EconomyRules.offlineEarnings(seconds, incomeOf(data))
+	local coins = EconomyRules.offlineEarnings(seconds, incomeOf(data), BoostRules.offlineCapSeconds(boostsOf(data)))
 	if coins <= 0 then
 		return
 	end

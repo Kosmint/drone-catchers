@@ -245,7 +245,16 @@ local function launch(chapterId: number?)
 	forcedResults = nil
 	lowBatteryWarned = false
 	cargoColors = {}
-	cooldownUntil = os.clock() + Balance.launch.cooldownSeconds
+	-- the server's cooldown for this launch (aquarium launchCooldown boost, #208)
+	local cd = tonumber(res.cooldown)
+	cooldownUntil = os.clock()
+		+ (
+			if cd
+					and cd == cd
+					and cd >= 0
+				then math.min(cd, Balance.launch.cooldownSeconds)
+				else Balance.launch.cooldownSeconds
+		)
 	local myRun = res
 	setCharacterControls(false)
 	InputController.setMode("none")
@@ -309,7 +318,8 @@ local function launch(chapterId: number?)
 	if debrisMax then
 		res.maxAltitude = math.min(res.maxAltitude, debrisMax)
 	end
-	local plan = SpawnGen.build(res.seed, res.chapter, res.maxAltitude)
+	-- luck from the launch reply (#208): the server built its plan with the same value
+	local plan = SpawnGen.build(res.seed, res.chapter, res.maxAltitude, nil, tonumber(res.luck))
 
 	-- the screen is covered by clouds now: give the base its own light back before the flight
 	-- snapshots it (so the base looks right again after landing)

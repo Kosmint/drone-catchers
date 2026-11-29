@@ -135,6 +135,45 @@ do
 	check(#SpawnGen.build(1, 1, 0).zones == 0, "alt 0: no zones")
 end
 
+-- luck (#208): luck 1 = the plan without luck, same seed + luck = same plan, more luck = more rares
+do
+	local Rarities = mock.require(Shared.Config.Rarities)
+	local Creatures = mock.require(Shared.Config.Creatures)
+	check(samePlan(plan, SpawnGen.build(12345, 1, MAX_ALT, nil, 1)), "luck 1 = today's plan")
+	check(samePlan(plan, SpawnGen.build(12345, 1, MAX_ALT, nil, 0 / 0)), "NaN luck = no luck")
+	check(samePlan(plan, SpawnGen.build(12345, 1, MAX_ALT, nil, 0.2)), "luck below 1 never thins rares")
+	check(
+		samePlan(SpawnGen.build(12345, 1, MAX_ALT, nil, 3), SpawnGen.build(12345, 1, MAX_ALT, nil, 3)),
+		"same seed + luck -> identical plan"
+	)
+	local cap = Balance.luck.cap
+	local function sameAt(a: number, b: number): boolean
+		for seed = 1, 20 do
+			if not samePlan(SpawnGen.build(seed, 1, MAX_ALT, nil, a), SpawnGen.build(seed, 1, MAX_ALT, nil, b)) then
+				return false
+			end
+		end
+		return true
+	end
+	check(sameAt(cap, cap + 0.5), "luck above Balance.luck.cap = the cap")
+	check(sameAt(cap, 1e9), "huge luck = the cap")
+	check(not sameAt(cap - 1, cap), "luck just below the cap still differs from the cap")
+	local function rareCount(luck: number): number
+		local n = 0
+		for seed = 1, 40 do
+			for _, zp in SpawnGen.build(seed, 1, MAX_ALT, nil, luck).zones do
+				for _, s in zp.queue do
+					if Rarities.byId[Creatures.byId[s.creature].rarity].rank >= 3 then
+						n += 1
+					end
+				end
+			end
+		end
+		return n
+	end
+	check(rareCount(3) > rareCount(1), "luck 3 spawns more Rare+ creatures than luck 1")
+end
+
 if failures > 0 then
 	print(("%d test(s) failed"):format(failures))
 	process.exit(1)
