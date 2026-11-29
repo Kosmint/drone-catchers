@@ -53,6 +53,11 @@ local broken = {
 local p = RocketSanity.check(input(broken))
 local joined = table.concat(p, " | ")
 check(string.find(joined, "Exhaust1 is", 1, true) ~= nil, "broken exhaust: too high")
+-- a booster may end higher than the core (lower half of the body is fine), but not up top
+local highBooster = { good[1], good[4], { name = "Exhaust2", world = at(Vector3.new(-4, 5, 0)) } }
+check(#RocketSanity.check(input(highBooster)) == 0, "a booster exhaust on the lower half passes")
+local topBooster = { good[1], good[4], { name = "Exhaust2", world = at(Vector3.new(-4, 15, 0)) } }
+check(#RocketSanity.check(input(topBooster)) == 1, "a booster exhaust up top is caught")
 check(string.find(joined, "outside the rocket footprint", 1, true) ~= nil, "broken exhaust: outside the footprint")
 check(string.find(joined, "does not point down", 1, true) ~= nil, "broken exhaust: wrong direction")
 check(string.find(joined, "DroneBay", 1, true) ~= nil, "broken drone bay reported")

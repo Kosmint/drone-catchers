@@ -8,8 +8,10 @@
 --
 -- Rules (all in the rocket's upright pivot frame, Y up):
 --   * there is at least one Exhaust* and exactly one DroneBay;
---   * every Exhaust* is at or below the bottom of the Body, inside the rocket's footprint, and its
---     -Y axis points down (AscentController emits flame/smoke along the attachment's Bottom);
+--   * Exhaust1 (the main engine) is at or below the bottom of the Body; other Exhaust* (boosters)
+--     are at least on the lower half of the Body (a booster may end higher than the core);
+--   * every Exhaust* is inside the rocket's footprint and its -Y axis points down
+--     (AscentController emits flame/smoke along the attachment's Bottom);
 --   * the DroneBay is on the upper half of the Body and on its surface (not out in the air).
 
 export type AttachmentInfo = { name: string, world: CFrame }
@@ -53,10 +55,15 @@ function RocketSanity.check(input: Input): { string }
 		local rel = input.pivot:PointToObjectSpace(a.world.Position)
 		if string.sub(a.name, 1, 7) == "Exhaust" then
 			exhausts += 1
-			if rel.Y > bottom + EPS then
+			local limit = if a.name == "Exhaust1" then bottom else centre
+			if rel.Y > limit + EPS then
 				table.insert(
 					problems,
-					("%s is %.1f studs above the body bottom (must be at/below it)"):format(a.name, rel.Y - bottom)
+					("%s is %.1f studs too high (must be at/below %s)"):format(
+						a.name,
+						rel.Y - limit,
+						if a.name == "Exhaust1" then "the body bottom" else "the body middle"
+					)
 				)
 			end
 			if math.abs(rel.X) > input.footprint + EPS or math.abs(rel.Z) > input.footprint + EPS then
