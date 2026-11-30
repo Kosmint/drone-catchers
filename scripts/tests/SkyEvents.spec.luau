@@ -15,6 +15,9 @@ local Hazards = mock.require(Shared.Config.Hazards)
 local Balance = mock.require(Shared.Config.Balance)
 local Schedule = mock.require(Shared.SkyEventSchedule)
 local Rules = mock.require(Shared.SkyEventRules)
+-- a second, independent load of the modules (fresh caches) to check determinism across instances
+local mock2 = MockShared.create()
+local Schedule2 = mock2.require(mock2.Shared.SkyEventSchedule)
 
 local failures, passes = 0, 0
 local function check(cond: boolean, msg: string)
@@ -69,7 +72,7 @@ do
 	local N = 2000
 	for w = w0, w0 + N - 1 do
 		local a = Schedule.eventIn(1, w)
-		local b = Schedule.eventIn(1, w)
+		local b = Schedule2.eventIn(1, w)
 		check((a == nil) == (b == nil), "same window -> same answer")
 		if a and b then
 			check(
@@ -95,6 +98,32 @@ do
 		end
 	end
 	check((byId.RiftStorm or 0) < (byId.StarShower or 0), "Rift Storm is rarer than Star Shower")
+	-- neighbouring windows are not all the same event (the seed spread works)
+	local kinds = {}
+	for w = w0, w0 + 30 do
+		local o = Schedule.eventIn(1, w)
+		if o then
+			kinds[o.id] = true
+		end
+	end
+	local nKinds = 0
+	for _ in kinds do
+		nKinds += 1
+	end
+	check(nKinds >= 3, "at least 3 different events in 30 neighbouring windows")
+	-- windows before the epoch work too
+	local early = 0
+	for w = -500, -1 do
+		local o = Schedule.eventIn(1, w)
+		if o then
+			early += 1
+			check(
+				o.startsAt >= cfg.epoch + w * W and o.endsAt <= cfg.epoch + (w + 1) * W,
+				"pre-epoch event inside its window"
+			)
+		end
+	end
+	check(early > 200 and early < 400, "pre-epoch windows have events at about the same rate")
 end
 
 -- active / upcoming
@@ -119,7 +148,10 @@ do
 		end
 		local up = Schedule.upcoming(1, o.startsAt - 1, 3)
 		check(#up == 3, "upcoming returns 3")
-		check(up[1] and up[1].startsAt == o.startsAt, "the next event comes first")
+		check(
+			up[1] ~= nil and (up[1].startsAt == o.startsAt or up[1].endsAt == o.startsAt),
+			"the next event comes first (or one ending right at its start)"
+		)
 		for i = 2, #up do
 			check(up[i].startsAt >= up[i - 1].endsAt, "upcoming in time order, no overlaps")
 		end
@@ -157,31 +189,66 @@ do
 	check(Rules.combinedLuck(3, 2) == 6, "luck multiplies")
 	check(Rules.combinedLuck(40, 2) == Balance.luck.cap, "luck capped")
 	check(Rules.combinedLuck(0 / 0, 2) == 2 and Rules.combinedLuck(2, -5) == 2, "bad luck values count as 1")
-	check(Rules.conditionAt(ev, 50) == "RiftStorm", "condition = first event on")
-	check(Rules.conditionAt(ev, 1000) == nil, "no event -> no condition")
+	check(Rules.conditionAt(ev, "LowSky", 50) == "RiftStorm", "condition = the event on in that zone")
+	check(Rules.conditionAt(ev, "SunsetHeights", 200) == "Thunderstorm", "condition is per zone")
+	check(Rules.conditionAt(ev, "LowSky", 1000) == nil, "no event -> no condition")
+	check(Rules.conditionAt(ev, "EdgeOfSpace", 50) == nil, "Rift Storm in Low Sky is no condition in Edge of Space")
 	check(
 		Rules.timeLeft(ev[1], 300) == 100 and Rules.timeLeft(ev[1], 500) == 0 and Rules.timeLeft(nil, 1) == 0,
 		"timeLeft"
 	)
 	local merged = Rules.mergeMults({ Starlit = 2, Molten = 3 }, { Starlit = 5 })
 	check(merged.Starlit == 5 and merged.Molten == 3, "mergeMults takes the max")
+	local junk = Rules.mergeMults({ Starlit = 2 }, { Starlit = 0 / 0, Molten = -3, Glass = math.huge })
+	check(junk.Starlit == 2 and junk.Molten == nil and junk.Glass == nil, "mergeMults ignores NaN, negative and inf")
 end
 
--- snapshot + sanitize
+-- snapshot + verify
 do
-	local snap = Rules.snapshot(1, T0, 600)
-	for _, o in snap do
-		check(o.endsAt > T0 and o.startsAt <= T0 + 600, "snapshot: on now or starts within the horizon")
+	-- find a moment with an event on, so the snapshot test is never empty
+	local t = T0
+	local on = nil
+	for i = 0, 200 do
+		local o = Schedule.eventIn(1, Schedule.windowOf(T0) + i)
+		if o then
+			on, t = o, o.startsAt + 1
+			break
+		end
 	end
-	local clean = Rules.sanitize({
-		snap[1] or { id = "StarShower", zone = "EdgeOfSpace", startsAt = 1, endsAt = 2 },
-		{ id = "Nope", zone = "LowSky", startsAt = 1, endsAt = 2 },
-		{ id = "AuroraNight", zone = "EdgeOfSpace", startsAt = 5, endsAt = 5 },
-		{ id = "AuroraNight", zone = "EdgeOfSpace", startsAt = 0 / 0, endsAt = 9 },
+	check(on ~= nil, "found a moment with an event on")
+	local snap = Rules.snapshot(1, t, 600)
+	check(#snap >= 1, "snapshot during an event is not empty")
+	check(snap[1] ~= nil and Schedule.same(snap[1], on), "snapshot holds the event that is on")
+	for _, o in snap do
+		check(o.endsAt > t and o.startsAt <= t + 600, "snapshot: on now or starts within the horizon")
+	end
+	-- a long horizon reaches the far windows
+	local long = Rules.snapshot(1, T0, 5 * W)
+	local inLong = {}
+	for _, o in long do
+		inLong[o.window] = true
+	end
+	for w = Schedule.windowOf(T0), Schedule.windowOf(T0 + 5 * W) do
+		local o = Schedule.eventIn(1, w)
+		if o and o.endsAt > T0 and o.startsAt <= T0 + 5 * W then
+			check(inLong[w] == true, "a 5-window horizon includes window " .. w)
+		end
+	end
+	-- verify keeps only exact timetable entries
+	local fake = table.clone(on or {})
+	fake.endsAt = (fake.endsAt or 0) + 1e6
+	local wrongZone = table.clone(on or {})
+	wrongZone.zone = if wrongZone.zone == "LowSky" then "EdgeOfSpace" else "LowSky"
+	local kept = Rules.verify({
+		on,
+		fake,
+		wrongZone,
+		{ id = "RiftStorm", chapter = 1, zone = "LowSky", startsAt = 0, endsAt = 1e300, window = 0 },
+		{ id = "Nope", chapter = 1, zone = "LowSky", startsAt = 1, endsAt = 2, window = 3 },
 		"junk",
 	})
-	check(#clean == 1, "sanitize keeps only well-formed known events")
-	check(#Rules.sanitize(nil) == 0 and #Rules.sanitize(5) == 0, "sanitize junk -> empty")
+	check(#kept == 1 and Schedule.same(kept[1], on), "verify drops fabricated / altered events")
+	check(#Rules.verify(nil) == 0 and #Rules.verify(5) == 0, "verify junk -> empty")
 end
 
 print(("SkyEvents: %d passed, %d failed"):format(passes, failures))

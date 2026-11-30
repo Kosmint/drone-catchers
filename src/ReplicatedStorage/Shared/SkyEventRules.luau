@@ -6,15 +6,20 @@
 -- start before the run can end. The server keeps it in the run record and sends it with the
 -- launch reply, so client and server use the same list for the whole run even if the world
 -- clock moves on. Boosts only apply inside the event's zone and time window.
+-- The server NEVER takes an event list from a client: it builds the snapshot itself and keeps it
+-- in the run record. `verify` exists for client-side use and tests (it only keeps entries that
+-- exactly match the timetable).
+-- Wiring note: SpawnGen.build takes one `eventId`/`luck` for the whole run; zone-scoped events
+-- need per-zone inputs there (conditionAt and luck take a zone for that reason).
 --   snapshot(chapter, now, horizon)           -> { Occurrence }
 --   activeIn(events, zoneId, at)              -> { Occurrence } on in that zone at `at`
 --   modifierMults(events, zoneId, at)         -> { [modifierId] = mult } (overlaps take the max)
 --   luck(events, zoneId, at)                  -> multiplier >= 1 (overlaps take the max)
 --   combinedLuck(baseLuck, eventLuck)         -> base * event, capped by Balance.luck.cap
---   conditionAt(events, at)                   -> event id for SpawnGen's `eventId` (conditional
---                                                creatures), the first event on at `at`
+--   conditionAt(events, zoneId, at)           -> event id on in that zone at `at` (conditional
+--                                                creatures of that zone), first one wins
 --   timeLeft(o, now)                          -> seconds until it ends (0 when over)
---   sanitize(list)                            -> drops malformed entries (client payloads)
+--   verify(list)                              -> keeps only entries identical to the timetable
 -- Covered by scripts/tests/SkyEvents.spec.luau.
 
 local Shared = script.Parent
@@ -36,7 +41,8 @@ function SkyEventRules.snapshot(chapter: number, now: number, horizon: number): 
 	local h = if finite(horizon) then math.max(0, horizon) else 0
 	local w0 = SkyEventSchedule.windowOf(now)
 	local w1 = SkyEventSchedule.windowOf(now + h)
-	for w = w0, math.min(w1, w0 + 6) do
+	local maxWindows = math.ceil(h / SkyEvents.schedule.windowSeconds) + 1
+	for w = w0, math.min(w1, w0 + maxWindows) do
 		local o = SkyEventSchedule.eventIn(chapter, w)
 		if o and o.endsAt > now and o.startsAt <= now + h then
 			table.insert(out, o)
@@ -45,29 +51,17 @@ function SkyEventRules.snapshot(chapter: number, now: number, horizon: number): 
 	return out
 end
 
-function SkyEventRules.sanitize(list: any): { SkyEventSchedule.Occurrence }
+function SkyEventRules.verify(list: any): { SkyEventSchedule.Occurrence }
 	local out: { SkyEventSchedule.Occurrence } = {}
 	if type(list) ~= "table" then
 		return out
 	end
 	for _, o in list do
-		if
-			type(o) == "table"
-			and type(o.id) == "string"
-			and SkyEvents.byId[o.id] ~= nil
-			and type(o.zone) == "string"
-			and finite(o.startsAt)
-			and finite(o.endsAt)
-			and o.endsAt > o.startsAt
-		then
-			table.insert(out, {
-				id = o.id,
-				chapter = if finite(o.chapter) then o.chapter else SkyEvents.byId[o.id].chapter,
-				zone = o.zone,
-				startsAt = o.startsAt,
-				endsAt = o.endsAt,
-				window = if finite(o.window) then o.window else 0,
-			})
+		if type(o) == "table" and finite(o.chapter) and finite(o.window) then
+			local real = SkyEventSchedule.eventIn(o.chapter, o.window)
+			if real and SkyEventSchedule.same(real, o) then
+				table.insert(out, real)
+			end
 		end
 	end
 	return out
@@ -113,7 +107,7 @@ end
 function SkyEventRules.mergeMults(a: { [string]: number }, b: { [string]: number }): { [string]: number }
 	local out: { [string]: number } = table.clone(a)
 	for k, v in b do
-		if out[k] == nil or v > out[k] then
+		if finite(v) and v > 0 and (out[k] == nil or v > out[k]) then
 			out[k] = v
 		end
 	end
@@ -138,8 +132,8 @@ function SkyEventRules.combinedLuck(baseLuck: number, eventLuck: number): number
 	return math.min(b * e, Balance.luck.cap)
 end
 
-function SkyEventRules.conditionAt(events: { SkyEventSchedule.Occurrence }, at: number): string?
-	local on = SkyEventRules.activeIn(events, nil, at)
+function SkyEventRules.conditionAt(events: { SkyEventSchedule.Occurrence }, zoneId: string, at: number): string?
+	local on = SkyEventRules.activeIn(events, zoneId, at)
 	return if on[1] then on[1].id else nil
 end
 
