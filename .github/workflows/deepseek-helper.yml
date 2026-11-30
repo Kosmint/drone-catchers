@@ -445,9 +445,11 @@ jobs:
             if pgrep -U "$u" >/dev/null 2>&1 || pgrep -u "$u" >/dev/null 2>&1; then echo "::error::sandbox processes still running"; exit 1; fi
           done
           echo "proxy log:"; cat "$RUNNER_TEMP/proxy.log" 2>/dev/null || true
-          [ -d "$WORK" ] || exit 0
+          # /home/$AGENT_USER is mode 700, so only root can see into it (a plain `[ -d ]` is always
+          # false for the runner user and silently skipped the copy-back)
+          if ! sudo test -d "$WORK"; then echo "::warning::no work copy at $WORK, nothing to collect"; exit 0; fi
           # copy back from a root-made snapshot (nothing of the agent's can change it meanwhile)
-          sudo cp -a --no-dereference "$WORK" "$RUNNER_TEMP/snap"
+          sudo cp -a --no-dereference "$WORK" "$RUNNER_TEMP/snap" || { echo "::error::could not snapshot the work copy"; exit 1; }
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/snap"
           python3 -I "$RUNNER_TEMP/ds/copyback.py" copy "$RUNNER_TEMP/snap" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/out"
 
