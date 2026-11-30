@@ -117,7 +117,18 @@ do
 	local p = Packs.byId.GuardedGiant
 	local a = PackRules.compose(FakeRandom.new(7), p, Creatures.byZone.EdgeOfSpace)
 	local b = PackRules.compose(FakeRandom.new(7), p, Creatures.byZone.EdgeOfSpace)
-	check(a ~= nil and b ~= nil and a.core.creature == b.core.creature and #a.members == #b.members, "deterministic")
+	local sameMembers = a ~= nil and b ~= nil and #a.members == #b.members
+	if sameMembers and a and b then
+		for i = 1, #a.members do
+			if a.members[i].creature ~= b.members[i].creature or a.members[i].role ~= b.members[i].role then
+				sameMembers = false
+			end
+		end
+	end
+	check(
+		a ~= nil and b ~= nil and a.core.creature == b.core.creature and sameMembers,
+		"deterministic (core and every member)"
+	)
 	-- preference: Heavy (FrostDrifter) is the usual giant in Edge of Space
 	local heavy = 0
 	for seed = 1, 200 do
@@ -167,11 +178,17 @@ do
 	check(xa ~= xb or ya ~= yb, "guards move over time")
 	local nx, ny = PackRules.orbitOffset(1, 0 / 0, 0 / 0, params)
 	check(nx == nx and ny == ny, "NaN inputs give a finite position")
+	local ix, iy = PackRules.orbitOffset(0 / 0, 4, 1, params)
+	check(ix == ix and iy == iy, "NaN index gives a finite position")
 	local fp = Packs.byId.HerdLeader.params
 	local seen = {}
 	for i = 1, 9 do
-		local fx, fy = PackRules.followOffset(i, 9, fp)
+		local fx, fy = PackRules.followOffset(i, fp)
 		check(fx < 0, "followers behind the leader")
+		local lx, _ly = PackRules.followOffset(i, fp, -1, 0)
+		check(math.abs(lx + fx) < 1e-9 and lx > 0, "leader heading left -> followers trail on its right side (behind)")
+		local ux, uy = PackRules.followOffset(i, fp, 0, 1)
+		check(uy < 0 and math.abs(ux) <= fp.followDistance + 1e-9, "leader heading up -> followers below")
 		local key = fx .. "," .. fy
 		check(not seen[key], "followers don't share a slot")
 		seen[key] = true
@@ -182,6 +199,20 @@ end
 do
 	local ep = Packs.byId.Escort.params
 	check(PackRules.scoutSees(0, 0, 1, 0, 10, 0, ep), "drone straight ahead in range is seen")
+	local half = ep.visionAngle / 2
+	local inA, outA = half - math.rad(1), half + math.rad(1)
+	check(
+		PackRules.scoutSees(0, 0, 1, 0, math.cos(inA) * 10, math.sin(inA) * 10, ep),
+		"just inside the cone edge: seen"
+	)
+	check(
+		not PackRules.scoutSees(0, 0, 1, 0, math.cos(outA) * 10, math.sin(outA) * 10, ep),
+		"just outside the cone edge: not seen"
+	)
+	check(
+		not PackRules.scoutSees(0, 0, 1, 0, 5, 0, { visionRange = 0 / 0, visionAngle = 1 }) == false,
+		"NaN range falls back to the default range"
+	)
 	check(not PackRules.scoutSees(0, 0, 1, 0, -10, 0, ep), "drone behind the scout is not seen")
 	check(not PackRules.scoutSees(0, 0, 1, 0, 30, 0, ep), "drone out of range is not seen")
 	check(not PackRules.scoutSees(0, 0, 1, 0, 5, 10, ep), "drone far off to the side is not seen")
@@ -211,17 +242,30 @@ do
 		"catching a follower first makes the leader flee"
 	)
 	local escort = Packs.byId.Escort
-	check(PackRules.onCatch(escort, s0, "scout", 1).phase == "alert", "catching a scout alerts the escort")
+	check(PackRules.onCatch(escort, s0, "scout", 1).phase == "calm", "catching a scout: no phase change")
+	check(PackRules.onCatch(escort, s0, "escorted", 1).phase == "disperse", "escorted caught: scouts disperse")
+	check(PackRules.onSpotted(escort, s0).phase == "fled", "a scout spots you: the group flees")
+	check(PackRules.onSpotted(herd, s0).phase == "calm", "onSpotted only affects escorts")
+	local giant = Packs.byId.GuardedGiant
+	check(PackRules.onCatch(giant, s0, "giant", 1).phase == "disperse", "giant caught: guards disperse")
+	check(PackRules.onCatch(giant, s0, "guard", 1).phase == "calm", "a guard caught: the others keep guarding")
+	local bait = Packs.byId.BaitAmbush
+	check(PackRules.onCatch(bait, s0, "bait", 1).phase == "ambush", "taking the bait springs the ambush")
 	check(
-		PackRules.onCatch(escort, s0, "escorted", 1).phase == "calm",
-		"catching the escorted one first: no alert phase"
+		PackRules.ambushTriggered(5, bait.params) and not PackRules.ambushTriggered(50, bait.params),
+		"getting close to the bait springs it too"
 	)
+	check(not PackRules.ambushTriggered(0 / 0, bait.params), "NaN distance -> no trigger")
 	local sym = Packs.byId.Symbiotes
 	local a = PackRules.onCatch(sym, s0, "symbiote", 10)
 	check(PackRules.symbioteStatus(a, 11, sym.params) == "waiting", "one symbiote caught: waiting")
 	check(
 		PackRules.symbioteStatus(a, 10 + sym.params.pairWindow + 0.1, sym.params) == "enraged",
 		"too slow: the other is enraged"
+	)
+	check(
+		PackRules.onCatch(sym, a, "symbiote", 10 + sym.params.pairWindow).phase == "paired",
+		"exactly at the window edge: paired"
 	)
 	local both = PackRules.onCatch(sym, a, "symbiote", 11)
 	check(both.phase == "paired", "both within the window: paired")
@@ -232,6 +276,15 @@ end
 
 -- modifier chance
 do
+	-- every modifierChance key is a role of that pack (a typo would quietly give x1)
+	for _, p in Packs.list do
+		for role in p.modifierChance do
+			check(
+				role == p.core.role or role == p.members.role,
+				p.id .. ": modifierChance key " .. role .. " is a role"
+			)
+		end
+	end
 	check(PackRules.modifierChanceMult("GuardedGiant", "giant") == 2, "giant catch: x2 modifier chance")
 	check(PackRules.modifierChanceMult("GuardedGiant", "nobody") == 1, "unknown role -> 1")
 	check(PackRules.modifierChanceMult("Nope", "giant") == 1, "unknown pack -> 1")

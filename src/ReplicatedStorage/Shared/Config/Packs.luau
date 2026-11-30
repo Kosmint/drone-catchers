@@ -48,7 +48,7 @@ local list: { PackDef } = {
 		zones = { "SunsetHeights", "EdgeOfSpace" },
 		weight = 2,
 		core = { role = "giant", count = { min = 1, max = 1 }, rarities = RARE_UP, prefer = "Heavy" },
-		members = { role = "guard", count = { min = 4, max = 6 }, rarities = LOW, prefer = "Aggressive" },
+		members = { role = "guard", count = { min = 4, max = 8 }, rarities = LOW, prefer = "Aggressive" },
 		modifierChance = { giant = 2, guard = 1.2 },
 		params = { orbitRadius = 8, orbitSpeed = 0.6, aggroRadius = 12 },
 		blurb = "Guards circle a valuable giant. Lure them away or dash in!",
