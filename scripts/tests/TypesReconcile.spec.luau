@@ -45,18 +45,27 @@ local running: any = Types.deepCopy(Types.DEFAULT_PROFILE)
 running.research.active = { id = "x", endsAt = 123 }
 Types.reconcile(running, Types.DEFAULT_PROFILE)
 check(
-	typeof(running.research.active) == "table"
-		and running.research.active.id == "x"
-		and running.research.active.endsAt == 123,
-	"running research survives reconcile"
+	#running.research.active == 1 and running.research.active[1].id == "x" and running.research.active[1].endsAt == 123,
+	"running old single job becomes a one-entry list"
+)
+local two: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+two.research.active = { { id = "x", endsAt = 123 }, { id = "y", endsAt = 456 } }
+Types.reconcile(two, Types.DEFAULT_PROFILE)
+check(
+	#two.research.active == 2 and two.research.active[1].id == "x" and two.research.active[2].id == "y",
+	"two running jobs survive reconcile"
 )
 local idle: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+idle.research.active = false
 Types.reconcile(idle, Types.DEFAULT_PROFILE)
-check(idle.research.active == false, "research.active false stays false")
+check(
+	typeof(idle.research.active) == "table" and #idle.research.active == 0,
+	"old research.active false becomes an empty list"
+)
 local junk: any = Types.deepCopy(Types.DEFAULT_PROFILE)
 junk.research.active = "x"
 Types.reconcile(junk, Types.DEFAULT_PROFILE)
-check(junk.research.active == false, "junk research.active repaired")
+check(typeof(junk.research.active) == "table" and #junk.research.active == 0, "junk research.active becomes {}")
 
 print(string.format("TypesReconcile.spec: %d passed, %d failed", passed, failures))
 if failures > 0 then

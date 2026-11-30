@@ -132,8 +132,8 @@ end
 -- is replaced with a deep copy of the template. Valid values are never dropped. Only recurses into
 -- dictionary-style tables. One warning per repaired field.
 -- Fields whose template default is only a placeholder for a union type (false | table): the scalar
--- repair must not touch them (research.active is validated separately at the end). Checked against
--- every DEFAULT_PROFILE field: this is the only one.
+-- repair must not touch them (research.active is converted to a list by migrateResearch before this
+-- runs (#273); the entry stays as a guard). Checked against every DEFAULT_PROFILE field: the only one.
 local UNION_FIELDS: { [string]: boolean } = { ["research.active"] = true }
 
 local function reconcile(data: any, template: any, path: string?)

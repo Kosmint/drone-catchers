@@ -403,7 +403,7 @@ local function corrupt(ctx: Ctx)
 		check(
 			ctx.log,
 			"corrupt",
-			typeof(active) == "table" and active.id == "x" and active.endsAt == 123,
+			typeof(active) == "table" and active[1] ~= nil and active[1].id == "x" and active[1].endsAt == 123,
 			"running research survives"
 		)
 	end
