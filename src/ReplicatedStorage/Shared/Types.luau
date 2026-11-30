@@ -26,7 +26,7 @@ export type PlayerData = {
 	upgrades: { [string]: number },
 	research: { active: any, done: { [string]: boolean } },
 	lab: { evolutions: { any }, fusions: { any } },
-	potions: { owned: { [string]: number }, active: { [string]: number } },
+	potions: { owned: { [string]: number }, active: { [string]: { endsAt: number?, runsLeft: number? } } },
 	achievements: { [string]: any },
 	quests: { [string]: any },
 	skins: { owned: { [string]: boolean }, equipped: { rocket: string, drone: string } },
