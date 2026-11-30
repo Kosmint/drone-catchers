@@ -5,16 +5,17 @@
 -- Remotes (Config/Research, Shared/ResearchRules):
 --   StartResearch(id: string) -> { ok, endsAt?, cost?, reason? }
 --     Reasons: "bad", "no_data", "locked" (station or prerequisites), "unknown", "done", "soon"
---     (its system isn't in the game yet), "busy" (a job is running), "inrun" (mid-run), "coins".
---   ClaimResearch() -> { ok, id?, reason? }   Reasons: "no_data", "none", "not_ready"
+--     (its system isn't in the game yet), "busy" (all research slots are full), "running" (that node is already running), "inrun" (mid-run), "coins".
+--   ClaimResearch(id: string) -> { ok, id?, reason? }   Reasons: "no_data", "no_job" (missing/unknown
+--     id or not one of the player's jobs), "not_ready"
 --
--- Data: research = { done = { [id] = true }, active = false | { id, endsAt } }; endsAt is os.time(),
+-- Data: research = { done = { [id] = true }, active = { { id, endsAt }, ... } } (max 1 + Lab Wing slots); endsAt is os.time(),
 -- so jobs keep running while the player is offline. The finished job is claimed at the station
 -- (the effect starts then), never lost. Effects feed Stats via ResearchRules (ExpeditionService:
 -- drone stats; EconomyService: sell price, income, offline cap).
 --
 -- API for the potions PR (#260): ResearchService.speedUp(player, fraction) removes that
--- fraction of the remaining time (Research Potion = 0.5).
+-- fraction of the remaining time of every running job (Research Potion = 0.5).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -57,48 +58,62 @@ local function onStart(player: Player, id: unknown): StartReply
 		return { ok = false, reason = "coins", cost = cost }
 	end
 	local endsAt = now + (q.seconds :: number)
-	data.research.active = { id = id :: string, endsAt = endsAt }
+	table.insert(data.research.active, { id = id :: string, endsAt = endsAt })
 	DataService.changed(player, "research")
 	return { ok = true, endsAt = math.floor(endsAt), cost = cost }
 end
 
-local function onClaim(player: Player): ClaimReply
+local function onClaim(player: Player, id: unknown): ClaimReply
+	if not Guard.string(id, 32) then
+		return { ok = false, reason = "no_job" }
+	end
 	local data = DataService.get(player)
 	if not data then
 		return { ok = false, reason = "no_data" }
 	end
-	local a = ResearchRules.active(data)
-	if not a then
-		return { ok = false, reason = "none" }
+	local jobId = id :: string
+	if not ResearchRules.job(data, jobId) then
+		return { ok = false, reason = "no_job" }
 	end
-	if not ResearchRules.isFinished(data, os.time()) then
+	if not ResearchRules.isFinished(data, jobId, os.time()) then
 		return { ok = false, reason = "not_ready" }
 	end
 	if type(data.research.done) ~= "table" then
 		data.research.done = {}
 	end
-	data.research.done[a.id] = true
-	data.research.active = false
+	data.research.done[jobId] = true
+	local kept = {}
+	for _, j in data.research.active do
+		if type(j) == "table" and j.id ~= jobId then
+			table.insert(kept, j)
+		end
+	end
+	data.research.active = kept
 	DataService.changed(player, "research")
-	return { ok = true, id = a.id }
+	return { ok = true, id = jobId }
 end
 
--- Research potion hook: remove `fraction` of the remaining time. Returns the new endsAt.
+-- Research potion hook: remove `fraction` of the remaining time of every running job. Returns the
+-- latest new endsAt, or nil when nothing is running.
 function ResearchService.speedUp(player: Player, fraction: number): number?
 	local data = DataService.get(player)
 	if not data then
 		return nil
 	end
-	local endsAt = ResearchRules.speedUp(data, os.time(), fraction)
-	if endsAt == nil then
+	local jobs = ResearchRules.speedUp(data, os.time(), fraction)
+	if #jobs == 0 then
 		return nil
 	end
-	local a = ResearchRules.active(data)
-	if a then
-		data.research.active = { id = a.id, endsAt = math.floor(endsAt) }
-		DataService.changed(player, "research")
+	local latest = 0
+	local active = {}
+	for _, j in jobs do
+		local endsAt = math.floor(j.endsAt)
+		latest = math.max(latest, endsAt)
+		table.insert(active, { id = j.id, endsAt = endsAt })
 	end
-	return endsAt
+	data.research.active = active
+	DataService.changed(player, "research")
+	return latest
 end
 
 function ResearchService.init()

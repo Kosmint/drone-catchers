@@ -1,7 +1,8 @@
 --!strict
 -- ResearchController (Stage 7 #266): Research Station panel (plan/00_GAME_DESIGN.md §6b).
 -- Walk up to Workspace.Base.ResearchStation (model with a "Prompt" part) -> Mission Control panel:
---   * active job card: name, time left bar, "Claim" when finished (ClaimResearch)
+--   * "Slots: used / total" (Lab Wing adds one); every running job has its own card: name, time
+--     left bar, "Claim" when finished (ClaimResearch(id))
 --   * tech tree grouped by branch (Config/Research); each node shows effect, cost, time and a
 --     Start button (StartResearch), or why it can't start (needs X / not enough coins / busy)
 -- The server decides everything; this only asks and redraws from `data.research` + `data.coins`.
@@ -16,6 +17,7 @@ local Base = require(Shared.Config.Base)
 local Research = require(Shared.Config.Research)
 local StationRules = require(Shared.StationRules)
 local ResearchRules = require(Shared.ResearchRules)
+local ExpansionRules = require(Shared.ExpansionRules)
 local Net = require(Shared.Net)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
@@ -56,10 +58,11 @@ local prompts: { ProximityPrompt } = {}
 
 local coinsLabel: TextLabel? = nil
 local statusLabel: TextLabel? = nil
-local jobTitle: TextLabel? = nil
-local jobTime: TextLabel? = nil
-local jobFill: Frame? = nil
-local claimButton: TextButton? = nil
+local slotsLabel: TextLabel? = nil
+local jobsScroll: ScrollingFrame? = nil
+local jobSignature = ""
+type JobRow = { time: TextLabel, fill: Frame, claim: TextButton, endsAt: number, seconds: number }
+local jobRows: { [string]: JobRow } = {}
 local treeScroll: ScrollingFrame? = nil
 local nodeButtons: { [string]: TextButton } = {}
 local startable: { [string]: boolean } = {}
@@ -114,7 +117,11 @@ local function friendlyReason(reason: string?): string
 	if reason == "coins" then
 		return "Not enough coins"
 	elseif reason == "busy" then
-		return "A research is already running"
+		return "All research slots busy (Lab Wing adds one)"
+	elseif reason == "running" then
+		return "Already researching that"
+	elseif reason == "no_job" then
+		return "No such research"
 	elseif reason == "inrun" then
 		return "Land first, then research"
 	elseif reason == "not_ready" then
@@ -149,14 +156,14 @@ local function requestStart(id: string)
 	end)
 end
 
-local function requestClaim()
+local function requestClaim(id: string)
 	if isBusy then
 		return
 	end
 	isBusy = true
 	task.spawn(function()
 		local ok, res = pcall(function()
-			return Net.invoke("ClaimResearch")
+			return Net.invoke("ClaimResearch", id)
 		end)
 		isBusy = false
 		if ok and typeof(res) == "table" and res.ok then
@@ -188,7 +195,7 @@ local function nodeStatusText(data: any, id: string, now: number): (string, Colo
 		end
 		return "LOCKED", C.muted, false
 	end
-	local busy = ResearchRules.active(data) ~= nil
+	local busy = #ResearchRules.jobs(data) >= ResearchRules.slots(data)
 	local coins = if typeof(data.coins) == "number" then data.coins else 0
 	if busy then
 		return "BUSY", C.muted, false
@@ -299,34 +306,119 @@ local function buildTree()
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 end
 
+local function buildJobRows(jobs: { ResearchRules.Job })
+	local scroll = jobsScroll
+	if not scroll then
+		return
+	end
+	scroll:ClearAllChildren()
+	table.clear(jobRows)
+	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = scroll })
+	for i, j in jobs do
+		local node = Research.byId[j.id]
+		local row: Frame = make("Frame", {
+			Name = j.id,
+			LayoutOrder = i,
+			Size = UDim2.new(1, -6, 0, 62),
+			BackgroundColor3 = C.inset,
+			BorderSizePixel = 0,
+			Parent = scroll,
+		}, { corner(10) })
+		label({
+			Text = if node then node.name else j.id,
+			TextSize = 16,
+			Position = UDim2.fromOffset(14, 6),
+			Size = UDim2.new(1, -170, 0, 20),
+			Parent = row,
+		})
+		local timeLabel = label({
+			Text = "",
+			Font = Enum.Font.GothamMedium,
+			TextSize = 13,
+			TextColor3 = C.muted,
+			Position = UDim2.fromOffset(14, 26),
+			Size = UDim2.new(1, -170, 0, 16),
+			Parent = row,
+		})
+		local track: Frame = make("Frame", {
+			Position = UDim2.new(0, 14, 1, -14),
+			Size = UDim2.new(1, -28, 0, 8),
+			BackgroundColor3 = C.track,
+			BorderSizePixel = 0,
+			Parent = row,
+		}, { corner(4) })
+		local fill: Frame = make("Frame", {
+			Size = UDim2.fromScale(0, 1),
+			BackgroundColor3 = C.cyan,
+			BorderSizePixel = 0,
+			Parent = track,
+		}, { corner(4) })
+		local claim: TextButton = make("TextButton", {
+			Name = "Claim",
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -12, 0, 6),
+			Size = UDim2.fromOffset(130, 36),
+			BackgroundColor3 = C.success,
+			BorderSizePixel = 0,
+			Font = Enum.Font.GothamBlack,
+			Text = "CLAIM",
+			TextColor3 = C.panel,
+			TextSize = 15,
+			Visible = false,
+			Parent = row,
+		}, { corner(8) })
+		claim.Activated:Connect(function()
+			requestClaim(j.id)
+		end)
+		jobRows[j.id] = {
+			time = timeLabel,
+			fill = fill,
+			claim = claim,
+			endsAt = j.endsAt,
+			seconds = if node then node.seconds else 1,
+		}
+	end
+	scroll.CanvasSize = UDim2.fromOffset(0, 0)
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+end
+
+-- Timers, claim buttons and the slot counter; rebuilds the job cards when the job set changes.
 local function refreshJob()
 	local data = DataController.get() or {}
 	local now = workspace:GetServerTimeNow()
-	local a = ResearchRules.active(data)
+	local jobs = ResearchRules.jobs(data)
 	if coinsLabel then
 		coinsLabel.Text = NumberFormat.short(if typeof(data.coins) == "number" then data.coins else 0) .. " coins"
 	end
-	if not (jobTitle and jobTime and jobFill and claimButton) then
-		return
+	local total = ResearchRules.slots(data)
+	if slotsLabel then
+		local text = string.format("Slots: %d / %d", #jobs, total)
+		if #jobs >= total and not ExpansionRules.owned(data, "LabWing") then
+			text ..= "  ·  All research slots busy (Lab Wing adds one)"
+		elseif #jobs == 0 then
+			text ..= "  ·  Pick a research below"
+		end
+		slotsLabel.Text = text
 	end
-	if not a then
-		jobTitle.Text = "No research running"
-		jobTime.Text = "Pick one below"
-		jobFill.Size = UDim2.fromScale(0, 1)
-		claimButton.Visible = false
-		return
+	local ids = {}
+	for _, j in jobs do
+		table.insert(ids, `{j.id}:{j.endsAt}`)
 	end
-	local node = Research.byId[a.id]
-	jobTitle.Text = if node then node.name else a.id
-	local left = math.max(0, a.endsAt - now)
-	local total = if node then node.seconds else 1
-	jobFill.Size = UDim2.fromScale(math.clamp(1 - left / math.max(1, total), 0, 1), 1)
-	if left <= 0 then
-		jobTime.Text = "Ready!"
-		claimButton.Visible = true
-	else
-		jobTime.Text = formatTime(left) .. " left"
-		claimButton.Visible = false
+	local signature = table.concat(ids, ",")
+	if signature ~= jobSignature then
+		jobSignature = signature
+		buildJobRows(jobs)
+	end
+	for _, r in jobRows do
+		local left = math.max(0, r.endsAt - now)
+		r.fill.Size = UDim2.fromScale(math.clamp(1 - left / math.max(1, r.seconds), 0, 1), 1)
+		if left <= 0 then
+			r.time.Text = "Ready!"
+			r.claim.Visible = true
+		else
+			r.time.Text = formatTime(left) .. " left"
+			r.claim.Visible = false
+		end
 	end
 end
 
@@ -439,72 +531,37 @@ local function buildGui(): ScreenGui
 	}, { corner(10) })
 	trove:Connect(closeBtn.Activated, close)
 
-	-- active job card
-	local job: Frame = make("Frame", {
-		Name = "Job",
-		Position = UDim2.fromOffset(0, 56),
-		Size = UDim2.new(1, 0, 0, 74),
-		BackgroundColor3 = C.inset,
-		BorderSizePixel = 0,
-		Parent = panel,
-	}, { corner(10) })
-	jobTitle = label({
+	-- slot counter + one card per running job
+	slotsLabel = label({
 		Text = "",
-		TextSize = 17,
-		Position = UDim2.fromOffset(14, 8),
-		Size = UDim2.new(1, -170, 0, 22),
-		Parent = job,
-	})
-	jobTime = label({
-		Text = "",
-		Font = Enum.Font.GothamMedium,
 		TextSize = 13,
-		TextColor3 = C.muted,
-		Position = UDim2.fromOffset(14, 30),
-		Size = UDim2.new(1, -170, 0, 18),
-		Parent = job,
+		TextColor3 = C.cyan,
+		Position = UDim2.fromOffset(0, 56),
+		Size = UDim2.new(1, 0, 0, 18),
+		Parent = panel,
 	})
-	local track: Frame = make("Frame", {
-		Position = UDim2.new(0, 14, 1, -18),
-		Size = UDim2.new(1, -28, 0, 8),
-		BackgroundColor3 = C.track,
+	jobSignature = ""
+	jobsScroll = make("ScrollingFrame", {
+		Name = "Jobs",
+		Position = UDim2.fromOffset(0, 78),
+		Size = UDim2.new(1, 0, 0, 74),
+		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		Parent = job,
-	}, { corner(4) })
-	jobFill = make("Frame", {
-		Size = UDim2.fromScale(0, 1),
-		BackgroundColor3 = C.cyan,
-		BorderSizePixel = 0,
-		Parent = track,
-	}, { corner(4) })
-	local claim: TextButton = make("TextButton", {
-		Name = "Claim",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -12, 0, 10),
-		Size = UDim2.fromOffset(130, 40),
-		BackgroundColor3 = C.success,
-		BorderSizePixel = 0,
-		Font = Enum.Font.GothamBlack,
-		Text = "CLAIM",
-		TextColor3 = C.panel,
-		TextSize = 15,
-		Visible = false,
-		Parent = job,
-	}, { corner(8) })
-	claimButton = claim
-	trove:Connect(claim.Activated, requestClaim)
+		ScrollBarThickness = 4,
+		Parent = panel,
+	})
 
 	statusLabel = label({
 		Text = "",
 		TextSize = 13,
-		Position = UDim2.fromOffset(0, 134),
+		Position = UDim2.fromOffset(0, 156),
 		Size = UDim2.new(1, 0, 0, 18),
 		Parent = panel,
 	})
 	treeScroll = make("ScrollingFrame", {
 		Name = "Tree",
-		Position = UDim2.fromOffset(0, 156),
-		Size = UDim2.new(1, 0, 1, -156),
+		Position = UDim2.fromOffset(0, 178),
+		Size = UDim2.new(1, 0, 1, -178),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 5,
@@ -516,11 +573,7 @@ local function buildGui(): ScreenGui
 		while sg.Parent and guiTrove == trove do
 			task.wait(0.5)
 			if isOpen then
-				local before = ResearchRules.isFinished(DataController.get() or {}, workspace:GetServerTimeNow())
 				refreshJob()
-				if before then
-					buildTree()
-				end
 			end
 		end
 	end)
