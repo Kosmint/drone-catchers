@@ -32,9 +32,17 @@ local ModifierFx = require(script.Parent.ModifierFx)
 
 local AUTO_CLOSE = 4 -- seconds a card stays up without a tap
 local TAP_GRACE = 0.4 -- ignore taps right after the card appears (no accidental skips)
-local SPIN_SPEED = 0.9 -- rad/s
-local FILL_HEIGHT = 0.66 -- creature fills ~2/3 of the viewport height
-local FILL_WIDTH = 0.9 -- ...unless that would clip it sideways while it spins
+local SWAY_SPEED = 0.9 -- rad/s of the gentle turn around the flight pose
+local SWAY_YAW = math.rad(22) -- the creature turns this far each way, its face always toward us
+local FILL_HEIGHT = 0.8 -- creature fills ~4/5 of the viewport height
+local FILL_WIDTH = 0.86 -- ...unless that would clip it sideways while it sways
+-- the in-flight pose (CreatureSimClient): tilted 10 deg toward the camera, turned 12 deg toward it
+local FLIGHT_PITCH = CFrame.Angles(math.rad(10), 0, 0)
+local FLIGHT_YAW = math.rad(-12)
+-- bright, soft light: high ambient, a warm key light from the upper front
+local VP_AMBIENT = Color3.fromRGB(228, 231, 240)
+local VP_LIGHT = Color3.fromRGB(255, 248, 236)
+local VP_LIGHT_DIR = Vector3.new(-0.6, -1.2, -1)
 local EDGE_CLEAR = 76 -- px kept free above and below the card (Recall button: 16 + 46 from the bottom)
 local TOUCH_TOP = 0.04 -- touch: the card hangs ~4% below the top edge...
 local TOUCH_BOTTOM = 0.5 -- ...and its bottom stays above half the screen (clear of the BEAM button)
@@ -188,15 +196,26 @@ local function fillViewport(vp: ViewportFrame, info: CatchEvents.CatchInfo, trov
 
 	m:PivotTo(CFrame.new())
 	local box, size = m:GetBoundingBox()
-	local centre = box.Position -- spin around the model's visual centre
+	local centre = box.Position -- sway around the model's visual centre
 	local radius = math.max(size.Magnitude / 2, 0.5)
-	-- fit by the real extents: height to FILL_HEIGHT, the spinning footprint (X/Z diagonal) to FILL_WIDTH
+	-- fit what the camera sees across the whole sway (the flight pose +- SWAY_YAW)
 	local tanHalf = math.tan(math.rad(cam.FieldOfView / 2))
-	local halfY = math.max(size.Y / 2, 0.25)
-	local halfXZ = math.max(math.sqrt(size.X * size.X + size.Z * size.Z) / 2, 0.25)
-	-- small extra distance: the near side of the spinning model is closer than its centre
-	local dist = math.max(halfY / (FILL_HEIGHT * tanHalf), halfXZ / (FILL_WIDTH * tanHalf * aspect)) + halfXZ * 0.3
-	cam.CFrame = CFrame.lookAt(Vector3.new(0, dist * 0.1, dist), Vector3.zero)
+	local halfX, halfY, depth = 0.25, 0.25, 0
+	for _, a in { -SWAY_YAW, 0, SWAY_YAW } do
+		local pose = FLIGHT_PITCH * CFrame.Angles(0, FLIGHT_YAW + a, 0)
+		for _, sx in { -1, 1 } do
+			for _, sy in { -1, 1 } do
+				for _, sz in { -1, 1 } do
+					local w = pose:PointToWorldSpace(box:PointToWorldSpace(Vector3.new(sx, sy, sz) * size / 2) - centre)
+					halfX = math.max(halfX, math.abs(w.X))
+					halfY = math.max(halfY, math.abs(w.Y))
+					depth = math.max(depth, w.Z)
+				end
+			end
+		end
+	end
+	local dist = math.max(halfY / (FILL_HEIGHT * tanHalf), halfX / (FILL_WIDTH * tanHalf * aspect)) + depth
+	cam.CFrame = CFrame.lookAt(Vector3.new(0, 0, dist), Vector3.zero)
 	m.Parent = vp
 	CreatureIdleRunner.attach(m, info.creature.id .. tostring(os.clock()), true)
 	trove:Add(function()
@@ -211,9 +230,9 @@ local function fillViewport(vp: ViewportFrame, info: CatchEvents.CatchInfo, trov
 	local t0 = os.clock()
 	trove:Connect(RunService.RenderStepped, function()
 		local t = os.clock() - t0
-		local spin = CFrame.Angles(math.sin(t * 1.7) * 0.08, t * SPIN_SPEED + 0.6, 0)
-		local bob = CFrame.new(0, math.sin(t * 2.2) * radius * 0.05, 0)
-		m:PivotTo(bob * spin * CFrame.new(-centre))
+		local sway = FLIGHT_PITCH * CFrame.Angles(0, FLIGHT_YAW + math.sin(t * SWAY_SPEED) * SWAY_YAW, 0)
+		local bob = CFrame.new(0, math.sin(t * 2.2) * radius * 0.04, 0)
+		m:PivotTo(bob * sway * CFrame.new(-centre))
 	end)
 end
 
@@ -410,9 +429,9 @@ local function buildCard(info: CatchEvents.CatchInfo, trove: any, onClosed: () -
 		Name = "Creature",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
-		Ambient = Color3.fromRGB(200, 205, 220),
-		LightColor = Color3.fromRGB(255, 255, 250),
-		LightDirection = Vector3.new(-1, -1.4, -1),
+		Ambient = VP_AMBIENT,
+		LightColor = VP_LIGHT,
+		LightDirection = VP_LIGHT_DIR,
 		BorderSizePixel = 0,
 		ZIndex = 3,
 		Parent = backdrop,
