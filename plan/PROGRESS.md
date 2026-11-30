@@ -1,6 +1,6 @@
 # PROGRESS
 
-**Current stage:** Stage 7 — Evolution Lab, Research, Potions, Persistence (started 2026-11-30): all code merged on 2026-11-30, the gate waits for a Studio session. **Stage 6:** gate #261 (2026-11-30); #234, #240 and #254 merged 2026-11-30. Stage 8 groundwork (pure modules) is merged.
+**Current stage:** Stage 8 — Packs, Sky Events, Observatory, and Stage 7.5 — Gifts & Trading, both started 2026-11-30. **Stage 7:** gate #303 (2026-11-30); the humans still do the phone check. **Stage 6:** gate #261 (2026-11-30). Fable's 17 creature models replaced `Assets.Creatures` on 2026-11-30 (old ones in `ServerStorage.CreaturesOld`). DeepSeek is a new helper (PR #309).
 
 **Stage 3:** closed 2026-11-29 (gate #183). **Stage 4:** closed 2026-11-29 (gate #186). **Stage 5:** closed 2026-11-29 (gate #204). Since 2026-11-29 the lead may merge PRs that touch no human files (AGENTS.md "Who merges", PR #182).
 
@@ -88,14 +88,25 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 - [x] Economy decisions (#277 → PR #290): overall ×4 cap on aquarium × research × Coin potion, High Demand on top; sold creatures don't boost their own sale; evolution time uses expansion slots and companions. The Market shows the price the server pays (#291 → PR #293).
 - [x] Data: stress runner (#268 → PR #269, 27/0 at merge; 37/0/2 after #289); robustness (#276 → PR #289: per-player pcall in server loops, scalar repair with `UNION_FIELDS` for `research.active` / `brewery.job`, no double load).
 - [x] Offline earnings + Welcome back (Stage 5), settings menu (Stage 3).
-- [ ] Fusion gives essence (#294, cloud helper).
-- [ ] Gate: playtest on merged main, PC + phone screenshots, issue (draft ready).
+- [x] Fusion gives essence (#294).
+- [x] Gate #303 (2026-11-30): playtest on merged main, PC screenshots. The phone check is with the humans.
+- [x] Creatures: Fable's Blender models (17; Dusk Manta not yet) replaced `Assets.Creatures` with the humans' approval (2026-11-30). The old models are kept in `ServerStorage.CreaturesOld` for a rollback. The Pebble rider reuses the model's own `Pebble` (PR #304). Checked: flight, Catch Card, aquarium, Collection Book and buddy.
+- Phone performance: #299 merged (pooled lists); #301 (quality tiers) has changes requested.
 - Audits (2026-11-30): remotes/data (no high findings → #276/#277/#278); phone performance → drafts #279/#280/#281.
 - **Deploy note:** #274 changed the shape of `research.active`. Publish with "Migrate to Latest Update" so no old-version server loads (and wipes) the new shape.
 
-## Stage 8 — Packs, Sky Events, Observatory (groundwork merged 2026-11-30)
+## Stage 7.5 — Gifts & Trading (started 2026-11-30)
+- [x] TradeRules: pure offer/gift validation + spec (#300 → PR #302).
+- [ ] TradeService: journal, idempotent apply, crash recovery, policy gate (#306 → PR #307, changes requested). Lead Studio test with 2 players: trade, gift, leaving mid-trade, the same creature in two trades, selling/evolving/placing an offered creature, 120 s cooldown. Human merge (trade + saving).
+- [ ] Gift and trade UI (#231), dupe tests as the gate (#232).
+
+## Stage 8 — Packs, Sky Events, Observatory (started 2026-11-30)
 - [x] Pure modules + specs: Sky Events schedule/rules (PR #275), creature packs (PR #282).
-- [ ] Wiring and content Issues (drafts): #283 sky events in runs, #284 event visuals/audio/HUD, #285 packs in SpawnGen + sim, #286 Observatory.
+- [x] Studio: Sky Event art + `Config/SkyEventArt` (PR #308). Observatory island and station (v283), plus an interior (v292) that players walk into: telescope with `TelescopeCam`, a sky-map wall, seats, lights and a starry ceiling. Names are on #286.
+- [ ] #286 Observatory code (cloud Claude). #284 event visuals/audio/HUD (code, Çağan's helper after #301). #283 sky events in runs, then #285 packs in SpawnGen + sim (both change `SpawnGen`, one after the other).
+- [ ] Preload creature assets so the Collection Book opens without pop-in (#312).
+- [ ] DeepSeek trial #310 (SkyEventFormat): the first run did the work, but the copy-back skipped it (fix PR #311, human merge).
+- [ ] Pebble Surfer in flight: the model has one pebble, and the glow + embers sit on it (checked on the template with the rider code). A live rider wasn't caught on camera in two flights (they spawn at random x). A Studio dev hook that shows a rider by the drone would make this quick.
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
 User: scrap the painted sky, the 3D clouds and the whole Storm Layer; copy the approved Stage 0.5 browser demo style (flat low-poly 2D) into the game. Keep the drone + creature models. Zones = **Low Sky / Sunset Heights / Edge of Space** (no storm: "not realistic, clouds end in Low Sky"). Later chapters will be much longer (Low Sky ~300 km+).
@@ -206,9 +217,9 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 4 Rocket & Launch | ✅ | ✅ gate #186 |
 | 5 Base Core & Economy | ✅ | ✅ gate #204 |
 | 6 Creatures, Aquarium, Boosts, Modifiers | ✅ | gate #261 |
-| 7 Evolution/Fusion, Research, Potions, Persistence | ✅ built & merged; gate pending (Studio) | — |
-| 7.5 Gifts & Trading | ⏳ drafts #230–#232 reviewed | — |
-| 8 Packs, Sky Events, Observatory | 🔨 groundwork merged (#275, #282) | — |
+| 7 Evolution/Fusion, Research, Potions, Persistence | ✅ | gate #303 (phone check: humans) |
+| 7.5 Gifts & Trading | 🔨 TradeRules merged, TradeService in review (#307) | — |
+| 8 Packs, Sky Events, Observatory | 🔨 started; Studio parts done, code Issues out | — |
 | 9 Chapter 2 | ⏳ | — |
 | 10 Achievements, Quests, Tutorial, Balance | ⏳ | — |
 | 11 Luck & Rift Ladder | ⏳ | — |
@@ -278,9 +289,15 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - `Config/Audio.ExpansionBuilt` reuses a lightning clip (PR #271) → the humans pick by ear (#118).
 - Fusion reveal is a status line in the panel, not an animation in the Evolution Lab `Chamber` (PR #287).
 - Research potion and Evolution potion stay `available = false` until their speed-up hooks are wired (Brewery has no recipes for them yet).
+- **Music:** every music slot in `Config/Audio` is a temporary pick (PR #253): base, flight per zone, mood layers. The humans choose by ear on #118.
+- **Sounds still to pick by ear (#118):** placeholder SFX ids in `Config/Audio`, `LaunchRumble` (empty), zone calls and `rareCall` in `Config/Soundscape` (empty), `ExpansionBuilt` (a lightning clip), celebration sounds (`Config/Celebrations`). Sky event stings and loops (#284) will be added here too.
+- **Dusk Manta** still uses the old model: Fable's batch has 17 of 18. The humans decide whether to regenerate it in Fable's style.
+- Observatory sky-map wall shows a static placeholder (`SkyMap` SurfaceGui with the three zone bands) until #286 fills it live.
+- Sky event visuals (#284) use first-pass sprites from `art/sky_events.py` (PR #308); they are tuned in flight once the code lands.
 
 ## Known issues
-- Every playtest logs `ContentId: rbxassetid://203785492 failed due to: Asset type does not match requested type` (3×). Not from `src/`; a Studio-only asset with a wrong id. To find and fix.
+- Every playtest logs `ContentId: rbxassetid://203785492 failed due to: Asset type does not match requested type` (3×). Not from `src/`. A scan of Workspace, ReplicatedStorage, Lighting, StarterGui, SoundService and StarterPlayer (2026-11-30) found no property with this id, so it is probably created at runtime or comes from a plugin. To find and fix.
+- The `Helper App token` step fails in both helper workflows (`'iss' must be an Integer`), so helper PRs come from `github-actions[bot]` and their Checks need a manual approval. The `HELPER_APP_ID` secret must be the App's numeric ID (human).
 
 ## Session notes
 - 2026-11-24: Plan folder written. Next: user approval → Stage 0.
