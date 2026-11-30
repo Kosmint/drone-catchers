@@ -305,6 +305,37 @@ local function corrupt(ctx: Ctx)
 			end,
 		},
 		{
+			name = "coins = string, habitat.slots = string, lastOnline = NaN",
+			apply = function(d)
+				d.coins = "100"
+				d.habitat.slots = "2"
+				d.lastOnline = 0 / 0
+			end,
+		},
+		{
+			name = "settings scalars wrong, stats.totalRuns = table",
+			apply = function(d)
+				d.settings.shake = "yes"
+				d.settings.musicVolume = true
+				d.stats.totalRuns = {}
+				d.companions.slots = "1"
+			end,
+		},
+		{
+			name = "creatures entries not tables",
+			apply = function(d)
+				d.creatures.a = 5
+				d.creatures.b = "x"
+			end,
+		},
+		{
+			name = "potions.active endsAt = string",
+			apply = function(d)
+				d.potions.active.Luck1 = { endsAt = "soon" }
+				d.potions.owned.x = "many"
+			end,
+		},
+		{
 			name = "research = nil, companions = number",
 			apply = function(d)
 				d.research = nil
@@ -348,6 +379,10 @@ local function corrupt(ctx: Ctx)
 			end
 			for _ in data.research.done do
 				n += 1
+			end
+			n += data.coins + data.habitat.slots + data.companions.slots + data.lastOnline
+			for _, c in data.creatures do
+				assert(typeof(c) == "table", "creature entry is not a table")
 			end
 		end)
 		check(

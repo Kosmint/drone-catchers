@@ -1,0 +1,47 @@
+--!strict
+-- Unit tests for Types.reconcile scalar / map-entry repair (#276; run with lune).
+-- Run from the repo root:  lune run scripts/tests/TypesReconcile.spec.luau
+
+local process = require("@lune/process")
+local MockShared = require("./lib/MockShared")
+
+local mock = MockShared.create()
+local Types = mock.require(mock.Shared.Types)
+
+local failures, passed = 0, 0
+local function check(cond: boolean, msg: string)
+	if cond then
+		passed += 1
+	else
+		failures += 1
+		print("FAIL: " .. msg)
+	end
+end
+
+local data: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+data.coins = "100"
+data.habitat.slots = "2"
+data.companions.slots = {}
+data.settings.shake = "yes"
+data.stats.totalRuns = true
+data.lastOnline = 0 / 0
+data.creatures = { a = { id = "x" }, b = 5, c = "s" }
+Types.reconcile(data, Types.DEFAULT_PROFILE)
+check(data.coins == 0, "string coins reset to the default")
+check(data.habitat.slots == Types.DEFAULT_PROFILE.habitat.slots, "habitat.slots repaired")
+check(data.companions.slots == Types.DEFAULT_PROFILE.companions.slots, "companions.slots repaired")
+check(data.settings.shake == true, "settings.shake repaired")
+check(data.stats.totalRuns == 0, "stats.totalRuns repaired")
+check(data.lastOnline == 0, "NaN lastOnline repaired")
+check(data.creatures.a ~= nil and data.creatures.b == nil and data.creatures.c == nil, "junk creatures dropped")
+
+local ok: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+ok.coins = 1234
+ok.settings.musicVolume = 0.25
+Types.reconcile(ok, Types.DEFAULT_PROFILE)
+check(ok.coins == 1234 and ok.settings.musicVolume == 0.25, "valid values are kept")
+
+print(string.format("TypesReconcile.spec: %d passed, %d failed", passed, failures))
+if failures > 0 then
+	process.exit(1)
+end

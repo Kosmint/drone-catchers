@@ -22,6 +22,7 @@ local Types = require(Shared.Types)
 local Net = require(Shared.Net)
 local Signal = require(Shared.Util.Signal)
 local Balance = require(Shared.Config.Balance)
+local PotionRules = require(Shared.PotionRules)
 
 local IS_STUDIO = RunService:IsStudio()
 local STORE_NAME = if IS_STUDIO then "PlayerData_v1_studio" else "PlayerData_v1"
@@ -52,6 +53,7 @@ DataService.Loaded = Signal.new() -- (player, data)
 DataService.Releasing = Signal.new() -- (player, data) fired just before the final save
 
 local profiles: { [Player]: Profile } = {}
+local loading: { [Player]: boolean } = {} -- a load is in progress (never load a player twice)
 local store: DataStore? = nil
 
 ----------------------------------------------------------------------------
@@ -92,6 +94,13 @@ local function migrate(data: any): any
 		data.version += 1
 	end
 	return data
+end
+
+-- Repair a loaded profile so every system can trust its shape: default fields, wrong-typed
+-- scalars, then per-system normalizers. Runs before Loaded fires (audit M1/M2, #276).
+local function sanitize(data: any)
+	Types.reconcile(data, Types.DEFAULT_PROFILE)
+	PotionRules.normalizeInPlace(data.potions)
 end
 
 -- strip server-only fields before sending to the client
@@ -136,7 +145,7 @@ local function tryLoad(st: DataStore, serverId: string, key: string): (LoadResul
 				old.coins = Balance.economy.startingCoins
 			end
 			local data = migrate(old)
-			Types.reconcile(data, Types.DEFAULT_PROFILE)
+			sanitize(data)
 			data.lock = { job = serverId, time = now }
 			loaded = data
 			return data
@@ -152,7 +161,7 @@ local function tryLoad(st: DataStore, serverId: string, key: string): (LoadResul
 	return "ok", loaded
 end
 
-local function onPlayerAdded(player: Player)
+local function loadPlayer(player: Player)
 	if not store then
 		player:Kick("Saving is unavailable right now. Please rejoin in a moment.")
 		return
@@ -207,6 +216,15 @@ local function onPlayerAdded(player: Player)
 	}
 	Net.fire(player, "DataSnapshot", clientView(data))
 	DataService.Loaded:Fire(player, data)
+end
+
+local function onPlayerAdded(player: Player)
+	if loading[player] or profiles[player] then
+		return -- PlayerAdded and the init sweep can both see the same player
+	end
+	loading[player] = true
+	loadPlayer(player)
+	loading[player] = nil
 end
 
 ----------------------------------------------------------------------------
@@ -369,7 +387,7 @@ if IS_STUDIO then
 		write = writeProfile,
 		reconcile = function(data: any)
 			migrate(data)
-			Types.reconcile(data, Types.DEFAULT_PROFILE)
+			sanitize(data)
 		end,
 	}
 end

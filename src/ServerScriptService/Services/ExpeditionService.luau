@@ -763,11 +763,16 @@ function ExpeditionService.start()
 		task.wait(5)
 		local now = os.clock()
 		for player, run in runs do
-			if now - run.startedAt > run.stats.battery + deployGraceFor(run) + Balance.expedition.timeoutExtra then
-				local results = finalize(player, "timeout")
-				if results and player.Parent then
-					Net.fire(player, "RunEnded", results)
+			local ok, err = pcall(function()
+				if now - run.startedAt > run.stats.battery + deployGraceFor(run) + Balance.expedition.timeoutExtra then
+					local results = finalize(player, "timeout")
+					if results and player.Parent then
+						Net.fire(player, "RunEnded", results)
+					end
 				end
+			end)
+			if not ok then
+				warn(`[ExpeditionService] timeout check failed for {player.Name}: {err}`)
 			end
 		end
 	end
