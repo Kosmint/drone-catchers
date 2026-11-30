@@ -67,6 +67,26 @@ junk.research.active = "x"
 Types.reconcile(junk, Types.DEFAULT_PROFILE)
 check(typeof(junk.research.active) == "table" and #junk.research.active == 0, "junk research.active becomes {}")
 
+-- brewery.job (#265): false | { potionId, startedAt, endsAt }; a running brew must survive
+local brewing: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+brewing.brewery.job = { potionId = "Luck1", startedAt = 100, endsAt = 200 }
+Types.reconcile(brewing, Types.DEFAULT_PROFILE)
+check(
+	typeof(brewing.brewery.job) == "table" and brewing.brewery.job.potionId == "Luck1",
+	"a running brew survives reconcile"
+)
+local noBrew: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+Types.reconcile(noBrew, Types.DEFAULT_PROFILE)
+check(noBrew.brewery.job == false, "brewery.job false stays false")
+local junkBrew: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+junkBrew.brewery.job = "x"
+Types.reconcile(junkBrew, Types.DEFAULT_PROFILE)
+check(junkBrew.brewery.job == false, "junk brewery.job repaired")
+local badEssence: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+badEssence.essence = "lots"
+Types.reconcile(badEssence, Types.DEFAULT_PROFILE)
+check(badEssence.essence == 0, "essence of the wrong type repaired")
+
 print(string.format("TypesReconcile.spec: %d passed, %d failed", passed, failures))
 if failures > 0 then
 	process.exit(1)

@@ -25,6 +25,7 @@ export type EvolutionJob = {
 export type PlayerData = {
 	version: number,
 	coins: number,
+	essence: number, -- Potion Brewery currency (#265), earned by selling creatures, never tradable
 	stats: { [string]: number },
 	rocket: { [string]: any },
 	drone: { [string]: number },
@@ -36,6 +37,7 @@ export type PlayerData = {
 	upgrades: { [string]: number },
 	research: { active: { { id: string, endsAt: number } }, done: { [string]: boolean } },
 	lab: { evolutions: { EvolutionJob }, fusions: { any } },
+	brewery: { job: any }, -- false | { potionId, startedAt, endsAt } (os.time)
 	potions: { owned: { [string]: number }, active: { [string]: { endsAt: number?, runsLeft: number? } } },
 	achievements: { [string]: any },
 	quests: { [string]: any },
@@ -52,6 +54,7 @@ export type PlayerData = {
 local DEFAULT_PROFILE: PlayerData = {
 	version = 1,
 	coins = 0,
+	essence = 0,
 	stats = { totalRuns = 0, totalCatches = 0, bestAltitude = 0, perfectLaunches = 0, playTime = 0, coinsEarned = 0 },
 	rocket = { engine = 1, fuel = 1, heatShield = 0, gravityShield = 0, tech = "Chemical" },
 	drone = { battery = 1, speed = 1, beamStrength = 1, beamRange = 1, cargo = 1, scanner = 1, armor = 1 },
@@ -66,6 +69,7 @@ local DEFAULT_PROFILE: PlayerData = {
 	upgrades = { luckReactor = 0, modifierInfuser = 0, storage = 0 },
 	research = { active = {}, done = {} }, -- active: list of { id, endsAt } (#273; was false | { id, endsAt })
 	lab = { evolutions = {}, fusions = {} },
+	brewery = { job = false },
 	potions = { owned = {}, active = {} },
 	achievements = {},
 	quests = {},
@@ -133,8 +137,9 @@ end
 -- dictionary-style tables. One warning per repaired field.
 -- Fields whose template default is only a placeholder for a union type (false | table): the scalar
 -- repair must not touch them (research.active is converted to a list by migrateResearch before this
--- runs (#273); the entry stays as a guard). Checked against every DEFAULT_PROFILE field: the only one.
-local UNION_FIELDS: { [string]: boolean } = { ["research.active"] = true }
+-- runs (#273); the entry stays as a guard). brewery.job (#265) is false | { potionId, startedAt, endsAt }
+-- and is validated separately at the end of reconcile; without this entry a running brew would be wiped.
+local UNION_FIELDS: { [string]: boolean } = { ["research.active"] = true, ["brewery.job"] = true }
 
 local function reconcile(data: any, template: any, path: string?)
 	local prefix = path or ""
@@ -168,6 +173,21 @@ local function reconcile(data: any, template: any, path: string?)
 				data.creatures[uid] = nil
 			end
 		end
+	end
+	-- brewery.job is false or { potionId, startedAt, endsAt }; essence is a non-negative number
+	if path == nil and typeof(data.brewery) == "table" then
+		local job = data.brewery.job
+		if
+			job ~= false
+			and not (typeof(job) == "table" and typeof(job.potionId) == "string" and typeof(job.endsAt) == "number")
+		then
+			warn(`[Types.reconcile] repaired brewery.job: invalid value ({typeof(job)})`)
+			data.brewery.job = false
+		end
+	end
+	if path == nil and (typeof(data.essence) ~= "number" or data.essence ~= data.essence or data.essence < 0) then
+		warn("[Types.reconcile] repaired essence")
+		data.essence = 0
 	end
 end
 
