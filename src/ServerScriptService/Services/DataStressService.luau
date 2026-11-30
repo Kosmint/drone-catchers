@@ -263,7 +263,9 @@ end
 local function typeMismatches(data: any, template: any, path: string, out: { string })
 	for k, v in template do
 		local d = data[k]
-		if typeof(d) ~= typeof(v) then
+		if path .. k == "research.active" then
+			continue -- union field (false | { id, endsAt }), checked by its own case
+		elseif typeof(d) ~= typeof(v) then
 			table.insert(out, path .. k)
 		elseif typeof(v) == "table" and next(v) ~= nil and #v == 0 then
 			typeMismatches(d, v, path .. k .. ".", out)
@@ -302,6 +304,37 @@ local function corrupt(ctx: Ctx)
 			apply = function(d)
 				d.research.active = { 1, 2, 3 }
 				d.research.done = "x"
+			end,
+		},
+		{
+			name = "coins = string, habitat.slots = string, lastOnline = NaN",
+			apply = function(d)
+				d.coins = "100"
+				d.habitat.slots = "2"
+				d.lastOnline = 0 / 0
+			end,
+		},
+		{
+			name = "settings scalars wrong, stats.totalRuns = table",
+			apply = function(d)
+				d.settings.shake = "yes"
+				d.settings.musicVolume = true
+				d.stats.totalRuns = {}
+				d.companions.slots = "1"
+			end,
+		},
+		{
+			name = "creatures entries not tables",
+			apply = function(d)
+				d.creatures.a = 5
+				d.creatures.b = "x"
+			end,
+		},
+		{
+			name = "potions.active endsAt = string",
+			apply = function(d)
+				d.potions.active.Luck1 = { endsAt = "soon" }
+				d.potions.owned.x = "many"
 			end,
 		},
 		{
@@ -349,12 +382,29 @@ local function corrupt(ctx: Ctx)
 			for _ in data.research.done do
 				n += 1
 			end
+			n += data.coins + data.habitat.slots + data.companions.slots + data.lastOnline
+			for _, c in data.creatures do
+				assert(typeof(c) == "table", "creature entry is not a table")
+			end
 		end)
 		check(
 			ctx.log,
 			"corrupt",
 			loopOk,
 			case.name .. ": loops over potions/lab/research " .. (if loopOk then "ok" else tostring(loopErr))
+		)
+	end
+	-- a valid running research job must survive reconcile untouched
+	do
+		local data = freshProfile(5)
+		data.research.active = { id = "x", endsAt = 123 }
+		ctx.int.reconcile(data)
+		local active = data.research.active
+		check(
+			ctx.log,
+			"corrupt",
+			typeof(active) == "table" and active.id == "x" and active.endsAt == 123,
+			"running research survives"
 		)
 	end
 	-- the stored round trip: write a corrupt profile, load it through the real load path
