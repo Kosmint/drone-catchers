@@ -1,0 +1,191 @@
+--!strict
+-- TradeJournal (Stage 7.5 #306): pure helpers for the trade journal stored by TradeStore. No
+-- DataStore calls here, only the value transforms TradeStore runs inside UpdateAsync, so they can be
+-- unit tested (scripts/tests/TradeJournal.spec.luau).
+--
+-- Journal entry (key = tradeId): TradeRules.journalEntry payload plus
+--   state = "committed" | "cancelled"
+--   a / b = { userId, partner, gave = {uid}, got = {[uid] = creature}, applied = boolean, failed = reason? }
+-- Pending index (key = "pending_<userId>"): list of tradeIds that user still has to apply.
+
+local TradeJournal = {}
+
+TradeJournal.MAX_ID_LENGTH = 64
+TradeJournal.MAX_PENDING = 100 -- a user never has more than a handful; the cap only bounds junk
+
+function TradeJournal.pendingKey(userId: number): string
+	return "pending_" .. tostring(userId)
+end
+
+local function validId(v: any): boolean
+	return typeof(v) == "string" and v ~= "" and #v <= TradeJournal.MAX_ID_LENGTH
+end
+TradeJournal.validId = validId
+
+local function finite(v: any): boolean
+	return typeof(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+-- A stored pending list, repaired: unique valid ids in order, capped. `changed` = the stored value
+-- differs from the result (corrupt / duplicate entries, or not a list at all).
+function TradeJournal.cleanPending(raw: any): ({ string }, boolean)
+	local out: { string } = {}
+	if typeof(raw) ~= "table" then
+		return out, raw ~= nil
+	end
+	local seen: { [string]: boolean } = {}
+	local changed = false
+	local count = 0
+	for _, id in raw do
+		count += 1
+		if validId(id) and not seen[id] and #out < TradeJournal.MAX_PENDING then
+			seen[id] = true
+			table.insert(out, id)
+		else
+			changed = true
+		end
+	end
+	if count ~= #raw or #out ~= count then
+		changed = true
+	end
+	return out, changed
+end
+
+function TradeJournal.addPending(raw: any, tradeId: string): { string }
+	local list = TradeJournal.cleanPending(raw)
+	if not table.find(list, tradeId) then
+		table.insert(list, tradeId)
+		while #list > TradeJournal.MAX_PENDING do
+			table.remove(list, 1)
+		end
+	end
+	return list
+end
+
+function TradeJournal.removePending(raw: any, tradeId: string): { string }
+	local list = TradeJournal.cleanPending(raw)
+	local i = table.find(list, tradeId)
+	if i then
+		table.remove(list, i)
+	end
+	return list
+end
+
+local function validSide(side: any): boolean
+	if typeof(side) ~= "table" or not finite(side.userId) or not finite(side.partner) then
+		return false
+	end
+	if typeof(side.gave) ~= "table" or typeof(side.got) ~= "table" then
+		return false
+	end
+	for k, uid in side.gave do
+		if typeof(k) ~= "number" or typeof(uid) ~= "string" then
+			return false
+		end
+	end
+	for uid, c in side.got do
+		if typeof(uid) ~= "string" or typeof(c) ~= "table" then
+			return false
+		end
+	end
+	return true
+end
+
+-- Shape check for a value read back from the journal (never trust stored data blindly).
+function TradeJournal.validEntry(entry: any): boolean
+	return typeof(entry) == "table"
+		and validId(entry.id)
+		and finite(entry.at)
+		and (entry.state == "committed" or entry.state == "cancelled")
+		and validSide(entry.a)
+		and validSide(entry.b)
+end
+
+-- The value written for a new trade: the journalEntry payload, committed, nothing applied yet.
+function TradeJournal.committed(entry: any): any
+	local out = table.clone(entry)
+	out.state = "committed"
+	out.a = table.clone(entry.a)
+	out.b = table.clone(entry.b)
+	out.a.applied = false
+	out.b.applied = false
+	return out
+end
+
+-- "a" | "b" | nil: which side of the entry belongs to userId.
+function TradeJournal.sideOf(entry: any, userId: number): string?
+	if typeof(entry) ~= "table" then
+		return nil
+	end
+	if typeof(entry.a) == "table" and entry.a.userId == userId then
+		return "a"
+	end
+	if typeof(entry.b) == "table" and entry.b.userId == userId then
+		return "b"
+	end
+	return nil
+end
+
+-- UpdateAsync transform: mark userId's side applied (status "applied") or failed (status "failed",
+-- reason kept for a human). Returns nil (= don't write) when the entry is missing/invalid, the user
+-- isn't in it, or nothing would change.
+function TradeJournal.markSide(entry: any, userId: number, status: string, reason: string?): any?
+	if not TradeJournal.validEntry(entry) then
+		return nil
+	end
+	local key = TradeJournal.sideOf(entry, userId)
+	if not key then
+		return nil
+	end
+	local side = entry[key]
+	if status == "applied" then
+		if side.applied == true then
+			return nil
+		end
+		side.applied = true
+		side.failed = nil
+	else
+		if side.applied == true or side.failed ~= nil then
+			return nil
+		end
+		side.failed = reason or "unknown"
+	end
+	return entry
+end
+
+-- UpdateAsync transform: cancel a committed entry nobody applied yet. nil = don't write (missing,
+-- already cancelled, or a side already applied: then the trade stands and recovery finishes it).
+function TradeJournal.cancel(entry: any): any?
+	if not TradeJournal.validEntry(entry) or entry.state ~= "committed" then
+		return nil
+	end
+	if entry.a.applied == true or entry.b.applied == true then
+		return nil
+	end
+	entry.state = "cancelled"
+	return entry
+end
+
+-- What recovery does with one pending id for userId, given the stored entry:
+--   "apply"  run TradeRules.applySide with the returned side
+--   "drop"   remove the id from pending without touching the profile (missing / corrupt entry,
+--            cancelled, not this user's, already applied, or already marked failed)
+function TradeJournal.recoveryAction(entry: any, userId: number): (string, any?)
+	if not TradeJournal.validEntry(entry) then
+		return "drop", nil
+	end
+	if entry.state ~= "committed" then
+		return "drop", nil
+	end
+	local key = TradeJournal.sideOf(entry, userId)
+	if not key then
+		return "drop", nil
+	end
+	local side = entry[key]
+	if side.applied == true or side.failed ~= nil then
+		return "drop", nil
+	end
+	return "apply", side
+end
+
+return TradeJournal

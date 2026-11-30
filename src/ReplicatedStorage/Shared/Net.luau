@@ -62,6 +62,17 @@ local DEFINITIONS: { [string]: Def } = {
 	-- Stage 7 Fusion (#263, FusionService)
 	StartFusion = { kind = "function", rate = 1, burst = 3 },
 	ClaimFusion = { kind = "function", rate = 1, burst = 3 },
+	-- Stage 7.5 gifts & trades (#306, TradeService). No free text anywhere; every reply { ok, reason? }.
+	-- TradeRequest(targetUserId), TradeRespond(requestId, accept), TradeSetOffer(tradeId, {uid}),
+	-- TradeConfirm(tradeId), TradeCancel(tradeId), GiftOffer(targetUserId, uid), GiftRespond(giftId, accept)
+	TradeRequest = { kind = "function", rate = 1, burst = 3 },
+	TradeRespond = { kind = "function", rate = 2, burst = 4 },
+	TradeSetOffer = { kind = "function", rate = 4, burst = 8 },
+	TradeConfirm = { kind = "function", rate = 2, burst = 4 },
+	TradeCancel = { kind = "function", rate = 2, burst = 4 },
+	GiftOffer = { kind = "function", rate = 1, burst = 3 },
+	GiftRespond = { kind = "function", rate = 2, burst = 4 },
+	TradeState = { kind = "event" }, -- server -> client: the player's whole trade/gift view (TradeService)
 }
 
 local FOLDER_NAME = "Remotes"

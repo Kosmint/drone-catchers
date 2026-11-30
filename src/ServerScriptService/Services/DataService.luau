@@ -10,6 +10,8 @@
 --  * Autosave (staggered), save on leave, save all on BindToClose.
 --  * Schema version + migrations + reconcile (fills new default fields).
 --  * A failed load NEVER falls back to a fresh profile; the player is kicked.
+--  * Trade journal recovery (#306, TradeStore.recover) runs on load BEFORE Loaded fires and before
+--    the profile is visible to DataService.get, so a player can't act on a half-applied trade.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -23,6 +25,8 @@ local Net = require(Shared.Net)
 local Signal = require(Shared.Util.Signal)
 local Balance = require(Shared.Config.Balance)
 local PotionRules = require(Shared.PotionRules)
+local DataRetry = require(script.Parent.DataRetry)
+local TradeStore = require(script.Parent.TradeStore)
 
 local IS_STUDIO = RunService:IsStudio()
 local STORE_NAME = if IS_STUDIO then "PlayerData_v1_studio" else "PlayerData_v1"
@@ -51,6 +55,7 @@ type Profile = {
 local DataService = {}
 DataService.Loaded = Signal.new() -- (player, data)
 DataService.Releasing = Signal.new() -- (player, data) fired just before the final save
+DataService.Changed = Signal.new() -- (player, key) fired by DataService.changed (#306 trade resets)
 
 local profiles: { [Player]: Profile } = {}
 local loading: { [Player]: boolean } = {} -- a load is in progress (never load a player twice)
@@ -63,23 +68,7 @@ local function keyFor(userId: number): string
 	return "u_" .. tostring(userId)
 end
 
-local function withRetry(attempts: number, label: string, fn: () -> any): (boolean, any)
-	local waitTime = 1
-	local lastErr: any = nil
-	for attempt = 1, attempts do
-		local ok, result = pcall(fn)
-		if ok then
-			return true, result
-		end
-		lastErr = result
-		warn(string.format("[DataService] %s attempt %d/%d failed: %s", label, attempt, attempts, tostring(result)))
-		if attempt < attempts then
-			task.wait(waitTime)
-			waitTime = math.min(waitTime * 2, 16)
-		end
-	end
-	return false, lastErr
-end
+local withRetry = DataRetry.withRetry
 
 local function migrate(data: any): any
 	if typeof(data.version) ~= "number" then
@@ -161,6 +150,39 @@ local function tryLoad(st: DataStore, serverId: string, key: string): (LoadResul
 	return "ok", loaded
 end
 
+local writeProfile: (DataStore, string, string, any, boolean, number) -> "ok" | "stolen" | "error"
+
+-- Applies committed trades still pending for this user (TradeStore journal). Saves the profile itself
+-- (keeping our lock) when something changed. Never fails the load: errors are logged and the ids stay
+-- pending for the next load.
+local function recoverTrades(player: Player, st: DataStore, key: string, data: any)
+	local journal = TradeStore.live()
+	if not journal then
+		return
+	end
+	local ok, err = pcall(function(): any
+		local report = TradeStore.recover(journal :: DataStore, player.UserId, data, function(): boolean
+			return writeProfile(st, SERVER_ID, key, data, false, os.time()) == "ok"
+		end)
+		if report.applied + report.failed + report.kept + report.dropped > 0 then
+			print(
+				string.format(
+					"[DataService] trade recovery for %s: %d applied, %d failed, %d kept, %d dropped",
+					player.Name,
+					report.applied,
+					report.failed,
+					report.kept,
+					report.dropped
+				)
+			)
+		end
+		return nil
+	end)
+	if not ok then
+		warn(`[DataService] trade recovery errored for {player.Name}: {err}`)
+	end
+end
+
 local function loadPlayer(player: Player)
 	if not store then
 		player:Kick("Saving is unavailable right now. Please rejoin in a moment.")
@@ -205,6 +227,12 @@ local function loadPlayer(player: Player)
 	end
 
 	data.lock = nil -- lock lives only in the stored copy
+	recoverTrades(player, store :: DataStore, key, data)
+	if not player.Parent then
+		-- left during recovery: save what we have and release the lock
+		pcall(writeProfile, store :: DataStore, SERVER_ID, key, data, true, os.time())
+		return
+	end
 	-- random first offset staggers autosaves across players
 	profiles[player] = {
 		data = data,
@@ -239,7 +267,7 @@ end
 -- One UpdateAsync write of a profile (retries inside). "stolen" = another server holds the lock
 -- and nothing was written. Takes the store and server id so the Studio stress runner can use a
 -- separate store and fake servers (see DataService.Internal); live code passes its own.
-local function writeProfile(
+function writeProfile(
 	st: DataStore,
 	serverId: string,
 	key: string,
@@ -345,6 +373,7 @@ function DataService.changed(player: Player, key: string)
 		return
 	end
 	Net.fire(player, "DataChanged", key, (data :: any)[key])
+	DataService.Changed:Fire(player, key)
 end
 
 -- Convenience: set a top-level key and replicate it.
