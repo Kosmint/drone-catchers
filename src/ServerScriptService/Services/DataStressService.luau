@@ -399,13 +399,21 @@ local function corrupt(ctx: Ctx)
 		local data = freshProfile(5)
 		data.research.active = { id = "x", endsAt = 123 }
 		ctx.int.reconcile(data)
-		local active = data.research.active
+		local active = data.research.active -- a list since #273: the old single job becomes one entry
 		check(
 			ctx.log,
 			"corrupt",
-			typeof(active) == "table" and active.id == "x" and active.endsAt == 123,
+			typeof(active) == "table" and active[1] ~= nil and active[1].id == "x" and active[1].endsAt == 123,
 			"running research survives"
 		)
+	end
+	-- a running brew must survive reconcile too (brewery.job is a union field, #265)
+	do
+		local data = freshProfile(5)
+		data.brewery.job = { potionId = "Luck1", startedAt = 100, endsAt = 200 }
+		ctx.int.reconcile(data)
+		local job = data.brewery.job
+		check(ctx.log, "corrupt", typeof(job) == "table" and job.potionId == "Luck1", "running brew survives")
 	end
 	-- the stored round trip: write a corrupt profile, load it through the real load path
 	local key = newKey(ctx, "corrupt")

@@ -485,6 +485,47 @@ do
 	local _ = other
 end
 
+----------------------------------------------------------------------------
+-- essence (#265): sales and overflow pay rarity-only essence
+----------------------------------------------------------------------------
+do
+	local BreweryRules = mock.require(mock.Shared.BreweryRules)
+	local player = {}
+	local id = Creatures.list[1].id
+	local per = BreweryRules.essenceForCreature(id)
+	local data = {
+		coins = 0,
+		creatures = {
+			a = { id = id, stage = 1, modifiers = {}, size = "Normal" },
+			b = { id = id, stage = 1, modifiers = {}, size = "Normal" },
+			c = { id = id, stage = 1, modifiers = { "Golden" }, size = "Giant" },
+		},
+		habitat = { slots = 2, placed = {} },
+		companions = { slots = 1, equipped = {} },
+		collection = {},
+		upgrades = { storage = 0 },
+		lastOnline = 0,
+	}
+	profiles[player] = data
+	check(per > 0, "the first creature gives essence")
+	local r = handlers.SellCreatures(player, { "a", "b" })
+	check(r.ok == true and data.essence == per * 2, "remote sale pays essence per creature")
+	EconomyService.autoSell(player, { "c" })
+	check(data.essence == per * 3, "auto-sell pays the same essence (modifiers and size don't count)")
+	check(EconomyService.autoSell(player, { "c" }) == 0 and data.essence == per * 3, "nothing sold, no essence")
+	local rejected = handlers.SellCreatures(player, { "ghost" })
+	check(rejected.ok == false and data.essence == per * 3, "a refused sale pays no essence")
+
+	-- overflow: the creatures it sells pay essence too
+	data.essence = 0
+	local cap = EconomyRules.storageCap(data)
+	for i = 1, cap + 2 do
+		data.creatures["full" .. i] = { id = id, stage = 1, modifiers = {}, size = "Normal", caughtAt = i }
+	end
+	local sold = EconomyService.enforceStorage(player)
+	check(sold > 0 and data.essence == per * 2, "storage overflow pays essence for what it sells")
+end
+
 print(string.format("EconomyService.spec: %d passed, %d failed", passed, failures))
 if failures > 0 then
 	process.exit(1)
