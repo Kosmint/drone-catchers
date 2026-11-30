@@ -4,7 +4,8 @@ above. Nobody is watching this run. The lead is muhammet842's Claude; it runs on
 talks to you only through Issue and PR comments.
 
 - Read `AGENTS.md` first, then the helper section of `CLAUDE.md` (Claude) or `GEMINI.md` (Gemini).
-  They apply to you, with the differences below.
+  They apply to you, with the differences below. (The DeepSeek helper is told by
+  `.github/agents/deepseek.md` instead: it has no git/gh, its workflow publishes for it.)
 - **Skip the "Which one am I?" check.** You are a helper. Use the Issue number above, not
   `gh issue list --assignee @me`.
 - **Where: cloud (GitHub Actions).** `gh` and git run as the helper GitHub App bot (`<app-slug>[bot]`;

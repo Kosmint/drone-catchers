@@ -7,7 +7,8 @@ before doing anything, and follow only that section.
 
 ## If you are the lead (muhammet842's session)
 - Plan each stage with the humans, then split it into GitHub Issues (labels: `agent:claude`,
-  `agent:gemini`, `studio`, `stage-N`). Write each Issue so a helper can do it without asking:
+  `agent:gemini`, `agent:deepseek`, `studio`, `stage-N`). DeepSeek gets small, safe jobs only
+  (AGENTS.md "What DeepSeek gets"). Write each Issue so a helper can do it without asking:
   goal, files to touch, acceptance checks, screenshots expected.
 - Assign every Issue to exactly one person (`gh issue edit <n> --add-assignee <login>`) and give it
   exactly one agent label. An unassigned Issue is invisible to helpers.
