@@ -304,23 +304,32 @@ local function buildModel(def: Creatures.Creature, rarity: Rarities.Rarity, scal
 		end
 	end
 	if def.condition then
-		-- sky-event rider (#142): it surfs a glowing meteor pebble that leaves an ember trail
-		local root0 = m.PrimaryPart :: BasePart
-		local ext = m:GetExtentsSize()
-		local pebble = Instance.new("Part")
-		pebble.Name = "Pebble"
-		pebble.Shape = Enum.PartType.Ball
-		pebble.Material = Enum.Material.Neon
-		pebble.Color = EMBER_HALO:Lerp(EMBER_ORANGE, 0.35)
-		pebble.Size = Vector3.new(ext.X * 0.7, ext.Y * 0.32, ext.Z * 0.7)
-		pebble.CanCollide, pebble.CanQuery, pebble.CanTouch, pebble.CastShadow = false, false, false, false
-		pebble.Massless = true
-		pebble.Anchored = false
-		pebble.CFrame = root0.CFrame * CFrame.new(0, -ext.Y * 0.5, 0)
-		local weld = Instance.new("WeldConstraint")
-		weld.Part0 = root0
-		weld.Part1 = pebble
-		weld.Parent = pebble
+		-- sky-event rider (#142): it surfs a glowing meteor pebble that leaves an ember trail.
+		-- A model that carries its own `Pebble` part (the Blender models) keeps it; only the glow
+		-- and the trail are added to it. Older models get a generated ball, as before.
+		local own = m:FindFirstChild("Pebble")
+		local pebble: BasePart
+		if own and own:IsA("BasePart") then
+			pebble = own
+		else
+			local root0 = m.PrimaryPart :: BasePart
+			local ext = m:GetExtentsSize()
+			local ball = Instance.new("Part")
+			ball.Name = "Pebble"
+			ball.Shape = Enum.PartType.Ball
+			ball.Material = Enum.Material.Neon
+			ball.Color = EMBER_HALO:Lerp(EMBER_ORANGE, 0.35)
+			ball.Size = Vector3.new(ext.X * 0.7, ext.Y * 0.32, ext.Z * 0.7)
+			ball.CanCollide, ball.CanQuery, ball.CanTouch, ball.CastShadow = false, false, false, false
+			ball.Massless = true
+			ball.Anchored = false
+			ball.CFrame = root0.CFrame * CFrame.new(0, -ext.Y * 0.5, 0)
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = root0
+			weld.Part1 = ball
+			weld.Parent = ball
+			pebble = ball
+		end
 		local glow = Instance.new("PointLight")
 		glow.Name = "EmberGlow"
 		glow.Color = EMBER_ORANGE
@@ -343,7 +352,9 @@ local function buildModel(def: Creatures.Creature, rarity: Rarities.Rarity, scal
 		embers.LightEmission = 1
 		embers.LockedToPart = false
 		embers.Parent = pebble
-		pebble.Parent = m
+		if pebble ~= own then
+			pebble.Parent = m
+		end
 	end
 	m:ScaleTo(scale)
 	local root = m.PrimaryPart :: BasePart
