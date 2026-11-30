@@ -673,7 +673,7 @@ local function buildGui(): ScreenGui
 		Position = UDim2.fromScale(0.5, 0.54), -- centred: clears the HUD on both sides
 		Size = UDim2.fromScale(0.46, 0.74),
 		BackgroundColor3 = C.panel,
-		BackgroundTransparency = 0.08,
+		BackgroundTransparency = 0,
 		BorderSizePixel = 0,
 		Parent = sg,
 	}, {
