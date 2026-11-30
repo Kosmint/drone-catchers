@@ -1,0 +1,141 @@
+--!strict
+-- PotionService (Stage 7, plan/00_GAME_DESIGN.md §11b): owning, using and timing potions.
+--
+-- Remote:
+--   UsePotion(id: string) -> { ok, reason?, active? }
+--   Reasons: "bad", "no_data", "unknown", "none" (not owned), "unavailable" (Evolution / Research
+--   potions work once those systems exist). On success one potion is spent and the buff is
+--   extended (stacks duration, never strength). `active` = data.potions.active.
+--
+-- Data: data.potions = { owned = { [id] = count }, active = { [id] = { endsAt?, runsLeft? } } }
+-- (Shared/PotionRules). Time buffs store `endsAt` (os.time), so they tick offline too.
+--
+-- Effects are read where they matter: ExpeditionService (luck, modifier chance, speed, battery,
+-- beam range, snapshotted at launch; run buffs use one run per launch) and EconomyService (coins).
+-- API: PotionService.effects(player) -> PotionRules.Effects ; PotionService.give(player, id, n)
+-- (Brewery / shop hook, later Issues).
+--
+-- QA (Studio / owner only, DebugService): potion "<id> <count>" gives potions, e.g. potion "Luck1 2".
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage.Shared
+local Net = require(Shared.Net)
+local Guard = require(Shared.Util.Guard)
+local Potions = require(Shared.Config.Potions)
+local PotionRules = require(Shared.PotionRules)
+local DataService = require(script.Parent.DataService)
+local DebugService = require(script.Parent.DebugService)
+
+local PotionService = {}
+
+local PRUNE_SECONDS = 20
+
+type Result = { ok: boolean, reason: string?, active: { [string]: PotionRules.Active }? }
+
+-- the profile's potions table, normalized in place (old saves, junk) and cleaned of expired buffs
+local function potionsOf(player: Player): PotionRules.PotionData?
+	local data = DataService.get(player)
+	if not data then
+		return nil
+	end
+	local d: any = data
+	if type(d.potions) ~= "table" then
+		d.potions = { owned = {}, active = {} }
+	end
+	PotionRules.normalizeInPlace(d.potions)
+	PotionRules.prune(d.potions, os.time())
+	return d.potions
+end
+
+function PotionService.effects(player: Player): PotionRules.Effects
+	local p = potionsOf(player)
+	return PotionRules.effects(p, os.time())
+end
+
+function PotionService.give(player: Player, id: string, count: number): boolean
+	local p = potionsOf(player)
+	if not p or not PotionRules.give(p, id, count) then
+		return false
+	end
+	DataService.changed(player, "potions")
+	return true
+end
+
+local function onUse(player: Player, id: unknown): Result
+	if not Guard.string(id, 32) then
+		return { ok = false, reason = "bad" }
+	end
+	local p = potionsOf(player)
+	if not p then
+		return { ok = false, reason = "no_data" }
+	end
+	local ok, reason = PotionRules.use(p, id :: string, os.time())
+	if not ok then
+		return { ok = false, reason = reason }
+	end
+	DataService.changed(player, "potions")
+	return { ok = true, active = p.active }
+end
+
+function PotionService.init()
+	Net.on("UsePotion", onUse)
+
+	DataService.Loaded:Connect(function(player: Player)
+		-- deferred: EconomyService reads a Coin potion's endsAt for offline pay before this prunes it
+		task.defer(function()
+			if player.Parent and potionsOf(player) then
+				DataService.changed(player, "potions")
+			end
+		end)
+	end)
+
+	DebugService.commands.potion = function(player, arg)
+		if not Guard.string(arg, 48) then
+			return "usage: potion '<id> <count>'"
+		end
+		local id, n = string.match(arg :: string, "^(%w+)%s*(%d*)$")
+		if not id or not Potions.byId[id] then
+			local ids = {}
+			for _, d in Potions.list do
+				table.insert(ids, d.id)
+			end
+			return "usage: potion '<id> <count>', ids: " .. table.concat(ids, ", ")
+		end
+		local count = math.clamp(tonumber(n) or 1, 1, 99)
+		if not PotionService.give(player, id, count) then
+			return "failed"
+		end
+		return ("gave %d x %s"):format(count, id)
+	end
+end
+
+function PotionService.start()
+	-- expired buffs leave the saved data (the client hides them by itself at endsAt)
+	while true do
+		task.wait(PRUNE_SECONDS)
+		for _, player in Players:GetPlayers() do
+			-- one bad save must never end this loop
+			local ok, err = xpcall(function()
+				local data = DataService.get(player)
+				local p: any = data and (data :: any).potions
+				if type(p) ~= "table" then
+					return true
+				end
+				PotionRules.normalizeInPlace(p)
+				if PotionRules.prune(p, os.time()) then
+					DataService.changed(player, "potions")
+				end
+				return true
+			end, function(e: any)
+				return tostring(e)
+			end)
+			if not ok then
+				warn("PotionService prune failed:", err)
+			end
+		end
+	end
+end
+
+return PotionService

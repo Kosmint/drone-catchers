@@ -334,6 +334,8 @@ local function friendlyReason(reason: string?): string
 		return "Some creatures were already sold"
 	elseif reason == "no_data" then
 		return "Profile still loading, try again"
+	elseif reason == "evolving" then
+		return "A creature is evolving in the Lab"
 	elseif reason == "equipped" then
 		return "Unequip your buddy first"
 	end
@@ -405,13 +407,24 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 		end
 	end
 
+	-- Creatures evolving in the Lab can't be sold (server rejects them), so don't list them.
+	local evolving: { [string]: boolean } = {}
+	local jobs = type(data.lab) == "table" and data.lab.evolutions
+	if type(jobs) == "table" then
+		for _, job in jobs do
+			if type(job) == "table" and type(job.uid) == "string" then
+				evolving[job.uid] = true
+			end
+		end
+	end
+
 	local buddies: { [string]: boolean } = {}
 	for _, uid in CompanionController.equipped() do
 		buddies[uid] = true
 	end
 
 	for uid, owned in data.creatures do
-		if type(uid) == "string" and type(owned) == "table" then
+		if type(uid) == "string" and type(owned) == "table" and not evolving[uid] then
 			local def = Creatures.byId[owned.id]
 			if def then
 				local rarity = Rarities.byId[def.rarity]
@@ -1858,7 +1871,10 @@ function MarketController.start()
 		end
 	end)
 	DataController.Changed:Connect(function(key: string)
-		if isOpen and (key == "creatures" or key == "habitat" or key == "coins" or key == "companions") then
+		if
+			isOpen
+			and (key == "creatures" or key == "habitat" or key == "coins" or key == "lab" or key == "companions")
+		then
 			refreshAll()
 		end
 	end)

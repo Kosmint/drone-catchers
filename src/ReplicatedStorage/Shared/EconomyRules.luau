@@ -11,6 +11,7 @@ local Shared = script.Parent
 local Balance = require(Shared.Config.Balance)
 local Market = require(Shared.Config.Market)
 local Creatures = require(Shared.Config.Creatures)
+local Evolution = require(Shared.Config.Evolution)
 local Rarities = require(Shared.Config.Rarities)
 local Modifiers = require(Shared.Config.Modifiers)
 local Upgrades = require(Shared.Config.Upgrades)
@@ -133,9 +134,26 @@ function EconomyRules.sellPrice(owned: Owned, board: { DemandEntry }, sellMult: 
 	return math.max(0, math.floor(value * mult + 0.5))
 end
 
--- Coins per second from owned creatures (value / incomeDivisor; habitat-placed ones x2).
-function EconomyRules.incomePerSecond(creatures: { [string]: Owned }, placed: { string }?): number
+-- Stage income multiplier (Config/Evolution.incomeMult; falls back to Balance.economy.stageMult).
+function EconomyRules.stageIncomeMult(stage: number?): number
+	if type(stage) ~= "number" or stage ~= stage then
+		return 1
+	end
+	local s = math.clamp(math.floor(stage), 1, Evolution.maxStage)
+	return Evolution.incomeMult[s] or Balance.economy.stageMult[s] or 1
+end
+
+-- Coins per second from one owned creature (stage 1 value x stage income mult / incomeDivisor;
+-- habitat-placed creatures earn x boostSlotIncomeMult).
+function EconomyRules.creatureIncomePerSecond(owned: Owned, inHabitat: boolean?): number
 	local E = Balance.economy
+	local base = Stats.creatureValue(owned.id, owned.modifiers, owned.size, 1)
+	local v = (base * EconomyRules.stageIncomeMult(owned.stage)) / E.incomeDivisor
+	return if inHabitat then v * E.boostSlotIncomeMult else v
+end
+
+-- Coins per second from owned creatures (value x stage income mult / incomeDivisor; habitat x2).
+function EconomyRules.incomePerSecond(creatures: { [string]: Owned }, placed: { string }?): number
 	local inHabitat: { [string]: boolean } = {}
 	if placed then
 		for _, uid in placed do
@@ -144,8 +162,7 @@ function EconomyRules.incomePerSecond(creatures: { [string]: Owned }, placed: { 
 	end
 	local total = 0
 	for uid, o in creatures do
-		local v = Stats.creatureValue(o.id, o.modifiers, o.size, o.stage) / E.incomeDivisor
-		total += if inHabitat[uid] then v * E.boostSlotIncomeMult else v
+		total += EconomyRules.creatureIncomePerSecond(o, inHabitat[uid])
 	end
 	return total
 end
