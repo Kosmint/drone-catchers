@@ -1,0 +1,73 @@
+--!strict
+-- Unit tests for Types.reconcile scalar / map-entry repair (#276; run with lune).
+-- Run from the repo root:  lune run scripts/tests/TypesReconcile.spec.luau
+
+local process = require("@lune/process")
+local MockShared = require("./lib/MockShared")
+
+local mock = MockShared.create()
+local Types = mock.require(mock.Shared.Types)
+
+local failures, passed = 0, 0
+local function check(cond: boolean, msg: string)
+	if cond then
+		passed += 1
+	else
+		failures += 1
+		print("FAIL: " .. msg)
+	end
+end
+
+local data: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+data.coins = "100"
+data.habitat.slots = "2"
+data.companions.slots = {}
+data.settings.shake = "yes"
+data.stats.totalRuns = true
+data.lastOnline = 0 / 0
+data.creatures = { a = { id = "x" }, b = 5, c = "s" }
+Types.reconcile(data, Types.DEFAULT_PROFILE)
+check(data.coins == 0, "string coins reset to the default")
+check(data.habitat.slots == Types.DEFAULT_PROFILE.habitat.slots, "habitat.slots repaired")
+check(data.companions.slots == Types.DEFAULT_PROFILE.companions.slots, "companions.slots repaired")
+check(data.settings.shake == true, "settings.shake repaired")
+check(data.stats.totalRuns == 0, "stats.totalRuns repaired")
+check(data.lastOnline == 0, "NaN lastOnline repaired")
+check(data.creatures.a ~= nil and data.creatures.b == nil and data.creatures.c == nil, "junk creatures dropped")
+
+local ok: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+ok.coins = 1234
+ok.settings.musicVolume = 0.25
+Types.reconcile(ok, Types.DEFAULT_PROFILE)
+check(ok.coins == 1234 and ok.settings.musicVolume == 0.25, "valid values are kept")
+
+local running: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+running.research.active = { id = "x", endsAt = 123 }
+Types.reconcile(running, Types.DEFAULT_PROFILE)
+check(
+	#running.research.active == 1 and running.research.active[1].id == "x" and running.research.active[1].endsAt == 123,
+	"running old single job becomes a one-entry list"
+)
+local two: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+two.research.active = { { id = "x", endsAt = 123 }, { id = "y", endsAt = 456 } }
+Types.reconcile(two, Types.DEFAULT_PROFILE)
+check(
+	#two.research.active == 2 and two.research.active[1].id == "x" and two.research.active[2].id == "y",
+	"two running jobs survive reconcile"
+)
+local idle: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+idle.research.active = false
+Types.reconcile(idle, Types.DEFAULT_PROFILE)
+check(
+	typeof(idle.research.active) == "table" and #idle.research.active == 0,
+	"old research.active false becomes an empty list"
+)
+local junk: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+junk.research.active = "x"
+Types.reconcile(junk, Types.DEFAULT_PROFILE)
+check(typeof(junk.research.active) == "table" and #junk.research.active == 0, "junk research.active becomes {}")
+
+print(string.format("TypesReconcile.spec: %d passed, %d failed", passed, failures))
+if failures > 0 then
+	process.exit(1)
+end

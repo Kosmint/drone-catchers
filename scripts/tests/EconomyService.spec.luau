@@ -12,6 +12,7 @@ local MockShared = require("./lib/MockShared")
 local mock = MockShared.create()
 local EconomyRules = mock.require(mock.Shared.EconomyRules)
 local Balance = mock.require(mock.Shared.Config.Balance)
+local Base = mock.require(mock.Shared.Config.Base)
 local Creatures = mock.require(mock.Shared.Config.Creatures)
 
 local failures, passed = 0, 0
@@ -451,6 +452,37 @@ do
 	local paid = EconomyService.autoSell(player, { "k1", "k2" })
 	check(paid == expBoth and data.coins == expBoth, "autoSell pays no self-boost either")
 	local _ = other
+end
+
+----------------------------------------------------------------------------
+-- tick: one throwing profile never stops income for the others (#276)
+----------------------------------------------------------------------------
+do
+	local onLoaded = loadedHandlers[1]
+	local bad, good = { Parent = true, Name = "Bad" }, { Parent = true, Name = "Good" }
+	local badData = setmetatable({ coins = 0, lastOnline = 0 }, {
+		__index = function()
+			error("corrupt profile")
+		end,
+	})
+	local goodData = {
+		coins = 0,
+		creatures = { x = { id = Creatures.list[1].id, stage = 1 } },
+		habitat = { slots = 2, placed = { "x" } },
+		upgrades = {},
+		lastOnline = 0,
+	}
+	profiles[bad], profiles[good] = badData, goodData
+	onLoaded(bad, badData)
+	onLoaded(good, goodData)
+	local base = os.clock()
+	local ok = true
+	for i = 1, 200 do -- a slow creature's fractions add up over many ticks
+		local tickOk = pcall(EconomyService.tick, base + i * Base.incomeTickSeconds)
+		ok = ok and tickOk
+	end
+	check(ok, "tick never throws, even when one player's profile does")
+	check(goodData.coins > 0, "the other player still gets income")
 end
 
 print(string.format("EconomyService.spec: %d passed, %d failed", passed, failures))
