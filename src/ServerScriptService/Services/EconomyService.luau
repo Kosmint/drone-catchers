@@ -119,15 +119,9 @@ local function placedOf(data: any): { string }
 	return BoostRules.validPlaced(data.creatures, data.habitat and data.habitat.placed, slotsOf(data))
 end
 
-local function equippedOf(data: any): { string }
-	local comp = data.companions
-	local list = if typeof(comp) == "table" then comp.equipped else nil
-	return BoostRules.validCompanions(data.creatures, list, BoostRules.companionSlots(data.collection))
-end
-
 local function equippedSet(data: any): { [string]: boolean }
 	local set: { [string]: boolean } = {}
-	for _, uid in equippedOf(data) do
+	for _, uid in EconomyRules.equippedOf(data) do
 		set[uid] = true
 	end
 	return set
@@ -135,27 +129,17 @@ end
 
 -- aquarium boosts + companion bonuses, capped (same as CreatureService.totals)
 local function boostsOf(data: any): BoostRules.Totals
-	return BoostRules.totalsWith(
-		data.creatures,
-		data.habitat and data.habitat.placed,
-		slotsOf(data),
-		equippedOf(data),
-		BoostRules.companionSlots(data.collection)
-	)
+	return EconomyRules.boostTotals(data, nil)
 end
 
 -- Coin potion (Stage 7): x coins on income and sales while it runs (strongest, never stacked)
 local function coinMult(data: any): number
-	local p = data.potions
-	if type(p) ~= "table" or type(p.active) ~= "table" then
-		return 1
-	end
-	return PotionRules.mult(PotionRules.effects(p, os.time()), "coin")
+	return EconomyRules.coinMult(data, os.time())
 end
 
--- boosts x research (Stage 7 #266) x coin potion
-local function sellMultOf(data: any): number
-	return BoostRules.sellMult(boostsOf(data)) * ResearchRules.sellMult(ResearchRules.effects(data)) * coinMult(data)
+-- aquarium (sold uids removed) x research x Coin potion, capped; shared with the Market preview
+local function sellMultOf(data: any, excluded: { [string]: boolean }?): number
+	return EconomyRules.sellMultFor(data, excluded, os.time())
 end
 
 local function offlineCapOf(data: any): number
@@ -172,14 +156,19 @@ function EconomyService.sellValue(player: Player, uid: string): number?
 	if not owned then
 		return nil
 	end
-	return EconomyRules.sellPrice(owned, EconomyService.board(), sellMultOf(data))
+	return EconomyRules.sellPrice(owned, EconomyService.board(), sellMultOf(data, { [uid] = true }))
 end
 
 -- Removes the creatures and pays for them. Caller has validated the uids. Equipped companions
 -- are never sold (skipped here as a last guard; the remote rejects them first).
 local function sell(player: Player, data: any, uids: { string }): number
 	local board = EconomyService.board()
-	local sellMult = sellMultOf(data) -- read before anything leaves the habitat
+	local leaving: { [string]: boolean } = {}
+	for _, uid in uids do
+		leaving[uid] = true
+	end
+	-- the sold creatures don't count toward their own sell bonus (#288); read before they leave
+	local sellMult = sellMultOf(data, leaving)
 	local equipped = equippedSet(data)
 	local total = 0
 	local removed: { [string]: boolean } = {}

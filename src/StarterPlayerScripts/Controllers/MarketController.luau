@@ -423,6 +423,11 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 		buddies[uid] = true
 	end
 
+	-- what the server pays: aquarium x research x Coin potion, capped. A creature that sits in the
+	-- aquarium doesn't boost its own sale, so each placed one gets its own multiplier (#291).
+	local now = math.floor(workspace:GetServerTimeNow())
+	local baseMult = EconomyRules.sellMultFor(data, nil, now)
+
 	for uid, owned in data.creatures do
 		if type(uid) == "string" and type(owned) == "table" and not evolving[uid] then
 			local def = Creatures.byId[owned.id]
@@ -446,7 +451,8 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 				end
 
 				local bonus = EconomyRules.demandBonus(owned, board)
-				local price = EconomyRules.sellPrice(owned, board)
+				local mult = if inHabitat[uid] then EconomyRules.sellMultFor(data, { [uid] = true }, now) else baseMult
+				local price = EconomyRules.sellPrice(owned, board, mult)
 
 				local item: CreatureItem = {
 					uid = uid,
@@ -502,11 +508,18 @@ local function selectionSummary(): (number, number, number, number, { string })
 	local epicCount = 0
 	local habitatCount = 0
 	local epicNames: { string } = {}
+	-- the sale excludes every selected creature from the aquarium bonus, exactly like the server
+	local data = DataController.get()
+	local sellMult = 1
+	if data and type(data.creatures) == "table" and next(selected) then
+		sellMult = EconomyRules.sellMultFor(data, selected, math.floor(workspace:GetServerTimeNow()))
+	end
 	for uid in selected do
 		local item = entryByUid[uid]
 		if item then
 			count += 1
-			totalCoins += item.price
+			local owned = if data then data.creatures[uid] else nil
+			totalCoins += if owned then EconomyRules.sellPrice(owned, currentBoard, sellMult) else item.price
 			if item.rarityRank >= Market.confirmFromRank then
 				epicCount += 1
 				if #epicNames < 3 then
@@ -1873,7 +1886,15 @@ function MarketController.start()
 	DataController.Changed:Connect(function(key: string)
 		if
 			isOpen
-			and (key == "creatures" or key == "habitat" or key == "coins" or key == "lab" or key == "companions")
+			and (
+				key == "creatures"
+				or key == "habitat"
+				or key == "coins"
+				or key == "lab"
+				or key == "companions"
+				or key == "research"
+				or key == "potions"
+			)
 		then
 			refreshAll()
 		end
