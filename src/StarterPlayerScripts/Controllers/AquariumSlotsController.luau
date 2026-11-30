@@ -1323,10 +1323,7 @@ applyFilteredCandidates = function(resetScroll: boolean)
 
 	local shown = #filteredCandidates
 	if candidateGrid then
-		if resetScroll then
-			candidateGrid:resetScroll()
-		end
-		candidateGrid:setItems(filteredCandidates)
+		candidateGrid:setItems(filteredCandidates, resetScroll)
 	end
 
 	if emptyLabel then
@@ -1381,15 +1378,15 @@ end
 -- Open / Close & Panel Construction
 ----------------------------------------------------------------------------
 local function close()
+	if panelGui then
+		panelGui.Enabled = false
+	end
 	if not isOpen then
 		return
 	end
 	isOpen = false
 	busy = false
 	lastPlacedUid = nil
-	if panelGui then
-		panelGui.Enabled = false
-	end
 	BaseEvents.StationClosed:Fire(STATION_ID)
 end
 
@@ -1538,13 +1535,15 @@ local function buildPanel(): ScreenGui
 		Text = "X",
 		TextColor3 = C.fg,
 		TextSize = 22,
-		ZIndex = 4,
+		Active = true,
+		ZIndex = 10,
 		Parent = header,
 	}, {
 		corner(10),
 		stroke(C.cyan, 0.45, 1.4),
 	})
 	trove:Connect(closeBtn.Activated, close)
+	trove:Connect(closeBtn.MouseButton1Click, close)
 
 	-- Top section: Active Boost Slots (horizontal scroll, y = 72, height = 136)
 	local sScroll: ScrollingFrame = make("ScrollingFrame", {
@@ -1776,6 +1775,7 @@ function AquariumSlotsController.open()
 	local sg: ScreenGui = if existing and existing.Parent then existing else buildPanel()
 	panelGui = sg
 	if isOpen then
+		sg.Enabled = true
 		refresh()
 		return
 	end

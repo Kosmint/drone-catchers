@@ -1749,14 +1749,14 @@ end
 -- Open / Close & Mission Control GUI builder
 ----------------------------------------------------------------------------
 local function close()
-	if not isOpen then
-		return
-	end
-	isOpen = false
 	stopViewportPreview()
 	if gui then
 		gui.Enabled = false
 	end
+	if not isOpen then
+		return
+	end
+	isOpen = false
 	BaseEvents.StationClosed:Fire(STATION_ID)
 end
 
@@ -1781,6 +1781,7 @@ local function buildGui(): ScreenGui
 		Enabled = false,
 	})
 	trove:Add(sg)
+	gui = sg
 
 	-- Match HUDController UIScale (0.65 on landscape phones, 1.0 on 1280x720 PC)
 	local uiScale: UIScale = make("UIScale", { Parent = sg })
@@ -1945,13 +1946,15 @@ local function buildGui(): ScreenGui
 		Text = "X",
 		TextColor3 = C.fg,
 		TextSize = 24,
-		ZIndex = 4,
+		Active = true,
+		ZIndex = 10,
 		Parent = header,
 	}, {
 		corner(10),
 		stroke(C.cyan, 0.6, 1.2),
 	})
 	trove:Connect(closeBtn.Activated, close)
+	trove:Connect(closeBtn.MouseButton1Click, close)
 
 	-- Body container (sits between header and status footer)
 	local body: Frame = make("Frame", {
@@ -2591,6 +2594,7 @@ function EvolutionLabController.open()
 		end
 		BaseEvents.StationOpened:Fire(STATION_ID)
 	else
+		sg.Enabled = true
 		refresh()
 	end
 end

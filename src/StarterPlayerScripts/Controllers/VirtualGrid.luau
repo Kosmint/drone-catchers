@@ -172,7 +172,7 @@ export type Config<Item, Slot> = {
 }
 
 export type Handle<Item> = {
-	setItems: (self: Handle<Item>, items: { Item }) -> (),
+	setItems: (self: Handle<Item>, items: { Item }, resetScroll: boolean?) -> (),
 	refreshVisible: (self: Handle<Item>) -> (),
 	resetScroll: (self: Handle<Item>) -> (),
 	render: (self: Handle<Item>, force: boolean?) -> (),
@@ -222,13 +222,35 @@ function VirtualGrid.new<Item, Slot>(cfg: Config<Item, Slot>): Handle<Item>
 	local lastCanvasH = -1
 	local isRendering = false
 
-	local function computeCols(): number
+	local function getScale(): number
+		local scale = 1
+		local cur: Instance? = scroll
+		while cur do
+			local uiScale = cur:FindFirstChildOfClass("UIScale")
+			if uiScale then
+				scale *= uiScale.Scale
+			end
+			if cur:IsA("ScreenGui") then
+				break
+			end
+			cur = cur.Parent
+		end
+		if scale <= 0.01 then
+			return 1
+		end
+		return scale
+	end
+
+	local function computeCols(scale: number): number
 		if minCols == maxCols then
 			return maxCols
 		end
-		local availW = scroll.AbsoluteSize.X - scrollBarPad
-		if availW > 0 and minCellWidth > 0 then
-			return math.clamp(math.floor((availW + colGap) / (minCellWidth + colGap)), minCols, maxCols)
+		local rawW = scroll.AbsoluteSize.X
+		if rawW > 0 and minCellWidth > 0 then
+			local availW = (rawW / scale) - scrollBarPad
+			if availW > 0 then
+				return math.clamp(math.floor((availW + colGap) / (minCellWidth + colGap)), minCols, maxCols)
+			end
 		end
 		return defaultCols
 	end
@@ -253,6 +275,96 @@ function VirtualGrid.new<Item, Slot>(cfg: Config<Item, Slot>): Handle<Item>
 		end
 	end
 
+	local function renderImpl(force: boolean?)
+		local scale = getScale()
+		local cols = computeCols(scale)
+		local totalItems = #items
+		local totalRows = if totalItems > 0 then math.ceil(totalItems / cols) else 0
+		local canvasH = if totalRows > 0 then math.max(0, totalRows * rowStride - rowGap) else 0
+
+		if canvasH ~= lastCanvasH then
+			lastCanvasH = canvasH
+			scroll.CanvasSize = UDim2.fromOffset(0, canvasH)
+			content.Size = UDim2.new(1, -scrollBarPad, 0, canvasH)
+		end
+
+		if totalItems == 0 then
+			for _, entry in pool do
+				hideEntry(entry)
+			end
+			lastStartIdx = 0
+			lastEndIdx = 0
+			lastCols = cols
+			return
+		end
+
+		-- Convert scaled pixel measurements (AbsoluteSize, CanvasPosition) back into
+		-- unscaled offset units so row math matches UDim2 offsets at any UIScale (0.65..1.25).
+		local viewH = if scroll.AbsoluteSize.Y > 0 then scroll.AbsoluteSize.Y / scale else rowStride * 3
+		local maxScrollY = math.max(0, canvasH - viewH)
+		local scrollY = math.clamp(scroll.CanvasPosition.Y / scale, 0, maxScrollY)
+
+		local topRow = math.floor(scrollY / rowStride) + 1
+		local bottomRow = math.floor((scrollY + viewH) / rowStride) + 1
+		local startRow = math.max(1, topRow - slackRows)
+		local endRow = math.min(totalRows, bottomRow + slackRows)
+		local startIdx = (startRow - 1) * cols + 1
+		local endIdx = math.min(totalItems, endRow * cols)
+
+		if not force and startIdx == lastStartIdx and endIdx == lastEndIdx and cols == lastCols then
+			return
+		end
+
+		local colsChanged = cols ~= lastCols
+		local kept: { [number]: PoolEntry<Slot> } = {}
+		local freeEntries: { PoolEntry<Slot> } = {}
+
+		for _, entry in pool do
+			local idx = entry.boundIndex
+			if idx ~= nil and idx >= startIdx and idx <= endIdx then
+				kept[idx] = entry
+				if colsChanged then
+					placeRoot(entry.root, idx, cols)
+				end
+				if force then
+					bindSlot(entry.slot, items[idx], idx)
+				end
+			else
+				hideEntry(entry)
+				table.insert(freeEntries, entry)
+			end
+		end
+
+		for idx = startIdx, endIdx do
+			if not kept[idx] then
+				local entry: PoolEntry<Slot>
+				local freeCount = #freeEntries
+				if freeCount > 0 then
+					entry = freeEntries[freeCount]
+					freeEntries[freeCount] = nil
+				else
+					local slot = createSlot(content)
+					local root = getRoot(slot)
+					root.Parent = content
+					entry = {
+						slot = slot,
+						root = root,
+						boundIndex = nil,
+					}
+					table.insert(pool, entry)
+				end
+				entry.boundIndex = idx
+				placeRoot(entry.root, idx, cols)
+				bindSlot(entry.slot, items[idx], idx)
+				entry.root.Visible = true
+			end
+		end
+
+		lastStartIdx = startIdx
+		lastEndIdx = endIdx
+		lastCols = cols
+	end
+
 	local handle: Handle<Item>
 	handle = {
 		render = function(_self: Handle<Item>, force: boolean?)
@@ -260,101 +372,21 @@ function VirtualGrid.new<Item, Slot>(cfg: Config<Item, Slot>): Handle<Item>
 				return
 			end
 			isRendering = true
-
-			local cols = computeCols()
-			local totalItems = #items
-			local totalRows = if totalItems > 0 then math.ceil(totalItems / cols) else 0
-			local canvasH = if totalRows > 0 then math.max(0, totalRows * rowStride - rowGap) else 0
-
-			if canvasH ~= lastCanvasH then
-				lastCanvasH = canvasH
-				scroll.CanvasSize = UDim2.fromOffset(0, canvasH)
-				content.Size = UDim2.new(1, -scrollBarPad, 0, canvasH)
-			end
-
-			if totalItems == 0 then
-				for _, entry in pool do
-					hideEntry(entry)
-				end
-				lastStartIdx = 0
-				lastEndIdx = 0
-				lastCols = cols
-				isRendering = false
-				return
-			end
-
-			local viewH = if scroll.AbsoluteSize.Y > 0 then scroll.AbsoluteSize.Y else rowStride * 3
-			local maxScrollY = math.max(0, canvasH - viewH)
-			local scrollY = math.clamp(scroll.CanvasPosition.Y, 0, maxScrollY)
-			if scroll.CanvasPosition.Y > maxScrollY then
-				scroll.CanvasPosition = Vector2.new(scroll.CanvasPosition.X, maxScrollY)
-			end
-
-			local topRow = math.floor(scrollY / rowStride) + 1
-			local bottomRow = math.floor((scrollY + viewH) / rowStride) + 1
-			local startRow = math.max(1, topRow - slackRows)
-			local endRow = math.min(totalRows, bottomRow + slackRows)
-			local startIdx = (startRow - 1) * cols + 1
-			local endIdx = math.min(totalItems, endRow * cols)
-
-			if not force and startIdx == lastStartIdx and endIdx == lastEndIdx and cols == lastCols then
-				isRendering = false
-				return
-			end
-
-			local colsChanged = cols ~= lastCols
-			local kept: { [number]: PoolEntry<Slot> } = {}
-			local freeEntries: { PoolEntry<Slot> } = {}
-
-			for _, entry in pool do
-				local idx = entry.boundIndex
-				if idx ~= nil and idx >= startIdx and idx <= endIdx then
-					kept[idx] = entry
-					if colsChanged then
-						placeRoot(entry.root, idx, cols)
-					end
-					if force then
-						bindSlot(entry.slot, items[idx], idx)
-					end
-				else
-					hideEntry(entry)
-					table.insert(freeEntries, entry)
-				end
-			end
-
-			for idx = startIdx, endIdx do
-				if not kept[idx] then
-					local entry: PoolEntry<Slot>
-					local freeCount = #freeEntries
-					if freeCount > 0 then
-						entry = freeEntries[freeCount]
-						freeEntries[freeCount] = nil
-					else
-						local slot = createSlot(content)
-						local root = getRoot(slot)
-						root.Parent = content
-						entry = {
-							slot = slot,
-							root = root,
-							boundIndex = nil,
-						}
-						table.insert(pool, entry)
-					end
-					entry.boundIndex = idx
-					placeRoot(entry.root, idx, cols)
-					bindSlot(entry.slot, items[idx], idx)
-					entry.root.Visible = true
-				end
-			end
-
-			lastStartIdx = startIdx
-			lastEndIdx = endIdx
-			lastCols = cols
+			local ok, err = pcall(renderImpl, force)
 			isRendering = false
+			if not ok then
+				warn("[VirtualGrid] render failed:", err)
+			end
 		end,
 
-		setItems = function(self: Handle<Item>, newItems: { Item })
+		setItems = function(self: Handle<Item>, newItems: { Item }, resetScroll: boolean?)
 			items = newItems
+			if resetScroll then
+				local wasRendering = isRendering
+				isRendering = true
+				scroll.CanvasPosition = Vector2.zero
+				isRendering = wasRendering
+			end
 			self:render(true)
 		end,
 

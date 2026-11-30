@@ -330,9 +330,11 @@ local function refreshJob(job: any)
 		widgets.odds.Text = ""
 	end
 	if widgets.action then
-		widgets.action.Text = if left > 0 then "FUSING..." else "CLAIM"
-		widgets.action.BackgroundColor3 = if left > 0 then C.disabled else C.success
-		widgets.action.AutoButtonColor = left == 0
+		local ready = left <= 0
+		widgets.action.Text = if ready then "CLAIM" else "FUSING..."
+		widgets.action.BackgroundColor3 = if ready then C.success else C.disabled
+		widgets.action.AutoButtonColor = ready
+		widgets.action.Active = ready
 	end
 end
 
@@ -549,6 +551,7 @@ local function build(): ScreenGui
 		Parent = player:WaitForChild("PlayerGui"),
 	})
 	trove:Add(sg)
+	gui = sg
 	PanelClose.bind(trove, close)
 
 	local panel: Frame = make("Frame", {
@@ -578,6 +581,7 @@ local function build(): ScreenGui
 		Parent = panel,
 	})
 	local closeBtn: TextButton = make("TextButton", {
+		Name = "Close",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
 		Size = UDim2.fromOffset(52, 52),
@@ -587,9 +591,12 @@ local function build(): ScreenGui
 		Text = "X",
 		TextColor3 = C.fg,
 		TextSize = 22,
+		Active = true,
+		ZIndex = 10,
 		Parent = panel,
 	}, { make("UICorner", { CornerRadius = UDim.new(0, 10) }) })
 	trove:Connect(closeBtn.Activated, close)
+	trove:Connect(closeBtn.MouseButton1Click, close)
 
 	local function row(y: number, name: string): Frame
 		return make("Frame", {

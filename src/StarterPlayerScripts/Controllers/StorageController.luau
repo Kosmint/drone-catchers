@@ -116,7 +116,6 @@ type CreatureCardSlot = {
 	buddyBtn: TextButton,
 	buddyStroke: UIStroke,
 	entry: CreatureEntry?,
-	toggling: boolean,
 }
 
 -- Panel state
@@ -158,6 +157,7 @@ local isOpen = false
 local isBuying = false
 local selectedRarity = "All"
 local statusGen = 0
+local pendingBuddyUids: { [string]: boolean } = {}
 
 ----------------------------------------------------------------------------
 -- Helpers
@@ -874,27 +874,29 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		buddyBtn = buddyBtn,
 		buddyStroke = buddyStroke,
 		entry = nil,
-		toggling = false,
 	}
 
 	if guiTrove then
 		guiTrove:Connect(buddyBtn.Activated, function()
 			local e = slot.entry
-			if not e or slot.toggling then
+			if not e or pendingBuddyUids[e.uid] then
 				return
 			end
 			local uid = e.uid
 			local wasOn = e.companion
 			local bonus = CompanionController.bonusText(uid)
-			slot.toggling = true
-			buddyBtn.Text = "..."
-			local ok, msg = CompanionController.toggle(uid)
-			slot.toggling = false
-			if ok then
-				local text = if bonus ~= "" and not wasOn then (msg .. " " .. bonus) else msg
+			pendingBuddyUids[uid] = true
+			if creatureGrid then
+				creatureGrid:refreshVisible()
+			end
+			local callOk, ok, msg = pcall(CompanionController.toggle, uid)
+			pendingBuddyUids[uid] = nil
+			if callOk and ok then
+				local msgText = tostring(msg)
+				local text = if bonus ~= "" and not wasOn then (msgText .. " " .. bonus) else msgText
 				setStatus(text, C.buddy, 3)
 			else
-				setStatus(msg, C.danger, 3)
+				setStatus(if callOk then tostring(msg) else "Could not update buddy", C.danger, 3)
 			end
 			refreshCreatures()
 		end)
@@ -923,15 +925,16 @@ local function bindCreatureSlot(slot: CreatureCardSlot, entry: CreatureEntry, _i
 	end
 
 	local on = entry.companion
+	local isPending = pendingBuddyUids[entry.uid] == true
 	slot.buddyBtn.BackgroundColor3 = if on then C.buddy else C.track
 	slot.buddyBtn.TextColor3 = if on then C.cyanDark else C.fg
-	slot.buddyBtn.Text = if slot.toggling then "..." elseif on then "★ BUDDY" else "+ BUDDY"
+	slot.buddyBtn.Text = if isPending then "..." elseif on then "★ BUDDY" else "+ BUDDY"
+	slot.buddyBtn.AutoButtonColor = not isPending
 	slot.buddyStroke.Transparency = if on then 0.2 else 0.45
 end
 
 local function unbindCreatureSlot(slot: CreatureCardSlot)
 	slot.entry = nil
-	slot.toggling = false
 end
 
 applyFilteredGrid = function(resetScroll: boolean)
@@ -944,10 +947,7 @@ applyFilteredGrid = function(resetScroll: boolean)
 
 	local shown = #filteredEntries
 	if creatureGrid then
-		if resetScroll then
-			creatureGrid:resetScroll()
-		end
-		creatureGrid:setItems(filteredEntries)
+		creatureGrid:setItems(filteredEntries, resetScroll)
 	end
 
 	if emptyLabel then
@@ -1179,13 +1179,13 @@ end
 -- Open / Close & Panel Construction
 ----------------------------------------------------------------------------
 local function close()
+	if gui then
+		gui.Enabled = false
+	end
 	if not isOpen then
 		return
 	end
 	isOpen = false
-	if gui then
-		gui.Enabled = false
-	end
 	BaseEvents.StationClosed:Fire(STATION_ID)
 end
 
@@ -1209,6 +1209,7 @@ local function buildGui(): ScreenGui
 		Enabled = false,
 	})
 	trove:Add(sg)
+	gui = sg
 	bindUiScale(sg, trove)
 
 	-- Dimmed backdrop (tap outside to close)
@@ -1326,13 +1327,15 @@ local function buildGui(): ScreenGui
 		Text = "X",
 		TextColor3 = C.fg,
 		TextSize = 22,
-		ZIndex = 4,
+		Active = true,
+		ZIndex = 10,
 		Parent = header,
 	}, {
 		corner(10),
 		stroke(C.cyan, 0.45, 1.4),
 	})
 	trove:Connect(closeBtn.Activated, close)
+	trove:Connect(closeBtn.MouseButton1Click, close)
 
 	-- Capacity Bar Card (y = 72, height = 68)
 	local capCard: Frame = make("Frame", {
@@ -1645,15 +1648,18 @@ function StorageController.open()
 	local existing = gui
 	local sg: ScreenGui = if existing and existing.Parent then existing else buildGui()
 	gui = sg
-	refresh()
 	if not isOpen then
 		isOpen = true
 		sg.Enabled = true
+		refresh()
 		if cardScale then
 			cardScale.Scale = 0.92
 			TweenService:Create(cardScale, POP, { Scale = 1 }):Play()
 		end
 		BaseEvents.StationOpened:Fire(STATION_ID)
+	else
+		sg.Enabled = true
+		refresh()
 	end
 end
 
