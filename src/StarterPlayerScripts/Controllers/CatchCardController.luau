@@ -1,6 +1,6 @@
 --!strict
 -- CatchCardController: the Catch Card for Epic+ catches (plan/02_CONTENT.md §1b, tiers T3-T5).
--- A "Mission Control" card slides in with the creature spinning in a ViewportFrame, its
+-- A "Mission Control" card slides in with the creature swaying in a ViewportFrame, its
 -- name, rarity (gradient), modifier chips, size chip and coin value.
 --   T3 (Epic)       normal card
 --   T4 (Legendary)  + shine sweep across the card
@@ -8,7 +8,7 @@
 -- Input: CatchEvents.CardRequested(info). Output: CatchEvents.CardClosed(info), exactly once
 -- per card, when the player taps/clicks the card or after AUTO_CLOSE seconds.
 -- Cards queue: a card requested while one is open shows after it closes.
--- The flight never pauses: the card only draws UI, and the spin runs on real time.
+-- The flight never pauses: the card only draws UI, and the sway runs on real time.
 -- Every card owns a Trove (gui, model clone, tweens, connections) cleaned when it closes.
 -- Creature model: ReplicatedStorage.Assets.Creatures[info.creature.id], falling back to
 -- Assets.Creatures.Placeholder (tinted with info.creature.color).
@@ -183,7 +183,7 @@ local function cloneCreature(info: CatchEvents.CatchInfo): Model?
 	return m
 end
 
--- Puts the creature in the viewport and spins it. Returns nothing; all cleanup goes to trove.
+-- Puts the creature in the viewport and sways it around its flight pose. Returns nothing; all cleanup goes to trove.
 -- aspect = viewport width / height
 local function fillViewport(vp: ViewportFrame, info: CatchEvents.CatchInfo, trove: any, aspect: number)
 	local m = cloneCreature(info)
