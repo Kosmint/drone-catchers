@@ -104,7 +104,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 - [x] Pure modules + specs: Sky Events schedule/rules (PR #275), creature packs (PR #282).
 - [x] Studio: Sky Event art + `Config/SkyEventArt` (PR #308). Observatory island and station (v283), plus an interior (v292) that players walk into: telescope with `TelescopeCam`, a sky-map wall, seats, lights and a starry ceiling. Names are on #286.
 - [ ] #286 Observatory code (cloud Claude). #284 event visuals/audio/HUD (code, Çağan's helper after #301). #283 sky events in runs, then #285 packs in SpawnGen + sim (both change `SpawnGen`, one after the other).
-- [ ] Preload creature assets so the Collection Book opens without pop-in (#312).
+- [x] Preload creature assets so the Collection Book opens without pop-in (#312 → PR #313, Studio-tested).
 - [ ] DeepSeek trial #310 (SkyEventFormat): the first run did the work, but the copy-back skipped it (fix PR #311, human merge).
 - [ ] Pebble Surfer in flight: the model has one pebble, and the glow + embers sit on it (checked on the template with the rider code). A live rider wasn't caught on camera in two flights (they spawn at random x). A Studio dev hook that shows a rider by the drone would make this quick.
 
