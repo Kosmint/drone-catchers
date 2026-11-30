@@ -10,9 +10,6 @@
 --   Quality.allowAmbientHighlights(), Quality.particleRate(rate), Quality.particleBurst(n),
 --   Quality.maxAquariumIdle()
 
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-
 local Shared = script.Parent
 local QualityRules = require(Shared.QualityRules)
 local Signal = require(Shared.Util.Signal)
@@ -22,7 +19,20 @@ export type Tier = QualityRules.Tier
 local Quality = {}
 Quality.Changed = Signal.new()
 
+local okRun, runSvc = pcall(function(): RunService
+	return game:GetService("RunService")
+end)
+local RunService: RunService? = if okRun then runSvc else nil
+
+local okInput, inputSvc = pcall(function(): UserInputService
+	return game:GetService("UserInputService")
+end)
+local UserInputService: UserInputService? = if okInput then inputSvc else nil
+
 local function isTouchOnly(): boolean
+	if not UserInputService then
+		return false
+	end
 	return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 end
 
@@ -42,8 +52,17 @@ local function readSavedLevel(): (number, UserGameSettings?)
 	return 0, nil
 end
 
+local isClient = false
+if RunService then
+	local okClient, val = pcall(function(): boolean
+		return (RunService :: RunService):IsClient()
+	end)
+	isClient = okClient and val == true
+end
+
 local tracker: QualityRules.Tracker
-if RunService:IsClient() then
+if isClient and RunService then
+	local rs = RunService
 	local touchOnly = isTouchOnly()
 	local levelValue, gameSettings = readSavedLevel()
 	tracker = QualityRules.newTracker(levelValue, touchOnly)
@@ -52,7 +71,7 @@ if RunService:IsClient() then
 	local function syncStepper()
 		local need = tracker.isAuto and tracker.tier ~= "low"
 		if need and not stepConn then
-			stepConn = RunService.Heartbeat:Connect(function(dt: number)
+			stepConn = rs.Heartbeat:Connect(function(dt: number)
 				if QualityRules.step(tracker, dt) then
 					syncStepper()
 					Quality.Changed:Fire(tracker.tier)

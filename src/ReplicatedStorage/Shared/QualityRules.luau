@@ -47,19 +47,20 @@ end
 -- and whether automatic frame-time stepping is active.
 function QualityRules.fromSavedLevel(levelValue: number, touchOnly: boolean): (Tier, boolean)
 	if type(levelValue) ~= "number" or levelValue ~= levelValue or levelValue <= 0 then
-		return if touchOnly then "mid" else "high", true
+		local autoTier: Tier = if touchOnly then "mid" else "high"
+		return autoTier, true
 	end
 	local lvl = math.floor(levelValue)
 	if lvl <= 3 then
-		return "low", false
+		return "low" :: Tier, false
 	elseif lvl <= 7 then
-		return "mid", false
+		return "mid" :: Tier, false
 	end
-	return "high", false
+	return "high" :: Tier, false
 end
 
 function QualityRules.newTracker(levelValue: number, touchOnly: boolean): Tracker
-	local tier, isAuto = QualityRules.fromSavedLevel(levelValue, touchOnly)
+	local tier: Tier, isAuto: boolean = QualityRules.fromSavedLevel(levelValue, touchOnly)
 	return {
 		tier = tier,
 		isAuto = isAuto,
@@ -71,10 +72,10 @@ end
 -- Updates the tracker when SavedQualityLevel changes. Returns true if the effective tier changed.
 -- Never raises the tier within a session (prevents flicker).
 function QualityRules.onSavedLevel(tracker: Tracker, levelValue: number, touchOnly: boolean): boolean
-	local baseTier, isAuto = QualityRules.fromSavedLevel(levelValue, touchOnly)
+	local baseTier: Tier, isAuto: boolean = QualityRules.fromSavedLevel(levelValue, touchOnly)
 	tracker.isAuto = isAuto
 	tracker.slowSeconds = 0
-	local nextTier = QualityRules.minTier(tracker.tier, baseTier)
+	local nextTier: Tier = QualityRules.minTier(tracker.tier, baseTier)
 	if nextTier ~= tracker.tier then
 		tracker.tier = nextTier
 		return true
