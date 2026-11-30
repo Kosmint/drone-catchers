@@ -42,6 +42,9 @@ local DEFINITIONS: { [string]: Def } = {
 	EquipCompanion = { kind = "function", rate = 2, burst = 4 }, -- Stage 6 companions #229 (CreatureService)
 	UnequipCompanion = { kind = "function", rate = 2, burst = 4 }, -- Stage 6 companions #229 (CreatureService)
 	UsePotion = { kind = "function", rate = 2, burst = 4 }, -- Stage 7 potions (PotionService): UsePotion(id: string)
+	-- Stage 7 Research Station (#266, ResearchService): StartResearch(id: string), ClaimResearch()
+	StartResearch = { kind = "function", rate = 2, burst = 4 },
+	ClaimResearch = { kind = "function", rate = 2, burst = 4 },
 	-- Stage 5 social (#216, SocialService): plot visits + preset reactions, no free text anywhere.
 	-- VisitPlot(targetUserId: int), ReturnHome(), SendReaction(targetUserId: int, reactionId: Config/Social id)
 	VisitPlot = { kind = "function", rate = 1, burst = 3 },

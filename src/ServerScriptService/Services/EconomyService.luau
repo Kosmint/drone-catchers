@@ -47,6 +47,7 @@ local Base = require(Shared.Config.Base)
 local EconomyRules = require(Shared.EconomyRules)
 local BoostRules = require(Shared.BoostRules)
 local PotionRules = require(Shared.PotionRules)
+local ResearchRules = require(Shared.ResearchRules)
 local Boosts = require(Shared.Config.Boosts)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local EvolutionRules = require(Shared.EvolutionRules)
@@ -156,6 +157,15 @@ local function coinMult(data: any): number
 	return PotionRules.mult(PotionRules.effects(p, os.time()), "coin")
 end
 
+-- boosts x research (Stage 7 #266) x coin potion
+local function sellMultOf(data: any): number
+	return BoostRules.sellMult(boostsOf(data)) * ResearchRules.sellMult(ResearchRules.effects(data)) * coinMult(data)
+end
+
+local function offlineCapOf(data: any): number
+	return BoostRules.offlineCapSeconds(boostsOf(data)) + ResearchRules.offlineCapAdd(ResearchRules.effects(data))
+end
+
 function EconomyService.board(): { EconomyRules.DemandEntry }
 	return EconomyRules.demandBoard(EconomyRules.slotAt(workspace:GetServerTimeNow()))
 end
@@ -166,14 +176,14 @@ function EconomyService.sellValue(player: Player, uid: string): number?
 	if not owned then
 		return nil
 	end
-	return EconomyRules.sellPrice(owned, EconomyService.board(), BoostRules.sellMult(boostsOf(data)) * coinMult(data))
+	return EconomyRules.sellPrice(owned, EconomyService.board(), sellMultOf(data))
 end
 
 -- Removes the creatures and pays for them. Caller has validated the uids. Equipped companions
 -- are never sold (skipped here as a last guard; the remote rejects them first).
 local function sell(player: Player, data: any, uids: { string }): number
 	local board = EconomyService.board()
-	local sellMult = BoostRules.sellMult(boostsOf(data)) * coinMult(data) -- read before anything leaves the habitat
+	local sellMult = sellMultOf(data) -- read before anything leaves the habitat
 	local equipped = equippedSet(data)
 	local total = 0
 	local removed: { [string]: boolean } = {}
@@ -233,7 +243,7 @@ function EconomyService.enforceStorage(player: Player): number
 		inHabitat[uid] = true
 	end
 	local board = EconomyService.board()
-	local sellMult = BoostRules.sellMult(boostsOf(data)) * coinMult(data)
+	local sellMult = sellMultOf(data)
 	local equipped = equippedSet(data)
 	local entries: { OverflowEntry } = {}
 	local evolvingSet = EvolutionRules.evolvingUidSet(data)
@@ -275,7 +285,10 @@ end
 -- offline = true: the potion is not counted (its clock may have run out while away)
 local function incomeOf(data: any, offline: boolean?): number
 	local base = EconomyRules.incomePerSecond(data.creatures, placedOf(data))
-	return base * BoostRules.incomeMult(boostsOf(data)) * (if offline then 1 else coinMult(data))
+	return base
+		* BoostRules.incomeMult(boostsOf(data))
+		* ResearchRules.incomeMult(ResearchRules.effects(data))
+		* (if offline then 1 else coinMult(data))
 end
 
 local function payIncome(player: Player, now: number)
@@ -309,7 +322,7 @@ local function onLoaded(player: Player, data: any)
 		return -- new player: nothing to pay
 	end
 	local seconds = math.max(0, now - last) -- clock skew between servers never goes negative
-	local cap = BoostRules.offlineCapSeconds(boostsOf(data))
+	local cap = offlineCapOf(data)
 	local rate = incomeOf(data, true)
 	-- Coin potion: x mult only while its clock ran (from the last visit until endsAt), read
 	-- before the Loaded prune drops it (PotionService defers its prune for this)
