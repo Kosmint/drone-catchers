@@ -15,7 +15,10 @@ local Evolution = require(Shared.Config.Evolution)
 local Rarities = require(Shared.Config.Rarities)
 local Modifiers = require(Shared.Config.Modifiers)
 local Upgrades = require(Shared.Config.Upgrades)
+local BoostRules = require(Shared.BoostRules)
 local ExpansionRules = require(Shared.ExpansionRules)
+local PotionRules = require(Shared.PotionRules)
+local ResearchRules = require(Shared.ResearchRules)
 local Stats = require(Shared.Stats)
 local Types = require(Shared.Types)
 
@@ -135,8 +138,57 @@ function EconomyRules.capBoost(mult: number): number
 	return math.min(mult, Balance.economy.maxBoostMult)
 end
 
+-- Equipped companion uids that are still valid (same rule on server and client).
+function EconomyRules.equippedOf(data: any): { string }
+	local comp = data.companions
+	local list = if typeof(comp) == "table" then comp.equipped else nil
+	return BoostRules.validCompanions(data.creatures, list, BoostRules.companionSlots(data.collection))
+end
+
+-- Aquarium boosts + companion bonuses, capped per stat. `excluded`: uids being sold; they leave
+-- the aquarium for this calculation, so a creature never counts toward its own sell bonus (#288).
+function EconomyRules.boostTotals(data: any, excluded: { [string]: boolean }?): BoostRules.Totals
+	local placed = data.habitat and data.habitat.placed
+	if excluded and placed then
+		local kept: { string } = {}
+		for _, uid in placed do
+			if not excluded[uid] then
+				table.insert(kept, uid)
+			end
+		end
+		placed = kept
+	end
+	return BoostRules.totalsWith(
+		data.creatures,
+		placed,
+		ExpansionRules.slotsFor(data),
+		EconomyRules.equippedOf(data),
+		BoostRules.companionSlots(data.collection)
+	)
+end
+
+-- Coin potion multiplier at `now` (os.time-style seconds); 1 = none.
+function EconomyRules.coinMult(data: any, now: number): number
+	local p = data.potions
+	if type(p) ~= "table" or type(p.active) ~= "table" then
+		return 1
+	end
+	return PotionRules.mult(PotionRules.effects(p, now), "coin")
+end
+
+-- The sell multiplier the server pays: aquarium (excluded uids removed) x research x Coin potion,
+-- capped overall. High Demand is added on top in sellPrice. Used by EconomyService and the
+-- Market preview so the price shown is the price paid (#291).
+function EconomyRules.sellMultFor(data: any, excluded: { [string]: boolean }?, now: number): number
+	return EconomyRules.capBoost(
+		BoostRules.sellMult(EconomyRules.boostTotals(data, excluded))
+			* ResearchRules.sellMult(ResearchRules.effects(data))
+			* EconomyRules.coinMult(data, now)
+	)
+end
+
 -- Coins for selling one creature now. sellMult: aquarium x research x Coin potion (1 = none);
--- capped here so every caller (server and client previews) agrees. High Demand comes on top.
+-- capped here so every caller agrees. High Demand comes on top.
 function EconomyRules.sellPrice(owned: Owned, board: { DemandEntry }, sellMult: number?): number
 	local value = Stats.creatureValue(owned.id, owned.modifiers, owned.size, owned.stage)
 	local mult = (1 + EconomyRules.demandBonus(owned, board)) * EconomyRules.capBoost(sellMult or 1)

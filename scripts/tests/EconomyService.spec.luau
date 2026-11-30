@@ -349,6 +349,58 @@ do
 	check(EconomyService.sellValue(player, "x") == plain, "no slots: the boost doesn't count")
 end
 
+-- #291: the shared preview helper equals what the service pays (boosters placed and sold, Coin potion, cap)
+do
+	local seller = creatureWithBoost("sellPrice")
+	local _, dear = anyCreatureIds()
+	local function setup(): (any, any)
+		local player = { Parent = true }
+		local data = {
+			coins = 0,
+			creatures = {
+				s1 = { id = seller :: string, stage = 1 },
+				s2 = { id = seller :: string, stage = 1 },
+				x = { id = dear, stage = 1 },
+			},
+			habitat = { slots = 3, placed = { "s1", "s2" } },
+			upgrades = {},
+			lastOnline = 0,
+			research = { active = false, done = { MarketContacts = true } },
+			potions = { owned = {}, active = { Coin = { endsAt = os.time() + 600 } } },
+		}
+		profiles[player] = data
+		return player, data
+	end
+
+	-- a placed booster is sold alone: its own bonus doesn't count
+	local player, data = setup()
+	local board = EconomyService.board()
+	local now = os.time()
+	local expectOne =
+		EconomyRules.sellPrice(data.creatures.s1, board, EconomyRules.sellMultFor(data, { s1 = true }, now))
+	check(EconomyService.sellValue(player, "s1") == expectOne, "sellValue = sellPrice x sellMultFor (sold excluded)")
+	local plainMult = EconomyRules.sellMultFor(data, { s1 = true, s2 = true }, now)
+	check(EconomyRules.sellMultFor(data, nil, now) > plainMult, "boosters raise the multiplier until they are excluded")
+	check(plainMult > 2, "research x Coin potion are in the helper")
+
+	-- selling two boosters + x together pays exactly the preview total
+	local previewMult = EconomyRules.sellMultFor(data, { s1 = true, s2 = true, x = true }, now)
+	local preview = 0
+	for _, uid in { "s1", "s2", "x" } do
+		preview += EconomyRules.sellPrice(data.creatures[uid], board, previewMult)
+	end
+	check(EconomyService.autoSell(player, { "s1", "s2", "x" }) == preview, "preview total = coins paid")
+
+	-- cap reached: lower the cap, the helper and the service agree on the capped value
+	local player2, data2 = setup()
+	local oldCap = Balance.economy.maxBoostMult
+	Balance.economy.maxBoostMult = 2
+	check(EconomyRules.sellMultFor(data2, nil, os.time()) == 2, "helper is capped")
+	local expectCapped = EconomyRules.sellPrice(data2.creatures.x, board, 2)
+	check(EconomyService.sellValue(player2, "x") == expectCapped, "service pays the capped price")
+	Balance.economy.maxBoostMult = oldCap
+end
+
 do
 	local BoostRules = mock.require(mock.Shared.BoostRules)
 	local onLoaded = loadedHandlers[1]
