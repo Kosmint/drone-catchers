@@ -263,7 +263,9 @@ end
 local function typeMismatches(data: any, template: any, path: string, out: { string })
 	for k, v in template do
 		local d = data[k]
-		if typeof(d) ~= typeof(v) then
+		if path .. k == "research.active" then
+			continue -- union field (false | { id, endsAt }), checked by its own case
+		elseif typeof(d) ~= typeof(v) then
 			table.insert(out, path .. k)
 		elseif typeof(v) == "table" and next(v) ~= nil and #v == 0 then
 			typeMismatches(d, v, path .. k .. ".", out)
@@ -390,6 +392,19 @@ local function corrupt(ctx: Ctx)
 			"corrupt",
 			loopOk,
 			case.name .. ": loops over potions/lab/research " .. (if loopOk then "ok" else tostring(loopErr))
+		)
+	end
+	-- a valid running research job must survive reconcile untouched
+	do
+		local data = freshProfile(5)
+		data.research.active = { id = "x", endsAt = 123 }
+		ctx.int.reconcile(data)
+		local active = data.research.active
+		check(
+			ctx.log,
+			"corrupt",
+			typeof(active) == "table" and active.id == "x" and active.endsAt == 123,
+			"running research survives"
 		)
 	end
 	-- the stored round trip: write a corrupt profile, load it through the real load path

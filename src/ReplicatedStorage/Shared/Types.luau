@@ -94,12 +94,19 @@ end
 -- wrong-typed fields: where the template is a table and the stored value is not, the stored value
 -- is replaced with a deep copy of the template. Valid values are never dropped. Only recurses into
 -- dictionary-style tables. One warning per repaired field.
+-- Fields whose template default is only a placeholder for a union type (false | table): the scalar
+-- repair must not touch them (research.active is validated separately at the end). Checked against
+-- every DEFAULT_PROFILE field: this is the only one.
+local UNION_FIELDS: { [string]: boolean } = { ["research.active"] = true }
+
 local function reconcile(data: any, template: any, path: string?)
 	local prefix = path or ""
 	for k, v in template do
 		local cur = data[k]
 		if cur == nil then
 			data[k] = deepCopy(v)
+		elseif UNION_FIELDS[prefix .. k] then
+			continue
 		elseif
 			typeof(v) ~= "table" and (typeof(cur) ~= typeof(v) or cur ~= cur or cur == math.huge or cur == -math.huge)
 		then

@@ -41,6 +41,23 @@ ok.settings.musicVolume = 0.25
 Types.reconcile(ok, Types.DEFAULT_PROFILE)
 check(ok.coins == 1234 and ok.settings.musicVolume == 0.25, "valid values are kept")
 
+local running: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+running.research.active = { id = "x", endsAt = 123 }
+Types.reconcile(running, Types.DEFAULT_PROFILE)
+check(
+	typeof(running.research.active) == "table"
+		and running.research.active.id == "x"
+		and running.research.active.endsAt == 123,
+	"running research survives reconcile"
+)
+local idle: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+Types.reconcile(idle, Types.DEFAULT_PROFILE)
+check(idle.research.active == false, "research.active false stays false")
+local junk: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+junk.research.active = "x"
+Types.reconcile(junk, Types.DEFAULT_PROFILE)
+check(junk.research.active == false, "junk research.active repaired")
+
 print(string.format("TypesReconcile.spec: %d passed, %d failed", passed, failures))
 if failures > 0 then
 	process.exit(1)

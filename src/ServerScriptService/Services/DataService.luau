@@ -223,8 +223,14 @@ local function onPlayerAdded(player: Player)
 		return -- PlayerAdded and the init sweep can both see the same player
 	end
 	loading[player] = true
-	loadPlayer(player)
+	local okLoad, errLoad = pcall(function(): string?
+		loadPlayer(player)
+		return nil
+	end)
 	loading[player] = nil
+	if not okLoad then
+		warn(`[DataService] loadPlayer failed for {player.Name}: {errLoad}`)
+	end
 end
 
 ----------------------------------------------------------------------------
