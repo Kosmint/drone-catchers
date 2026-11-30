@@ -18,13 +18,17 @@ local function check(cond: boolean, msg: string)
 	end
 end
 
-local function entry(): any
-	return TradeJournal.committed({
+local function preparedEntry(): any
+	return TradeJournal.prepared({
 		id = "trade-1",
 		at = 100,
 		a = { userId = 1, partner = 2, gave = { "ua" }, got = { ub = { id = "Wisp" } } },
 		b = { userId = 2, partner = 1, gave = { "ub" }, got = { ua = { id = "Puff" } } },
 	})
+end
+
+local function entry(): any
+	return TradeJournal.promote(preparedEntry())
 end
 
 -- pending lists
@@ -56,10 +60,25 @@ check(#removed == 2 and removed[1] == "a" and removed[2] == "c", "remove")
 removed = TradeJournal.removePending({ "a" }, "zzz")
 check(#removed == 1, "remove of a missing id is a no-op")
 
+-- two phases: prepared -> committed
+local p0 = preparedEntry()
+check(TradeJournal.validEntry(p0) and p0.state == "prepared", "new entry is prepared")
+check(p0.a.applied == false and p0.b.applied == false, "prepared: nothing applied")
+check((TradeJournal.recoveryAction(p0, 1)) == "prepared", "recovery sees a prepared entry")
+check(TradeJournal.markSide(preparedEntry(), 1, "applied") == nil, "can't mark a prepared entry")
+check(TradeJournal.claim(preparedEntry(), 1) == nil, "can't claim a prepared entry")
+local pc = TradeJournal.cancel(preparedEntry())
+check(pc ~= nil and pc.state == "cancelled", "recovery can cancel a prepared entry")
+check(TradeJournal.promote(pc) == nil, "a cancelled entry can't be promoted (in-flight commit aborts)")
+check(TradeJournal.promote(entry()) == nil, "promote twice = no write")
+
 -- entries
 local e = entry()
 check(TradeJournal.validEntry(e), "committed entry is valid")
-check(e.state == "committed" and e.a.applied == false and e.b.applied == false, "committed: nothing applied")
+check(
+	e ~= nil and e.state == "committed" and e.a.applied == false and e.b.applied == false,
+	"committed: nothing applied"
+)
 check(not TradeJournal.validEntry(nil), "nil invalid")
 check(not TradeJournal.validEntry({ id = "x" }), "partial invalid")
 local bad = entry()
@@ -96,6 +115,14 @@ check(f ~= nil and f.b.failed == "unknown_creature" and f.b.applied == false, "m
 check((TradeJournal.recoveryAction(f, 2)) == "drop", "failed side -> drop (kept for a human)")
 check(TradeJournal.markSide(entry(), 9, "applied") == nil, "mark stranger = no write")
 check(TradeJournal.markSide(nil, 1, "applied") == nil, "mark missing = no write")
+
+-- claim
+local cl = TradeJournal.claim(entry(), 1)
+check(cl ~= nil and cl.a.claimed == true and cl.b.claimed == nil, "claim a")
+check(TradeJournal.claim(cl, 1) == nil, "claim twice = no write")
+check((TradeJournal.recoveryAction(cl, 1)) == "apply", "claimed side still applies (idempotent)")
+check(TradeJournal.cancel(cl) == nil, "can't cancel once a side is claimed")
+check(TradeJournal.claim(entry(), 7) == nil, "claim stranger = no write")
 
 -- cancel
 local c = TradeJournal.cancel(entry())

@@ -4,8 +4,9 @@
 -- unit tested (scripts/tests/TradeJournal.spec.luau).
 --
 -- Journal entry (key = tradeId): TradeRules.journalEntry payload plus
---   state = "committed" | "cancelled"
---   a / b = { userId, partner, gave = {uid}, got = {[uid] = creature}, applied = boolean, failed = reason? }
+--   state = "prepared" | "committed" | "cancelled"
+--   a / b = { userId, partner, gave = {uid}, got = {[uid] = creature}, applied = boolean,
+--             claimed = true? (recovery is applying it), failed = reason? }
 -- Pending index (key = "pending_<userId>"): list of tradeIds that user still has to apply.
 
 local TradeJournal = {}
@@ -95,15 +96,18 @@ function TradeJournal.validEntry(entry: any): boolean
 	return typeof(entry) == "table"
 		and validId(entry.id)
 		and finite(entry.at)
-		and (entry.state == "committed" or entry.state == "cancelled")
+		and (entry.state == "prepared" or entry.state == "committed" or entry.state == "cancelled")
 		and validSide(entry.a)
 		and validSide(entry.b)
 end
 
--- The value written for a new trade: the journalEntry payload, committed, nothing applied yet.
-function TradeJournal.committed(entry: any): any
+-- The value written first for a new trade: the journalEntry payload, "prepared", nothing applied.
+-- Two phases: the committing server switches it to "committed" (promote) only after its last
+-- checks; recovery never applies a prepared entry, it cancels it (so a commit still in flight loses
+-- the promote and aborts).
+function TradeJournal.prepared(entry: any): any
 	local out = table.clone(entry)
-	out.state = "committed"
+	out.state = "prepared"
 	out.a = table.clone(entry.a)
 	out.b = table.clone(entry.b)
 	out.a.applied = false
@@ -125,11 +129,49 @@ function TradeJournal.sideOf(entry: any, userId: number): string?
 	return nil
 end
 
+local function touched(entry: any): boolean
+	for _, key in { "a", "b" } do
+		local side = entry[key]
+		if side.applied == true or side.claimed == true or side.failed ~= nil then
+			return true
+		end
+	end
+	return false
+end
+
+-- UpdateAsync transform: prepared -> committed. nil = don't write (missing, cancelled, or not prepared).
+function TradeJournal.promote(entry: any): any?
+	if not TradeJournal.validEntry(entry) or entry.state ~= "prepared" then
+		return nil
+	end
+	entry.state = "committed"
+	return entry
+end
+
+-- UpdateAsync transform: recovery claims userId's side of a committed entry before applying it, so a
+-- later cancel can't undo a trade one side already holds. nil = don't write (not committed, not this
+-- user's, already claimed / applied / failed).
+function TradeJournal.claim(entry: any, userId: number): any?
+	if not TradeJournal.validEntry(entry) or entry.state ~= "committed" then
+		return nil
+	end
+	local key = TradeJournal.sideOf(entry, userId)
+	if not key then
+		return nil
+	end
+	local side = entry[key]
+	if side.claimed == true or side.applied == true or side.failed ~= nil then
+		return nil
+	end
+	side.claimed = true
+	return entry
+end
+
 -- UpdateAsync transform: mark userId's side applied (status "applied") or failed (status "failed",
--- reason kept for a human). Returns nil (= don't write) when the entry is missing/invalid, the user
--- isn't in it, or nothing would change.
+-- reason kept for a human). Committed entries only. Returns nil (= don't write) when the entry is
+-- missing/invalid/not committed, the user isn't in it, or nothing would change.
 function TradeJournal.markSide(entry: any, userId: number, status: string, reason: string?): any?
-	if not TradeJournal.validEntry(entry) then
+	if not TradeJournal.validEntry(entry) or entry.state ~= "committed" then
 		return nil
 	end
 	local key = TradeJournal.sideOf(entry, userId)
@@ -152,13 +194,14 @@ function TradeJournal.markSide(entry: any, userId: number, status: string, reaso
 	return entry
 end
 
--- UpdateAsync transform: cancel a committed entry nobody applied yet. nil = don't write (missing,
--- already cancelled, or a side already applied: then the trade stands and recovery finishes it).
+-- UpdateAsync transform: cancel a prepared or committed entry nobody claimed, applied or failed yet.
+-- nil = don't write (missing, already cancelled, or a side is touched: then the trade stands and
+-- recovery finishes it).
 function TradeJournal.cancel(entry: any): any?
-	if not TradeJournal.validEntry(entry) or entry.state ~= "committed" then
+	if not TradeJournal.validEntry(entry) or entry.state == "cancelled" then
 		return nil
 	end
-	if entry.a.applied == true or entry.b.applied == true then
+	if touched(entry) then
 		return nil
 	end
 	entry.state = "cancelled"
@@ -166,18 +209,22 @@ function TradeJournal.cancel(entry: any): any?
 end
 
 -- What recovery does with one pending id for userId, given the stored entry:
---   "apply"  run TradeRules.applySide with the returned side
---   "drop"   remove the id from pending without touching the profile (missing / corrupt entry,
---            cancelled, not this user's, already applied, or already marked failed)
+--   "apply"     claim, then run TradeRules.applySide with the returned side
+--   "prepared"  a commit that never finished (or is still running elsewhere): cancel it first
+--   "drop"      remove the id from pending without touching the profile (missing / corrupt entry,
+--               cancelled, not this user's, already applied, or already marked failed)
 function TradeJournal.recoveryAction(entry: any, userId: number): (string, any?)
 	if not TradeJournal.validEntry(entry) then
 		return "drop", nil
 	end
-	if entry.state ~= "committed" then
-		return "drop", nil
-	end
 	local key = TradeJournal.sideOf(entry, userId)
 	if not key then
+		return "drop", nil
+	end
+	if entry.state == "prepared" then
+		return "prepared", nil
+	end
+	if entry.state ~= "committed" then
 		return "drop", nil
 	end
 	local side = entry[key]

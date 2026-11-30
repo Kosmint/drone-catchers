@@ -17,7 +17,8 @@
 --                      PASS: after reconcile every default field has the default's type, and the
 --                      loops that read them don't error.
 --   stress "trade"     trade journal (#306, TradeStore) with fake users and profiles:
---                      normal trade; crash after the journal write (recovery applies on both);
+--                      normal trade; crash after the commit (recovery applies on both); crash while
+--                      still prepared (recovery cancels, nothing moves);
 --                      A saved + B not (B recovers); replay of an applied id (no-op); corrupt
 --                      pending list; cancelled commit; gift.
 --                      PASS: every creature exists exactly once, stored = memory, journal sides
@@ -617,6 +618,35 @@ local function trade(ctx: Ctx)
 		"trade",
 		bothApplied(ctx, id2) and pendingEmpty(ctx, c) and pendingEmpty(ctx, d),
 		"crash: journal applied, pending empty"
+	)
+
+	-- 3b. crash (or a player rejoined elsewhere) while the entry is still prepared: recovery cancels
+	-- it, nothing moves, and the in-flight commit can no longer promote it
+	local p1, p2 = tradeSide(ctx, 14), tradeSide(ctx, 15)
+	local idP = newTradeId(ctx)
+	local argsP = commitArgs(ctx, idP, p1, p2)
+	argsP.stopAfter = "prepared"
+	TradeStore.commit(ctx.store, argsP)
+	local rp = reload(ctx, p1)
+	local okPE, entryP = TradeStore.readEntry(ctx.store, idP)
+	check(
+		log,
+		"trade",
+		rp ~= nil and rp.applied == 0 and p1.holder.data.creatures[p1.uid] ~= nil and pendingEmpty(ctx, p1),
+		"prepared: recovery applies nothing, pending dropped"
+	)
+	check(
+		log,
+		"trade",
+		okPE and entryP ~= nil and entryP.state == "cancelled" and not TradeStore.promote(ctx.store, idP),
+		"prepared: entry cancelled, a late promote fails"
+	)
+	reload(ctx, p2)
+	check(
+		log,
+		"trade",
+		p2.holder.data.creatures[p2.uid] ~= nil and owners(p1.uid, p1, p2) == 1 and pendingEmpty(ctx, p2),
+		"prepared: partner unchanged too"
 	)
 
 	-- 4. A saved, B not: B recovers
