@@ -362,14 +362,14 @@ local function run(): string
 		local along = if sign.Size.X >= sign.Size.Z
 			then Vector3.new(sign.Size.X, 0, 0)
 			else Vector3.new(0, 0, sign.Size.Z)
+		local params = sightParams
+		if expansionOf[st] then
+			params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = withLocked(st, table.clone(excludeAlways))
+		end
 		for _, fx in { 0, -0.4, 0.4 } do
 			local pt = sign.CFrame:PointToWorldSpace(along * fx)
-			local params = sightParams
-			if expansionOf[st] then
-				params = RaycastParams.new()
-				params.FilterType = Enum.RaycastFilterType.Exclude
-				params.FilterDescendantsInstances = withLocked(st, table.clone(excludeAlways))
-			end
 			local hit = workspace:Raycast(from, pt - from, params)
 			if hit and hit.Instance ~= sign and not hit.Instance:IsDescendantOf(sign) then
 				err("sight", ("%s → %s sign: blocked by %s"):format(fromLabel, st.Name, label(hit.Instance)))
