@@ -1,18 +1,23 @@
 --!strict
 -- ResearchRules (Stage 7 #266): pure Research Station maths shared by the server (authority) and
 -- the client (panel). No instances. Covered by scripts/tests/ResearchRules.spec.luau.
---   data.research = { done = { [nodeId] = true }, active = false | { id, endsAt } } (os.time())
+--   data.research = { done = { [nodeId] = true }, active = { { id, endsAt }, ... } } (os.time())
+--   (#273: a list, max slots(data) jobs; old saves were false | { id, endsAt }, see Types.reconcile)
+--   slots(data)            -> 1 + ExpansionRules.researchSlots (Lab Wing)
+--   jobs(data) / job(data, id) -> running jobs (unknown ids / duplicates ignored)
 --   status(data, id, now)  -> "done" | "active" | "ready" | "locked" | "pending"
---   canStart(data, id, now) -> { ok, reason?, cost?, seconds? }
---   remaining(data, now)   -> seconds left on the active job (0 when none / finished)
+--   canStart(data, id, now) -> { ok, reason?, cost?, seconds? }  (busy = all slots full, running = same node)
+--   remaining(data, id, now) / isFinished(data, id, now) -> per job
 --   effects(data)          -> totals, capped (Config/Research.caps)
 --   droneStats / sellMult / incomeMult / offlineCapSeconds: how the effects feed the existing maths
 --   speedUp(...)           -> hook for the Research potion (#260): halves the remaining time
 
 local Shared = script.Parent
 local Research = require(Shared.Config.Research)
+local ExpansionRules = require(Shared.ExpansionRules)
 
 export type Totals = { [string]: number }
+export type Job = { id: string, endsAt: number }
 export type StartResult = { ok: boolean, reason: string?, cost: number?, seconds: number? }
 
 local ResearchRules = {}
@@ -27,27 +32,50 @@ local function doneOf(data: any): { [string]: boolean }
 	return if type(d) == "table" then d else {}
 end
 
--- The active job { id, endsAt } or nil. A job for an unknown id counts as none.
-function ResearchRules.active(data: any): { id: string, endsAt: number }?
+-- Research slots: 1 + the Lab Wing bonus.
+function ResearchRules.slots(data: any): number
+	return 1 + ExpansionRules.researchSlots(data)
+end
+
+-- The running jobs, in order. Entries for unknown ids, junk entries and duplicates are skipped.
+function ResearchRules.jobs(data: any): { Job }
 	local r = if type(data) == "table" then data.research else nil
 	local a = if type(r) == "table" then r.active else nil
-	if type(a) ~= "table" or type(a.id) ~= "string" or Research.byId[a.id] == nil then
-		return nil
+	local out: { Job } = {}
+	if type(a) ~= "table" then
+		return out
 	end
-	return { id = a.id, endsAt = num(a.endsAt) }
+	local seen: { [string]: boolean } = {}
+	for _, j in a do
+		if type(j) == "table" and type(j.id) == "string" and Research.byId[j.id] ~= nil and not seen[j.id] then
+			seen[j.id] = true
+			table.insert(out, { id = j.id, endsAt = num(j.endsAt) })
+		end
+	end
+	return out
 end
 
-function ResearchRules.remaining(data: any, now: number): number
-	local a = ResearchRules.active(data)
-	if not a then
+function ResearchRules.job(data: any, id: string): Job?
+	for _, j in ResearchRules.jobs(data) do
+		if j.id == id then
+			return j
+		end
+	end
+	return nil
+end
+
+-- Seconds left on job `id` (0 when it isn't running or is finished).
+function ResearchRules.remaining(data: any, id: string, now: number): number
+	local j = ResearchRules.job(data, id)
+	if not j then
 		return 0
 	end
-	return math.max(0, a.endsAt - now)
+	return math.max(0, j.endsAt - now)
 end
 
-function ResearchRules.isFinished(data: any, now: number): boolean
-	local a = ResearchRules.active(data)
-	return a ~= nil and a.endsAt <= now
+function ResearchRules.isFinished(data: any, id: string, now: number): boolean
+	local j = ResearchRules.job(data, id)
+	return j ~= nil and j.endsAt <= now
 end
 
 function ResearchRules.status(data: any, id: string, _now: number?): string
@@ -58,8 +86,7 @@ function ResearchRules.status(data: any, id: string, _now: number?): string
 	if doneOf(data)[id] then
 		return "done"
 	end
-	local a = ResearchRules.active(data)
-	if a and a.id == id then
+	if ResearchRules.job(data, id) then
 		return "active"
 	end
 	if node.pending then
@@ -87,9 +114,9 @@ function ResearchRules.canStart(data: any, id: string, now: number): StartResult
 	elseif st == "locked" then
 		return { ok = false, reason = "locked" }
 	elseif st == "active" then
-		return { ok = false, reason = "busy" }
+		return { ok = false, reason = "running" }
 	end
-	if ResearchRules.active(data) then
+	if #ResearchRules.jobs(data) >= ResearchRules.slots(data) then
 		return { ok = false, reason = "busy" }
 	end
 	local coins = if type(data) == "table" then num(data.coins) else 0
@@ -173,16 +200,16 @@ function ResearchRules.rawEffect(data: any, key: string): number
 	return sum
 end
 
--- Research potion hook (#260): new end time with `fraction` of the remaining time removed.
--- Returns the same endsAt when nothing is running.
-function ResearchRules.speedUp(data: any, now: number, fraction: number): number?
-	local a = ResearchRules.active(data)
-	if not a then
-		return nil
-	end
+-- Research potion hook (#260): the running jobs with `fraction` of each one's remaining time
+-- removed. Empty when nothing is running.
+function ResearchRules.speedUp(data: any, now: number, fraction: number): { Job }
 	local f = math.clamp(num(fraction), 0, 1)
-	local left = math.max(0, a.endsAt - now)
-	return now + left * (1 - f)
+	local out: { Job } = {}
+	for _, j in ResearchRules.jobs(data) do
+		local left = math.max(0, j.endsAt - now)
+		table.insert(out, { id = j.id, endsAt = now + left * (1 - f) })
+	end
+	return out
 end
 
 return ResearchRules

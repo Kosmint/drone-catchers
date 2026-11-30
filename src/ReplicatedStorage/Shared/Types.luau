@@ -34,7 +34,7 @@ export type PlayerData = {
 	collection: { [string]: any },
 	base: { unlockedStations: { [string]: boolean }, expansions: { [string]: boolean } },
 	upgrades: { [string]: number },
-	research: { active: any, done: { [string]: boolean } },
+	research: { active: { { id: string, endsAt: number } }, done: { [string]: boolean } },
 	lab: { evolutions: { EvolutionJob }, fusions: { any } },
 	potions: { owned: { [string]: number }, active: { [string]: { endsAt: number?, runsLeft: number? } } },
 	achievements: { [string]: any },
@@ -64,7 +64,7 @@ local DEFAULT_PROFILE: PlayerData = {
 		expansions = {},
 	},
 	upgrades = { luckReactor = 0, modifierInfuser = 0, storage = 0 },
-	research = { active = false, done = {} },
+	research = { active = {}, done = {} }, -- active: list of { id, endsAt } (#273; was false | { id, endsAt })
 	lab = { evolutions = {}, fusions = {} },
 	potions = { owned = {}, active = {} },
 	achievements = {},
@@ -90,12 +90,52 @@ local function deepCopy<T>(t: T): T
 	return out :: any
 end
 
+-- research.active used to be false | { id, endsAt } (one job). It is now a list of { id, endsAt }
+-- (#273, Lab Wing adds a slot). Old single jobs become a one-entry list; junk entries (non-table,
+-- non-string id, non-finite endsAt, duplicate ids) are dropped. Unknown ids are left to ResearchRules.
+local function migrateResearch(data: any)
+	local research = data.research
+	if typeof(research) ~= "table" then
+		return
+	end
+	local active = research.active
+	if typeof(active) == "table" and active.id ~= nil then
+		active = { active } -- the old single-job shape
+	end
+	local out = {}
+	if typeof(active) == "table" then
+		local seen: { [string]: boolean } = {}
+		for _, job in active do
+			if
+				typeof(job) == "table"
+				and typeof(job.id) == "string"
+				and typeof(job.endsAt) == "number"
+				and job.endsAt == job.endsAt
+				and job.endsAt ~= math.huge
+				and job.endsAt ~= -math.huge
+				and not seen[job.id]
+			then
+				seen[job.id] = true
+				table.insert(out, { id = job.id, endsAt = job.endsAt })
+			end
+		end
+	end
+	local raw = research.active
+	if raw ~= false and raw ~= nil and typeof(raw) ~= "table" then
+		warn(`[Types.reconcile] repaired research.active: invalid value ({typeof(raw)})`)
+	end
+	research.active = out
+end
+
 -- Fill in keys that exist in `template` but are missing in `data` (recursively), and repair
 -- wrong-typed fields: where the template is a table and the stored value is not, the stored value
 -- is replaced with a deep copy of the template. Valid values are never dropped. Only recurses into
 -- dictionary-style tables. One warning per repaired field.
 local function reconcile(data: any, template: any, path: string?)
 	local prefix = path or ""
+	if path == nil then
+		migrateResearch(data)
+	end
 	for k, v in template do
 		local cur = data[k]
 		if cur == nil then
@@ -105,17 +145,6 @@ local function reconcile(data: any, template: any, path: string?)
 			data[k] = deepCopy(v)
 		elseif typeof(v) == "table" and next(v) ~= nil and #v == 0 then
 			reconcile(cur, v, `{prefix}{k}.`)
-		end
-	end
-	-- research.active is false or { id, endsAt }; anything else is junk
-	if path == nil and typeof(data.research) == "table" then
-		local active = data.research.active
-		if
-			active ~= false
-			and not (typeof(active) == "table" and active.id ~= nil and typeof(active.endsAt) == "number")
-		then
-			warn(`[Types.reconcile] repaired research.active: invalid value ({typeof(active)})`)
-			data.research.active = false
 		end
 	end
 end
