@@ -8,7 +8,7 @@
 --   * the next SkyEvents.upcomingCount events with countdowns
 --   * "Today's rare sighting": the rarest creature an event in the next hour boosts
 -- The wall screen (Interior.SkyMapWall > SurfaceGui "SkyMap") is the live event calendar.
--- Interior.ObservationWall > SurfaceGui "RareSightings" (Slots.Slot1..6) shows the local player's
+-- Interior.ObservationWall > SurfaceGui "RareSightings" (cloned into PlayerGui, Adornee = wall) shows the local player's
 -- rarest caught species. Each player sees their own collection on every plot's wall.
 -- No remotes: the schedule is pure (SkyEventSchedule over workspace:GetServerTimeNow()), so the
 -- countdowns match the HUD chip. Closes via X / Esc / B only (PanelClose).
@@ -431,83 +431,70 @@ end
 ----------------------------------------------------------------------------
 -- wall screen view: simpler layout, big text, readable from the bench
 ----------------------------------------------------------------------------
-local function bigLabel(props: { [string]: any }): TextLabel
-	props.TextScaled = true
-	props.TextTruncate = Enum.TextTruncate.None
-	local l = label(props)
-	make("UITextSizeConstraint", { MaxTextSize = 120, Parent = l })
-	return l
-end
-
 local function createWallView(parent: Instance): View
+	-- fixed text size (no TextScaled) so every row matches; derived from the SurfaceGui height
+	local height = 230
+	if parent:IsA("SurfaceGui") and parent.AbsoluteSize.Y > 0 then
+		height = parent.AbsoluteSize.Y
+	end
+	local rowSize = math.clamp(math.floor(height * 0.085), 8, 100)
+	local titleSize = math.clamp(math.floor(height * 0.13), 8, 100)
 	local root = make("Frame", {
 		Name = "SkyMapWallView",
 		BackgroundTransparency = 1,
 		Size = UDim2.fromScale(1, 1),
 		Parent = parent,
-	}, {
-		make("UIPadding", {
-			PaddingTop = UDim.new(0.04, 0),
-			PaddingBottom = UDim.new(0.04, 0),
-			PaddingLeft = UDim.new(0.03, 0),
-			PaddingRight = UDim.new(0.03, 0),
-		}),
 	})
-	bigLabel({
+	label({
 		Text = "SKY MAP",
+		TextSize = titleSize,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextColor3 = C.cyan,
-		Size = UDim2.fromScale(1, 0.17),
+		Size = UDim2.fromScale(1, 0.15),
 		Parent = root,
 	})
 	local zoneRows = ObservatoryRules.zoneRows(CHAPTER, workspace:GetServerTimeNow())
-	type Band = { stroke: UIStroke, title: TextLabel, timer: TextLabel }
+	type Band = { frame: Frame, title: TextLabel }
 	local bandOf: { [string]: Band } = {}
+	-- flat full-width layers, no corners or strokes: nothing here may look clickable
 	for i, row in zoneRows do
 		local frame = make("Frame", {
 			Name = row.zoneId,
 			BackgroundColor3 = ZONE_COLORS[row.zoneId] or C.inset,
 			BorderSizePixel = 0,
-			Position = UDim2.fromScale(0, 0.19 + (i - 1) * 0.185),
+			Position = UDim2.fromScale(0, 0.16 + (i - 1) * 0.18),
 			Size = UDim2.fromScale(1, 0.17),
 			Parent = root,
-		}, { corner(12) })
-		local stroke = make("UIStroke", {
-			Color = C.muted,
-			Thickness = 2,
-			Transparency = 0.7,
-			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-			Parent = frame,
 		})
-		bigLabel({
+		label({
 			Text = row.name,
-			Position = UDim2.fromScale(0.02, 0.12),
-			Size = UDim2.fromScale(0.4, 0.76),
+			TextSize = rowSize,
+			TextTruncate = Enum.TextTruncate.None,
+			Position = UDim2.fromScale(0.03, 0),
+			Size = UDim2.fromScale(0.45, 1),
 			Parent = frame,
 		})
-		local title = bigLabel({
+		local title = label({
 			Text = "Quiet sky",
+			TextSize = rowSize,
+			TextTruncate = Enum.TextTruncate.None,
 			TextColor3 = C.muted,
-			Position = UDim2.fromScale(0.44, 0.12),
-			Size = UDim2.fromScale(0.34, 0.76),
-			Parent = frame,
-		})
-		local timer = bigLabel({
-			Text = "",
 			TextXAlignment = Enum.TextXAlignment.Right,
-			Position = UDim2.fromScale(0.79, 0.12),
-			Size = UDim2.fromScale(0.19, 0.76),
+			Position = UDim2.fromScale(0.48, 0),
+			Size = UDim2.fromScale(0.49, 1),
 			Parent = frame,
 		})
-		bandOf[row.zoneId] = { stroke = stroke, title = title, timer = timer }
+		bandOf[row.zoneId] = { frame = frame, title = title }
 	end
 	local upRows: { TextLabel } = {}
 	for i = 1, 2 do
-		upRows[i] = bigLabel({
+		upRows[i] = label({
 			Text = "",
+			TextSize = rowSize,
+			TextTruncate = Enum.TextTruncate.None,
 			TextColor3 = C.amber,
-			Position = UDim2.fromScale(0.02, 0.76 + (i - 1) * 0.12),
-			Size = UDim2.fromScale(0.96, 0.11),
+			Position = UDim2.fromScale(0.03, 0.72 + (i - 1) * 0.13),
+			Size = UDim2.fromScale(0.94, 0.12),
 			Parent = root,
 		})
 	end
@@ -516,22 +503,17 @@ local function createWallView(parent: Instance): View
 			for _, row in ObservatoryRules.zoneRows(CHAPTER, now) do
 				local b = bandOf[row.zoneId]
 				if b then
+					local base = ZONE_COLORS[row.zoneId] or C.inset
 					local o = row.active
 					if o then
 						local col = eventColor(o.id)
-						b.title.Text = eventName(o.id)
+						b.title.Text = eventName(o.id) .. " · " .. ObservatoryRules.countdown(o.endsAt - now)
 						b.title.TextColor3 = col
-						b.timer.Text = ObservatoryRules.countdown(o.endsAt - now)
-						b.stroke.Color = col
-						b.stroke.Thickness = 5
-						b.stroke.Transparency = 0.1 + 0.2 * (0.5 + 0.5 * math.sin(now * 3))
+						b.frame.BackgroundColor3 = base:Lerp(col, 0.18 + 0.1 * math.sin(now * 3))
 					else
 						b.title.Text = "Quiet sky"
 						b.title.TextColor3 = C.muted
-						b.timer.Text = ""
-						b.stroke.Color = C.muted
-						b.stroke.Thickness = 2
-						b.stroke.Transparency = 0.7
+						b.frame.BackgroundColor3 = base
 					end
 				end
 			end
@@ -824,7 +806,10 @@ end
 -- The local player's rarest caught species: rarity rank (high first), then first catch (early first).
 ----------------------------------------------------------------------------
 local RARE_SLOTS = 6
-local rareFor: SurfaceGui? = nil
+-- ViewportFrames don't render in a SurfaceGui that lives on a Workspace part, so the wall's
+-- SurfaceGui is cloned into PlayerGui (Adornee = the wall) and the original is hidden locally.
+local rareGui: SurfaceGui? = nil
+local rareWall: BasePart? = nil
 local rareDirty = true
 
 local function rarestSpecies(): { Creatures.Creature }
@@ -904,6 +889,18 @@ local function fillRareWall(sgui: SurfaceGui)
 		return
 	end
 	local species = rarestSpecies()
+	-- one fixed TextSize for all six names (never TextScaled, so "Skyhorn" and "Dusk Manta" match)
+	local nameSize = 24
+	local first = slots:FindFirstChild("Slot1")
+	if first and first:IsA("GuiObject") and first.AbsoluteSize.Y > 0 then
+		local longest = 8
+		for _, c in Creatures.list do
+			longest = math.max(longest, #c.name)
+		end
+		local byHeight = first.AbsoluteSize.Y * 0.17
+		local byWidth = first.AbsoluteSize.X * 0.92 / (longest * 0.55)
+		nameSize = math.clamp(math.floor(math.min(byHeight, byWidth)), 8, 100)
+	end
 	for i = 1, RARE_SLOTS do
 		local slot = slots:FindFirstChild("Slot" .. i)
 		if slot and slot:IsA("GuiObject") then
@@ -924,7 +921,7 @@ local function fillRareWall(sgui: SurfaceGui)
 				label({
 					Name = "RS_Name",
 					Text = c.name,
-					TextScaled = true,
+					TextSize = nameSize,
 					TextTruncate = Enum.TextTruncate.None,
 					TextXAlignment = Enum.TextXAlignment.Center,
 					TextColor3 = rarity.color,
@@ -937,22 +934,44 @@ local function fillRareWall(sgui: SurfaceGui)
 	end
 end
 
+local function clearRareGui()
+	if rareGui then
+		rareGui:Destroy()
+		rareGui = nil
+	end
+	rareWall = nil
+end
+
 function updateRareWall()
 	local obs = findObservatory()
 	local interior = obs and obs:FindFirstChild("Interior")
 	local wall = interior and interior:FindFirstChild("ObservationWall")
-	local sgui = wall and wall:FindFirstChild("RareSightings")
-	if not (sgui and sgui:IsA("SurfaceGui") and wall and wall:IsA("BasePart")) then
+	local template = wall and wall:FindFirstChild("RareSightings")
+	if not (template and template:IsA("SurfaceGui") and wall and wall:IsA("BasePart")) then
+		clearRareGui() -- plot or wall is gone
 		return
 	end
 	local cam = workspace.CurrentCamera
 	if cam and (cam.CFrame.Position - wall.Position).Magnitude > 150 then
 		return
 	end
-	if rareFor ~= sgui or rareDirty then
-		rareFor = sgui
+	if rareWall ~= wall or not rareGui or not rareGui.Parent then
+		clearRareGui()
+		local clone = template:Clone()
+		clone.Name = "RareSightingsView"
+		clone.Adornee = wall
+		clone.Face = Enum.NormalId.Front
+		clone.ResetOnSpawn = false
+		clone.Enabled = true
+		clone.Parent = player:WaitForChild("PlayerGui")
+		template.Enabled = false -- the PlayerGui copy replaces the Workspace one (local only)
+		rareGui = clone
+		rareWall = wall
+		rareDirty = true
+	end
+	if rareDirty and rareGui then
 		rareDirty = false
-		fillRareWall(sgui)
+		fillRareWall(rareGui)
 	end
 end
 
