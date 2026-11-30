@@ -1,17 +1,18 @@
 --!strict
 -- ObservatoryController (Stage 8 #286): the Observatory station (plan/00_GAME_DESIGN.md §4b).
--- Walk up to Workspace.Plots.<n>.Observatory (model with a "Prompt" part) or use the eyepiece of the
--- indoor telescope (Interior.Telescope.Eyepiece) -> the camera tweens to the telescope, then up into
--- the sky, and the sky map panel opens:
+-- Walk up to Workspace.Plots.<n>.Observatory (model with a "Prompt" part) or use the indoor
+-- Interior.SkyMapWall ("Sky Map" prompt) -> the camera tweens out of Lens.SkyCam and up into the
+-- sky, and the sky map panel opens:
 --   * the zones of the chapter stacked like the flight column (top = Edge of Space), the active
---     Sky Event glows in its zone with the time left
+--     Sky Event glows in its zone with the time left; tap a zone for its event detail
 --   * the next SkyEvents.upcomingCount events with countdowns
 --   * "Today's rare sighting": the rarest creature an event in the next hour boosts
--- The wall screen (Interior.SkyMapWall > SurfaceGui "SkyMap") shows the same data live.
+-- The wall screen (Interior.SkyMapWall > SurfaceGui "SkyMap") is the live event calendar.
+-- Interior.ObservationWall > SurfaceGui "RareSightings" (Slots.Slot1..6) shows the local player's
+-- rarest caught species. Each player sees their own collection on every plot's wall.
 -- No remotes: the schedule is pure (SkyEventSchedule over workspace:GetServerTimeNow()), so the
 -- countdowns match the HUD chip. Closes via X / Esc / B only (PanelClose).
--- Attachments used (all optional): Eyepiece.TelescopeCam, Observatory.Lens.SkyCam,
--- Interior.Telescope.Step.ViewerSpot.
+-- Attachment used (optional): Observatory.Lens.SkyCam.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -21,11 +22,14 @@ local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
 local Base = require(Shared.Config.Base)
 local Chapters = require(Shared.Config.Chapters)
+local CollectionRules = require(Shared.CollectionRules)
+local CreatureLook = require(Shared.CreatureLook)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
 local SkyEventArt = require(Shared.Config.SkyEventArt)
 local SkyEvents = require(Shared.Config.SkyEvents)
 local ObservatoryRules = require(Shared.ObservatoryRules)
+local SkyEventSchedule = require(Shared.SkyEventSchedule)
 local StationRules = require(Shared.StationRules)
 local Trove = require(Shared.Util.Trove)
 
@@ -70,6 +74,7 @@ local savedCamera: { type: Enum.CameraType, cframe: CFrame, fov: number }? = nil
 local panelView: any = nil
 local wallView: any = nil
 local wallFor: SurfaceGui? = nil
+local updateRareWall: () -> ()
 
 local function make(class: string, props: { [string]: any }, children: { Instance }?): any
 	local inst = Instance.new(class)
@@ -142,7 +147,7 @@ local function createView(parent: Instance, textScale: number): View
 	local bands = make("Frame", {
 		Name = "Bands",
 		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1, 0.46),
+		Size = UDim2.fromScale(1, 0.4),
 		LayoutOrder = 1,
 		Parent = root,
 	})
@@ -154,6 +159,9 @@ local function createView(parent: Instance, textScale: number): View
 	local zoneRows = ObservatoryRules.zoneRows(CHAPTER, workspace:GetServerTimeNow())
 	type Band = { frame: Frame, stroke: UIStroke, icon: ImageLabel, title: TextLabel, timer: TextLabel }
 	local bandOf: { [string]: Band } = {}
+	local selectedZone: string? = nil
+	local detail: TextLabel
+	local refresh: (now: number) -> ()
 	for i, row in zoneRows do
 		local frame = make("Frame", {
 			Name = row.zoneId,
@@ -207,7 +215,33 @@ local function createView(parent: Instance, textScale: number): View
 			Parent = frame,
 		})
 		bandOf[row.zoneId] = { frame = frame, stroke = stroke, icon = icon, title = title, timer = timer }
+		-- tapping a zone selects it (detail line below); it stays selected until another tap
+		local hit = make("TextButton", {
+			Name = "Select",
+			Text = "",
+			AutoButtonColor = false,
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 5,
+			Parent = frame,
+		})
+		hit.Activated:Connect(function()
+			selectedZone = row.zoneId
+			refresh(workspace:GetServerTimeNow())
+		end)
 	end
+
+	detail = label({
+		Name = "Detail",
+		Text = "",
+		TextSize = ts(13),
+		TextColor3 = C.cyan,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Size = UDim2.new(1, 0, 0, ts(34)),
+		LayoutOrder = 2,
+		Parent = root,
+	})
 
 	-- upcoming
 	label({
@@ -215,14 +249,14 @@ local function createView(parent: Instance, textScale: number): View
 		TextSize = ts(12),
 		TextColor3 = C.muted,
 		Size = UDim2.new(1, 0, 0, ts(16)),
-		LayoutOrder = 2,
+		LayoutOrder = 3,
 		Parent = root,
 	})
 	local listFrame = make("Frame", {
 		Name = "Upcoming",
 		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1, 0.3),
-		LayoutOrder = 3,
+		Size = UDim2.fromScale(1, 0.24),
+		LayoutOrder = 4,
 		Parent = root,
 	})
 	make("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder, Parent = listFrame })
@@ -273,14 +307,14 @@ local function createView(parent: Instance, textScale: number): View
 		TextWrapped = true,
 		TextYAlignment = Enum.TextYAlignment.Top,
 		Size = UDim2.new(1, 0, 0, ts(34)),
-		LayoutOrder = 4,
+		LayoutOrder = 5,
 		Parent = root,
 	})
 
 	local upcoming: { any } = {}
 	local view: View
-	view = {
-		update = function(now: number)
+	refresh = function(now: number)
+		do
 			local rows = ObservatoryRules.zoneRows(CHAPTER, now)
 			for _, row in rows do
 				local b = bandOf[row.zoneId]
@@ -307,6 +341,50 @@ local function createView(parent: Instance, textScale: number): View
 						b.stroke.Transparency = 0.7
 						b.icon.Visible = false
 						b.title.Position = UDim2.fromScale(0.36, 0)
+					end
+					if row.zoneId == selectedZone then
+						b.stroke.Thickness = math.max(b.stroke.Thickness, 3)
+						if not o then
+							b.stroke.Color = C.cyan
+							b.stroke.Transparency = 0.1
+						end
+					end
+				end
+			end
+			local sel = selectedZone
+			if sel == nil then
+				detail.Text = "Tap a zone to see its sky events."
+			else
+				local active: SkyEventSchedule.Occurrence? = nil
+				for _, row in rows do
+					if row.zoneId == sel then
+						active = row.active
+					end
+				end
+				if active then
+					detail.Text = string.format(
+						"%s in %s: %s left.",
+						eventName(active.id),
+						zoneName(sel),
+						ObservatoryRules.countdown(active.endsAt - now)
+					)
+				else
+					local nextInZone: SkyEventSchedule.Occurrence? = nil
+					for _, o in SkyEventSchedule.upcoming(CHAPTER, now, 20) do
+						if o.zone == sel and o.startsAt > now then
+							nextInZone = o
+							break
+						end
+					end
+					if nextInZone then
+						detail.Text = string.format(
+							"%s is quiet now. Next: %s in %s.",
+							zoneName(sel),
+							eventName(nextInZone.id),
+							ObservatoryRules.countdown(nextInZone.startsAt - now)
+						)
+					else
+						detail.Text = zoneName(sel) .. " is quiet. No event soon."
 					end
 				end
 			end
@@ -338,12 +416,15 @@ local function createView(parent: Instance, textScale: number): View
 			else
 				hint.Text = "Today's rare sighting: none in the next hour"
 			end
-		end,
+		end
+	end
+	view = {
+		update = refresh,
 		destroy = function()
 			root:Destroy()
 		end,
 	}
-	view.update(workspace:GetServerTimeNow())
+	refresh(workspace:GetServerTimeNow())
 	return view
 end
 
@@ -533,9 +614,8 @@ local function playTelescopeCamera(onSky: () -> ())
 		onSky()
 		return
 	end
-	local eye = attachmentCFrame(obs, { "Interior", "Telescope", "Eyepiece", "TelescopeCam" })
 	local lens = attachmentCFrame(obs, { "Lens", "SkyCam" })
-	if not (eye or lens) then
+	if not lens then
 		onSky()
 		return
 	end
@@ -549,19 +629,8 @@ local function playTelescopeCamera(onSky: () -> ())
 		cancelled = true
 	end)
 	task.spawn(function()
-		if eye then
-			local tw = tweenCamera(cam, eye, 0.9)
-			trove:Add(function()
-				tw:Cancel()
-			end)
-			tw.Completed:Wait()
-			if cancelled then
-				return
-			end
-		end
-		local look = lens or eye :: CFrame
 		-- out along the lens, then up into the sky above the island
-		local tw1 = tweenCamera(cam, look, if eye then 0.8 else 0.9)
+		local tw1 = tweenCamera(cam, lens, 0.9)
 		trove:Add(function()
 			tw1:Cancel()
 		end)
@@ -569,7 +638,7 @@ local function playTelescopeCamera(onSky: () -> ())
 		if cancelled then
 			return
 		end
-		local skyCf = look * CFrame.new(0, 0, -6) * CFrame.Angles(math.rad(20), 0, 0) + Vector3.new(0, 24, 0)
+		local skyCf = lens * CFrame.new(0, 0, -6) * CFrame.Angles(math.rad(20), 0, 0) + Vector3.new(0, 24, 0)
 		local tw2 = tweenCamera(cam, skyCf, 1.4)
 		trove:Add(function()
 			tw2:Cancel()
@@ -577,14 +646,6 @@ local function playTelescopeCamera(onSky: () -> ())
 		onSky()
 		tw2.Completed:Wait()
 	end)
-
-	-- walk the character to the viewing spot, if the Studio part provided one
-	local spot = attachmentCFrame(obs, { "Interior", "Telescope", "Step", "ViewerSpot" })
-	local char = player.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if spot and hum and hum.Health > 0 and not hum.Sit then
-		hum:MoveTo(spot.Position)
-	end
 end
 
 ----------------------------------------------------------------------------
@@ -759,13 +820,150 @@ local function updateWall()
 end
 
 ----------------------------------------------------------------------------
+-- rare sightings wall (Interior.ObservationWall > SurfaceGui "RareSightings" > Slots.Slot1..6)
+-- The local player's rarest caught species: rarity rank (high first), then first catch (early first).
+----------------------------------------------------------------------------
+local RARE_SLOTS = 6
+local rareFor: SurfaceGui? = nil
+local rareDirty = true
+
+local function rarestSpecies(): { Creatures.Creature }
+	local data = DataController.get()
+	local collection = if data and typeof(data.collection) == "table" then data.collection else nil
+	local found: { { creature: Creatures.Creature, rank: number, first: number } } = {}
+	for _, c in Creatures.list do
+		local entry = CollectionRules.entryOf(collection, c.id)
+		if entry then
+			local r = Rarities.byId[c.rarity]
+			table.insert(found, { creature = c, rank = if r then r.rank else 0, first = entry.firstCaughtAt })
+		end
+	end
+	table.sort(found, function(a, b)
+		if a.rank ~= b.rank then
+			return a.rank > b.rank
+		end
+		if a.first ~= b.first then
+			return a.first < b.first
+		end
+		return a.creature.id < b.creature.id
+	end)
+	local out: { Creatures.Creature } = {}
+	for i = 1, math.min(RARE_SLOTS, #found) do
+		out[i] = found[i].creature
+	end
+	return out
+end
+
+local function buildCreatureViewport(parent: GuiObject, creature: Creatures.Creature)
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local folder = assets and assets:FindFirstChild("Creatures")
+	local tpl = folder and (folder:FindFirstChild(creature.id) or folder:FindFirstChild("Placeholder"))
+	if not (tpl and tpl:IsA("Model")) then
+		return
+	end
+	local vp = make("ViewportFrame", {
+		Name = "RS_Viewport",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 0.68),
+		Position = UDim2.fromScale(0, 0.02),
+		Ambient = Color3.fromRGB(205, 210, 225),
+		LightColor = Color3.fromRGB(255, 255, 250),
+		LightDirection = Vector3.new(-1, -1.4, -1),
+		Parent = parent,
+	})
+	local cam = make("Camera", { FieldOfView = 34, Parent = vp })
+	vp.CurrentCamera = cam
+	local m = tpl:Clone()
+	CreatureLook.apply(m, 1)
+	for _, d in m:GetDescendants() do
+		if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("ParticleEmitter") or d:IsA("Light") then
+			d:Destroy()
+		end
+	end
+	if tpl.Name == "Placeholder" then
+		for _, p in m:GetDescendants() do
+			if p:IsA("BasePart") and p.Name == "Body" then
+				p.Color = creature.color
+			end
+		end
+	end
+	m:PivotTo(CFrame.new())
+	local box, size = m:GetBoundingBox()
+	local tanHalf = math.tan(math.rad(cam.FieldOfView / 2))
+	local halfY = math.max(size.Y / 2, 0.25)
+	local halfXZ = math.max(math.sqrt(size.X * size.X + size.Z * size.Z) / 2, 0.25)
+	local dist = math.max(halfY / (0.8 * tanHalf), halfXZ / (0.8 * tanHalf)) + halfXZ * 0.3
+	m:PivotTo(CFrame.Angles(0.08, 0.55, 0) * CFrame.new(-box.Position))
+	cam.CFrame = CFrame.lookAt(Vector3.new(0, dist * 0.12, dist), Vector3.zero)
+	m.Parent = vp
+end
+
+local function fillRareWall(sgui: SurfaceGui)
+	local slots = sgui:FindFirstChild("Slots")
+	if not slots then
+		return
+	end
+	local species = rarestSpecies()
+	for i = 1, RARE_SLOTS do
+		local slot = slots:FindFirstChild("Slot" .. i)
+		if slot and slot:IsA("GuiObject") then
+			for _, child in slot:GetChildren() do
+				if string.sub(child.Name, 1, 3) == "RS_" then
+					child:Destroy()
+				end
+			end
+			local c = species[i]
+			for _, child in slot:GetChildren() do
+				if child:IsA("TextLabel") then
+					child.Visible = c == nil -- the faint ✦ only on empty slots
+				end
+			end
+			if c then
+				local rarity = Rarities.get(c.rarity)
+				buildCreatureViewport(slot, c)
+				label({
+					Name = "RS_Name",
+					Text = c.name,
+					TextScaled = true,
+					TextTruncate = Enum.TextTruncate.None,
+					TextXAlignment = Enum.TextXAlignment.Center,
+					TextColor3 = rarity.color,
+					Position = UDim2.fromScale(0.04, 0.72),
+					Size = UDim2.fromScale(0.92, 0.24),
+					Parent = slot,
+				})
+			end
+		end
+	end
+end
+
+function updateRareWall()
+	local obs = findObservatory()
+	local interior = obs and obs:FindFirstChild("Interior")
+	local wall = interior and interior:FindFirstChild("ObservationWall")
+	local sgui = wall and wall:FindFirstChild("RareSightings")
+	if not (sgui and sgui:IsA("SurfaceGui") and wall and wall:IsA("BasePart")) then
+		return
+	end
+	local cam = workspace.CurrentCamera
+	if cam and (cam.CFrame.Position - wall.Position).Magnitude > 150 then
+		return
+	end
+	if rareFor ~= sgui or rareDirty then
+		rareFor = sgui
+		rareDirty = false
+		fillRareWall(sgui)
+	end
+end
+
+----------------------------------------------------------------------------
 -- station discovery
 ----------------------------------------------------------------------------
 local function isObservatoryModel(inst: Instance?): boolean
 	return inst ~= nil and inst:IsA("Model") and inst.Name == STATION_ID
 end
 
--- the outdoor console ("Prompt") and the indoor "Eyepiece" both open the view
+-- the outdoor console ("Prompt") and the indoor SkyMapWall ("Sky Map") both open the view
 local function isPromptPart(inst: Instance): boolean
 	if not inst:IsA("BasePart") then
 		return false
@@ -776,7 +974,7 @@ local function isPromptPart(inst: Instance): boolean
 	end
 	if inst.Name == "Prompt" then
 		return isObservatoryModel(inst.Parent)
-	elseif inst.Name == "Eyepiece" then
+	elseif inst.Name == "SkyMapWall" then
 		return inst:FindFirstAncestor(STATION_ID) ~= nil
 	end
 	return false
@@ -789,7 +987,9 @@ local function hookPrompt(part: BasePart)
 	end
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "ObservatoryPrompt"
-	prompt.ActionText = if STATION then STATION.prompt else "Stargaze"
+	local action = if part.Name == "SkyMapWall" then "Sky Map" elseif STATION then STATION.prompt else "Stargaze"
+	prompt:SetAttribute("Action", action)
+	prompt.ActionText = action
 	prompt.ObjectText = if STATION then STATION.name else "Observatory"
 	prompt.HoldDuration = 0.2
 	prompt.MaxActivationDistance = 12
@@ -839,8 +1039,9 @@ function ObservatoryController.start()
 					if p.Enabled ~= valid then
 						p.Enabled = valid
 					end
+					local base = p:GetAttribute("Action")
 					local action = if unlocked
-						then (if STATION then STATION.prompt else "Stargaze")
+						then (if typeof(base) == "string" then base elseif STATION then STATION.prompt else "Stargaze")
 						else StationRules.lockedHint(STATION_ID)
 					if p.ActionText ~= action then
 						p.ActionText = action
@@ -852,10 +1053,16 @@ function ObservatoryController.start()
 			end
 			if tick % 4 == 0 then -- wall screen: once a second
 				pcall(updateWall)
+				pcall(updateRareWall)
 			end
 		end
 	end)
 
+	DataController.Changed:Connect(function(key: string)
+		if key == "collection" then
+			rareDirty = true
+		end
+	end)
 	LaunchEvents.ChapterChosen:Connect(close)
 	BaseEvents.StationOpened:Connect(function(stationId: string)
 		if stationId ~= STATION_ID then
