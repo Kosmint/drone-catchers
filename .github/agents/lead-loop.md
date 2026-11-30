@@ -117,9 +117,35 @@ Rules:
   2. **Player tour:** in a playtest, with the character camera at eye height, walk from the spawn
      to every station and take screenshots; inside the Galaxy Aquarium turn 360°. Give the shots to
      an independent sub-agent and ask: "Is anything floating, clipping into something, blocking a
-     path or a sign, or oddly scaled?" Fix what it finds and repeat.
+     path or a sign, or oddly scaled? Would a child be confused or annoyed here?" Fix what it finds
+     and repeat. If sounds changed, add the sound audit (see "Standing rules").
   3. **Studio change note:** on the work's Issue (open a `studio` Issue if there is none), comment
      what changed, the scene check output and the tour screenshots. Save the place.
+
+## Standing rules (humans, 2026-12-01)
+These came from bugs a player found that a step-by-step check would have caught. They apply to
+every piece of work, yours and the helpers' (check them in reviews).
+- **Sound audit.** After any work that adds or changes a sound, run a sound audit in Studio: log
+  every playing `Sound` once per second (id, volume, `Looped`, `TimeLength`) through the scene
+  where it plays.
+  - Effects are at most 2 s, celebrations at most 3 s.
+  - A music track is never used as an effect.
+  - Flight music is continuous: it never restarts and never swaps back and forth.
+  - You can't listen to audio, so never use a sound before you have read its `TimeLength` and its
+    title. Each entry in `Config/Audio` carries `maxDuration` and `fadeOut`.
+- **Layout.** No new station or building goes in before it is in the "Base layout" plan
+  (`plan/03_ART_AND_AUDIO.md`). The scene check casts eye-height rays from the spawn and from the
+  ramp to every station's sign and entrance, and keeps at least 8 studs between stations. A hidden
+  station is an error.
+- **No fake UI.** Everything that looks clickable works. If it doesn't work yet, it must not look
+  like a button.
+- **No meaningless decoration.** Every decoration supports a function or the story.
+- **Character states.** Any work that changes how the character moves (zero-g, sitting, flight)
+  also checks the sounds and animations in that state, e.g. footsteps while floating.
+- **Player tour, two questions:**
+  - "Would a child like this?"
+  - "Would a child be confused or annoyed here?" Long music, a hidden building and a dead button
+    are answers to this second question.
 
 ## When to stop
 Stop the loop (and say in one line what you are waiting for) only when:
