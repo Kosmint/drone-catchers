@@ -25,6 +25,14 @@ local function validCount(v: any): number?
 	return nil
 end
 
+local function maxSecondsOf(def: Potions.Def): number
+	return (def :: any).maxStackSeconds or Potions.maxStackSeconds
+end
+
+local function maxRunsOf(def: Potions.Def): number
+	return (def :: any).maxRuns or Potions.maxRuns
+end
+
 -- Make loaded data safe: converts old plain-number actives (= endsAt), drops unknown ids and junk.
 function PotionRules.normalize(potions: any): PotionData
 	local owned: { [string]: number } = {}
@@ -51,7 +59,7 @@ function PotionRules.normalize(potions: any): PotionData
 						if def.seconds and type(e.endsAt) == "number" and e.endsAt == e.endsAt then
 							active[id] = { endsAt = e.endsAt }
 						elseif def.runs and validCount(e.runsLeft) then
-							active[id] = { runsLeft = validCount(e.runsLeft) }
+							active[id] = { runsLeft = math.min(validCount(e.runsLeft) :: number, maxRunsOf(def)) }
 						end
 					end
 				end
@@ -62,8 +70,16 @@ function PotionRules.normalize(potions: any): PotionData
 end
 
 -- Replace the contents of `potions` with the normalized version (keeps the same table identity).
-function PotionRules.normalizeInPlace(potions: any)
+-- Time potions above the ceiling are clamped down to it (needs `now`; os.time() when omitted).
+function PotionRules.normalizeInPlace(potions: any, now: number?)
 	local clean = PotionRules.normalize(potions)
+	local t = now or os.time()
+	for id, a in clean.active do
+		local def = Potions.byId[id]
+		if def and def.seconds and a.endsAt then
+			a.endsAt = math.min(a.endsAt, t + maxSecondsOf(def))
+		end
+	end
 	for k in potions do
 		potions[k] = nil
 	end
@@ -94,7 +110,8 @@ function PotionRules.prune(potions: PotionData, now: number): boolean
 	return changed
 end
 
--- Use one owned potion: (true) or (false, reason). Reasons: "unknown", "none", "unavailable".
+-- Use one owned potion: (true) or (false, reason). Reasons: "unknown", "none", "unavailable",
+-- "max" (would pass the stacking ceiling: nothing is spent).
 -- Nothing changes on a refusal.
 function PotionRules.use(potions: PotionData, id: string, now: number): (boolean, string?)
 	local def = Potions.byId[id]
@@ -108,6 +125,17 @@ function PotionRules.use(potions: PotionData, id: string, now: number): (boolean
 		return false, "unavailable"
 	end
 	PotionRules.prune(potions, now)
+	local cur0 = potions.active[id]
+	if def.seconds then
+		local base = if cur0 and cur0.endsAt and cur0.endsAt > now then cur0.endsAt else now
+		if base + def.seconds - now > maxSecondsOf(def) then
+			return false, "max"
+		end
+	elseif def.runs then
+		if ((cur0 and cur0.runsLeft) or 0) + def.runs > maxRunsOf(def) then
+			return false, "max"
+		end
+	end
 	local left = (potions.owned[id] or 0) - 1
 	if left > 0 then
 		potions.owned[id] = left

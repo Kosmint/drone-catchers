@@ -12,6 +12,7 @@ local MockShared = require("./lib/MockShared")
 local mock = MockShared.create()
 local EconomyRules = mock.require(mock.Shared.EconomyRules)
 local Balance = mock.require(mock.Shared.Config.Balance)
+local Base = mock.require(mock.Shared.Config.Base)
 local Creatures = mock.require(mock.Shared.Config.Creatures)
 
 local failures, passed = 0, 0
@@ -411,6 +412,77 @@ do
 	local _, amt = BoostRules.companionBonusOf(data.creatures.pet)
 	local stat = BoostRules.companionBonusOf(data.creatures.pet)
 	check(stat ~= nil and math.abs((t[stat :: string] or 0) - amt) < 1e-9, "companion bonus in the totals")
+end
+
+----------------------------------------------------------------------------
+-- #288: sold creatures don't count toward their own sell bonus
+----------------------------------------------------------------------------
+do
+	local BoostRules = mock.require(mock.Shared.BoostRules)
+	local player = { Parent = true }
+	local sellId = "AmberKite" -- boost: +5% sell price
+	local data = {
+		coins = 0,
+		creatures = { k1 = { id = sellId, stage = 1 }, k2 = { id = sellId, stage = 1 } },
+		habitat = { slots = 2, placed = { "k1", "k2" } },
+		companions = { slots = 0, equipped = {} },
+		collection = {},
+		upgrades = { storage = 0 },
+		lastOnline = 0,
+	}
+	profiles[player] = data
+	local board = EconomyRules.demandBoard(EconomyRules.slotAt(123456))
+	local full = BoostRules.sellMult(BoostRules.totals(data.creatures, data.habitat.placed, 2))
+	check(full > 1, "two Amber Kites give a sell bonus")
+	local other = { k1 = true } -- sold k1: only k2 still boosts
+	local exp1 = EconomyRules.sellPrice(
+		data.creatures.k1,
+		board,
+		BoostRules.sellMult(BoostRules.totals(data.creatures, { "k2" }, 2))
+	)
+	local sv = EconomyService.sellValue(player, "k1")
+	check(sv == exp1, "sellValue leaves the sold creature out of the bonus")
+	local expBoth = 2 * EconomyRules.sellPrice(data.creatures.k1, board, 1)
+	local r = handlers.SellCreatures(player, { "k1", "k2" })
+	check(r.ok == true and r.coins == expBoth, "selling the whole habitat pays no self-boost")
+	-- overflow / autoSell path
+	data.creatures = { k1 = { id = sellId, stage = 1 }, k2 = { id = sellId, stage = 1 } }
+	data.habitat.placed = { "k1", "k2" }
+	data.coins = 0
+	local paid = EconomyService.autoSell(player, { "k1", "k2" })
+	check(paid == expBoth and data.coins == expBoth, "autoSell pays no self-boost either")
+	local _ = other
+end
+
+----------------------------------------------------------------------------
+-- tick: one throwing profile never stops income for the others (#276)
+----------------------------------------------------------------------------
+do
+	local onLoaded = loadedHandlers[1]
+	local bad, good = { Parent = true, Name = "Bad" }, { Parent = true, Name = "Good" }
+	local badData = setmetatable({ coins = 0, lastOnline = 0 }, {
+		__index = function()
+			error("corrupt profile")
+		end,
+	})
+	local goodData = {
+		coins = 0,
+		creatures = { x = { id = Creatures.list[1].id, stage = 1 } },
+		habitat = { slots = 2, placed = { "x" } },
+		upgrades = {},
+		lastOnline = 0,
+	}
+	profiles[bad], profiles[good] = badData, goodData
+	onLoaded(bad, badData)
+	onLoaded(good, goodData)
+	local base = os.clock()
+	local ok = true
+	for i = 1, 200 do -- a slow creature's fractions add up over many ticks
+		local tickOk = pcall(EconomyService.tick, base + i * Base.incomeTickSeconds)
+		ok = ok and tickOk
+	end
+	check(ok, "tick never throws, even when one player's profile does")
+	check(goodData.coins > 0, "the other player still gets income")
 end
 
 ----------------------------------------------------------------------------

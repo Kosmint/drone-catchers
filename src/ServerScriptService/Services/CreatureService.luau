@@ -158,6 +158,8 @@ function CreatureService.equipped(player: Player): { string }
 	return table.clone(equippedNow(player, data))
 end
 
+-- NOTE (#288, decision): a creature that is evolving in the Evolution Lab may stay in the aquarium
+-- and be a buddy. Do not add an "evolving" check here.
 local function onEquip(player: Player, uid: unknown): CompanionResult
 	if not Guard.string(uid, 64) then
 		return { ok = false, reason = "bad" }
@@ -224,6 +226,8 @@ local function watchPlayer(player: Player)
 	replicate(player)
 end
 
+-- NOTE (#288, decision): a creature that is evolving in the Evolution Lab may stay in the aquarium
+-- and be a buddy. Do not add an "evolving" check here.
 local function onPlace(player: Player, uid: unknown): Result
 	if not Guard.string(uid, 64) then
 		return { ok = false, reason = "bad" }

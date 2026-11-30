@@ -20,12 +20,16 @@ local function check(cond: boolean, msg: string)
 	end
 end
 
-local function profile(coins: number, done: { string }?, active: any?): any
+local function profile(coins: number, done: { string }?, active: any?, labWing: boolean?): any
 	local d: { [string]: boolean } = {}
 	for _, id in done or {} do
 		d[id] = true
 	end
-	return { coins = coins, research = { done = d, active = active or false } }
+	return {
+		coins = coins,
+		research = { done = d, active = active or {} },
+		base = { expansions = if labWing then { LabWing = true } else {} },
+	}
 end
 
 -- config sanity
@@ -93,22 +97,73 @@ do
 		ResearchRules.canStart(profile(10000, { "EfficientCells" }), "EfficientCells", now).reason == "done",
 		"no repeat"
 	)
-	local busy = profile(10000, {}, { id = "BetterLenses", endsAt = now + 50 })
-	check(ResearchRules.canStart(busy, "EfficientCells", now).reason == "busy", "one job at a time")
+	local busy = profile(10000, {}, { { id = "BetterLenses", endsAt = now + 50 } })
+	check(ResearchRules.canStart(busy, "EfficientCells", now).reason == "busy", "one slot without Lab Wing")
 	check(ResearchRules.canStart(profile(10000), "QuickEvolve", now).reason == "soon", "pending research can't start")
 	check(ResearchRules.status(busy, "BetterLenses", now) == "active", "status active")
 end
 
--- timers
+-- timers (per job)
 do
-	local d = profile(0, {}, { id = "BetterLenses", endsAt = 1500 })
-	check(ResearchRules.remaining(d, 1000) == 500, "remaining")
-	check(ResearchRules.remaining(d, 2000) == 0, "remaining never negative")
-	check(not ResearchRules.isFinished(d, 1000) and ResearchRules.isFinished(d, 1500), "finished at endsAt")
-	check(ResearchRules.speedUp(d, 1000, 0.5) == 1250, "potion halves the remaining time")
-	check(ResearchRules.speedUp(profile(0), 1000, 0.5) == nil, "no job, no speed-up")
-	check(ResearchRules.speedUp(d, 1000, 5) == 1000, "fraction clamps to 1")
-	check(ResearchRules.active(profile(0, {}, { id = "Bogus", endsAt = 5 })) == nil, "unknown active id is ignored")
+	local d = profile(0, {}, { { id = "BetterLenses", endsAt = 1500 } })
+	check(ResearchRules.remaining(d, "BetterLenses", 1000) == 500, "remaining")
+	check(ResearchRules.remaining(d, "BetterLenses", 2000) == 0, "remaining never negative")
+	check(ResearchRules.remaining(d, "WideBeam", 1000) == 0, "no such job = 0")
+	check(
+		not ResearchRules.isFinished(d, "BetterLenses", 1000) and ResearchRules.isFinished(d, "BetterLenses", 1500),
+		"finished at endsAt"
+	)
+	check(not ResearchRules.isFinished(d, "WideBeam", 9999), "unknown job is never finished")
+	local fast = ResearchRules.speedUp(d, 1000, 0.5)
+	check(#fast == 1 and fast[1].endsAt == 1250, "potion halves the remaining time")
+	check(#ResearchRules.speedUp(profile(0), 1000, 0.5) == 0, "no job, no speed-up")
+	check(ResearchRules.speedUp(d, 1000, 5)[1].endsAt == 1000, "fraction clamps to 1")
+	check(#ResearchRules.jobs(profile(0, {}, { { id = "Bogus", endsAt = 5 } })) == 0, "unknown active id is ignored")
+	local dup = profile(0, {}, { { id = "BetterLenses", endsAt = 5 }, { id = "BetterLenses", endsAt = 9 }, 7 })
+	check(#ResearchRules.jobs(dup) == 1, "duplicates and junk are ignored")
+end
+
+-- Lab Wing: two parallel slots
+do
+	local now = 1000
+	local one = { { id = "BetterLenses", endsAt = now + 50 } }
+	check(ResearchRules.slots(profile(0)) == 1, "1 slot without Lab Wing")
+	check(ResearchRules.slots(profile(0, {}, nil, true)) == 2, "2 slots with Lab Wing")
+	check(ResearchRules.slots(nil) == 1, "nil data = 1 slot")
+	local two = profile(10000, {}, one, true)
+	check(ResearchRules.canStart(two, "EfficientCells", now).ok, "second job starts with Lab Wing")
+	check(ResearchRules.canStart(two, "BetterLenses", now).reason == "running", "same node can't run twice")
+	local full = profile(10000, {}, { one[1], { id = "EfficientCells", endsAt = now + 90 } }, true)
+	check(ResearchRules.canStart(full, "MarketContacts", now).reason == "busy", "busy only when all slots are full")
+	check(ResearchRules.canStart(full, "EfficientCells", now).reason == "running", "running beats busy")
+	local both = ResearchRules.speedUp(full, now, 0.5)
+	check(#both == 2 and both[1].endsAt == 1025 and both[2].endsAt == 1045, "speedUp covers both jobs")
+	check(ResearchRules.status(full, "EfficientCells", now) == "active", "second job is active")
+end
+
+-- migration of old saves (Types.reconcile)
+do
+	local Types = mock.require(Shared.Types)
+	local function migrated(active: any): any
+		local d: any = { research = { done = {}, active = active } }
+		Types.reconcile(d, Types.DEFAULT_PROFILE)
+		return d.research.active
+	end
+	check(#migrated(false) == 0, "old 'false' -> empty list")
+	local m = migrated({ id = "BetterLenses", endsAt = 1500 })
+	check(#m == 1 and m[1].id == "BetterLenses" and m[1].endsAt == 1500, "old single job kept (not lost)")
+	local list = migrated({ { id = "A", endsAt = 1 }, { id = "B", endsAt = 2 } })
+	check(#list == 2, "new list stays as is")
+	check(#migrated({ 1, 2, 3 }) == 0, "array of junk dropped")
+	check(#migrated("x") == 0, "string dropped")
+	check(#migrated({ id = "A", endsAt = "soon" }) == 0, "non-number endsAt dropped")
+	check(
+		#migrated({ { id = "A", endsAt = 1 }, { id = "A", endsAt = 2 }, { id = 5, endsAt = 3 } }) == 1,
+		"dupes/bad id"
+	)
+	local d: any = {}
+	Types.reconcile(d, Types.DEFAULT_PROFILE)
+	check(#d.research.active == 0 and next(d.research.done) == nil, "fresh profile gets an empty list")
 end
 
 -- effects feed the existing maths

@@ -121,6 +121,7 @@ return {
 		boostSlotIncomeMult = 2,
 		offlineRate = 0.5,
 		offlineCapSeconds = 2 * 3600,
+		maxBoostMult = 4, -- overall cap on (aquarium x research x Coin potion) for income and for sales; High Demand comes on top
 		towFee = 0.15,
 		explodeKeepFraction = 0.5,
 		stageMult = { 1, 2.5, 6, 14 },
