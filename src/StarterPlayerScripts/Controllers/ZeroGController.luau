@@ -16,13 +16,20 @@
 -- up = Space / gamepad A / R2 / touch ▲; down = Ctrl / gamepad B / L2 / touch ▼.
 -- Off during flight and launches (not at the base); input is frozen (you hover) while a
 -- station panel or the launch console is open.
+--
+-- Sounds (character-state rule, 2026-12-01): while floating, Roblox's default character sounds on
+-- the HumanoidRootPart (Running footsteps, Landing, FreeFalling, ...) are held at volume 0 every
+-- frame and restored on release. Instead a quiet loop (Config/Audio loops.ZeroGGlide) fades in only
+-- while the player moves.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Shared
+local Audio = require(Shared.Config.Audio)
 local ZeroGRules = require(Shared.ZeroGRules)
 
 local Controllers = script.Parent
@@ -46,6 +53,87 @@ type DomeRef = {
 	aquarium: Instance,
 	dome: ZeroGRules.Dome, -- refreshed on every scan (attributes may change)
 }
+
+-- sounds ------------------------------------------------------------------------
+-- names of the default character sounds (RbxCharacterSounds) that must stay silent while floating
+local CHARACTER_SOUNDS = {
+	Running = true,
+	Landing = true,
+	FreeFalling = true,
+	Jumping = true,
+	GettingUp = true,
+	Climbing = true,
+	Swimming = true,
+	Splash = true,
+}
+local GLIDE_EASE = 3 -- volume follows the target at this rate (1/s)
+local GLIDE_MIN_SPEED = 0.08 -- below this share of max speed the glide stays silent
+
+local muted: { [Sound]: number } = {} -- character sound -> its volume before zero-g
+local glide: Sound? = nil
+local glideVol = 0
+
+local function muteCharacterSounds(hrp: BasePart)
+	for _, s in hrp:GetChildren() do
+		if s:IsA("Sound") and CHARACTER_SOUNDS[s.Name] then
+			if muted[s] == nil then
+				muted[s] = s.Volume
+			end
+			if s.Volume ~= 0 then
+				s.Volume = 0 -- every frame: RbxCharacterSounds may set it again
+			end
+		end
+	end
+end
+
+local function restoreCharacterSounds()
+	for s, vol in muted do
+		if s.Parent then
+			s.Volume = vol
+		end
+	end
+	table.clear(muted)
+end
+
+local function glideSound(): Sound?
+	local def = Audio.loops.ZeroGGlide
+	if not def or def.id == "" then
+		return nil
+	end
+	local s = glide
+	if s and s.Parent then
+		return s
+	end
+	local made = Instance.new("Sound")
+	made.Name = "ZeroGGlide"
+	made.SoundId = def.id
+	made.Looped = true
+	made.Volume = 0
+	local group = SoundService:FindFirstChild("SFX")
+	if group and group:IsA("SoundGroup") then
+		made.SoundGroup = group
+	end
+	made.Parent = SoundService
+	glide = made
+	return made
+end
+
+local function setGlide(target: number, dt: number)
+	local s = glideSound()
+	if not s then
+		return
+	end
+	glideVol += (target - glideVol) * math.min(1, dt * GLIDE_EASE)
+	if glideVol < 0.002 and target == 0 then
+		glideVol = 0
+	end
+	s.Volume = glideVol
+	if glideVol > 0 and not s.IsPlaying then
+		s:Resume()
+	elseif glideVol == 0 and s.IsPlaying then
+		s:Pause() -- pause, so the next swim goes on where this one stopped
+	end
+end
 
 -- dome scan ------------------------------------------------------------------
 local domes: { DomeRef } = {}
@@ -472,6 +560,13 @@ local function release()
 	current = nil
 	alpha, target = 0, 0
 	setButtonsVisible(false)
+	restoreCharacterSounds()
+	glideVol = 0
+	local g = glide
+	if g and g.IsPlaying then
+		g.Volume = 0
+		g:Pause()
+	end
 	if not r then
 		return
 	end
@@ -598,6 +693,12 @@ local function update(dt: number)
 	local speedT = math.clamp(speed / P.maxSpeed, 0, 1)
 	applyPose(rg, k, clock, speedT)
 	rg.trail.Rate = TRAIL_RATE * speedT * k
+
+	-- no footsteps while floating; a soft glide only while moving
+	muteCharacterSounds(hrp)
+	local def = Audio.loops.ZeroGGlide
+	local glideTarget = if def and speedT > GLIDE_MIN_SPEED then def.volume * speedT * k else 0
+	setGlide(glideTarget, dt)
 end
 
 -- lifecycle ---------------------------------------------------------------------

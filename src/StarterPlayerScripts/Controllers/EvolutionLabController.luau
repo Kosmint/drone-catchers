@@ -868,7 +868,7 @@ end
 
 -- Plays a glow burst + sparkle explosion inside `Chamber` and pops the evolved creature to its new size.
 local function playClaimReveal(creatureId: string, newStage: number, modifiers: { string }?)
-	AudioController.play("CatchT3")
+	AudioController.play("EvolutionClaim")
 	local chamber = findChamberPart() or activeChamberPart
 	if not chamber or not chamber.Parent or not isAtBase() then
 		return

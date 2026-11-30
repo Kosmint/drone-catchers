@@ -494,6 +494,7 @@ local function onAction()
 			local ok, res = pcall(Net.invoke, "ClaimFusion")
 			busy = false
 			if ok and typeof(res) == "table" and res.ok then
+				AudioController.play("FusionClaim")
 				local def = Creatures.byId[res.creatureId]
 				local m = if res.modifiers and res.modifiers[1] then Modifiers.byId[res.modifiers[1]] else nil
 				setStatus(

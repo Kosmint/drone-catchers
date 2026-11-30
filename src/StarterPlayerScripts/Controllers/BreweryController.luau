@@ -23,6 +23,7 @@ local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
+local AudioController = require(Controllers.AudioController)
 local BaseEvents = require(Controllers.BaseEvents)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
@@ -211,6 +212,7 @@ local function requestClaim()
 		end)
 		isBusy = false
 		if ok and typeof(res) == "table" and res.ok then
+			AudioController.play("BrewClaim")
 			setStatus(potionName(res.potionId) .. " added to your potions!", C.green)
 		else
 			setStatus(friendlyReason(if ok and typeof(res) == "table" then res.reason else nil), C.amber)
