@@ -51,6 +51,7 @@ local PotionRules = require(Shared.PotionRules)
 local ResearchRules = require(Shared.ResearchRules)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local EvolutionRules = require(Shared.EvolutionRules)
+local BreweryRules = require(Shared.BreweryRules)
 local DataService = require(script.Parent.DataService)
 local CreatureService = require(script.Parent.CreatureService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
@@ -182,11 +183,13 @@ local function sell(player: Player, data: any, uids: { string }): number
 	local sellMult = sellMultOf(data) -- read before anything leaves the habitat
 	local equipped = equippedSet(data)
 	local total = 0
+	local essence = 0 -- Potion Brewery currency: rarity only, so fancy creatures can't be farmed
 	local removed: { [string]: boolean } = {}
 	for _, uid in uids do
 		local owned = data.creatures[uid]
 		if owned and not equipped[uid] then
 			total += EconomyRules.sellPrice(owned, board, sellMult)
+			essence += BreweryRules.essenceForCreature(owned.id)
 			data.creatures[uid] = nil
 			removed[uid] = true
 		end
@@ -209,6 +212,10 @@ local function sell(player: Player, data: any, uids: { string }): number
 	CreatureService.refreshCompanions(player)
 	if total > 0 then
 		DataService.addCoins(player, total)
+	end
+	if essence > 0 then
+		data.essence = BreweryRules.essenceOf(data) + essence
+		DataService.changed(player, "essence")
 	end
 	return total
 end

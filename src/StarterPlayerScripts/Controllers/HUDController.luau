@@ -16,6 +16,8 @@ local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
 local Modifiers = require(Shared.Config.Modifiers)
 local NumberFormat = require(Shared.Util.NumberFormat)
+local StationRules = require(Shared.StationRules)
+local BreweryConfig = require(Shared.Config.Brewery)
 local DataController = require(script.Parent.DataController)
 local InputController = require(script.Parent.InputController)
 
@@ -873,6 +875,14 @@ local function buildBase()
 		Size = UDim2.new(1, -28, 0, 26),
 		Parent = wallet,
 	})
+	-- the line grows once essence shows: shrink to fit instead of overflowing the card
+	do
+		local coinsLabel = refs.coins :: TextLabel
+		coinsLabel.TextScaled = true
+		local fit = Instance.new("UITextSizeConstraint")
+		fit.MaxTextSize = 22
+		fit.Parent = coinsLabel
+	end
 	refs.owned = label({
 		Text = "0 creatures caught",
 		Font = FONT_BODY,
@@ -1666,7 +1676,12 @@ local function refreshWallet()
 	if not data then
 		return
 	end
-	(refs.coins :: TextLabel).Text = NumberFormat.short(data.coins or 0) .. " coins"
+	local coinsText = NumberFormat.short(data.coins or 0) .. " coins"
+	-- essence shows only once the Potion Brewery is unlocked (#265)
+	if StationRules.unlocked(data, BreweryConfig.stationId) then
+		coinsText ..= "  ·  " .. NumberFormat.short(data.essence or 0) .. " essence"
+	end
+	(refs.coins :: TextLabel).Text = coinsText
 	local n = 0
 	for _ in data.creatures or {} do
 		n += 1
@@ -1910,7 +1925,7 @@ function HUDController.init()
 
 	DataController.Loaded:Connect(refreshWallet)
 	DataController.Changed:Connect(function(key)
-		if key == "coins" or key == "creatures" then
+		if key == "coins" or key == "creatures" or key == "essence" or key == "stats" then
 			refreshWallet()
 		end
 	end)
