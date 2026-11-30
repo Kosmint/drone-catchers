@@ -868,8 +868,7 @@ local function refreshSlots(creatures: { [string]: Types.OwnedCreature }, placed
 
 			widget.rarityBar.BackgroundColor3 = rarity.color
 			widget.vpStroke.Color = rarity.color
-			widget.vpGrad.Color =
-				ColorSequence.new(rarity.color:Lerp(C.panel, 0.65), rarity.color:Lerp(C.panel, 0.88))
+			widget.vpGrad.Color = ColorSequence.new(rarity.color:Lerp(C.panel, 0.65), rarity.color:Lerp(C.panel, 0.88))
 
 			if not widget.vpSlot then
 				local vpSlot = acquireViewport(def, clampedStage)
@@ -1292,7 +1291,9 @@ local function bindCandidateSlot(slot: CandidateCardSlot, entry: CandidateEntry,
 	slot.swatch.BackgroundColor3 = entry.def.color
 	slot.swatchStroke.Color = entry.rarity.color
 
-	local displayName = if entry.stage > 1 then string.format("%s (S%d)", entry.def.name, entry.stage) else entry.def.name
+	local displayName = if entry.stage > 1
+		then string.format("%s (S%d)", entry.def.name, entry.stage)
+		else entry.def.name
 	slot.nameLabel.Text = displayName
 	slot.subLabel.Text = string.format("%s · %s", entry.rarity.name, entry.family)
 	slot.subLabel.TextColor3 = entry.rarity.color
