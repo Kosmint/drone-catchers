@@ -16,8 +16,14 @@
 --   stress "corrupt"   profiles with wrong types in potions.active, lab, research, companions
 --                      PASS: after reconcile every default field has the default's type, and the
 --                      loops that read them don't error.
+--   stress "trade"     trade journal (#306, TradeStore) with fake users and profiles:
+--                      normal trade; crash after the journal write (recovery applies on both);
+--                      A saved + B not (B recovers); replay of an applied id (no-op); corrupt
+--                      pending list; cancelled commit; gift.
+--                      PASS: every creature exists exactly once, stored = memory, journal sides
+--                      applied, pending lists empty.
 --   stress "midrun"    SKIP: ExpeditionService.finalize is bound to a live Player + profile.
---   stress "timers"    SKIP: lab / potion / research jobs are not in main yet (#260, #264, #267).
+--   stress "timers"    SKIP: lab / brewery / research timers are live-only (os.time); test by hand.
 --
 -- Every scenario prints PASS / FAIL / SKIP lines, a summary, and returns the same text.
 -- Safety: refuses outside Studio, uses the separate store "PlayerData_stress_studio" with
@@ -35,6 +41,9 @@ local EconomyRules = require(Shared.EconomyRules)
 local Base = require(Shared.Config.Base)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
+local TradeStore = require(script.Parent.TradeStore)
+local TradeRules = require(Shared.TradeRules)
+local TradeJournal = require(Shared.TradeJournal)
 
 local STORE_NAME = "PlayerData_stress_studio"
 local SERVER_A = "stress-A"
@@ -428,17 +437,308 @@ local function corrupt(ctx: Ctx)
 	end
 end
 
+----------------------------------------------------------------------------
+-- trade (#306): TradeStore commit + recovery against the stress store, fake users
+----------------------------------------------------------------------------
+type Side = { userId: number, key: string, uid: string, holder: { data: any } }
+
+local function fakeCreature(): any
+	return { id = "StressWisp", stage = 1, caughtAt = 1, modifiers = { "Shiny" }, size = "Normal" }
+end
+
+-- negative ids never collide with a real player's pending_<userId> key
+local function fakeUserId(): number
+	return -math.random(1000000, 999999999)
+end
+
+local function tradeSide(ctx: Ctx, n: number): Side
+	local data = freshProfile(10)
+	local uid = "stress-" .. string.sub(HttpService:GenerateGUID(false), 1, 12)
+	data.creatures[uid] = fakeCreature()
+	local key = newKey(ctx, "trade", n)
+	ctx.int.write(ctx.store, SERVER_A, key, data, true, os.time())
+	local userId = fakeUserId()
+	table.insert(ctx.keys, TradeJournal.pendingKey(userId))
+	return { userId = userId, key = key, uid = uid, holder = { data = data } }
+end
+
+local function saveFn(ctx: Ctx, side: Side): () -> boolean
+	return function(): boolean
+		return ctx.int.write(ctx.store, SERVER_A, side.key, side.holder.data, true, os.time()) == "ok"
+	end
+end
+
+local function partyOf(ctx: Ctx, side: Side): any
+	return {
+		userId = side.userId,
+		get = function(): any
+			return side.holder.data
+		end,
+		save = saveFn(ctx, side),
+	}
+end
+
+local function newTradeId(ctx: Ctx): string
+	local id = HttpService:GenerateGUID(false)
+	table.insert(ctx.keys, id)
+	return id
+end
+
+-- the "rejoin": load the stored profile like DataService does, then run recovery on it
+local function reload(ctx: Ctx, side: Side): any
+	local result, data = ctx.int.load(ctx.store, SERVER_A, side.key)
+	if result ~= "ok" then
+		return nil
+	end
+	data.lock = nil
+	side.holder.data = data
+	return TradeStore.recover(ctx.store, side.userId, data, saveFn(ctx, side))
+end
+
+local function owners(uid: string, a: Side, b: Side): number
+	local n = 0
+	for _, side in { a, b } do
+		if side.holder.data.creatures[uid] ~= nil then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function pendingEmpty(ctx: Ctx, side: Side): boolean
+	local ok, list = TradeStore.readPending(ctx.store, side.userId)
+	return ok and #list == 0
+end
+
+local function bothApplied(ctx: Ctx, tradeId: string): boolean
+	local ok, entry = TradeStore.readEntry(ctx.store, tradeId)
+	return ok and TradeJournal.validEntry(entry) and entry.a.applied == true and entry.b.applied == true
+end
+
+local function storedEqualsMemory(ctx: Ctx, side: Side): boolean
+	local stored = readRaw(ctx.store, side.key)
+	return stored ~= nil and deepEqual(stripLock(stored), side.holder.data)
+end
+
+local function swapped(a: Side, b: Side): boolean
+	return a.holder.data.creatures[b.uid] ~= nil
+		and a.holder.data.creatures[a.uid] == nil
+		and b.holder.data.creatures[a.uid] ~= nil
+		and b.holder.data.creatures[b.uid] == nil
+		and owners(a.uid, a, b) == 1
+		and owners(b.uid, a, b) == 1
+end
+
+local function commitArgs(ctx: Ctx, tradeId: string, a: Side, b: Side): any
+	return {
+		tradeId = tradeId,
+		a = partyOf(ctx, a),
+		b = partyOf(ctx, b),
+		giveA = { a.uid },
+		giveB = { b.uid },
+		gift = false,
+		now = os.time(),
+	}
+end
+
+local function trade(ctx: Ctx)
+	local log = ctx.log
+	-- 1. normal trade
+	local a, b = tradeSide(ctx, 1), tradeSide(ctx, 2)
+	local id1 = newTradeId(ctx)
+	local ok, reason = TradeStore.commit(ctx.store, commitArgs(ctx, id1, a, b))
+	check(log, "trade", ok, "normal: commit ok (" .. tostring(reason) .. ")")
+	check(log, "trade", swapped(a, b), "normal: creatures swapped, each exists exactly once")
+	check(log, "trade", storedEqualsMemory(ctx, a) and storedEqualsMemory(ctx, b), "normal: stored = memory")
+	check(log, "trade", bothApplied(ctx, id1), "normal: journal sides applied")
+	check(log, "trade", pendingEmpty(ctx, a) and pendingEmpty(ctx, b), "normal: pending lists empty")
+	local recA = a.holder.data.tradeRecords
+	check(
+		log,
+		"trade",
+		#recA == 1 and recA[1].id == id1 and recA[1].partner == b.userId,
+		"normal: trade record written"
+	)
+
+	-- 2. replay of an applied id: back in pending (journal applied) and with the journal side reset
+	local before = Types.deepCopy(a.holder.data.creatures)
+	TradeStore.addPending(ctx.store, a.userId, id1)
+	local r1 = reload(ctx, a)
+	check(
+		log,
+		"trade",
+		r1 ~= nil and deepEqual(a.holder.data.creatures, before) and pendingEmpty(ctx, a),
+		"replay (journal applied): no change, dropped from pending"
+	)
+	pcall(function()
+		ctx.store:UpdateAsync(id1, function(old: any)
+			old.a.applied = false
+			return old
+		end)
+	end)
+	TradeStore.addPending(ctx.store, a.userId, id1)
+	local r2 = reload(ctx, a)
+	check(
+		log,
+		"trade",
+		r2 ~= nil
+			and r2.applied == 1
+			and deepEqual(a.holder.data.creatures, before)
+			and #a.holder.data.tradeRecords == 1,
+		"replay (journal not marked): applySide is a no-op on the profile"
+	)
+	check(log, "trade", bothApplied(ctx, id1) and pendingEmpty(ctx, a), "replay: journal re-marked, pending empty")
+	local okDirect = TradeRules.applySide(a.holder.data, id1, { b.uid }, {}, b.userId, os.time())
+	check(
+		log,
+		"trade",
+		okDirect and deepEqual(a.holder.data.creatures, before),
+		"replay: applySide with an applied id changes nothing"
+	)
+
+	-- 3. crash after the journal write, before any save: recovery applies on both
+	local c, d = tradeSide(ctx, 3), tradeSide(ctx, 4)
+	local id2 = newTradeId(ctx)
+	local args2 = commitArgs(ctx, id2, c, d)
+	args2.stopAfter = "pending"
+	TradeStore.commit(ctx.store, args2)
+	check(
+		log,
+		"trade",
+		c.holder.data.creatures[c.uid] ~= nil and d.holder.data.creatures[d.uid] ~= nil,
+		"crash: nothing applied before the crash"
+	)
+	local rc, rd = reload(ctx, c), reload(ctx, d)
+	check(log, "trade", rc ~= nil and rd ~= nil and rc.applied == 1 and rd.applied == 1, "crash: recovery ran on both")
+	check(log, "trade", swapped(c, d), "crash: creatures swapped after recovery, each exactly once")
+	check(log, "trade", storedEqualsMemory(ctx, c) and storedEqualsMemory(ctx, d), "crash: recovered profiles saved")
+	check(
+		log,
+		"trade",
+		bothApplied(ctx, id2) and pendingEmpty(ctx, c) and pendingEmpty(ctx, d),
+		"crash: journal applied, pending empty"
+	)
+
+	-- 4. A saved, B not: B recovers
+	local e, f = tradeSide(ctx, 5), tradeSide(ctx, 6)
+	local id3 = newTradeId(ctx)
+	local args3 = commitArgs(ctx, id3, e, f)
+	args3.stopAfter = "saveA"
+	TradeStore.commit(ctx.store, args3)
+	local storedF = readRaw(ctx.store, f.key)
+	check(
+		log,
+		"trade",
+		storedEqualsMemory(ctx, e) and storedF ~= nil and storedF.creatures[f.uid] ~= nil,
+		"half: A saved with the trade, B's stored profile still old"
+	)
+	local rf = reload(ctx, f)
+	check(
+		log,
+		"trade",
+		rf ~= nil and rf.applied == 1 and swapped(e, f),
+		"half: B recovered, each creature exactly once"
+	)
+	check(
+		log,
+		"trade",
+		bothApplied(ctx, id3) and pendingEmpty(ctx, e) and pendingEmpty(ctx, f),
+		"half: journal applied, pending empty"
+	)
+
+	-- 5. corrupt pending lists
+	local g = tradeSide(ctx, 7)
+	pcall(function()
+		ctx.store:SetAsync(TradeJournal.pendingKey(g.userId), "junk")
+	end)
+	local okG, rg = pcall(reload, ctx, g)
+	check(log, "trade", okG and rg ~= nil and pendingEmpty(ctx, g), "corrupt: string pending list repaired, load ok")
+	local h, i = tradeSide(ctx, 8), tradeSide(ctx, 9)
+	local id4 = newTradeId(ctx)
+	local args4 = commitArgs(ctx, id4, h, i)
+	args4.stopAfter = "pending"
+	TradeStore.commit(ctx.store, args4)
+	pcall(function()
+		ctx.store:SetAsync(
+			TradeJournal.pendingKey(h.userId),
+			{ 1, {}, "missing-" .. id4, id4, id4, string.rep("x", 99) } :: { any }
+		)
+	end)
+	local okH, rh = pcall(reload, ctx, h)
+	check(
+		log,
+		"trade",
+		okH and rh ~= nil and rh.applied == 1 and h.holder.data.creatures[i.uid] ~= nil and pendingEmpty(ctx, h),
+		"corrupt: junk ids dropped, the valid one applied once"
+	)
+	reload(ctx, i)
+	check(log, "trade", swapped(h, i), "corrupt: partner recovered too, each creature exactly once")
+
+	-- 6. cancelled commit (a player left during the store writes): nothing moves
+	local j, k = tradeSide(ctx, 10), tradeSide(ctx, 11)
+	local id5 = newTradeId(ctx)
+	local args5 = commitArgs(ctx, id5, j, k)
+	args5.beforeApply = function(): string?
+		return "left"
+	end
+	local okCancel, why = TradeStore.commit(ctx.store, args5)
+	local okE, entry = TradeStore.readEntry(ctx.store, id5)
+	check(
+		log,
+		"trade",
+		not okCancel
+			and why == "left"
+			and j.holder.data.creatures[j.uid] ~= nil
+			and k.holder.data.creatures[k.uid] ~= nil,
+		"cancel: refused, profiles untouched"
+	)
+	check(
+		log,
+		"trade",
+		okE and entry ~= nil and entry.state == "cancelled" and pendingEmpty(ctx, j) and pendingEmpty(ctx, k),
+		"cancel: journal cancelled, pending empty"
+	)
+	local rj = reload(ctx, j)
+	check(log, "trade", rj ~= nil and j.holder.data.creatures[j.uid] ~= nil, "cancel: reload applies nothing")
+
+	-- 7. gift (giveB = {}) counts against the sender's daily limit
+	local l, m = tradeSide(ctx, 12), tradeSide(ctx, 13)
+	local id6 = newTradeId(ctx)
+	local args6 = commitArgs(ctx, id6, l, m)
+	args6.giveB = {}
+	args6.gift = true
+	local okGift = TradeStore.commit(ctx.store, args6)
+	check(
+		log,
+		"trade",
+		okGift
+			and l.holder.data.creatures[l.uid] == nil
+			and m.holder.data.creatures[l.uid] ~= nil
+			and m.holder.data.creatures[m.uid] ~= nil
+			and l.holder.data.trade.giftsSent == 1,
+		"gift: creature moved, receiver keeps theirs, sender's gift count 1"
+	)
+	check(
+		log,
+		"trade",
+		bothApplied(ctx, id6) and storedEqualsMemory(ctx, l) and storedEqualsMemory(ctx, m),
+		"gift: journal applied, both saved"
+	)
+end
+
 local SCENARIOS: { [string]: (Ctx) -> () } = {
 	rapid = rapid,
 	rejoin = rejoin,
 	lock = lock,
 	shutdown = shutdown,
 	corrupt = corrupt,
+	trade = trade,
 }
-local ORDER = { "rapid", "rejoin", "lock", "shutdown", "corrupt", "midrun", "timers" }
+local ORDER = { "rapid", "rejoin", "lock", "shutdown", "corrupt", "trade", "midrun", "timers" }
 local SKIPPED: { [string]: string } = {
 	midrun = "ExpeditionService.finalize needs a live Player + profile; test by hand: launch, catch, leave (see #268)",
-	timers = "lab / potion / research timers are not in main yet (#260, #264, #267)",
+	timers = "lab / brewery / research timers run on os.time in live profiles (their stored shape is covered by "
+		.. "'corrupt'); test by hand: start a job, leave, rejoin after it ends, claim",
 }
 
 function DataStressService.run(which: string): string

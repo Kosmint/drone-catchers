@@ -33,22 +33,21 @@ function TradeJournal.cleanPending(raw: any): ({ string }, boolean)
 	if typeof(raw) ~= "table" then
 		return out, raw ~= nil
 	end
+	-- only the array part counts; any other key (a dictionary, holes) marks the list as changed
 	local seen: { [string]: boolean } = {}
-	local changed = false
+	local n = #raw
 	local count = 0
-	for _, id in raw do
+	for _ in raw do
 		count += 1
+	end
+	for i = 1, n do
+		local id = raw[i]
 		if validId(id) and not seen[id] and #out < TradeJournal.MAX_PENDING then
 			seen[id] = true
 			table.insert(out, id)
-		else
-			changed = true
 		end
 	end
-	if count ~= #raw or #out ~= count then
-		changed = true
-	end
-	return out, changed
+	return out, count ~= n or #out ~= n
 end
 
 function TradeJournal.addPending(raw: any, tradeId: string): { string }
