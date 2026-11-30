@@ -341,7 +341,9 @@ local function release(player: Player)
 end
 
 function BaseService.init()
-	if Players.MaxPlayers > Base.maxPlots then
+	-- Studio playtests report the place file's MaxPlayers (60), not the live server size set in the
+	-- Creator Dashboard (8), so the warning only means something on a live server.
+	if Players.MaxPlayers > Base.maxPlots and not RunService:IsStudio() then
 		warn(
 			("[BaseService] MaxPlayers %d > Base.maxPlots %d: some players get no plot"):format(
 				Players.MaxPlayers,
