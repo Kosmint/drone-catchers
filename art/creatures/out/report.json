@@ -1,0 +1,30 @@
+{
+  "BreezeFin_A": {
+    "tris_stage1": 1164,
+    "tris_all_stages": 1260,
+    "not_watertight": [],
+    "detached": [],
+    "parts": 21
+  },
+  "BreezeFin_B": {
+    "tris_stage1": 1164,
+    "tris_all_stages": 1260,
+    "not_watertight": [],
+    "detached": [],
+    "parts": 21
+  },
+  "DuskManta_A": {
+    "tris_stage1": 1374,
+    "tris_all_stages": 1482,
+    "not_watertight": [],
+    "detached": [],
+    "parts": 25
+  },
+  "DuskManta_B": {
+    "tris_stage1": 1374,
+    "tris_all_stages": 1482,
+    "not_watertight": [],
+    "detached": [],
+    "parts": 25
+  }
+}

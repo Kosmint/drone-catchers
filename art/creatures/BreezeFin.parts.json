@@ -1,0 +1,229 @@
+{
+  "id": "BreezeFin",
+  "rarity": "Common",
+  "units": "stud",
+  "parts": [
+    {
+      "name": "Body",
+      "folder": "Stage1",
+      "color": [
+        159,
+        227,
+        224
+      ],
+      "material": "SmoothPlastic"
+    },
+    {
+      "name": "Belly",
+      "folder": "Stage1",
+      "color": [
+        212,
+        242,
+        238
+      ],
+      "material": "SmoothPlastic"
+    },
+    {
+      "name": "DorsalFin",
+      "folder": "Stage1",
+      "color": [
+        64,
+        160,
+        170
+      ],
+      "material": "SmoothPlastic"
+    },
+    {
+      "name": "TailTop",
+      "folder": "Stage1",
+      "color": [
+        64,
+        160,
+        170
+      ],
+      "material": "SmoothPlastic"
+    },
+    {
+      "name": "TailBot",
+      "folder": "Stage1",
+      "color": [
+        64,
+        160,
+        170
+      ],
+      "material": "SmoothPlastic"
+    },
+    {
+      "name": "WingL",
+      "folder": "Stage1",
+      "color": [
+        64,
+        160,
+        170
+      ],
+      "material": "SmoothPlastic"
+    },
+    {
+      "name": "WingR",
+      "folder": "Stage1",
+      "color": [
+        64,
+        160,
+        170
+      ],
+      "material": "SmoothPlastic"
+    },
+    {
+      "name": "Crest",
+      "folder": "Stage2",
+      "color": [
+        64,
+        160,
+        170
+      ],
+      "material": "SmoothPlastic"
+    },
+    {
+      "name": "FinVentral",
+      "folder": "Stage2",
+      "color": [
+        64,
+        160,
+        170
+      ],
+      "material": "SmoothPlastic"
+    },
+    {
+      "name": "RibbonTop",
+      "folder": "Stage3",
+      "color": [
+        110,
+        235,
+        220
+      ],
+      "material": "Neon"
+    },
+    {
+      "name": "RibbonBot",
+      "folder": "Stage3",
+      "color": [
+        110,
+        235,
+        220
+      ],
+      "material": "Neon"
+    },
+    {
+      "name": "DorsalGlow",
+      "folder": "Stage3",
+      "color": [
+        110,
+        235,
+        220
+      ],
+      "material": "Neon"
+    },
+    {
+      "name": "EyeL",
+      "folder": "Stage1",
+      "color": [
+        250,
+        252,
+        255
+      ],
+      "material": "SmoothPlastic"
+    },
+    {
+      "name": "PupilL",
+      "folder": "Stage1",
+      "color": [
+        34,
+        40,
+        66
+      ],
+      "material": "SmoothPlastic"
+    },
+    {
+      "name": "EyeShineL",
+      "folder": "Stage1",
+      "color": [
+        250,
+        252,
+        255
+      ],
+      "material": "Neon"
+    },
+    {
+      "name": "CheekL",
+      "folder": "Stage1",
+      "color": [
+        255,
+        186,
+        170
+      ],
+      "material": "SmoothPlastic",
+      "transparency": 0.15
+    },
+    {
+      "name": "EyeR",
+      "folder": "Stage1",
+      "color": [
+        250,
+        252,
+        255
+      ],
+      "material": "SmoothPlastic"
+    },
+    {
+      "name": "PupilR",
+      "folder": "Stage1",
+      "color": [
+        34,
+        40,
+        66
+      ],
+      "material": "SmoothPlastic"
+    },
+    {
+      "name": "EyeShineR",
+      "folder": "Stage1",
+      "color": [
+        250,
+        252,
+        255
+      ],
+      "material": "Neon"
+    },
+    {
+      "name": "CheekR",
+      "folder": "Stage1",
+      "color": [
+        255,
+        186,
+        170
+      ],
+      "material": "SmoothPlastic",
+      "transparency": 0.15
+    },
+    {
+      "name": "Glow",
+      "folder": "Stage3",
+      "color": [
+        216,
+        224,
+        234
+      ],
+      "material": "SmoothPlastic",
+      "transparency": 1,
+      "light": {
+        "color": [
+          216,
+          224,
+          234
+        ],
+        "range": 9,
+        "brightness": 1.0
+      }
+    }
+  ]
+}
