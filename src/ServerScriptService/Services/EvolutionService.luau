@@ -28,8 +28,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
 local Guard = require(Shared.Util.Guard)
-local Boosts = require(Shared.Config.Boosts)
 local BoostRules = require(Shared.BoostRules)
+local ExpansionRules = require(Shared.ExpansionRules)
 local Evolution = require(Shared.Config.Evolution)
 local EvolutionRules = require(Shared.EvolutionRules)
 local Types = require(Shared.Types)
@@ -59,14 +59,6 @@ type ClaimResult = {
 	reason: string?,
 }
 
-local function slotsOf(data: any): number
-	local s = data.habitat and data.habitat.slots
-	if type(s) ~= "number" or s ~= s then
-		return Boosts.slots.start
-	end
-	return math.clamp(math.floor(s), 0, Boosts.slots.max)
-end
-
 -- Computes aquarium boost totals excluding the duplicate uids about to be sacrificed.
 local function totalsExcluding(data: any, excludedUids: { string }): BoostRules.Totals
 	local excluded: { [string]: boolean } = {}
@@ -82,7 +74,20 @@ local function totalsExcluding(data: any, excludedUids: { string }): BoostRules.
 			end
 		end
 	end
-	return BoostRules.totals(data.creatures :: any, filteredPlaced, slotsOf(data))
+	-- same totals the client shows: habitat slots + base expansions (#270) and equipped companions
+	local comp = data.companions
+	local equipped: { string } = BoostRules.validCompanions(
+		data.creatures :: any,
+		if typeof(comp) == "table" then comp.equipped else nil,
+		BoostRules.companionSlots(data.collection)
+	)
+	return BoostRules.totalsWith(
+		data.creatures :: any,
+		filteredPlaced,
+		ExpansionRules.slotsFor(data),
+		equipped,
+		BoostRules.companionSlots(data.collection)
+	)
 end
 
 local function parseDuplicateList(raw: unknown): { string }?

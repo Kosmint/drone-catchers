@@ -202,16 +202,26 @@ end
 ----------------------------------------------------------------------------
 -- panel
 ----------------------------------------------------------------------------
+-- shown when there is no error: the stacking ceiling (#288)
+local HINT = string.format(
+	"Max %s of one potion, max %d runs.",
+	if Potions.maxStackSeconds % 3600 == 0
+		then string.format("%d h", Potions.maxStackSeconds // 3600)
+		else string.format("%d min", Potions.maxStackSeconds // 60),
+	Potions.maxRuns
+)
+
 local function setNote(text: string)
 	local n = noteLabel
 	if n then
-		n.Text = text
+		n.Text = if text == "" then HINT else text
 	end
 end
 
 local REASONS: { [string]: string } = {
 	none = "You don't have that potion.",
 	unavailable = "This potion can't be used yet.",
+	max = "That potion is already at its maximum. Wait a bit and use it later!",
 	unknown = "Unknown potion.",
 	bad = "Something went wrong.",
 	no_data = "Still loading...",
@@ -536,7 +546,7 @@ local function build()
 		Position = UDim2.new(0, 22, 1, -12),
 		Size = UDim2.new(1, -44, 0, 36),
 		Font = FONT_BODY,
-		Text = "",
+		Text = HINT,
 		TextColor3 = C.warn,
 		TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left,

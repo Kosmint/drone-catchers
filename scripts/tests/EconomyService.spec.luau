@@ -413,6 +413,46 @@ do
 	check(stat ~= nil and math.abs((t[stat :: string] or 0) - amt) < 1e-9, "companion bonus in the totals")
 end
 
+----------------------------------------------------------------------------
+-- #288: sold creatures don't count toward their own sell bonus
+----------------------------------------------------------------------------
+do
+	local BoostRules = mock.require(mock.Shared.BoostRules)
+	local player = { Parent = true }
+	local sellId = "AmberKite" -- boost: +5% sell price
+	local data = {
+		coins = 0,
+		creatures = { k1 = { id = sellId, stage = 1 }, k2 = { id = sellId, stage = 1 } },
+		habitat = { slots = 2, placed = { "k1", "k2" } },
+		companions = { slots = 0, equipped = {} },
+		collection = {},
+		upgrades = { storage = 0 },
+		lastOnline = 0,
+	}
+	profiles[player] = data
+	local board = EconomyRules.demandBoard(EconomyRules.slotAt(123456))
+	local full = BoostRules.sellMult(BoostRules.totals(data.creatures, data.habitat.placed, 2))
+	check(full > 1, "two Amber Kites give a sell bonus")
+	local other = { k1 = true } -- sold k1: only k2 still boosts
+	local exp1 = EconomyRules.sellPrice(
+		data.creatures.k1,
+		board,
+		BoostRules.sellMult(BoostRules.totals(data.creatures, { "k2" }, 2))
+	)
+	local sv = EconomyService.sellValue(player, "k1")
+	check(sv == exp1, "sellValue leaves the sold creature out of the bonus")
+	local expBoth = 2 * EconomyRules.sellPrice(data.creatures.k1, board, 1)
+	local r = handlers.SellCreatures(player, { "k1", "k2" })
+	check(r.ok == true and r.coins == expBoth, "selling the whole habitat pays no self-boost")
+	-- overflow / autoSell path
+	data.creatures = { k1 = { id = sellId, stage = 1 }, k2 = { id = sellId, stage = 1 } }
+	data.habitat.placed = { "k1", "k2" }
+	data.coins = 0
+	local paid = EconomyService.autoSell(player, { "k1", "k2" })
+	check(paid == expBoth and data.coins == expBoth, "autoSell pays no self-boost either")
+	local _ = other
+end
+
 print(string.format("EconomyService.spec: %d passed, %d failed", passed, failures))
 if failures > 0 then
 	process.exit(1)
