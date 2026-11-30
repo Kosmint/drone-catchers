@@ -14,6 +14,7 @@ local Lighting = game:GetService("Lighting")
 
 local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
+local Quality = require(Shared.Quality)
 local SkyArt = require(Shared.Config.SkyArt)
 
 local F = Balance.flight
@@ -50,6 +51,7 @@ local moonCard: ScreenCard? = nil
 local moonLabel: ImageLabel? = nil
 local earthCard: ScreenCard? = nil
 local earthLabels: { ImageLabel } = {} -- left + right tile
+local nearCloudGuis: { SurfaceGui } = {} -- depth > 1.1 pass, dropped on low tier
 -- Roblox's own sun/moon are hidden during a flight (the demo sky has its own); restored after.
 local savedCelestial: boolean? = nil
 
@@ -143,12 +145,16 @@ end
 local function buildClouds()
 	local depths = { 0.4, 0.6, 0.85, 1, 1.25 }
 	local tone = SkyArt.cloudBaseTone
+	local allowNear = Quality.allowNearClouds()
 	for i = 0, 79 do
 		local d = depths[i % 5 + 1]
 		local alt = rng:NextNumber(300, 4300) -- demo units
 		local x = rng:NextNumber(-2800, 2800) -- demo units at the flight plane
 		local art = SkyArt.clouds[rng:NextInteger(1, #SkyArt.clouds)]
 		local scale = rng:NextNumber(0.75, 1.1) * (0.55 + 0.45 * d) / d * UNIT
+		if d > 1.1 and not allowNear then
+			continue
+		end
 		local w, h = art.unitsW * scale, art.unitsH * scale
 		local ox = ORIGIN.X + x * UNIT
 		local oy = ORIGIN.Y + alt * UNIT
@@ -162,6 +168,9 @@ local function buildClouds()
 		local base = Color3.new(1, 1, 1):Lerp(bot, 0.28)
 		img.ImageColor3 = Color3.new(math.min(1, base.R / tone), math.min(1, base.G / tone), math.min(1, base.B / tone))
 		img.ImageTransparency = if d > 1.1 then 0.5 else 0
+		if d > 1.1 then
+			table.insert(nearCloudGuis, g)
+		end
 	end
 end
 
@@ -281,6 +290,7 @@ function SkyController.finish()
 	end
 	savedCelestial = nil
 	table.clear(stars)
+	table.clear(nearCloudGuis)
 	starTwinkleAcc = STAR_TWINKLE_INTERVAL
 	lastStarCx, lastStarAlt, lastStarAspect = math.huge, math.huge, -1
 	gradientCard, gradient, starCard = nil, nil, nil
@@ -441,5 +451,14 @@ function SkyController.update(dt: number)
 		end
 	end
 end
+
+Quality.Changed:Connect(function()
+	local allowNear = Quality.allowNearClouds()
+	for _, g in nearCloudGuis do
+		if g.Parent then
+			g.Enabled = allowNear
+		end
+	end
+end)
 
 return SkyController

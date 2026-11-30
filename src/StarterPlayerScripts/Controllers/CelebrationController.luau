@@ -19,6 +19,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Shared
 local Celebrations = require(Shared.Config.Celebrations)
 local Modifiers = require(Shared.Config.Modifiers)
+local Quality = require(Shared.Quality)
 
 local Controllers = script.Parent
 local CatchEvents = require(Controllers.CatchEvents)
@@ -273,7 +274,7 @@ end
 local function burst(pos: Vector3, c1: Color3, c2: Color3, count: number, speed: number, size: number, life: number)
 	local _, a = anchorPart(pos, life + 0.5)
 	local e = emitter(a, ColorSequence.new(c1, c2), NumberRange.new(speed * 0.5, speed), size, life, 180)
-	e:Emit(count)
+	e:Emit(Quality.particleBurst(count))
 end
 
 -- Expanding hollow ring (stroke-only circle on a camera-facing BillboardGui): it frames the
@@ -320,7 +321,7 @@ end
 local function particleStorm(pos: Vector3, c1: Color3, c2: Color3, seconds: number)
 	local _, a = anchorPart(pos, seconds + 2)
 	local e = emitter(a, ColorSequence.new(c1, c2), NumberRange.new(14, 40), 0.8, 1.6, 180)
-	e.Rate = 70
+	e.Rate = Quality.particleRate(70)
 	e.Enabled = true
 	e.Acceleration = Vector3.new(0, 6, 0)
 	task.delay(seconds, function()

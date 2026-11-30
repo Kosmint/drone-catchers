@@ -11,7 +11,10 @@
 -- One Heartbeat loop, zero per-frame allocations, pauses while flying (FlightController.state.active),
 -- and hooks workspace.DescendantAdded so missing or streamed stations never error.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+
+local Quality = require(ReplicatedStorage.Shared.Quality)
 
 local Controllers = script.Parent
 local FlightController = require(Controllers.FlightController)
@@ -609,8 +612,12 @@ local function hookGlow(part: BasePart, spec: StationSpec)
 	end
 
 	local lights: { LightTrack } = {}
+	local allowLights = Quality.allowOptionalLights()
 	for _, child in part:GetChildren() do
 		if child:IsA("Light") then
+			if not allowLights then
+				child.Enabled = false
+			end
 			table.insert(lights, { light = child, baseBrightness = child.Brightness })
 		end
 	end
@@ -845,7 +852,7 @@ local function attachStandLight(anchor: BasePart, color: Color3): PointLight
 	pl.Range = 9
 	pl.Brightness = 0.6
 	pl.Shadows = false
-	pl.Enabled = not paused
+	pl.Enabled = not paused and Quality.allowOptionalLights()
 	pl.Parent = anchor
 	return pl
 end
@@ -1103,11 +1110,19 @@ local function setEffectsActive(active: boolean)
 			end
 		end
 	end
+	local allowLights = Quality.allowOptionalLights()
 	for _, b in beacons do
-		if not active and b.light.Parent then
+		if (not active or not allowLights) and b.light.Parent then
 			b.light.Enabled = false
 		end
 		b.lit = nil
+	end
+	for _, g in glows do
+		for _, lt in g.lights do
+			if lt.light.Parent then
+				lt.light.Enabled = active and allowLights
+			end
+		end
 	end
 	for _, s in screens do
 		if s.gui.Parent then
@@ -1116,7 +1131,7 @@ local function setEffectsActive(active: boolean)
 	end
 	for _, r in standRings do
 		if r.light and r.light.Parent then
-			r.light.Enabled = active
+			r.light.Enabled = active and allowLights
 		end
 	end
 end
@@ -1141,6 +1156,7 @@ local function step(rawDt: number)
 	activeTicks += 1
 
 	-- 1. Pad steam puffs (every 4-7 s around the rocket base)
+	local allowLights = Quality.allowOptionalLights()
 	for i = #padSteams, 1, -1 do
 		local pad = padSteams[i]
 		if not pad.host:IsDescendantOf(workspace) then
@@ -1155,7 +1171,7 @@ local function step(rawDt: number)
 					pad.ventIndex = (pad.ventIndex % count) + 1
 					local em = pad.emitters[pad.ventIndex]
 					if em.Parent then
-						em:Emit(rng:NextInteger(STEAM_EMIT_MIN, STEAM_EMIT_MAX))
+						em:Emit(Quality.particleBurst(rng:NextInteger(STEAM_EMIT_MIN, STEAM_EMIT_MAX)))
 					end
 				end
 			end
@@ -1174,7 +1190,7 @@ local function step(rawDt: number)
 			b.part.Color = if beaconLit then b.baseColor else b.dimColor
 			b.part.Transparency = if beaconLit then b.baseTransparency else b.dimTransparency
 			if b.light.Parent then
-				b.light.Enabled = beaconLit
+				b.light.Enabled = beaconLit and allowLights
 			end
 		end
 	end
@@ -1194,7 +1210,12 @@ local function step(rawDt: number)
 			end
 			for _, lt in g.lights do
 				if lt.light.Parent then
-					lt.light.Brightness = lt.baseBrightness * (0.55 + 0.45 * wave)
+					if lt.light.Enabled ~= allowLights then
+						lt.light.Enabled = allowLights
+					end
+					if allowLights then
+						lt.light.Brightness = lt.baseBrightness * (0.55 + 0.45 * wave)
+					end
 				end
 			end
 		end
@@ -1248,7 +1269,12 @@ local function step(rawDt: number)
 				end
 			end
 			if r.light and r.light.Parent then
-				r.light.Brightness = 0.3 + 0.9 * wave
+				if r.light.Enabled ~= allowLights then
+					r.light.Enabled = allowLights
+				end
+				if allowLights then
+					r.light.Brightness = 0.3 + 0.9 * wave
+				end
 			end
 		end
 	end
@@ -1327,6 +1353,9 @@ function BaseAmbienceController.start()
 	scanRoot(PlotLocator.root())
 	workspace.DescendantAdded:Connect(inspectInstance)
 	PlotLocator.Changed:Connect(scanRoot) -- your plot appeared or changed (old hooks prune themselves)
+	Quality.Changed:Connect(function()
+		setEffectsActive(not paused)
+	end)
 	RunService.Heartbeat:Connect(step)
 end
 

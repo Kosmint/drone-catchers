@@ -13,6 +13,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local Modifiers = require(Shared.Config.Modifiers)
+local Quality = require(Shared.Quality)
 
 export type ParticleSpec = {
 	name: string,
@@ -963,7 +964,7 @@ local function buildEmitter(spec: ParticleSpec, host: BasePart): ParticleEmitter
 	if spec.texture then
 		em.Texture = spec.texture
 	end
-	em.Rate = spec.rate
+	em.Rate = Quality.particleRate(spec.rate)
 	em.Lifetime = NumberRange.new(spec.lifetimeMin, spec.lifetimeMax)
 	em.Speed = NumberRange.new(spec.speedMin, spec.speedMax)
 	em.SpreadAngle = Vector2.new(spec.spreadX, spec.spreadY)
@@ -1001,7 +1002,7 @@ local function buildEmitter(spec: ParticleSpec, host: BasePart): ParticleEmitter
 		em.Color = ColorSequence.new(spec.colorStart, spec.colorEnd)
 	end
 	em.Parent = host
-	local burst = math.clamp(math.floor(spec.rate * 0.5), 2, 5)
+	local burst = Quality.particleBurst(math.clamp(math.floor(spec.rate * 0.5), 2, 5))
 	pcall(function()
 		em:Emit(burst)
 	end)
@@ -1136,7 +1137,7 @@ function ModifierFx.apply(model: Model, modifierId: string): () -> ()
 	end
 
 	local activeLight: PointLight? = nil
-	if preset.light then
+	if preset.light and Quality.allowOptionalLights() then
 		local lightSpec = preset.light
 		local light = Instance.new("PointLight")
 		light.Name = "ModifierLight"

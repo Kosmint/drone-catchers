@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
+local Quality = require(Shared.Quality)
 local Balance = require(Shared.Config.Balance)
 local Signal = require(Shared.Util.Signal)
 local CreatureSimClient = require(script.Parent.CreatureSimClient)
@@ -722,7 +723,7 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 						flow.Speed = spd
 						lastFlowSpeed = spd
 					end
-					local rate = 10 + 40 * lock
+					local rate = Quality.particleRate(10 + 40 * lock)
 					if math.abs(rate - lastFlowRate) > 0.5 then
 						flow.Rate = rate
 						lastFlowRate = rate

@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
 local Chapters = require(Shared.Config.Chapters)
 local ZoneLighting = require(Shared.Config.ZoneLighting)
+local Quality = require(Shared.Quality)
 local Signal = require(Shared.Util.Signal)
 local CatchEvents = require(script.Parent.CatchEvents)
 
@@ -266,7 +267,7 @@ local function applyLighting(p: ZoneLighting.Preset)
 	lastPreset = p
 	for _, fx in fxEmitters do
 		local w = (p :: any)[fx.field]
-		fx.emitter.Rate = fx.baseRate * (if typeof(w) == "number" then w else 0)
+		fx.emitter.Rate = Quality.particleRate(fx.baseRate * (if typeof(w) == "number" then w else 0))
 	end
 	for _, fi in fxImages do
 		local w = (p :: any)[fi.field]
@@ -498,7 +499,7 @@ local function updateModel(dt: number)
 		if on and math.abs(thrustLight.Brightness - b) > 0.05 then
 			thrustLight.Brightness = b
 		end
-		thrustEmitter.Rate = 6 + 54 * power
+		thrustEmitter.Rate = Quality.particleRate(6 + 54 * power)
 	end
 	-- re-entry glow: strongest high up, fades out as the drone sinks into Low Sky
 	if heatLight and heatEmitter then
@@ -518,7 +519,7 @@ local function updateModel(dt: number)
 				heatLight.Brightness = hb
 			end
 		end
-		local rate = if on then math.floor(20 + 110 * heatLevel) else 0
+		local rate = if on then math.floor(Quality.particleRate(20 + 110 * heatLevel)) else 0
 		if heatEmitter.Rate ~= rate then
 			heatEmitter.Rate = rate
 		end

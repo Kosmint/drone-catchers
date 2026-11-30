@@ -29,6 +29,7 @@ local EventSpawns = require(Shared.EventSpawns)
 local EpicBlink = require(Shared.EpicBlink)
 local PhaserRhythm = require(Shared.PhaserRhythm)
 local Mood = require(Shared.Mood)
+local Quality = require(Shared.Quality)
 local CatchEvents = require(script.Parent.CatchEvents)
 local HazardClient = require(script.Parent.HazardClient)
 local AudioController = require(script.Parent.AudioController)
@@ -412,7 +413,7 @@ local function applyDisguise(l: Live, disguised: boolean)
 			l.light.Enabled = false
 			l.lightBrightness = 0
 		else
-			l.light.Enabled = true
+			l.light.Enabled = Quality.allowOptionalLights()
 			l.lightBrightness = -1
 		end
 	end
@@ -492,8 +493,18 @@ local function acquire(l: Live)
 	l.root = m.PrimaryPart
 	l.light = (m.PrimaryPart :: BasePart):FindFirstChild("RarityGlow") :: PointLight?
 	local pebble = m:FindFirstChild("Pebble")
+	local meta = modelMeta[m]
+	if meta and meta.highlight then
+		meta.highlight.Enabled = false -- enabled by the per-frame Highlight budget in update()
+	end
 	l.embers = if pebble then pebble:FindFirstChild("Embers") :: ParticleEmitter? else nil
+	if l.embers then
+		l.embers.Rate = Quality.particleRate(22)
+	end
 	l.emberLight = if pebble then pebble:FindFirstChild("EmberGlow") :: PointLight? else nil
+	if l.emberLight then
+		l.emberLight.Enabled = Quality.allowOptionalLights()
+	end
 	l.emberBrightness = -1
 	l.appliedScale = l.scale
 	l.appliedAlpha = 1
@@ -504,7 +515,7 @@ local function acquire(l: Live)
 	if l.mimicState == "disguised" then
 		applyDisguise(l, true)
 	elseif l.light then
-		l.light.Enabled = initAlpha > 0.02
+		l.light.Enabled = Quality.allowOptionalLights() and initAlpha > 0.02
 	end
 	if l.aggroGlow > 0 then
 		applyAggroGlow(l, l.aggroGlow)
@@ -542,8 +553,12 @@ local function release(l: Live)
 	if l.appliedAlpha < 1 then
 		applyAlpha(l, 1)
 	end
+	local meta = modelMeta[m]
+	if meta and meta.highlight then
+		meta.highlight.Enabled = false
+	end
 	if l.light then
-		l.light.Enabled = true
+		l.light.Enabled = false
 	end
 	if l.embers then
 		l.embers.Enabled = true
@@ -1678,6 +1693,12 @@ function CreatureSimClient.update(
 		end
 	end
 	local ringUsed = 0
+	local allowLights = Quality.allowOptionalLights()
+	local allowAmbientHl = Quality.allowAmbientHighlights()
+	local beamedTarget: Live? = nil
+	local beamedDistSq = math.huge
+	local nearestWild: Live? = nil
+	local nearestWildDistSq = math.huge
 	local callUsed = 0
 	local bankUsed = 0
 	local anyChasing = false
@@ -2001,21 +2022,30 @@ function CreatureSimClient.update(
 				if l.embers.Enabled ~= trailOn then
 					l.embers.Enabled = trailOn
 				end
+				local emberRate = Quality.particleRate(22)
+				if l.embers.Rate ~= emberRate then
+					l.embers.Rate = emberRate
+				end
 				local emberLight = l.emberLight
 				if emberLight then
-					local k = if l.caught
-						then 1 - l.intake
-						elseif l.leaving > 0 then l.leaving / LEAVE_TIME
-						else l.appear
-					local b = EMBER_LIGHT * math.clamp(k, 0, 1) * renderAlpha
-					if math.abs(b - l.emberBrightness) >= LIGHT_EPS then
-						emberLight.Brightness = b
-						l.emberBrightness = b
+					if emberLight.Enabled ~= allowLights then
+						emberLight.Enabled = allowLights
+					end
+					if allowLights then
+						local k = if l.caught
+							then 1 - l.intake
+							elseif l.leaving > 0 then l.leaving / LEAVE_TIME
+							else l.appear
+						local b = EMBER_LIGHT * math.clamp(k, 0, 1) * renderAlpha
+						if math.abs(b - l.emberBrightness) >= LIGHT_EPS then
+							emberLight.Brightness = b
+							l.emberBrightness = b
+						end
 					end
 				end
 			end
 			if l.light and l.mimicState ~= "disguised" then
-				local on = renderAlpha > 0.02
+				local on = allowLights and renderAlpha > 0.02
 				if l.light.Enabled ~= on then
 					l.light.Enabled = on
 				end
@@ -2028,8 +2058,38 @@ function CreatureSimClient.update(
 					end
 				end
 			end
+			local m = l.model
+			local meta = if m then modelMeta[m] else nil
+			if meta and meta.highlight then
+				local dx = l.x - droneX
+				local dy = l.y - droneY
+				local dSq = dx * dx + dy * dy
+				if l.beamed or l.pending or l.caught then
+					if dSq < beamedDistSq then
+						beamedDistSq = dSq
+						beamedTarget = l
+					end
+				elseif allowAmbientHl and dSq < nearestWildDistSq then
+					nearestWildDistSq = dSq
+					nearestWild = l
+				end
+			end
 		end
 		i += 1
+	end
+	-- Highlight budget: catch target in flight (always allowed), else single nearest creature on mid/high.
+	local activeHlTarget: Live? = if beamedTarget then beamedTarget elseif allowAmbientHl then nearestWild else nil
+	for _, l in live do
+		local m = l.model
+		if m then
+			local meta = modelMeta[m]
+			if meta and meta.highlight then
+				local want = l == activeHlTarget
+				if meta.highlight.Enabled ~= want then
+					meta.highlight.Enabled = want
+				end
+			end
+		end
 	end
 	for rIdx = ringUsed + 1, #phaseRings do
 		local ring = phaseRings[rIdx]
