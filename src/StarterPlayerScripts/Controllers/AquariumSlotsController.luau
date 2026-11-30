@@ -35,6 +35,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
+local VirtualGrid = require(Controllers.VirtualGrid)
 
 local player = Players.LocalPlayer
 
@@ -76,20 +77,6 @@ local POP = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local PLACE_POP = TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local FLASH_OUT = TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
-local TINT_PARTS: { [string]: boolean } = {
-	Body = true,
-	Rear = true,
-	Tuft1 = true,
-	Tuft2 = true,
-	Tuft3 = true,
-	Tuft4 = true,
-}
-local FIN_PARTS: { [string]: boolean } = {
-	Fin = true,
-	TailTop = true,
-	TailBot = true,
-}
-
 type HabitatResult = {
 	ok: boolean,
 	placed: { string }?,
@@ -117,9 +104,57 @@ type CandidateEntry = {
 	stage: number,
 }
 
--- Panel state (owned by openTrove; destroyed completely on close)
+type SlotCardWidget = {
+	card: Frame,
+	cardStroke: UIStroke,
+	cardScale: UIScale,
+	filledGroup: Frame,
+	rarityBar: Frame,
+	vpHolder: Frame,
+	vpStroke: UIStroke,
+	vpGrad: UIGradient,
+	nameLabel: TextLabel,
+	rarityLabel: TextLabel,
+	boostLabel: TextLabel,
+	removeBtn: TextButton,
+	emptyGroup: Frame,
+	uid: string?,
+	creatureName: string?,
+	vpSlot: PoolSlot?,
+}
+
+type TotalPillWidget = {
+	frame: Frame,
+	stroke: UIStroke,
+	label: TextLabel,
+}
+
+type FilterChipWidget = {
+	key: string,
+	accent: Color3,
+	count: number,
+	btn: TextButton,
+	pill: Frame,
+	pillStroke: UIStroke,
+	label: TextLabel,
+}
+
+type CandidateCardSlot = {
+	root: Frame,
+	cardStroke: UIStroke,
+	strip: Frame,
+	swatch: Frame,
+	swatchStroke: UIStroke,
+	nameLabel: TextLabel,
+	subLabel: TextLabel,
+	boostLabel: TextLabel,
+	placeBtn: TextButton,
+	entry: CandidateEntry?,
+}
+
+-- Panel state (built once and reused across opens; owned by panelTrove)
 local isOpen = false
-local openTrove: any = nil
+local panelTrove: any = nil
 local panelGui: ScreenGui? = nil
 local panelScale: UIScale? = nil
 local slotCountLabel: TextLabel? = nil
@@ -129,18 +164,20 @@ local totalsList: Frame? = nil
 local totalsEmptyLabel: TextLabel? = nil
 local filterScroll: ScrollingFrame? = nil
 local statusLabel: TextLabel? = nil
-local gridScroll: ScrollingFrame? = nil
 local emptyLabel: TextLabel? = nil
 
-local slotCards: { Instance } = {}
-local totalPills: { Instance } = {}
-local filterButtons: { Instance } = {}
-local candidateCards: { Instance } = {}
+local slotCardPool: { SlotCardWidget } = {}
+local totalPillPool: { [string]: TotalPillWidget } = {}
+local filterChipPool: { FilterChipWidget } = {}
+local candidateGrid: VirtualGrid.Handle<CandidateEntry>? = nil
+local cachedCandidates: { CandidateEntry } = {}
+local filteredCandidates: { CandidateEntry } = {}
 local vpPool: { PoolSlot } = {}
 
 -- Interaction state
 local selectedFamily = "All"
 local busy = false
+local currentSlotsFull = false
 local statusGen = 0
 local lastPlacedUid: string? = nil
 
@@ -155,6 +192,7 @@ local domeBtnText: TextLabel? = nil
 ----------------------------------------------------------------------------
 local function make(className: string, props: { [string]: any }, children: { Instance }?): any
 	local inst = Instance.new(className)
+	VirtualGrid.countInstances(1)
 	for k, v in props do
 		if k ~= "Parent" then
 			(inst :: any)[k] = v
@@ -190,10 +228,6 @@ local function makeLabel(props: { [string]: any }): TextLabel
 	props.TextColor3 = props.TextColor3 or C.fg
 	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
 	return make("TextLabel", props)
-end
-
-local function lighten(c: Color3, t: number): Color3
-	return c:Lerp(Color3.new(1, 1, 1), t)
 end
 
 local function textOn(bg: Color3): Color3
@@ -294,13 +328,6 @@ local function bindUiScale(sg: ScreenGui, trove: any)
 	end)
 	trove:Connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
 	bindCamera()
-end
-
-local function clearList(items: { Instance })
-	for _, inst in items do
-		inst:Destroy()
-	end
-	table.clear(items)
 end
 
 local function isAtBase(): boolean
@@ -427,46 +454,8 @@ local function collectCandidates(creatures: { [string]: Types.OwnedCreature }, p
 end
 
 ----------------------------------------------------------------------------
--- Pooled 3D ViewportFrames for filled slot cards (fallback `Placeholder`)
+-- Pooled 3D ViewportFrames for filled slot cards (cached per creatureId + stage)
 ----------------------------------------------------------------------------
-local function cloneCreatureModel(creature: Creatures.Creature, stage: number): Model?
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local folder = assets and assets:FindFirstChild("Creatures")
-	if not folder then
-		return nil
-	end
-	local tpl = folder:FindFirstChild(creature.id) or folder:FindFirstChild("Placeholder")
-	if not (tpl and tpl:IsA("Model")) then
-		return nil
-	end
-	local m = tpl:Clone()
-	m.Name = creature.id
-	CreatureLook.apply(m, stage)
-	for _, d in m:GetDescendants() do
-		if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("ParticleEmitter") or d:IsA("Light") then
-			d:Destroy()
-		end
-	end
-
-	if tpl.Name == "Placeholder" then
-		local col = creature.color
-		local fin = col:Lerp(Color3.new(0, 0, 0), 0.25)
-		for _, p in m:GetDescendants() do
-			if p:IsA("BasePart") then
-				if TINT_PARTS[p.Name] then
-					p.Color = col
-				elseif FIN_PARTS[p.Name] then
-					p.Color = fin
-					p.Transparency = 0.1
-				elseif p.Name == "Belly" then
-					p.Color = lighten(col, 0.5)
-				end
-			end
-		end
-	end
-	return m
-end
-
 local function frameModelInViewport(slot: PoolSlot, creature: Creatures.Creature, stage: number)
 	if slot.creatureId == creature.id and slot.stage == stage and slot.model then
 		return
@@ -484,13 +473,10 @@ local function frameModelInViewport(slot: PoolSlot, creature: Creatures.Creature
 	vp.LightColor = Color3.fromRGB(255, 255, 250)
 	vp.LightDirection = Vector3.new(-1, -1.4, -1)
 
-	local m = cloneCreatureModel(creature, stage)
+	local m, centre, size = VirtualGrid.clonePreviewModel(creature, stage)
 	if not m then
 		return
 	end
-	m:PivotTo(CFrame.new())
-	local box, size = m:GetBoundingBox()
-	local centre = box.Position
 	local tanHalf = math.tan(math.rad(slot.cam.FieldOfView / 2))
 	local halfY = math.max(size.Y / 2, 0.25)
 	local halfXZ = math.max(math.sqrt(size.X * size.X + size.Z * size.Z) / 2, 0.25)
@@ -522,6 +508,7 @@ local function createViewportPool(trove: any)
 			cam = cam,
 			model = nil,
 			creatureId = nil,
+			stage = nil,
 			inUse = false,
 		}
 		trove:Add(function()
@@ -535,11 +522,9 @@ local function createViewportPool(trove: any)
 	end
 end
 
-local function releaseAllViewports()
-	for _, slot in vpPool do
-		slot.inUse = false
-		slot.vp.Parent = nil
-	end
+local function releaseViewportSlot(slot: PoolSlot)
+	slot.inUse = false
+	slot.vp.Parent = nil
 end
 
 local function acquireViewport(creature: Creatures.Creature, stage: number): PoolSlot?
@@ -567,13 +552,14 @@ end
 -- Remote actions (Place / Remove)
 ----------------------------------------------------------------------------
 local refresh: () -> ()
+local refreshBusyState: () -> ()
 
 local function onPlaceClicked(uid: string, creatureName: string)
 	if busy or not isOpen then
 		return
 	end
 	busy = true
-	refresh()
+	refreshBusyState()
 
 	task.spawn(function()
 		local ok, res = pcall(Net.invoke, "PlaceInHabitat", uid)
@@ -598,7 +584,7 @@ local function onRemoveClicked(uid: string, creatureName: string)
 		return
 	end
 	busy = true
-	refresh()
+	refreshBusyState()
 
 	task.spawn(function()
 		local ok, res = pcall(Net.invoke, "RemoveFromHabitat", uid)
@@ -617,20 +603,244 @@ local function onRemoveClicked(uid: string, creatureName: string)
 end
 
 ----------------------------------------------------------------------------
--- Section builders (in-place refresh)
+-- Section builders (pooled widgets + virtualized candidate grid)
 ----------------------------------------------------------------------------
-local function rebuildSlots(creatures: { [string]: Types.OwnedCreature }, placed: { string }, slots: number)
+local function createSlotCard(parent: ScrollingFrame, idx: number): SlotCardWidget
+	local card: Frame = make("Frame", {
+		Name = "Slot_" .. tostring(idx),
+		LayoutOrder = idx,
+		Size = UDim2.fromOffset(228, 128),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 5,
+		Parent = parent,
+	}, {
+		corner(10),
+	})
+	local cardStroke = stroke(C.disabled, 0.22, 1.6)
+	cardStroke.Parent = card
+	local cardScale: UIScale = make("UIScale", { Scale = 1, Parent = card })
+
+	-- Filled slot content
+	local filledGroup: Frame = make("Frame", {
+		Name = "Filled",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Visible = false,
+		ZIndex = 5,
+		Parent = card,
+	}, {
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 8),
+			PaddingBottom = UDim.new(0, 6),
+			PaddingLeft = UDim.new(0, 8),
+			PaddingRight = UDim.new(0, 8),
+		}),
+	})
+
+	local rarityBar: Frame = make("Frame", {
+		Name = "RarityBar",
+		BackgroundColor3 = C.cyan,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, -8),
+		Size = UDim2.new(1, 0, 0, 3),
+		ZIndex = 6,
+		Parent = filledGroup,
+	}, { corner(2) })
+
+	local vpHolder: Frame = make("Frame", {
+		Name = "ViewportHolder",
+		Position = UDim2.fromOffset(0, 2),
+		Size = UDim2.fromOffset(66, 66),
+		BackgroundColor3 = C.panelBot,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		ZIndex = 6,
+		Parent = filledGroup,
+	}, {
+		corner(8),
+	})
+	local vpStroke = stroke(C.cyan, 0.45, 1.1)
+	vpStroke.Parent = vpHolder
+	local vpGrad: UIGradient = make("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new(C.panel, C.panelBot),
+		Parent = vpHolder,
+	})
+
+	local nameLabel = makeLabel({
+		Name = "Name",
+		Text = "",
+		Font = FONT_HEAVY,
+		TextSize = 14,
+		TextColor3 = C.fg,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(74, 2),
+		Size = UDim2.new(1, -74, 0, 18),
+		ZIndex = 6,
+		Parent = filledGroup,
+	})
+
+	local rarityLabel = makeLabel({
+		Name = "Rarity",
+		Text = "",
+		Font = FONT,
+		TextSize = 11,
+		TextColor3 = C.muted,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(74, 20),
+		Size = UDim2.new(1, -74, 0, 14),
+		ZIndex = 6,
+		Parent = filledGroup,
+	})
+
+	local boostLabel = makeLabel({
+		Name = "Boost",
+		Text = "",
+		Font = FONT,
+		TextSize = 12,
+		TextColor3 = C.cyan,
+		TextWrapped = true,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(74, 36),
+		Size = UDim2.new(1, -74, 0, 32),
+		ZIndex = 6,
+		Parent = filledGroup,
+	})
+
+	local removeBtn: TextButton = make("TextButton", {
+		Name = "RemoveButton",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, 38),
+		BackgroundColor3 = C.danger,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		Text = "REMOVE",
+		TextSize = 13,
+		TextColor3 = C.dangerText,
+		AutoButtonColor = true,
+		Active = true,
+		ZIndex = 7,
+		Parent = filledGroup,
+	}, { corner(8) })
+
+	-- Empty slot content
+	local emptyGroup: Frame = make("Frame", {
+		Name = "Empty",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Visible = false,
+		ZIndex = 5,
+		Parent = card,
+	})
+	makeLabel({
+		Name = "Plus",
+		Text = "+ Empty slot",
+		Font = FONT_HEAVY,
+		TextSize = 16,
+		TextColor3 = C.muted,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(8, 36),
+		Size = UDim2.new(1, -16, 0, 24),
+		ZIndex = 6,
+		Parent = emptyGroup,
+	})
+	makeLabel({
+		Name = "Sub",
+		Text = "Pick a creature below · earns x2",
+		Font = FONT_BODY,
+		TextSize = 11,
+		TextColor3 = C.muted,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(8, 64),
+		Size = UDim2.new(1, -16, 0, 18),
+		ZIndex = 6,
+		Parent = emptyGroup,
+	})
+
+	local widget: SlotCardWidget = {
+		card = card,
+		cardStroke = cardStroke,
+		cardScale = cardScale,
+		filledGroup = filledGroup,
+		rarityBar = rarityBar,
+		vpHolder = vpHolder,
+		vpStroke = vpStroke,
+		vpGrad = vpGrad,
+		nameLabel = nameLabel,
+		rarityLabel = rarityLabel,
+		boostLabel = boostLabel,
+		removeBtn = removeBtn,
+		emptyGroup = emptyGroup,
+		uid = nil,
+		creatureName = nil,
+		vpSlot = nil,
+	}
+
+	if panelTrove then
+		panelTrove:Connect(removeBtn.Activated, function()
+			if widget.uid and widget.creatureName then
+				onRemoveClicked(widget.uid, widget.creatureName)
+			end
+		end)
+	end
+
+	return widget
+end
+
+local function updateSlotRemoveButton(widget: SlotCardWidget)
+	local btn = widget.removeBtn
+	btn.BackgroundColor3 = if busy then C.disabled else C.danger
+	btn.Text = if busy then "..." else "REMOVE"
+	btn.TextColor3 = if busy then C.muted else C.dangerText
+	btn.AutoButtonColor = not busy
+	btn.Active = not busy
+end
+
+local function refreshSlots(creatures: { [string]: Types.OwnedCreature }, placed: { string }, slots: number)
 	local scroll = slotsScroll
 	if not scroll then
 		return
 	end
-	releaseAllViewports()
-	clearList(slotCards)
 
 	local animateUid = lastPlacedUid
 	lastPlacedUid = nil
 
+	-- Ensure pooled slot cards exist up to `slots`
+	while #slotCardPool < slots do
+		local idx = #slotCardPool + 1
+		slotCardPool[idx] = createSlotCard(scroll, idx)
+	end
+
+	-- Pass 1: release viewports from hidden/empty cards or cards whose creature/stage changed
+	for i = 1, #slotCardPool do
+		local widget = slotCardPool[i]
+		local wantId: string? = nil
+		local wantStage: number? = nil
+		if i <= slots then
+			local uid = placed[i]
+			local owned = if uid then creatures[uid] else nil
+			local def = if owned then Creatures.byId[owned.id] else nil
+			if uid and owned and def then
+				wantId = def.id
+				wantStage = CreatureLook.clampStage(if typeof(owned.stage) == "number" then owned.stage else 1)
+			end
+		end
+		local existingVp = widget.vpSlot
+		if existingVp and (existingVp.creatureId ~= wantId or existingVp.stage ~= wantStage) then
+			releaseViewportSlot(existingVp)
+			widget.vpSlot = nil
+		end
+	end
+
+	-- Pass 2: update slot cards in-place and acquire viewports only when needed
 	for i = 1, slots do
+		local widget = slotCardPool[i]
+		widget.card.Visible = true
+
 		local uid = placed[i]
 		local owned = if uid then creatures[uid] else nil
 		local def = if owned then Creatures.byId[owned.id] else nil
@@ -643,191 +853,116 @@ local function rebuildSlots(creatures: { [string]: Types.OwnedCreature }, placed
 			local family = if statDef then statDef.family else def.boost.family
 			local familyColor = FAMILY_COLORS[family] or C.cyan
 			local stage = if typeof(owned.stage) == "number" then owned.stage else 1
+			local clampedStage = CreatureLook.clampStage(stage)
 
-			local card: Frame = make("Frame", {
-				Name = "Slot_" .. tostring(i),
-				LayoutOrder = i,
-				Size = UDim2.fromOffset(228, 128),
-				BackgroundColor3 = C.inset,
-				BorderSizePixel = 0,
-				ZIndex = 5,
-				Parent = scroll,
-			}, {
-				corner(10),
-				make("UIPadding", {
-					PaddingTop = UDim.new(0, 8),
-					PaddingBottom = UDim.new(0, 6),
-					PaddingLeft = UDim.new(0, 8),
-					PaddingRight = UDim.new(0, 8),
-				}),
-			})
-			local cardStroke = stroke(rarity.color, 0.22, 1.6)
-			cardStroke.Parent = card
-			local cardScale: UIScale = make("UIScale", { Scale = 1, Parent = card })
+			widget.uid = uid
+			widget.creatureName = def.name
+			widget.card.Name = "Slot_" .. tostring(i)
+			widget.card.BackgroundColor3 = C.inset
+			widget.card.BackgroundTransparency = 0
+			widget.cardStroke.Color = rarity.color
+			widget.cardStroke.Transparency = 0.22
+			widget.cardStroke.Thickness = 1.6
+			widget.filledGroup.Visible = true
+			widget.emptyGroup.Visible = false
 
-			-- Top rarity accent strip
-			make("Frame", {
-				Name = "RarityBar",
-				BackgroundColor3 = rarity.color,
-				BorderSizePixel = 0,
-				Position = UDim2.fromOffset(0, -8),
-				Size = UDim2.new(1, 0, 0, 3),
-				ZIndex = 6,
-				Parent = card,
-			}, { corner(2) })
+			widget.rarityBar.BackgroundColor3 = rarity.color
+			widget.vpStroke.Color = rarity.color
+			widget.vpGrad.Color =
+				ColorSequence.new(rarity.color:Lerp(C.panel, 0.65), rarity.color:Lerp(C.panel, 0.88))
 
-			-- 3D ViewportFrame holder
-			local vpHolder: Frame = make("Frame", {
-				Name = "ViewportHolder",
-				Position = UDim2.fromOffset(0, 2),
-				Size = UDim2.fromOffset(66, 66),
-				BackgroundColor3 = C.panelBot,
-				BorderSizePixel = 0,
-				ClipsDescendants = true,
-				ZIndex = 6,
-				Parent = card,
-			}, {
-				corner(8),
-				stroke(rarity.color, 0.45, 1.1),
-				make("UIGradient", {
-					Rotation = 90,
-					Color = ColorSequence.new(rarity.color:Lerp(C.panel, 0.65), rarity.color:Lerp(C.panel, 0.88)),
-				}),
-			})
-			local vpSlot = acquireViewport(def, CreatureLook.clampStage(stage))
-			if vpSlot then
-				vpSlot.vp.Parent = vpHolder
+			if not widget.vpSlot then
+				local vpSlot = acquireViewport(def, clampedStage)
+				if vpSlot then
+					vpSlot.vp.Parent = widget.vpHolder
+					widget.vpSlot = vpSlot
+				end
+			elseif widget.vpSlot.vp.Parent ~= widget.vpHolder then
+				widget.vpSlot.vp.Parent = widget.vpHolder
 			end
 
-			-- Creature name + stage
 			local displayName = if stage > 1 then string.format("%s (S%d)", def.name, stage) else def.name
-			makeLabel({
-				Name = "Name",
-				Text = displayName,
-				Font = FONT_HEAVY,
-				TextSize = 14,
-				TextColor3 = C.fg,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Position = UDim2.fromOffset(74, 2),
-				Size = UDim2.new(1, -74, 0, 18),
-				ZIndex = 6,
-				Parent = card,
-			})
+			widget.nameLabel.Text = displayName
+			widget.rarityLabel.Text = string.upper(rarity.name)
+			widget.rarityLabel.TextColor3 = rarity.color
+			widget.boostLabel.Text = boostText
+			widget.boostLabel.TextColor3 = familyColor
+			updateSlotRemoveButton(widget)
 
-			-- Rarity label
-			makeLabel({
-				Name = "Rarity",
-				Text = string.upper(rarity.name),
-				Font = FONT,
-				TextSize = 11,
-				TextColor3 = rarity.color,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Position = UDim2.fromOffset(74, 20),
-				Size = UDim2.new(1, -74, 0, 14),
-				ZIndex = 6,
-				Parent = card,
-			})
-
-			-- Boost line (from BoostRules.describe)
-			makeLabel({
-				Name = "Boost",
-				Text = boostText,
-				Font = FONT,
-				TextSize = 12,
-				TextColor3 = familyColor,
-				TextWrapped = true,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Position = UDim2.fromOffset(74, 36),
-				Size = UDim2.new(1, -74, 0, 32),
-				ZIndex = 6,
-				Parent = card,
-			})
-
-			-- Remove button
-			local removeBtn: TextButton = make("TextButton", {
-				Name = "RemoveButton",
-				AnchorPoint = Vector2.new(0, 1),
-				Position = UDim2.fromScale(0, 1),
-				Size = UDim2.new(1, 0, 0, 38),
-				BackgroundColor3 = if busy then C.disabled else C.danger,
-				BorderSizePixel = 0,
-				Font = FONT_HEAVY,
-				Text = if busy then "..." else "REMOVE",
-				TextSize = 13,
-				TextColor3 = if busy then C.muted else C.dangerText,
-				AutoButtonColor = not busy,
-				Active = not busy,
-				ZIndex = 7,
-				Parent = card,
-			}, { corner(8) })
-			removeBtn.Activated:Connect(function()
-				onRemoveClicked(uid, def.name)
-			end)
-
-			-- Play "placed" animation on the newly filled slot card
 			if animateUid and uid == animateUid then
-				cardScale.Scale = 0.86
-				TweenService:Create(cardScale, PLACE_POP, { Scale = 1 }):Play()
-				card.BackgroundColor3 = Color3.fromRGB(28, 72, 86)
-				TweenService:Create(card, FLASH_OUT, { BackgroundColor3 = C.inset }):Play()
-				cardStroke.Color = C.success
-				TweenService:Create(cardStroke, FLASH_OUT, { Color = rarity.color }):Play()
+				widget.cardScale.Scale = 0.86
+				TweenService:Create(widget.cardScale, PLACE_POP, { Scale = 1 }):Play()
+				widget.card.BackgroundColor3 = Color3.fromRGB(28, 72, 86)
+				TweenService:Create(widget.card, FLASH_OUT, { BackgroundColor3 = C.inset }):Play()
+				widget.cardStroke.Color = C.success
+				TweenService:Create(widget.cardStroke, FLASH_OUT, { Color = rarity.color }):Play()
 			end
-
-			table.insert(slotCards, card)
 		else
-			-- Empty slot card
-			local card: Frame = make("Frame", {
-				Name = "EmptySlot_" .. tostring(i),
-				LayoutOrder = i,
-				Size = UDim2.fromOffset(228, 128),
-				BackgroundColor3 = C.panelBot,
-				BackgroundTransparency = 0.15,
-				BorderSizePixel = 0,
-				ZIndex = 5,
-				Parent = scroll,
-			}, {
-				corner(10),
-				stroke(C.disabled, 0.15, 1.5),
-			})
-
-			makeLabel({
-				Name = "Plus",
-				Text = "+ Empty slot",
-				Font = FONT_HEAVY,
-				TextSize = 16,
-				TextColor3 = C.muted,
-				TextXAlignment = Enum.TextXAlignment.Center,
-				Position = UDim2.fromOffset(8, 36),
-				Size = UDim2.new(1, -16, 0, 24),
-				ZIndex = 6,
-				Parent = card,
-			})
-			makeLabel({
-				Name = "Sub",
-				Text = "Pick a creature below · earns x2",
-				Font = FONT_BODY,
-				TextSize = 11,
-				TextColor3 = C.muted,
-				TextXAlignment = Enum.TextXAlignment.Center,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Position = UDim2.fromOffset(8, 64),
-				Size = UDim2.new(1, -16, 0, 18),
-				ZIndex = 6,
-				Parent = card,
-			})
-
-			table.insert(slotCards, card)
+			widget.uid = nil
+			widget.creatureName = nil
+			widget.card.Name = "EmptySlot_" .. tostring(i)
+			widget.card.BackgroundColor3 = C.panelBot
+			widget.card.BackgroundTransparency = 0.15
+			widget.cardStroke.Color = C.disabled
+			widget.cardStroke.Transparency = 0.15
+			widget.cardStroke.Thickness = 1.5
+			widget.filledGroup.Visible = false
+			widget.emptyGroup.Visible = true
 		end
+	end
+
+	for i = slots + 1, #slotCardPool do
+		local widget = slotCardPool[i]
+		widget.uid = nil
+		widget.creatureName = nil
+		widget.card.Visible = false
 	end
 end
 
-local function rebuildTotals(creatures: { [string]: Types.OwnedCreature }, placed: { string }, slots: number)
-	local container = totalsList
-	if not container then
+local function createTotalPills(container: Frame)
+	table.clear(totalPillPool)
+	for idx, family in FAMILY_ORDER do
+		local pill: Frame = make("Frame", {
+			Name = "Total_" .. family,
+			LayoutOrder = idx,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 24),
+			BackgroundColor3 = C.panelBot,
+			BorderSizePixel = 0,
+			Visible = false,
+			ZIndex = 5,
+			Parent = container,
+		}, {
+			corner(6),
+			make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }),
+		})
+		local pillStroke = stroke(FAMILY_COLORS[family] or C.cyan, 0.4, 1.2)
+		pillStroke.Parent = pill
+
+		local lbl = makeLabel({
+			Name = "Text",
+			Text = "",
+			Font = FONT,
+			TextSize = 12,
+			TextColor3 = FAMILY_COLORS[family] or C.cyan,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromScale(0, 1),
+			ZIndex = 6,
+			Parent = pill,
+		})
+
+		totalPillPool[family] = {
+			frame = pill,
+			stroke = pillStroke,
+			label = lbl,
+		}
+	end
+end
+
+local function refreshTotals(creatures: { [string]: Types.OwnedCreature }, placed: { string }, slots: number)
+	if not totalsList then
 		return
 	end
-	clearList(totalPills)
 
 	-- same sum + caps the server applies: aquarium + equipped buddy (#229)
 	local totals = BoostRules.totalsWith(
@@ -852,58 +987,43 @@ local function rebuildTotals(creatures: { [string]: Types.OwnedCreature }, place
 
 	local order = 0
 	for _, family in FAMILY_ORDER do
-		local statList = statsByFamily[family]
-		if statList and #statList > 0 then
-			table.sort(statList)
-			local parts: { string } = {}
-			local familyCapped = false
-			for _, stat in statList do
-				local def = Boosts.stats[stat]
-				local val = totals[stat]
-				local capped = val >= def.cap - 1e-9
-				if capped then
-					familyCapped = true
+		local pill = totalPillPool[family]
+		if pill then
+			local statList = statsByFamily[family]
+			if statList and #statList > 0 then
+				table.sort(statList)
+				local parts: { string } = {}
+				local familyCapped = false
+				for _, stat in statList do
+					local def = Boosts.stats[stat]
+					local val = totals[stat]
+					local capped = val >= def.cap - 1e-9
+					if capped then
+						familyCapped = true
+					end
+					local described = BoostRules.describe({ [stat] = val })
+					local text = if #described > 0
+						then described[1]
+						else string.format("+%d%% %s", math.floor(val * 100 + 0.5), def.label)
+					table.insert(parts, text)
 				end
-				local described = BoostRules.describe({ [stat] = val })
-				local text = if #described > 0
-					then described[1]
-					else string.format("+%d%% %s", math.floor(val * 100 + 0.5), def.label)
-				table.insert(parts, text)
+
+				order += 1
+				local famColor = FAMILY_COLORS[family] or C.cyan
+				local capTag = if familyCapped then " [CAP]" else ""
+				local lineText = string.format("%s %s%s", family, table.concat(parts, " · "), capTag)
+
+				pill.frame.LayoutOrder = order
+				pill.frame.BackgroundColor3 = if familyCapped then Color3.fromRGB(44, 34, 18) else C.panelBot
+				pill.frame.Visible = true
+				pill.stroke.Color = if familyCapped then C.amber else famColor
+				pill.stroke.Transparency = if familyCapped then 0.1 else 0.4
+				pill.label.Text = lineText
+				pill.label.Font = if familyCapped then FONT_HEAVY else FONT
+				pill.label.TextColor3 = if familyCapped then C.amber else famColor
+			else
+				pill.frame.Visible = false
 			end
-
-			order += 1
-			local famColor = FAMILY_COLORS[family] or C.cyan
-			local capTag = if familyCapped then " [CAP]" else ""
-			local lineText = string.format("%s %s%s", family, table.concat(parts, " · "), capTag)
-
-			local pill: Frame = make("Frame", {
-				Name = "Total_" .. family,
-				LayoutOrder = order,
-				AutomaticSize = Enum.AutomaticSize.X,
-				Size = UDim2.fromOffset(0, 24),
-				BackgroundColor3 = if familyCapped then Color3.fromRGB(44, 34, 18) else C.panelBot,
-				BorderSizePixel = 0,
-				ZIndex = 5,
-				Parent = container,
-			}, {
-				corner(6),
-				stroke(if familyCapped then C.amber else famColor, if familyCapped then 0.1 else 0.4, 1.2),
-				make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }),
-			})
-
-			makeLabel({
-				Name = "Text",
-				Text = lineText,
-				Font = if familyCapped then FONT_HEAVY else FONT,
-				TextSize = 12,
-				TextColor3 = if familyCapped then C.amber else famColor,
-				AutomaticSize = Enum.AutomaticSize.X,
-				Size = UDim2.fromScale(0, 1),
-				ZIndex = 6,
-				Parent = pill,
-			})
-
-			table.insert(totalPills, pill)
 		end
 	end
 
@@ -912,18 +1032,29 @@ local function rebuildTotals(creatures: { [string]: Types.OwnedCreature }, place
 	end
 end
 
-local function rebuildFilters(candidates: { CandidateEntry })
-	local scroll = filterScroll
-	if not scroll then
-		return
-	end
-	clearList(filterButtons)
+local applyFilteredCandidates: (resetScroll: boolean) -> ()
 
-	local counts: { [string]: number } = {}
-	for _, entry in candidates do
-		counts[entry.family] = (counts[entry.family] or 0) + 1
-	end
+local function applyFilterChipStyle(chip: FilterChipWidget)
+	local isAll = chip.key == "All"
+	local active = selectedFamily == chip.key
+	local accent = chip.accent
+	chip.pill.BackgroundColor3 = if active then accent else C.inset
+	chip.pill.BackgroundTransparency = if active then 0.08 else 0
+	chip.pillStroke.Color = accent
+	chip.pillStroke.Transparency = if active then 0.05 else 0.5
+	chip.pillStroke.Thickness = if active then 1.6 else 1.1
+	chip.label.Font = if active then FONT_HEAVY else FONT
+	chip.label.TextColor3 = if active then textOn(accent) elseif chip.count > 0 or isAll then C.fg else C.muted
+end
 
+local function refreshFilterStyles()
+	for _, chip in filterChipPool do
+		applyFilterChipStyle(chip)
+	end
+end
+
+local function createFilterChips(scroll: ScrollingFrame)
+	table.clear(filterChipPool)
 	local options: { string } = { "All" }
 	for _, fam in FAMILY_ORDER do
 		table.insert(options, fam)
@@ -931,10 +1062,7 @@ local function rebuildFilters(candidates: { CandidateEntry })
 
 	for idx, key in options do
 		local isAll = key == "All"
-		local count = if isAll then #candidates else counts[key] or 0
-		local active = selectedFamily == key
 		local accent = if isAll then C.cyan else FAMILY_COLORS[key] or C.cyan
-		local label = string.format("%s (%d)", key, count)
 
 		local btn: TextButton = make("TextButton", {
 			Name = "Filter_" .. key,
@@ -955,23 +1083,23 @@ local function rebuildFilters(candidates: { CandidateEntry })
 			Position = UDim2.fromScale(0, 0.5),
 			AutomaticSize = Enum.AutomaticSize.X,
 			Size = UDim2.fromOffset(0, 34),
-			BackgroundColor3 = if active then accent else C.inset,
-			BackgroundTransparency = if active then 0.08 else 0,
+			BackgroundColor3 = C.inset,
 			BorderSizePixel = 0,
 			ZIndex = 5,
 			Parent = btn,
 		}, {
 			corner(8),
-			stroke(accent, if active then 0.05 else 0.5, if active then 1.6 else 1.1),
 			make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }),
 		})
+		local pillStroke = stroke(accent, 0.5, 1.1)
+		pillStroke.Parent = pill
 
-		makeLabel({
+		local lbl = makeLabel({
 			Name = "Text",
-			Text = label,
-			Font = if active then FONT_HEAVY else FONT,
+			Text = key .. " (0)",
+			Font = FONT,
 			TextSize = 13,
-			TextColor3 = if active then textOn(accent) elseif count > 0 or isAll then C.fg else C.muted,
+			TextColor3 = C.fg,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			AutomaticSize = Enum.AutomaticSize.X,
 			Size = UDim2.fromScale(0, 1),
@@ -979,158 +1107,229 @@ local function rebuildFilters(candidates: { CandidateEntry })
 			Parent = pill,
 		})
 
-		btn.Activated:Connect(function()
-			if selectedFamily ~= key then
-				selectedFamily = key
-				refresh()
-			end
-		end)
+		local chip: FilterChipWidget = {
+			key = key,
+			accent = accent,
+			count = 0,
+			btn = btn,
+			pill = pill,
+			pillStroke = pillStroke,
+			label = lbl,
+		}
 
-		table.insert(filterButtons, btn)
+		if panelTrove then
+			panelTrove:Connect(btn.Activated, function()
+				if selectedFamily ~= chip.key then
+					selectedFamily = chip.key
+					refreshFilterStyles()
+					applyFilteredCandidates(true)
+				end
+			end)
+		end
+
+		table.insert(filterChipPool, chip)
 	end
 end
 
-local function rebuildCandidates(candidates: { CandidateEntry }, slotsFull: boolean)
-	local scroll = gridScroll
-	if not scroll then
+local function refreshFilters(candidates: { CandidateEntry })
+	if not filterScroll then
 		return
 	end
-	clearList(candidateCards)
+	local counts: { [string]: number } = {}
+	for _, entry in candidates do
+		counts[entry.family] = (counts[entry.family] or 0) + 1
+	end
 
-	local shown = 0
-	for idx, entry in candidates do
-		if selectedFamily == "All" or entry.family == selectedFamily then
-			shown += 1
-			local card: Frame = make("Frame", {
-				Name = "Candidate_" .. tostring(idx),
-				LayoutOrder = idx,
-				BackgroundColor3 = C.inset,
-				BorderSizePixel = 0,
-				ZIndex = 5,
-				Parent = scroll,
-			}, {
-				corner(10),
-				stroke(entry.rarity.color, 0.35, 1.3),
-			})
+	for _, chip in filterChipPool do
+		local isAll = chip.key == "All"
+		local count = if isAll then #candidates else counts[chip.key] or 0
+		chip.count = count
+		chip.label.Text = string.format("%s (%d)", chip.key, count)
+		applyFilterChipStyle(chip)
+	end
+end
 
-			-- Left rarity accent strip
-			make("Frame", {
-				Name = "Strip",
-				BackgroundColor3 = entry.rarity.color,
-				BorderSizePixel = 0,
-				Position = UDim2.fromOffset(0, 6),
-				Size = UDim2.new(0, 4, 1, -12),
-				ZIndex = 6,
-				Parent = card,
-			}, { corner(2) })
+local function createCandidateSlot(parent: Frame): CandidateCardSlot
+	local card: Frame = make("Frame", {
+		Name = "CandidateSlot",
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 5,
+		Parent = parent,
+	}, {
+		corner(10),
+	})
+	local cardStroke = stroke(C.muted, 0.35, 1.3)
+	cardStroke.Parent = card
 
-			-- Body color swatch
-			make("Frame", {
-				Name = "Swatch",
-				BackgroundColor3 = entry.def.color,
-				BorderSizePixel = 0,
-				Position = UDim2.fromOffset(12, 10),
-				Size = UDim2.fromOffset(20, 20),
-				ZIndex = 6,
-				Parent = card,
-			}, {
-				make("UICorner", { CornerRadius = UDim.new(1, 0) }),
-				stroke(entry.rarity.color, 0.25, 1.1),
-			})
+	local strip: Frame = make("Frame", {
+		Name = "Strip",
+		BackgroundColor3 = C.muted,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 6),
+		Size = UDim2.new(0, 4, 1, -12),
+		ZIndex = 6,
+		Parent = card,
+	}, { corner(2) })
 
-			-- Name + optional stage
-			local displayName = if entry.stage > 1
-				then string.format("%s (S%d)", entry.def.name, entry.stage)
-				else entry.def.name
-			makeLabel({
-				Name = "Name",
-				Text = displayName,
-				Font = FONT_HEAVY,
-				TextSize = 14,
-				TextColor3 = C.fg,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Position = UDim2.fromOffset(38, 8),
-				Size = UDim2.new(1, -130, 0, 18),
-				ZIndex = 6,
-				Parent = card,
-			})
+	local swatch: Frame = make("Frame", {
+		Name = "Swatch",
+		BackgroundColor3 = C.fg,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(12, 10),
+		Size = UDim2.fromOffset(20, 20),
+		ZIndex = 6,
+		Parent = card,
+	}, {
+		make("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	})
+	local swatchStroke = stroke(C.muted, 0.25, 1.1)
+	swatchStroke.Parent = swatch
 
-			-- Rarity + Family
-			makeLabel({
-				Name = "Sub",
-				Text = string.format("%s · %s", entry.rarity.name, entry.family),
-				Font = FONT_BODY,
-				TextSize = 11,
-				TextColor3 = entry.rarity.color,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Position = UDim2.fromOffset(38, 26),
-				Size = UDim2.new(1, -130, 0, 15),
-				ZIndex = 6,
-				Parent = card,
-			})
+	local nameLabel = makeLabel({
+		Name = "Name",
+		Text = "",
+		Font = FONT_HEAVY,
+		TextSize = 14,
+		TextColor3 = C.fg,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(38, 8),
+		Size = UDim2.new(1, -130, 0, 18),
+		ZIndex = 6,
+		Parent = card,
+	})
 
-			-- Boost line
-			makeLabel({
-				Name = "Boost",
-				Text = entry.boostText,
-				Font = FONT,
-				TextSize = 12,
-				TextColor3 = entry.familyColor,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Position = UDim2.fromOffset(12, 47),
-				Size = UDim2.new(1, -104, 0, 16),
-				ZIndex = 6,
-				Parent = card,
-			})
+	local subLabel = makeLabel({
+		Name = "Sub",
+		Text = "",
+		Font = FONT_BODY,
+		TextSize = 11,
+		TextColor3 = C.muted,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(38, 26),
+		Size = UDim2.new(1, -130, 0, 15),
+		ZIndex = 6,
+		Parent = card,
+	})
 
-			-- x2 income hint
-			makeLabel({
-				Name = "IncomeHint",
-				Text = "Earns x2 in a slot",
-				Font = FONT_BODY,
-				TextSize = 11,
-				TextColor3 = C.amber,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Position = UDim2.fromOffset(12, 66),
-				Size = UDim2.new(1, -104, 0, 14),
-				ZIndex = 6,
-				Parent = card,
-			})
+	local boostLabel = makeLabel({
+		Name = "Boost",
+		Text = "",
+		Font = FONT,
+		TextSize = 12,
+		TextColor3 = C.cyan,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(12, 47),
+		Size = UDim2.new(1, -104, 0, 16),
+		ZIndex = 6,
+		Parent = card,
+	})
 
-			-- Place button (disabled with "Slots full" when full)
-			local canPlace = not slotsFull and not busy
-			local placeBtn: TextButton = make("TextButton", {
-				Name = "PlaceButton",
-				AnchorPoint = Vector2.new(1, 0.5),
-				Position = UDim2.new(1, -8, 0.5, 0),
-				Size = UDim2.fromOffset(82, 48),
-				BackgroundColor3 = if canPlace then C.cyan else C.disabled,
-				BorderSizePixel = 0,
-				Font = FONT_HEAVY,
-				Text = if slotsFull then "Slots full" elseif busy then "..." else "PLACE",
-				TextSize = if slotsFull then 11 else 13,
-				TextColor3 = if canPlace then C.cyanDark else C.muted,
-				TextWrapped = true,
-				AutoButtonColor = canPlace,
-				Active = canPlace,
-				ZIndex = 7,
-				Parent = card,
-			}, {
-				corner(8),
-				make("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }),
-			})
-			if canPlace then
-				placeBtn.Activated:Connect(function()
-					onPlaceClicked(entry.uid, entry.def.name)
-				end)
+	makeLabel({
+		Name = "IncomeHint",
+		Text = "Earns x2 in a slot",
+		Font = FONT_BODY,
+		TextSize = 11,
+		TextColor3 = C.amber,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(12, 66),
+		Size = UDim2.new(1, -104, 0, 14),
+		ZIndex = 6,
+		Parent = card,
+	})
+
+	local placeBtn: TextButton = make("TextButton", {
+		Name = "PlaceButton",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -8, 0.5, 0),
+		Size = UDim2.fromOffset(82, 48),
+		BackgroundColor3 = C.cyan,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		Text = "PLACE",
+		TextSize = 13,
+		TextColor3 = C.cyanDark,
+		TextWrapped = true,
+		AutoButtonColor = true,
+		Active = true,
+		ZIndex = 7,
+		Parent = card,
+	}, {
+		corner(8),
+		make("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }),
+	})
+
+	local slot: CandidateCardSlot = {
+		root = card,
+		cardStroke = cardStroke,
+		strip = strip,
+		swatch = swatch,
+		swatchStroke = swatchStroke,
+		nameLabel = nameLabel,
+		subLabel = subLabel,
+		boostLabel = boostLabel,
+		placeBtn = placeBtn,
+		entry = nil,
+	}
+
+	if panelTrove then
+		panelTrove:Connect(placeBtn.Activated, function()
+			local e = slot.entry
+			if e and not currentSlotsFull and not busy then
+				onPlaceClicked(e.uid, e.def.name)
 			end
+		end)
+	end
 
-			table.insert(candidateCards, card)
+	return slot
+end
+
+local function bindCandidateSlot(slot: CandidateCardSlot, entry: CandidateEntry, _index: number)
+	slot.entry = entry
+	slot.cardStroke.Color = entry.rarity.color
+	slot.strip.BackgroundColor3 = entry.rarity.color
+	slot.swatch.BackgroundColor3 = entry.def.color
+	slot.swatchStroke.Color = entry.rarity.color
+
+	local displayName = if entry.stage > 1 then string.format("%s (S%d)", entry.def.name, entry.stage) else entry.def.name
+	slot.nameLabel.Text = displayName
+	slot.subLabel.Text = string.format("%s · %s", entry.rarity.name, entry.family)
+	slot.subLabel.TextColor3 = entry.rarity.color
+	slot.boostLabel.Text = entry.boostText
+	slot.boostLabel.TextColor3 = entry.familyColor
+
+	local canPlace = not currentSlotsFull and not busy
+	slot.placeBtn.BackgroundColor3 = if canPlace then C.cyan else C.disabled
+	slot.placeBtn.Text = if currentSlotsFull then "Slots full" elseif busy then "..." else "PLACE"
+	slot.placeBtn.TextSize = if currentSlotsFull then 11 else 13
+	slot.placeBtn.TextColor3 = if canPlace then C.cyanDark else C.muted
+	slot.placeBtn.AutoButtonColor = canPlace
+	slot.placeBtn.Active = canPlace
+end
+
+local function unbindCandidateSlot(slot: CandidateCardSlot)
+	slot.entry = nil
+end
+
+applyFilteredCandidates = function(resetScroll: boolean)
+	table.clear(filteredCandidates)
+	for _, entry in cachedCandidates do
+		if selectedFamily == "All" or entry.family == selectedFamily then
+			table.insert(filteredCandidates, entry)
 		end
 	end
 
+	local shown = #filteredCandidates
+	if candidateGrid then
+		if resetScroll then
+			candidateGrid:resetScroll()
+		end
+		candidateGrid:setItems(filteredCandidates)
+	end
+
 	if emptyLabel then
-		if #candidates == 0 then
+		if #cachedCandidates == 0 then
 			emptyLabel.Text = "No spare creatures in storage. Catch more creatures in flight!"
 			emptyLabel.Visible = true
 		elseif shown == 0 then
@@ -1142,28 +1341,39 @@ local function rebuildCandidates(candidates: { CandidateEntry }, slotsFull: bool
 	end
 end
 
+refreshBusyState = function()
+	for _, widget in slotCardPool do
+		if widget.card.Visible and widget.uid ~= nil then
+			updateSlotRemoveButton(widget)
+		end
+	end
+	if candidateGrid then
+		candidateGrid:refreshVisible()
+	end
+end
+
 refresh = function()
 	if not isOpen or not panelGui then
 		return
 	end
 	local data = DataController.get()
 	local creatures, placed, slots = readHabitat(data)
-	local slotsFull = #placed >= slots
+	currentSlotsFull = #placed >= slots
 
 	if slotCountLabel then
 		slotCountLabel.Text = string.format("%d / %d SLOTS", #placed, slots)
-		slotCountLabel.TextColor3 = if slotsFull then C.amber else C.cyan
+		slotCountLabel.TextColor3 = if currentSlotsFull then C.amber else C.cyan
 	end
 	if slotCountStroke then
-		slotCountStroke.Color = if slotsFull then C.amber else C.cyan
+		slotCountStroke.Color = if currentSlotsFull then C.amber else C.cyan
 	end
 
-	rebuildSlots(creatures, placed, slots)
-	rebuildTotals(creatures, placed, slots)
+	refreshSlots(creatures, placed, slots)
+	refreshTotals(creatures, placed, slots)
 
-	local candidates = collectCandidates(creatures, placed)
-	rebuildFilters(candidates)
-	rebuildCandidates(candidates, slotsFull)
+	cachedCandidates = collectCandidates(creatures, placed)
+	refreshFilters(cachedCandidates)
+	applyFilteredCandidates(false)
 end
 
 ----------------------------------------------------------------------------
@@ -1176,35 +1386,22 @@ local function close()
 	isOpen = false
 	busy = false
 	lastPlacedUid = nil
-	releaseAllViewports()
-	clearList(slotCards)
-	clearList(totalPills)
-	clearList(filterButtons)
-	clearList(candidateCards)
-	table.clear(vpPool)
-
-	if openTrove then
-		openTrove:Destroy()
-		openTrove = nil
+	if panelGui then
+		panelGui.Enabled = false
 	end
-	panelGui = nil
-	panelScale = nil
-	slotCountLabel = nil
-	slotCountStroke = nil
-	slotsScroll = nil
-	totalsList = nil
-	totalsEmptyLabel = nil
-	filterScroll = nil
-	statusLabel = nil
-	gridScroll = nil
-	emptyLabel = nil
-
 	BaseEvents.StationClosed:Fire(STATION_ID)
 end
 
-local function buildPanel()
+local function buildPanel(): ScreenGui
+	if panelTrove then
+		panelTrove:Destroy()
+	end
 	local trove = Trove.new()
-	openTrove = trove
+	panelTrove = trove
+	table.clear(slotCardPool)
+	table.clear(totalPillPool)
+	table.clear(filterChipPool)
+	candidateGrid = nil
 
 	createViewportPool(trove)
 
@@ -1216,6 +1413,7 @@ local function buildPanel()
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		DisplayOrder = 15,
+		Enabled = false,
 	})
 	trove:Add(sg)
 	panelGui = sg
@@ -1443,6 +1641,7 @@ local function buildPanel()
 		Parent = tList,
 	})
 	totalsList = tList
+	createTotalPills(tList)
 
 	totalsEmptyLabel = makeLabel({
 		Name = "TotalsEmpty",
@@ -1479,6 +1678,7 @@ local function buildPanel()
 		Parent = fScroll,
 	})
 	filterScroll = fScroll
+	createFilterChips(fScroll)
 
 	-- Status / Toast Row (y = 318, height = 18)
 	statusLabel = makeLabel({
@@ -1520,20 +1720,32 @@ local function buildPanel()
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		Size = UDim2.fromScale(1, 1),
-		CanvasSize = UDim2.fromScale(0, 0),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.fromOffset(0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.None,
 		ScrollBarThickness = 6,
 		ScrollBarImageColor3 = C.cyan,
 		ZIndex = 4,
 		Parent = gridWrap,
 	})
-	make("UIGridLayout", {
-		CellSize = UDim2.fromOffset(234, 86),
-		CellPadding = UDim2.fromOffset(8, 8),
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Parent = gScroll,
+	candidateGrid = VirtualGrid.new({
+		scroll = gScroll,
+		trove = trove,
+		rowHeight = 86,
+		rowGap = 8,
+		colGap = 8,
+		minCellWidth = 200,
+		minCols = 2,
+		maxCols = 3,
+		defaultCols = 3,
+		scrollBarPad = 10,
+		slackRows = 1,
+		createSlot = createCandidateSlot,
+		getRoot = function(slot: CandidateCardSlot): GuiObject
+			return slot.root
+		end,
+		bindSlot = bindCandidateSlot,
+		unbindSlot = unbindCandidateSlot,
 	})
-	gridScroll = gScroll
 
 	emptyLabel = makeLabel({
 		Name = "EmptyState",
@@ -1552,19 +1764,23 @@ local function buildPanel()
 	})
 
 	sg.Parent = pg
+	return sg
 end
 
 function AquariumSlotsController.open()
 	if not isAtBase() then
 		return
 	end
+	local existing = panelGui
+	local sg: ScreenGui = if existing and existing.Parent then existing else buildPanel()
+	panelGui = sg
 	if isOpen then
 		refresh()
 		return
 	end
 	isOpen = true
 	busy = false
-	buildPanel()
+	sg.Enabled = true
 	refresh()
 	if panelScale then
 		panelScale.Scale = 0.92

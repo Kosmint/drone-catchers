@@ -33,6 +33,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
+local VirtualGrid = require(Controllers.VirtualGrid)
 
 local player = Players.LocalPlayer
 
@@ -92,6 +93,32 @@ type CreatureEntry = {
 	companion: boolean, -- equipped as a companion (#229)
 }
 
+type FilterPillWidget = {
+	hitBtn: TextButton,
+	pill: Frame,
+	pillStroke: UIStroke,
+	label: TextLabel,
+	rarityId: string,
+	count: number,
+	accent: Color3,
+}
+
+type CreatureCardSlot = {
+	root: Frame,
+	cardStroke: UIStroke,
+	strip: Frame,
+	swatch: Frame,
+	swatchStroke: UIStroke,
+	nameLabel: TextLabel,
+	rarityLabel: TextLabel,
+	valueLabel: TextLabel,
+	tagsLabel: TextLabel,
+	buddyBtn: TextButton,
+	buddyStroke: UIStroke,
+	entry: CreatureEntry?,
+	toggling: boolean,
+}
+
 -- Panel state
 local gui: ScreenGui? = nil
 local guiTrove: any = nil
@@ -111,10 +138,11 @@ local upgradeButton: TextButton? = nil
 local filterScroll: ScrollingFrame? = nil
 local statusLabel: TextLabel? = nil
 local hintLabel: TextLabel? = nil
-local gridScroll: ScrollingFrame? = nil
 local emptyLabel: TextLabel? = nil
-local filterButtons: { Instance } = {}
-local gridCards: { Instance } = {}
+local filterPool: { FilterPillWidget } = {}
+local creatureGrid: VirtualGrid.Handle<CreatureEntry>? = nil
+local cachedEntries: { CreatureEntry } = {}
+local filteredEntries: { CreatureEntry } = {}
 
 -- Base chip state (separate ScreenGui)
 local chipGui: ScreenGui? = nil
@@ -136,6 +164,7 @@ local statusGen = 0
 ----------------------------------------------------------------------------
 local function make(className: string, props: { [string]: any }, children: { Instance }?): any
 	local inst = Instance.new(className)
+	VirtualGrid.countInstances(1)
 	for k, v in props do
 		if k ~= "Parent" then
 			(inst :: any)[k] = v
@@ -521,21 +550,111 @@ local function collectCreatures(data: any): { CreatureEntry }
 	return out
 end
 
-local function clearList(items: { Instance })
-	for _, inst in items do
-		inst:Destroy()
-	end
-	table.clear(items)
+local refreshCreatures: () -> ()
+local applyFilteredGrid: (resetScroll: boolean) -> ()
+
+local function applyFilterPillStyle(widget: FilterPillWidget)
+	local isAll = widget.rarityId == "All"
+	local active = selectedRarity == widget.rarityId
+	local accent = widget.accent
+	local count = widget.count
+
+	widget.pill.BackgroundColor3 = if active then accent else C.inset
+	widget.pill.BackgroundTransparency = if active then 0.12 else 0
+	widget.pillStroke.Color = accent
+	widget.pillStroke.Transparency = if active then 0.05 else 0.55
+	widget.pillStroke.Thickness = if active then 1.8 else 1.1
+	widget.label.Font = if active then FONT_HEAVY else FONT
+	widget.label.TextColor3 = if active then C.cyanDark elseif count > 0 or isAll then C.fg else C.muted
 end
 
-local refresh: () -> ()
+local function refreshFilterStyles()
+	for _, widget in filterPool do
+		if widget.hitBtn.Visible then
+			applyFilterPillStyle(widget)
+		end
+	end
+end
 
-local function rebuildFilters(entries: { CreatureEntry })
+local function createFilterPill(parent: ScrollingFrame, idx: number): FilterPillWidget
+	-- 68 logical px tall hit target (>= 44px physical at 0.65 UIScale) with centered sleek pill
+	local hitBtn: TextButton = make("TextButton", {
+		Name = "Filter_" .. tostring(idx),
+		LayoutOrder = idx,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 68),
+		ZIndex = 5,
+		Parent = parent,
+	})
+
+	local pill: Frame = make("Frame", {
+		Name = "Pill",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.fromScale(0, 0.5),
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 38),
+		BackgroundColor3 = C.inset,
+		BackgroundTransparency = 0,
+		BorderSizePixel = 0,
+		ZIndex = 5,
+		Parent = hitBtn,
+	}, {
+		corner(8),
+		make("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }),
+	})
+	local pillStroke: UIStroke = make("UIStroke", {
+		Color = C.cyan,
+		Transparency = 0.55,
+		Thickness = 1.1,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = pill,
+	})
+
+	local lbl = makeLabel({
+		Name = "Text",
+		Text = "",
+		Font = FONT,
+		TextSize = 14,
+		TextColor3 = C.fg,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromScale(0, 1),
+		ZIndex = 6,
+		Parent = pill,
+	})
+
+	local widget: FilterPillWidget = {
+		hitBtn = hitBtn,
+		pill = pill,
+		pillStroke = pillStroke,
+		label = lbl,
+		rarityId = "All",
+		count = 0,
+		accent = C.cyan,
+	}
+
+	if guiTrove then
+		guiTrove:Connect(hitBtn.Activated, function()
+			if selectedRarity ~= widget.rarityId then
+				selectedRarity = widget.rarityId
+				refreshFilterStyles()
+				applyFilteredGrid(true)
+			end
+		end)
+	end
+
+	return widget
+end
+
+local function refreshFilters(entries: { CreatureEntry })
 	local scroll = filterScroll
 	if not scroll then
 		return
 	end
-	clearList(filterButtons)
 
 	local countsByRarity: { [string]: number } = {}
 	for _, e in entries do
@@ -559,67 +678,32 @@ local function rebuildFilters(entries: { CreatureEntry })
 	end
 
 	for idx, rarId in rarityOrder do
+		local widget = filterPool[idx]
+		if not widget then
+			widget = createFilterPill(scroll, idx)
+			filterPool[idx] = widget
+		end
+
 		local isAll = rarId == "All"
 		local rar = if not isAll then Rarities.byId[rarId] else nil
 		local count = if isAll then #entries else countsByRarity[rarId] or 0
-		local active = selectedRarity == rarId
 		local accent = if rar then rar.color else C.cyan
 		local text = if isAll
 			then string.format("All (%d)", count)
 			else string.format("%s (%d)", if rar then rar.name else rarId, count)
 
-		-- 68 logical px tall hit target (>= 44px physical at 0.65 UIScale) with centered sleek pill
-		local hitBtn: TextButton = make("TextButton", {
-			Name = "Filter_" .. rarId,
-			LayoutOrder = idx,
-			BackgroundTransparency = 1,
-			BorderSizePixel = 0,
-			Text = "",
-			AutoButtonColor = false,
-			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.fromOffset(0, 68),
-			ZIndex = 5,
-			Parent = scroll,
-		})
+		widget.rarityId = rarId
+		widget.count = count
+		widget.accent = accent
+		widget.hitBtn.Name = "Filter_" .. rarId
+		widget.hitBtn.LayoutOrder = idx
+		widget.hitBtn.Visible = true
+		widget.label.Text = text
+		applyFilterPillStyle(widget)
+	end
 
-		local pill: Frame = make("Frame", {
-			Name = "Pill",
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.fromScale(0, 0.5),
-			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.fromOffset(0, 38),
-			BackgroundColor3 = if active then accent else C.inset,
-			BackgroundTransparency = if active then 0.12 else 0,
-			BorderSizePixel = 0,
-			ZIndex = 5,
-			Parent = hitBtn,
-		}, {
-			corner(8),
-			stroke(accent, if active then 0.05 else 0.55, if active then 1.8 else 1.1),
-			make("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }),
-		})
-
-		makeLabel({
-			Name = "Text",
-			Text = text,
-			Font = if active then FONT_HEAVY else FONT,
-			TextSize = 14,
-			TextColor3 = if active then C.cyanDark elseif count > 0 or isAll then C.fg else C.muted,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.fromScale(0, 1),
-			ZIndex = 6,
-			Parent = pill,
-		})
-
-		hitBtn.Activated:Connect(function()
-			if selectedRarity ~= rarId then
-				selectedRarity = rarId
-				refresh()
-			end
-		end)
-
-		table.insert(filterButtons, hitBtn)
+	for i = #rarityOrder + 1, #filterPool do
+		filterPool[i].hitBtn.Visible = false
 	end
 end
 
@@ -644,153 +728,230 @@ local function formatTags(entry: CreatureEntry): string
 	return table.concat(parts, " · ")
 end
 
-local function rebuildGrid(entries: { CreatureEntry })
-	local scroll = gridScroll
-	if not scroll then
-		return
-	end
-	clearList(gridCards)
+local function createCreatureSlot(parent: Frame): CreatureCardSlot
+	local card: Frame = make("Frame", {
+		Name = "CreatureSlot",
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 5,
+		Parent = parent,
+	}, {
+		corner(10),
+	})
+	local cardStroke: UIStroke = make("UIStroke", {
+		Color = C.muted,
+		Transparency = 0.35,
+		Thickness = 1.3,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = card,
+	})
 
-	local shown = 0
-	for idx, entry in entries do
-		if selectedRarity == "All" or entry.rarityId == selectedRarity then
-			shown += 1
-			local card: Frame = make("Frame", {
-				Name = "Creature_" .. tostring(idx),
-				LayoutOrder = idx,
-				BackgroundColor3 = C.inset,
-				BorderSizePixel = 0,
-				ZIndex = 5,
-				Parent = scroll,
-			}, {
-				corner(10),
-				stroke(entry.rarityColor, 0.35, 1.3),
-			})
+	-- Left rarity accent strip
+	local strip: Frame = make("Frame", {
+		Name = "Strip",
+		BackgroundColor3 = C.muted,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 6),
+		Size = UDim2.new(0, 4, 1, -12),
+		ZIndex = 6,
+		Parent = card,
+	}, { corner(2) })
 
-			-- Left rarity accent strip
-			make("Frame", {
-				Name = "Strip",
-				BackgroundColor3 = entry.rarityColor,
-				BorderSizePixel = 0,
-				Position = UDim2.fromOffset(0, 6),
-				Size = UDim2.new(0, 4, 1, -12),
-				ZIndex = 6,
-				Parent = card,
-			}, { corner(2) })
+	-- Creature body color swatch
+	local swatch: Frame = make("Frame", {
+		Name = "Swatch",
+		BackgroundColor3 = C.fg,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(12, 10),
+		Size = UDim2.fromOffset(22, 22),
+		ZIndex = 6,
+		Parent = card,
+	}, {
+		make("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	})
+	local swatchStroke: UIStroke = make("UIStroke", {
+		Color = C.muted,
+		Transparency = 0.25,
+		Thickness = 1.2,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = swatch,
+	})
 
-			-- Creature body color swatch
-			make("Frame", {
-				Name = "Swatch",
-				BackgroundColor3 = entry.bodyColor,
-				BorderSizePixel = 0,
-				Position = UDim2.fromOffset(12, 10),
-				Size = UDim2.fromOffset(22, 22),
-				ZIndex = 6,
-				Parent = card,
-			}, {
-				make("UICorner", { CornerRadius = UDim.new(1, 0) }),
-				stroke(entry.rarityColor, 0.25, 1.2),
-			})
+	-- Creature name
+	local nameLbl = makeLabel({
+		Name = "Name",
+		Text = "",
+		Font = FONT_HEAVY,
+		TextSize = 15,
+		TextColor3 = C.fg,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(40, 8),
+		Size = UDim2.new(1, -48, 0, 20),
+		ZIndex = 6,
+		Parent = card,
+	})
 
-			-- Creature name
-			makeLabel({
-				Name = "Name",
-				Text = entry.name,
-				Font = FONT_HEAVY,
-				TextSize = 15,
-				TextColor3 = C.fg,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Position = UDim2.fromOffset(40, 8),
-				Size = UDim2.new(1, -48, 0, 20),
-				ZIndex = 6,
-				Parent = card,
-			})
+	-- Rarity label
+	local rarityLbl = makeLabel({
+		Name = "Rarity",
+		Text = "",
+		Font = FONT,
+		TextSize = 12,
+		TextColor3 = C.muted,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(40, 27),
+		Size = UDim2.new(1, -48, 0, 16),
+		ZIndex = 6,
+		Parent = card,
+	})
 
-			-- Rarity label
-			makeLabel({
-				Name = "Rarity",
-				Text = entry.rarityName,
-				Font = FONT,
-				TextSize = 12,
-				TextColor3 = entry.rarityColor,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Position = UDim2.fromOffset(40, 27),
-				Size = UDim2.new(1, -48, 0, 16),
-				ZIndex = 6,
-				Parent = card,
-			})
+	-- Value
+	local valueLbl = makeLabel({
+		Name = "Value",
+		Text = "",
+		Font = FONT_HEAVY,
+		TextSize = 13,
+		TextColor3 = C.amber,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(12, 47),
+		Size = UDim2.new(1, -102, 0, 16),
+		ZIndex = 6,
+		Parent = card,
+	})
 
-			-- Value
-			makeLabel({
-				Name = "Value",
-				Text = NumberFormat.short(entry.value) .. " coins",
-				Font = FONT_HEAVY,
-				TextSize = 13,
-				TextColor3 = C.amber,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Position = UDim2.fromOffset(12, 47),
-				Size = UDim2.new(1, -102, 0, 16),
-				ZIndex = 6,
-				Parent = card,
-			})
+	-- Optional modifiers / size / stage / habitat tag
+	local tagsLbl = makeLabel({
+		Name = "Tags",
+		Text = "",
+		Font = FONT_BODY,
+		TextSize = 11,
+		TextColor3 = C.muted,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(12, 64),
+		Size = UDim2.new(1, -102, 0, 14),
+		Visible = false,
+		ZIndex = 6,
+		Parent = card,
+	})
 
-			-- Optional modifiers / size / stage / habitat tag
-			local tags = formatTags(entry)
-			if tags ~= "" then
-				makeLabel({
-					Name = "Tags",
-					Text = tags,
-					Font = FONT_BODY,
-					TextSize = 11,
-					TextColor3 = C.muted,
-					TextTruncate = Enum.TextTruncate.AtEnd,
-					Position = UDim2.fromOffset(12, 64),
-					Size = UDim2.new(1, -102, 0, 14),
-					ZIndex = 6,
-					Parent = card,
-				})
+	-- Companion button (#229): equip / unequip this creature as your buddy
+	local buddyBtn: TextButton = make("TextButton", {
+		Name = "Buddy",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -6, 1, -6),
+		Size = UDim2.fromOffset(88, 38), -- big enough to tap at the 0.65 phone UIScale floor
+		BackgroundColor3 = C.track,
+		AutoButtonColor = true,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		TextSize = 15,
+		TextColor3 = C.fg,
+		Text = "+ BUDDY",
+		ZIndex = 7,
+		Parent = card,
+	}, {
+		corner(8),
+	})
+	local buddyStroke: UIStroke = make("UIStroke", {
+		Color = C.buddy,
+		Transparency = 0.45,
+		Thickness = 1.2,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = buddyBtn,
+	})
+
+	local slot: CreatureCardSlot = {
+		root = card,
+		cardStroke = cardStroke,
+		strip = strip,
+		swatch = swatch,
+		swatchStroke = swatchStroke,
+		nameLabel = nameLbl,
+		rarityLabel = rarityLbl,
+		valueLabel = valueLbl,
+		tagsLabel = tagsLbl,
+		buddyBtn = buddyBtn,
+		buddyStroke = buddyStroke,
+		entry = nil,
+		toggling = false,
+	}
+
+	if guiTrove then
+		guiTrove:Connect(buddyBtn.Activated, function()
+			local e = slot.entry
+			if not e or slot.toggling then
+				return
 			end
-
-			-- Companion button (#229): equip / unequip this creature as your buddy
-			local uid = entry.uid
+			local uid = e.uid
+			local wasOn = e.companion
 			local bonus = CompanionController.bonusText(uid)
-			local on = entry.companion
-			local buddyBtn: TextButton = make("TextButton", {
-				Name = "Buddy",
-				AnchorPoint = Vector2.new(1, 1),
-				Position = UDim2.new(1, -6, 1, -6),
-				Size = UDim2.fromOffset(88, 38), -- big enough to tap at the 0.65 phone UIScale floor
-				BackgroundColor3 = if on then C.buddy else C.track,
-				AutoButtonColor = true,
-				BorderSizePixel = 0,
-				Font = FONT_HEAVY,
-				TextSize = 15,
-				TextColor3 = if on then C.cyanDark else C.fg,
-				Text = if on then "★ BUDDY" else "+ BUDDY",
-				ZIndex = 7,
-				Parent = card,
-			}, {
-				corner(8),
-				stroke(C.buddy, if on then 0.2 else 0.45, 1.2),
-			})
-			buddyBtn.Activated:Connect(function()
-				buddyBtn.Text = "..."
-				local ok, msg = CompanionController.toggle(uid)
-				if ok then
-					local text = if bonus ~= "" and not on then (msg .. " " .. bonus) else msg
-					setStatus(text, C.buddy, 3)
-				else
-					setStatus(msg, C.danger, 3)
-				end
-				refresh()
-			end)
+			slot.toggling = true
+			buddyBtn.Text = "..."
+			local ok, msg = CompanionController.toggle(uid)
+			slot.toggling = false
+			if ok then
+				local text = if bonus ~= "" and not wasOn then (msg .. " " .. bonus) else msg
+				setStatus(text, C.buddy, 3)
+			else
+				setStatus(msg, C.danger, 3)
+			end
+			refreshCreatures()
+		end)
+	end
 
-			table.insert(gridCards, card)
+	return slot
+end
+
+local function bindCreatureSlot(slot: CreatureCardSlot, entry: CreatureEntry, _index: number)
+	slot.entry = entry
+	slot.cardStroke.Color = entry.rarityColor
+	slot.strip.BackgroundColor3 = entry.rarityColor
+	slot.swatch.BackgroundColor3 = entry.bodyColor
+	slot.swatchStroke.Color = entry.rarityColor
+	slot.nameLabel.Text = entry.name
+	slot.rarityLabel.Text = entry.rarityName
+	slot.rarityLabel.TextColor3 = entry.rarityColor
+	slot.valueLabel.Text = NumberFormat.short(entry.value) .. " coins"
+
+	local tags = formatTags(entry)
+	if tags ~= "" then
+		slot.tagsLabel.Text = tags
+		slot.tagsLabel.Visible = true
+	else
+		slot.tagsLabel.Visible = false
+	end
+
+	local on = entry.companion
+	slot.buddyBtn.BackgroundColor3 = if on then C.buddy else C.track
+	slot.buddyBtn.TextColor3 = if on then C.cyanDark else C.fg
+	slot.buddyBtn.Text = if slot.toggling then "..." elseif on then "★ BUDDY" else "+ BUDDY"
+	slot.buddyStroke.Transparency = if on then 0.2 else 0.45
+end
+
+local function unbindCreatureSlot(slot: CreatureCardSlot)
+	slot.entry = nil
+	slot.toggling = false
+end
+
+applyFilteredGrid = function(resetScroll: boolean)
+	table.clear(filteredEntries)
+	for _, entry in cachedEntries do
+		if selectedRarity == "All" or entry.rarityId == selectedRarity then
+			table.insert(filteredEntries, entry)
 		end
 	end
 
+	local shown = #filteredEntries
+	if creatureGrid then
+		if resetScroll then
+			creatureGrid:resetScroll()
+		end
+		creatureGrid:setItems(filteredEntries)
+	end
+
 	if emptyLabel then
-		if #entries == 0 then
+		if #cachedEntries == 0 then
 			emptyLabel.Text = "Vault is empty. Catch creatures in flight to store them here!"
 			emptyLabel.Visible = true
 		elseif shown == 0 then
@@ -804,26 +965,18 @@ local function rebuildGrid(entries: { CreatureEntry })
 	end
 
 	if hintLabel then
-		hintLabel.Text = string.format("Showing %d of %d · Sell at the Market", shown, #entries)
+		hintLabel.Text = string.format("Showing %d of %d · Sell at the Market", shown, #cachedEntries)
 	end
 end
 
 ----------------------------------------------------------------------------
 -- Refresh UI from DataController
 ----------------------------------------------------------------------------
-refresh = function()
-	refreshChip()
+local function refreshCapacity()
 	if not gui then
 		return
 	end
-
 	local data = DataController.get()
-	local coins = if data and typeof(data.coins) == "number" then data.coins else 0
-	if coinsLabel then
-		coinsLabel.Text = NumberFormat.short(coins) .. " coins"
-	end
-
-	-- Capacity bar
 	local count, cap = storageCounts(data)
 	local ratio = math.clamp(count / cap, 0, 1)
 	local pct = math.floor(ratio * 100 + 0.5)
@@ -855,6 +1008,17 @@ refresh = function()
 			capNoteLabel.Text = "Stored creatures earn coins automatically · Sell at the Market"
 			capNoteLabel.TextColor3 = C.muted
 		end
+	end
+end
+
+local function refreshCoinsAndUpgrade()
+	if not gui then
+		return
+	end
+	local data = DataController.get()
+	local coins = if data and typeof(data.coins) == "number" then data.coins else 0
+	if coinsLabel then
+		coinsLabel.Text = NumberFormat.short(coins) .. " coins"
 	end
 
 	-- Upgrade row (Config/Upgrades.base.storage)
@@ -938,11 +1102,26 @@ refresh = function()
 			rowStroke.Color = if q.ok then C.cyan else C.disabled
 		end
 	end
+end
 
-	-- Browse grid + rarity filters
-	local entries = collectCreatures(data)
-	rebuildFilters(entries)
-	rebuildGrid(entries)
+refreshCreatures = function()
+	if not gui then
+		return
+	end
+	local data = DataController.get()
+	cachedEntries = collectCreatures(data)
+	refreshFilters(cachedEntries)
+	applyFilteredGrid(false)
+end
+
+local function refresh()
+	refreshChip()
+	if not gui then
+		return
+	end
+	refreshCapacity()
+	refreshCoinsAndUpgrade()
+	refreshCreatures()
 end
 
 ----------------------------------------------------------------------------
@@ -968,7 +1147,7 @@ local function onUpgradeClicked()
 	end
 
 	isBuying = true
-	refresh()
+	refreshCoinsAndUpgrade()
 
 	task.spawn(function()
 		local ok, res = pcall(function()
@@ -990,7 +1169,9 @@ local function onUpgradeClicked()
 		else
 			setStatus("Upgrade failed, try again", C.danger, 3)
 		end
-		refresh()
+		refreshChip()
+		refreshCapacity()
+		refreshCoinsAndUpgrade()
 	end)
 end
 
@@ -1014,8 +1195,8 @@ local function buildGui(): ScreenGui
 	end
 	local trove = Trove.new()
 	guiTrove = trove
-	table.clear(filterButtons)
-	table.clear(gridCards)
+	table.clear(filterPool)
+	creatureGrid = nil
 
 	local pg = player:WaitForChild("PlayerGui")
 	local sg: ScreenGui = make("ScreenGui", {
@@ -1410,20 +1591,32 @@ local function buildGui(): ScreenGui
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		Size = UDim2.fromScale(1, 1),
-		CanvasSize = UDim2.fromScale(0, 0),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.fromOffset(0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.None,
 		ScrollBarThickness = 6,
 		ScrollBarImageColor3 = C.cyan,
 		ZIndex = 4,
 		Parent = gridWrap,
 	})
-	make("UIGridLayout", {
-		CellSize = UDim2.fromOffset(218, 84),
-		CellPadding = UDim2.fromOffset(8, 8),
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Parent = gScroll,
+	creatureGrid = VirtualGrid.new({
+		scroll = gScroll,
+		trove = trove,
+		rowHeight = 84,
+		rowGap = 8,
+		colGap = 8,
+		minCellWidth = 195,
+		minCols = 2,
+		maxCols = 3,
+		defaultCols = 3,
+		scrollBarPad = 10,
+		slackRows = 1,
+		createSlot = createCreatureSlot,
+		getRoot = function(slot: CreatureCardSlot): GuiObject
+			return slot.root
+		end,
+		bindSlot = bindCreatureSlot,
+		unbindSlot = unbindCreatureSlot,
 	})
-	gridScroll = gScroll
 
 	emptyLabel = makeLabel({
 		Name = "EmptyState",
@@ -1572,17 +1765,23 @@ function StorageController.start()
 		end
 	end)
 	DataController.Changed:Connect(function(key: string)
-		if
-			key == "creatures"
-			or key == "upgrades"
-			or key == "coins"
-			or key == "habitat"
-			or key == "base"
-			or key == "companions"
-		then
+		if key == "coins" then
+			if isOpen then
+				refreshCoinsAndUpgrade()
+			end
+		elseif key == "upgrades" or key == "base" then
 			refreshChip()
 			if isOpen then
-				refresh()
+				refreshCapacity()
+				refreshCoinsAndUpgrade()
+			end
+		elseif key == "creatures" or key == "habitat" or key == "companions" then
+			refreshChip()
+			if isOpen then
+				if key == "creatures" then
+					refreshCapacity()
+				end
+				refreshCreatures()
 			end
 		end
 	end)

@@ -31,6 +31,7 @@ local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local VirtualGrid = require(Controllers.VirtualGrid)
 
 local player = Players.LocalPlayer
 
@@ -63,6 +64,16 @@ for i, s in Balance.sizes.list do
 	SIZE_INDEX[s.id] = i
 end
 
+type RarityChipWidget = {
+	button: TextButton,
+	rarityId: string,
+}
+
+type CountChipWidget = {
+	button: TextButton,
+	count: number,
+}
+
 local gui: ScreenGui? = nil
 local trove: any = nil
 local isOpen = false
@@ -70,6 +81,8 @@ local busy = false
 local canStart = false
 local selRarity: string? = nil
 local selCount = 3
+local rarityChipPool: { RarityChipWidget } = {}
+local countChipPool: { CountChipWidget } = {}
 
 local widgets: {
 	rarityRow: Frame?,
@@ -83,6 +96,7 @@ local widgets: {
 
 local function make(className: string, props: { [string]: any }, children: { Instance }?): any
 	local inst = Instance.new(className)
+	VirtualGrid.countInstances(1)
 	for k, v in props do
 		if k ~= "Parent" then
 			(inst :: any)[k] = v
@@ -239,29 +253,67 @@ local function ownedRarities(data: any): { string }
 	return out
 end
 
-local function clearChildren(parent: Instance)
-	for _, c in parent:GetChildren() do
-		if c:IsA("GuiButton") then
-			c:Destroy()
-		end
-	end
-end
+local refresh: () -> ()
 
-local function chip(parent: Frame, text: string, color: Color3, selected: boolean, onClick: () -> ())
+local function createRarityChip(parent: Frame, idx: number): RarityChipWidget
 	local b: TextButton = make("TextButton", {
+		Name = "RarityChip_" .. tostring(idx),
+		LayoutOrder = idx,
 		Size = UDim2.fromOffset(96, 44),
-		BackgroundColor3 = if selected then color else C.inset,
+		BackgroundColor3 = C.inset,
 		BorderSizePixel = 0,
 		Font = FONT,
-		Text = text,
+		Text = "",
 		TextSize = 15,
-		TextColor3 = if selected then Color3.fromRGB(8, 12, 22) else C.fg,
+		TextColor3 = C.fg,
+		Visible = false,
 		Parent = parent,
 	}, { make("UICorner", { CornerRadius = UDim.new(0, 8) }) })
-	trove:Connect(b.Activated, onClick)
+	local widget: RarityChipWidget = {
+		button = b,
+		rarityId = "",
+	}
+	if trove then
+		trove:Connect(b.Activated, function()
+			if widget.rarityId ~= "" and selRarity ~= widget.rarityId then
+				selRarity = widget.rarityId
+				refresh()
+			end
+		end)
+	end
+	return widget
 end
 
-local refresh: () -> ()
+local function createCountChips(parent: Frame)
+	table.clear(countChipPool)
+	for idx, n in Fusion.counts do
+		local b: TextButton = make("TextButton", {
+			Name = "CountChip_" .. tostring(n),
+			LayoutOrder = idx,
+			Size = UDim2.fromOffset(96, 44),
+			BackgroundColor3 = C.inset,
+			BorderSizePixel = 0,
+			Font = FONT,
+			Text = string.format("%d creatures", n),
+			TextSize = 15,
+			TextColor3 = C.fg,
+			Parent = parent,
+		}, { make("UICorner", { CornerRadius = UDim.new(0, 8) }) })
+		local countVal = n
+		if trove then
+			trove:Connect(b.Activated, function()
+				if selCount ~= countVal then
+					selCount = countVal
+					refresh()
+				end
+			end)
+		end
+		table.insert(countChipPool, {
+			button = b,
+			count = countVal,
+		})
+	end
+end
 
 local function refreshJob(job: any)
 	local now = workspace:GetServerTimeNow()
@@ -295,10 +347,10 @@ function refresh()
 	local job = activeJob(data)
 	local rarityRow, countRow = widgets.rarityRow, widgets.countRow
 	if rarityRow then
-		clearChildren(rarityRow)
+		rarityRow.Visible = job == nil
 	end
 	if countRow then
-		clearChildren(countRow)
+		countRow.Visible = job == nil
 	end
 	if job then
 		refreshJob(job)
@@ -310,21 +362,30 @@ function refresh()
 		selRarity = rarities[1]
 	end
 	if rarityRow then
-		for _, id in rarities do
+		for idx, id in rarities do
+			local widget = rarityChipPool[idx]
+			if not widget then
+				widget = createRarityChip(rarityRow, idx)
+				rarityChipPool[idx] = widget
+			end
 			local r = Rarities.byId[id]
-			chip(rarityRow, r.name, r.color, id == selRarity, function()
-				selRarity = id
-				refresh()
-			end)
+			local isSel = id == selRarity
+			widget.rarityId = id
+			widget.button.LayoutOrder = idx
+			widget.button.Text = if r then r.name else id
+			widget.button.BackgroundColor3 = if isSel and r then r.color elseif isSel then C.violet else C.inset
+			widget.button.TextColor3 = if isSel then Color3.fromRGB(8, 12, 22) else C.fg
+			widget.button.Visible = true
+		end
+		for i = #rarities + 1, #rarityChipPool do
+			rarityChipPool[i].rarityId = ""
+			rarityChipPool[i].button.Visible = false
 		end
 	end
-	if countRow then
-		for _, n in Fusion.counts do
-			chip(countRow, string.format("%d creatures", n), C.cyan, n == selCount, function()
-				selCount = n
-				refresh()
-			end)
-		end
+	for _, chipWidget in countChipPool do
+		local isSel = chipWidget.count == selCount
+		chipWidget.button.BackgroundColor3 = if isSel then C.cyan else C.inset
+		chipWidget.button.TextColor3 = if isSel then Color3.fromRGB(8, 12, 22) else C.fg
 	end
 
 	local action = widgets.action
@@ -476,6 +537,8 @@ local function build(): ScreenGui
 		trove:Clean()
 	end
 	trove = Trove.new()
+	table.clear(rarityChipPool)
+	table.clear(countChipPool)
 	local sg: ScreenGui = make("ScreenGui", {
 		Name = "FusionLabUI",
 		ResetOnSpawn = false,
@@ -544,7 +607,9 @@ local function build(): ScreenGui
 		})
 	end
 	widgets.rarityRow = row(60, "Rarities")
-	widgets.countRow = row(112, "Counts")
+	local cRow = row(112, "Counts")
+	widgets.countRow = cRow
+	createCountChips(cRow)
 	widgets.info = label({
 		Position = UDim2.fromOffset(0, 168),
 		Size = UDim2.new(1, 0, 0, 56),
