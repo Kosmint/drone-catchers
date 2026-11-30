@@ -13,13 +13,15 @@
 local Shared = script.Parent
 local Boosts = require(Shared.Config.Boosts)
 local Balance = require(Shared.Config.Balance)
+local CollectionRules = require(Shared.CollectionRules)
+local Companions = require(Shared.Config.Companions)
 local Creatures = require(Shared.Config.Creatures)
 local Evolution = require(Shared.Config.Evolution)
 local Modifiers = require(Shared.Config.Modifiers)
 local Rarities = require(Shared.Config.Rarities)
 
 export type Totals = { [string]: number } -- summed (capped) fraction per boost stat
-export type Owned = { id: string, stage: number? }
+export type Owned = { id: string, stage: number?, origin: string? }
 
 local BoostRules = {}
 
@@ -66,6 +68,81 @@ function BoostRules.totals(creatures: { [string]: Owned }, placed: { string }?, 
 	local t: Totals = {}
 	for _, uid in BoostRules.validPlaced(creatures, placed, slots) do
 		local stat, amount = BoostRules.boostOf(creatures[uid])
+		if stat then
+			t[stat] = (t[stat] or 0) + amount
+		end
+	end
+	for stat, v in t do
+		t[stat] = math.min(v, Boosts.stats[stat].cap)
+	end
+	return t
+end
+
+----------------------------------------------------------------------------
+-- companions (Stage 6 #229, Config/Companions): their bonus adds into the same totals and the
+-- same caps as the aquarium, so a companion never pushes a stat past its cap.
+----------------------------------------------------------------------------
+
+-- Equipped uids that really exist, at most `slots` of them (same rule as validPlaced).
+function BoostRules.validCompanions(creatures: { [string]: Owned }, equipped: { string }?, slots: number): { string }
+	return BoostRules.validPlaced(creatures, equipped, slots)
+end
+
+-- Companion slots: 1, +1 when the Chapter 1 Collection Book is complete, + extra (gamepass,
+-- Stage 12), at most Companions.slots.max.
+function BoostRules.companionSlots(collection: { [string]: any }?, extra: number?): number
+	local n = Companions.slots.start
+	local summary = CollectionRules.chapterSummary(Companions.slots.collectionChapter, collection)
+	if summary.total > 0 and summary.caught >= summary.total then
+		n += 1
+	end
+	local e = extra or 0
+	if e == e and e > 0 then
+		n += math.floor(e)
+	end
+	return math.clamp(n, 0, Companions.slots.max)
+end
+
+-- The bonus one creature gives as a companion: (stat, fraction) or nil.
+function BoostRules.companionBonusOf(owned: Owned): (string?, number)
+	local c = Creatures.byId[owned.id]
+	if not c then
+		return nil, 0
+	end
+	local amount: number
+	if owned.origin == "robux" then
+		amount = Companions.robuxBonus
+	else
+		local r = Rarities.byId[c.rarity]
+		local legendary = Rarities.byId.Legendary
+		amount = Companions.bonusByRarity[c.rarity]
+			or (if r and legendary and r.rank > legendary.rank then Companions.bonusAboveLegendary else 0)
+	end
+	local family = c.boost and c.boost.family
+	local stat = (family and Companions.statByFamily[family]) or Companions.defaultStat
+	if amount <= 0 or not Boosts.stats[stat] then
+		return nil, 0
+	end
+	return stat, amount
+end
+
+-- Aquarium boosts + companion bonuses, summed then capped per stat (Config/Boosts caps).
+function BoostRules.totalsWith(
+	creatures: { [string]: Owned },
+	placed: { string }?,
+	slots: number,
+	equipped: { string }?,
+	companionSlots: number
+): Totals
+	local t: Totals = {}
+	for _, uid in BoostRules.validPlaced(creatures, placed, slots) do
+		local stat, amount = BoostRules.boostOf(creatures[uid])
+		if stat then
+			t[stat] = (t[stat] or 0) + amount
+		end
+	end
+	for _, uid in BoostRules.validCompanions(creatures, equipped, companionSlots) do
+		local stat, amount = BoostRules.companionBonusOf(creatures[uid])
 		if stat then
 			t[stat] = (t[stat] or 0) + amount
 		end
