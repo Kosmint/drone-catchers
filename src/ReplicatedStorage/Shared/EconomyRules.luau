@@ -127,10 +127,19 @@ end
 ----------------------------------------------------------------------------
 -- prices and income
 ----------------------------------------------------------------------------
--- Coins for selling one creature now. sellMult: research/boost multiplier (1 = none).
+-- Overall cap on the income / sell multiplier (Balance.economy.maxBoostMult, #288).
+function EconomyRules.capBoost(mult: number): number
+	if mult ~= mult then
+		return 1
+	end
+	return math.min(mult, Balance.economy.maxBoostMult)
+end
+
+-- Coins for selling one creature now. sellMult: aquarium x research x Coin potion (1 = none);
+-- capped here so every caller (server and client previews) agrees. High Demand comes on top.
 function EconomyRules.sellPrice(owned: Owned, board: { DemandEntry }, sellMult: number?): number
 	local value = Stats.creatureValue(owned.id, owned.modifiers, owned.size, owned.stage)
-	local mult = (1 + EconomyRules.demandBonus(owned, board)) * (sellMult or 1)
+	local mult = (1 + EconomyRules.demandBonus(owned, board)) * EconomyRules.capBoost(sellMult or 1)
 	return math.max(0, math.floor(value * mult + 0.5))
 end
 
