@@ -14,6 +14,7 @@ export type Expansion = {
 	storage: number, -- extra storage cap
 	researchSlots: number, -- extra research slots (used by the Research Station, #266)
 	blurb: string, -- one line shown on the deed card
+	unlocks: string?, -- a station that stands on this land, shown on the "For Sale" sign
 }
 
 local Expansions = {}
@@ -28,6 +29,7 @@ Expansions.list = {
 		storage = 0,
 		researchSlots = 0,
 		blurb = "+1 boost slot, and land for the Research Station",
+		unlocks = "Research Station",
 	},
 	{
 		id = "SkyGarden",

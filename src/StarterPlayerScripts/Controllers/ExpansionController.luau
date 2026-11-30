@@ -480,8 +480,10 @@ local function updateDeed()
 		Size = Vector3.new(2, 2, 2),
 		Position = pos,
 	}, workspace)
+	-- a station on this land is named on the sign, so players know what the land unlocks
+	local unlocks = if e.unlocks then "Unlocks: " .. e.unlocks else nil
 	local bb = make("BillboardGui", {
-		Size = UDim2.fromOffset(190, 64),
+		Size = UDim2.fromOffset(if unlocks then 230 else 190, if unlocks then 86 else 64),
 		StudsOffset = Vector3.new(0, 4, 0),
 		AlwaysOnTop = false,
 		MaxDistance = 120,
@@ -491,12 +493,23 @@ local function updateDeed()
 	make("UIStroke", { Color = C.amber, Thickness = 2 }, f)
 	make("TextLabel", {
 		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1, 1),
+		Size = UDim2.fromScale(1, if unlocks then 0.68 else 1),
 		Font = FONT,
 		TextSize = 20,
 		TextColor3 = C.amber,
 		Text = "FOR SALE\n" .. e.name,
 	}, f)
+	if unlocks then
+		make("TextLabel", {
+			BackgroundTransparency = 1,
+			Position = UDim2.fromScale(0, 0.66),
+			Size = UDim2.fromScale(1, 0.3),
+			Font = FONT_BODY,
+			TextSize = 16,
+			TextColor3 = C.fg,
+			Text = unlocks,
+		}, f)
+	end
 	local pp = make("ProximityPrompt", {
 		ActionText = "View Land",
 		ObjectText = e.name,
