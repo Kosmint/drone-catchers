@@ -420,7 +420,10 @@ local function run(): string
 		if land and not (path and path:IsA("BasePart")) then
 			err("sight", ("%s on %s has no Path_%s part to check its sign from"):format(st.Name, land.Name, st.Name))
 		elseif ownIsland and not (path and path:IsA("BasePart")) then
-			err("sight", ("%s on its own island has no Paths.Path_%s part to check its sign from"):format(st.Name, st.Name))
+			err(
+				"sight",
+				("%s on its own island has no Paths.Path_%s part to check its sign from"):format(st.Name, st.Name)
+			)
 		end
 		if ownIsland then
 			notes[st.Name .. ": own island, its sign is checked from Path_" .. st.Name .. " only"] = true
