@@ -21,6 +21,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
 local Fusion = require(Shared.Config.Fusion)
+local BreweryRules = require(Shared.BreweryRules)
 local FusionRules = require(Shared.FusionRules)
 local Guard = require(Shared.Util.Guard)
 local Stats = require(Shared.Stats)
@@ -112,6 +113,12 @@ local function onStartFusion(player: Player, uids: unknown): Reply
 		result = result,
 	}
 	table.insert(data.lab.fusions, job)
+	-- Essence now, when the creatures leave: a junked job can't be farmed (rarity only, like sales).
+	local essence = check.essence or 0
+	if essence > 0 then
+		data.essence = BreweryRules.essenceOf(data) + essence
+		DataService.changed(player, "essence")
+	end
 	DataService.changed(player, "creatures")
 	DataService.changed(player, "lab")
 	return { ok = true, job = Types.deepCopy(job) }

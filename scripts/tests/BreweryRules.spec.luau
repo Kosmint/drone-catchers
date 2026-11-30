@@ -114,6 +114,14 @@ check(BreweryRules.reconcile(d) and d.brewery.job == false and d.essence == 0, "
 d = {}
 check(BreweryRules.reconcile(d) and d.brewery.job == false, "empty profile repaired")
 
+do
+	local cs = { a = { id = c.id }, b = { id = c.id }, junk = 5 }
+	local per = BreweryRules.essenceForCreature(c.id)
+	check(BreweryRules.fusionEssence(cs, { "a", "b" }) == math.floor(2 * per * Brewery.fusionShare), "fusion essence")
+	check(BreweryRules.fusionEssence(cs, { "junk", "ghost" }) == 0, "unknown uids give 0")
+	check(BreweryRules.fusionEssence(nil, { "a" }) == 0, "no creatures gives 0")
+end
+
 print(string.format("BreweryRules.spec: %s", if failures == 0 then "ok" else failures .. " failed"))
 if failures > 0 then
 	process.exit(1)

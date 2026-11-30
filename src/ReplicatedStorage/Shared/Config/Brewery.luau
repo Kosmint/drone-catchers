@@ -32,8 +32,9 @@ Brewery.essencePerRarity = {
 	Galactic = 8000,
 } :: { [string]: number }
 
--- Fusion (PR #287) inputs will give this share of their essence once it has merged.
-Brewery.fusionShare = 0.25
+-- Fusion inputs give this share of their (selling) essence when the fusion starts. Below 1 so
+-- fusing stays worse for essence than selling.
+Brewery.fusionShare = 0.5
 
 Brewery.recipes = {
 	{ potionId = "Luck1", coins = 1500, essence = 8, seconds = 5 * MIN },

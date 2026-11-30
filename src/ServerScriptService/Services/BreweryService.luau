@@ -11,8 +11,7 @@
 -- Data: essence = number (earned by EconomyService when creatures are sold), brewery = { job =
 -- false | { potionId, startedAt, endsAt } } (os.time, so brews finish offline). Claiming adds one
 -- potion to potions.owned (the inventory, not the active buff). Essence is never tradable.
--- TODO(Fusion, PR #287): give fusion inputs Config/Brewery.fusionShare of their essence in
--- FusionService once it has merged.
+-- Fusion inputs give Config/Brewery.fusionShare of their essence at fusion start (FusionService).
 -- QA (Studio / owner only): brewfinish ends the running brew now.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
