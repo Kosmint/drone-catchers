@@ -77,14 +77,32 @@ local function deepCopy<T>(t: T): T
 	return out :: any
 end
 
--- Fill in keys that exist in `template` but are missing in `data` (recursively).
--- Never overwrites existing values. Only recurses into dictionary-style tables.
-local function reconcile(data: any, template: any)
+-- Fill in keys that exist in `template` but are missing in `data` (recursively), and repair
+-- wrong-typed fields: where the template is a table and the stored value is not, the stored value
+-- is replaced with a deep copy of the template. Valid values are never dropped. Only recurses into
+-- dictionary-style tables. One warning per repaired field.
+local function reconcile(data: any, template: any, path: string?)
+	local prefix = path or ""
 	for k, v in template do
-		if data[k] == nil then
+		local cur = data[k]
+		if cur == nil then
 			data[k] = deepCopy(v)
-		elseif typeof(v) == "table" and typeof(data[k]) == "table" and next(v) ~= nil and #v == 0 then
-			reconcile(data[k], v)
+		elseif typeof(v) == "table" and typeof(cur) ~= "table" then
+			warn(`[Types.reconcile] repaired {prefix}{k}: expected table, got {typeof(cur)}`)
+			data[k] = deepCopy(v)
+		elseif typeof(v) == "table" and next(v) ~= nil and #v == 0 then
+			reconcile(cur, v, `{prefix}{k}.`)
+		end
+	end
+	-- research.active is false or { id, endsAt }; anything else is junk
+	if path == nil and typeof(data.research) == "table" then
+		local active = data.research.active
+		if
+			active ~= false
+			and not (typeof(active) == "table" and active.id ~= nil and typeof(active.endsAt) == "number")
+		then
+			warn(`[Types.reconcile] repaired research.active: invalid value ({typeof(active)})`)
+			data.research.active = false
 		end
 	end
 end
