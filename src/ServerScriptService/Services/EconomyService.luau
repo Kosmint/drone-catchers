@@ -134,10 +134,22 @@ local function equippedSet(data: any): { [string]: boolean }
 end
 
 -- aquarium boosts + companion bonuses, capped (same as CreatureService.totals)
-local function boostsOf(data: any): BoostRules.Totals
+-- `excluded`: uids that are being sold; they leave the aquarium for this calculation, so a creature
+-- never counts toward its own sell bonus (#288, same idea as EvolutionService's sacrificed duplicates).
+local function boostsOf(data: any, excluded: { [string]: boolean }?): BoostRules.Totals
+	local placed = data.habitat and data.habitat.placed
+	if excluded and placed then
+		local kept: { string } = {}
+		for _, uid in placed do
+			if not excluded[uid] then
+				table.insert(kept, uid)
+			end
+		end
+		placed = kept
+	end
 	return BoostRules.totalsWith(
 		data.creatures,
-		data.habitat and data.habitat.placed,
+		placed,
 		slotsOf(data),
 		equippedOf(data),
 		BoostRules.companionSlots(data.collection)
@@ -153,9 +165,14 @@ local function coinMult(data: any): number
 	return PotionRules.mult(PotionRules.effects(p, os.time()), "coin")
 end
 
--- boosts x research (Stage 7 #266) x coin potion
-local function sellMultOf(data: any): number
-	return BoostRules.sellMult(boostsOf(data)) * ResearchRules.sellMult(ResearchRules.effects(data)) * coinMult(data)
+-- boosts x research (Stage 7 #266) x coin potion, capped overall (#288); High Demand is added
+-- on top in EconomyRules.sellPrice
+local function sellMultOf(data: any, excluded: { [string]: boolean }?): number
+	return EconomyRules.capBoost(
+		BoostRules.sellMult(boostsOf(data, excluded))
+			* ResearchRules.sellMult(ResearchRules.effects(data))
+			* coinMult(data)
+	)
 end
 
 local function offlineCapOf(data: any): number
@@ -172,14 +189,19 @@ function EconomyService.sellValue(player: Player, uid: string): number?
 	if not owned then
 		return nil
 	end
-	return EconomyRules.sellPrice(owned, EconomyService.board(), sellMultOf(data))
+	return EconomyRules.sellPrice(owned, EconomyService.board(), sellMultOf(data, { [uid] = true }))
 end
 
 -- Removes the creatures and pays for them. Caller has validated the uids. Equipped companions
 -- are never sold (skipped here as a last guard; the remote rejects them first).
 local function sell(player: Player, data: any, uids: { string }): number
 	local board = EconomyService.board()
-	local sellMult = sellMultOf(data) -- read before anything leaves the habitat
+	local leaving: { [string]: boolean } = {}
+	for _, uid in uids do
+		leaving[uid] = true
+	end
+	-- the sold creatures don't count toward their own sell bonus (#288); read before they leave
+	local sellMult = sellMultOf(data, leaving)
 	local equipped = equippedSet(data)
 	local total = 0
 	local removed: { [string]: boolean } = {}
@@ -278,13 +300,16 @@ end
 ----------------------------------------------------------------------------
 -- income
 ----------------------------------------------------------------------------
--- offline = true: the potion is not counted (its clock may have run out while away)
-local function incomeOf(data: any, offline: boolean?): number
+-- offline = true: the potion is not counted (its clock may have run out while away) unless
+-- `potionMult` gives the time-weighted Coin potion factor. The x4 cap covers the whole product.
+local function incomeOf(data: any, offline: boolean?, potionMult: number?): number
 	local base = EconomyRules.incomePerSecond(data.creatures, placedOf(data))
 	return base
-		* BoostRules.incomeMult(boostsOf(data))
-		* ResearchRules.incomeMult(ResearchRules.effects(data))
-		* (if offline then 1 else coinMult(data))
+		* EconomyRules.capBoost(
+			BoostRules.incomeMult(boostsOf(data))
+				* ResearchRules.incomeMult(ResearchRules.effects(data))
+				* (if offline then (potionMult or 1) else coinMult(data))
+		)
 end
 
 local incomeFailed: { [Player]: boolean } = {} -- players already warned about
@@ -321,15 +346,16 @@ local function onLoaded(player: Player, data: any)
 	end
 	local seconds = math.max(0, now - last) -- clock skew between servers never goes negative
 	local cap = offlineCapOf(data)
-	local rate = incomeOf(data, true)
 	-- Coin potion: x mult only while its clock ran (from the last visit until endsAt), read
 	-- before the Loaded prune drops it (PotionService defers its prune for this)
 	local counted = math.min(seconds, cap)
 	local mult, endsAt = PotionRules.timedBoost(data.potions, "coin", last)
+	local potionMult = 1
 	if endsAt and counted > 0 then
 		local boosted = math.clamp(math.min(endsAt, now) - last, 0, counted)
-		rate *= 1 + (mult - 1) * boosted / counted
+		potionMult = 1 + (mult - 1) * boosted / counted
 	end
+	local rate = incomeOf(data, true, potionMult)
 	local coins = EconomyRules.offlineEarnings(seconds, rate, cap)
 	if coins <= 0 then
 		return

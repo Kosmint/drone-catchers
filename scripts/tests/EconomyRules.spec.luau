@@ -141,6 +141,34 @@ check(EconomyRules.storageCap(data) == Upgrades.base.storage.value(0), "storage 
 check(EconomyRules.storageCap({ upgrades = { storage = 30 } }) == 500, "storage cap at max = 500")
 check(EconomyRules.creatureCount(owned) == 2 and EconomyRules.creatureCount({}) == 0, "count")
 
+-- overall boost cap (#288)
+do
+	local cap = Balance.economy.maxBoostMult
+	check(cap == 4, "maxBoostMult is 4")
+	check(
+		EconomyRules.capBoost(2) == 2 and EconomyRules.capBoost(9) == cap and EconomyRules.capBoost(0 / 0) == 1,
+		"capBoost"
+	)
+	local cid = Creatures.list[1].id
+	local mine = { id = cid, stage = 1 }
+	local none: { any } = {}
+	local basePrice = EconomyRules.sellPrice(mine, none, 1)
+	check(
+		EconomyRules.sellPrice(mine, none, 10) == EconomyRules.sellPrice(mine, none, cap),
+		"sellMult above the cap is cut"
+	)
+	check(EconomyRules.sellPrice(mine, none, cap) == math.floor(basePrice * cap + 0.5), "x4 is paid in full")
+	-- every factor at its max (aquarium 1.5 x research x coin potion) still tops out at x4
+	check(
+		EconomyRules.sellPrice(mine, none, 1.5 * 2 * 2) == EconomyRules.sellPrice(mine, none, cap),
+		"factors at max capped"
+	)
+	-- High Demand comes on top of the cap
+	local demandOne = { { kind = "creature", key = cid, bonus = 0.5 } }
+	local boosted = EconomyRules.sellPrice(mine, demandOne, 50)
+	check(boosted == math.floor(basePrice * cap * 1.5 + 0.5), "demand bonus on top of the capped mult")
+end
+
 -- config sanity
 check(#Creatures.list > 0 and Market.slots >= 1 and Market.maxPerSale >= 1, "market config")
 

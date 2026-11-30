@@ -153,6 +153,63 @@ PotionRules.consumeRun(rp)
 PotionRules.refundRuns(rp, ids)
 check(rp.active.Battery ~= nil and rp.active.Battery.runsLeft == 2, "refundRuns gives the run back")
 
+-- stacking ceiling (#288): refuse + keep the potion; normalize clamps old saves
+do
+	check(Potions.maxStackSeconds == 2 * 3600 and Potions.maxRuns == 10, "ceiling config")
+	local runDef: any, timeDef: any
+	for _, d in Potions.list do
+		if d.available and d.runs and not runDef then
+			runDef = d
+		end
+		if d.available and d.seconds and not timeDef then
+			timeDef = d
+		end
+	end
+	-- time potion: stack until the next use would pass 2 h
+	local q = fresh()
+	PotionRules.give(q, timeDef.id, 100)
+	local uses = 0
+	while true do
+		local okUse, reason = PotionRules.use(q, timeDef.id, NOW)
+		if not okUse then
+			check(reason == "max", "time potion refused with max")
+			break
+		end
+		uses += 1
+		if uses > 200 then
+			break
+		end
+	end
+	check(uses == math.floor(Potions.maxStackSeconds / timeDef.seconds), "time stack stops at the ceiling")
+	check(q.active[timeDef.id].endsAt - NOW <= Potions.maxStackSeconds, "endsAt within the ceiling")
+	check(q.owned[timeDef.id] == 100 - uses, "refused use keeps the potion")
+	-- run potion
+	local r = fresh()
+	PotionRules.give(r, runDef.id, 100)
+	local runUses = 0
+	while PotionRules.use(r, runDef.id, NOW) do
+		runUses += 1
+		if runUses > 200 then
+			break
+		end
+	end
+	check(r.active[runDef.id].runsLeft <= Potions.maxRuns, "runs within the ceiling")
+	check(runUses == math.floor(Potions.maxRuns / runDef.runs), "run stack stops at the ceiling")
+	local okR, whyR = PotionRules.use(r, runDef.id, NOW)
+	check(not okR and whyR == "max" and r.owned[runDef.id] == 100 - runUses, "run potion refused and kept")
+	-- normalize clamps saves above the ceiling
+	local raw: any = {
+		owned = {},
+		active = {
+			[timeDef.id] = { endsAt = NOW + 50 * 3600 },
+			[runDef.id] = { runsLeft = 99 },
+		},
+	}
+	PotionRules.normalizeInPlace(raw, NOW)
+	check(raw.active[timeDef.id].endsAt == NOW + Potions.maxStackSeconds, "normalize clamps time")
+	check(raw.active[runDef.id].runsLeft == Potions.maxRuns, "normalize clamps runs")
+end
+
 if failures > 0 then
 	print(("PotionRules: %d failed, %d passed"):format(failures, passed))
 	process.exit(1)
