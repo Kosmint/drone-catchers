@@ -36,7 +36,7 @@ local DUCK_RATE = 3 -- volume factor change per second (in ~0.2 s, out ~0.2 s)
 export type PlayOptions = { position: Vector3?, volume: number?, pitch: number? }
 
 local groups: { [string]: SoundGroup } = {}
-local musicVolume = 0.7 -- from settings; groups.Music.Volume = musicVolume * duck
+local musicVolume = 0.5 -- from settings; groups.Music.Volume = musicVolume * duck
 local duck = 1
 
 ----------------------------------------------------------------------------
@@ -310,7 +310,7 @@ end
 local function applyVolumes()
 	local data = DataController.get()
 	local settings = if data then data.settings else nil
-	local musicVol = math.clamp(if settings and settings.musicVolume then settings.musicVolume else 0.7, 0, 1)
+	local musicVol = math.clamp(if settings and settings.musicVolume then settings.musicVolume else 0.5, 0, 1)
 	local sfxVol = math.clamp(if settings and settings.sfxVolume then settings.sfxVolume else 0.8, 0, 1)
 	musicVolume = musicVol
 	groups.Music.Volume = musicVol * duck

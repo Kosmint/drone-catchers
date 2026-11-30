@@ -36,7 +36,7 @@ export type PlayerData = {
 	upgrades: { [string]: number },
 	research: { active: any, done: { [string]: boolean } },
 	lab: { evolutions: { EvolutionJob }, fusions: { any } },
-	potions: { owned: { [string]: number }, active: { [string]: number } },
+	potions: { owned: { [string]: number }, active: { [string]: { endsAt: number?, runsLeft: number? } } },
 	achievements: { [string]: any },
 	quests: { [string]: any },
 	skins: { owned: { [string]: boolean }, equipped: { rocket: string, drone: string } },
@@ -74,7 +74,7 @@ local DEFAULT_PROFILE: PlayerData = {
 	purchases = { processedReceiptIds = {} },
 	retention = { loginStreak = 0, lastLoginDay = 0, redeemedCodes = {}, groupRewardClaimed = false },
 	tutorial = { step = 0, done = false },
-	settings = { musicVolume = 0.7, sfxVolume = 0.8, shake = true, launchAlerts = true },
+	settings = { musicVolume = 0.5, sfxVolume = 0.8, shake = true, launchAlerts = true },
 	social = { reactions = { Heart = 0, Star = 0, Clap = 0 } }, -- reactions received (#216)
 	lastOnline = 0,
 }
