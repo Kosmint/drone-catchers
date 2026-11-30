@@ -45,6 +45,7 @@ local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local ModifierFx = require(Controllers.ModifierFx)
 local PlotLocator = require(Controllers.PlotLocator)
+local VirtualGrid = require(Controllers.VirtualGrid)
 
 local player = Players.LocalPlayer
 
@@ -78,6 +79,7 @@ local FONT_BODY = Enum.Font.GothamMedium
 
 local POP = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local REVEAL_HOLD = 3.0
+local CHAMBER_ANIM_RANGE = 65
 local SPIN_SPEED = 0.72
 local FILL_HEIGHT = 0.74
 local FILL_WIDTH = 0.82
@@ -127,6 +129,16 @@ type PickerEntry = {
 	skippedCompanions: number,
 }
 
+type PickerCardSlot = {
+	root: TextButton,
+	stroke: UIStroke,
+	bar: Frame,
+	nameLabel: TextLabel,
+	metaLabel: TextLabel,
+	badgeLabel: TextLabel,
+	uid: string?,
+}
+
 type StationHook = {
 	model: Model,
 	part: BasePart,
@@ -142,11 +154,12 @@ local coinsLabel: TextLabel? = nil
 local statusLabel: TextLabel? = nil
 local pickerRoot: Frame? = nil
 local activeRoot: Frame? = nil
-local listScroll: ScrollingFrame? = nil
 local emptyListLabel: TextLabel? = nil
+local pickerGrid: VirtualGrid.Handle<PickerEntry>? = nil
 
 -- Picker detail widgets
 local detailVp: ViewportFrame? = nil
+local detailCam: Camera? = nil
 local detailVpBadge: TextLabel? = nil
 local detailVpBadgeFrame: Frame? = nil
 local detailFallback: TextLabel? = nil
@@ -164,6 +177,7 @@ local startBtn: TextButton? = nil
 
 -- Active job widgets
 local activeVp: ViewportFrame? = nil
+local activeCam: Camera? = nil
 local activeVpBadge: TextLabel? = nil
 local activeFallback: TextLabel? = nil
 local activeName: TextLabel? = nil
@@ -175,7 +189,12 @@ local activeBarFill: Frame? = nil
 local claimBtn: TextButton? = nil
 
 -- Runtime state
-local listCards: { Instance } = {}
+local cachedEntries: { PickerEntry } = {}
+local entryByUid: { [string]: PickerEntry } = {}
+local lastDetailQuote: EvolutionRules.Quote? = nil
+local lastDetailEligCount = 0
+local lastDetailIsMax = false
+local lastDetailHasEntry = false
 local stationHooks: { StationHook } = {}
 local hookedPrompts: { [BasePart]: boolean } = {}
 local isOpen = false
@@ -187,6 +206,10 @@ local shownVpKey: string? = nil
 -- 3D Chamber state
 local activeChamberPart: BasePart? = nil
 local chamberTrove: any = nil
+local chamberAnimConn: RBXScriptConnection? = nil
+local chamberModel: Model? = nil
+local chamberCenterOffset = Vector3.zero
+local chamberAnimT0 = 0
 local chamberJobKey: string? = nil
 local chamberTimerText: TextLabel? = nil
 local chamberLight: PointLight? = nil
@@ -198,6 +221,7 @@ local revealUntil = 0
 ----------------------------------------------------------------------------
 local function make(className: string, props: { [string]: any }, children: { Instance }?): any
 	local inst = Instance.new(className)
+	VirtualGrid.countInstances(1)
 	for k, v in props do
 		if k ~= "Parent" then
 			(inst :: any)[k] = v
@@ -300,13 +324,6 @@ local function addCornerTicks(parent: Instance, color: Color3, zIndex: number)
 		ZIndex = zIndex,
 		Parent = parent,
 	})
-end
-
-local function clearList(items: { Instance })
-	for _, inst in items do
-		inst:Destroy()
-	end
-	table.clear(items)
 end
 
 local function isAtBase(): boolean
@@ -477,7 +494,7 @@ local function cloneCreatureVisual(
 end
 
 ----------------------------------------------------------------------------
--- ViewportFrame 3D preview (spins only while panel is open)
+-- ViewportFrame 3D preview (cached per creatureId + stage; spins only while open)
 ----------------------------------------------------------------------------
 local function stopViewportPreview()
 	if viewportTrove then
@@ -489,12 +506,13 @@ end
 
 local function updateViewportPreview(
 	vp: ViewportFrame?,
+	cam: Camera?,
 	fallback: TextLabel?,
 	creature: Creatures.Creature?,
 	stage: number,
 	modifierId: string?
 )
-	if not vp or not isOpen then
+	if not vp or not cam or not isOpen then
 		return
 	end
 	local key = if creature then string.format("%s|%s|%d|%s", vp.Name, creature.id, stage, modifierId or "") else "none"
@@ -511,7 +529,7 @@ local function updateViewportPreview(
 		return
 	end
 
-	local model, modCleanup = cloneCreatureVisual(creature, stage, modifierId, true)
+	local model, baseCenter, baseSize = VirtualGrid.clonePreviewModel(creature, stage)
 	if fallback then
 		fallback.Visible = model == nil
 		if not model then
@@ -519,10 +537,18 @@ local function updateViewportPreview(
 		end
 	end
 	if not model then
-		if modCleanup then
-			modCleanup()
-		end
 		return
+	end
+
+	local modCleanup: (() -> ())? = nil
+	if modifierId and modifierId ~= "" then
+		modCleanup = ModifierFx.apply(model, modifierId)
+		-- ViewportFrames don't render particles/lights; strip them while keeping material/color
+		for _, d in model:GetDescendants() do
+			if d:IsA("ParticleEmitter") or d:IsA("Light") then
+				d:Destroy()
+			end
+		end
 	end
 
 	local trove = Trove.new()
@@ -533,15 +559,13 @@ local function updateViewportPreview(
 		trove:Add(modCleanup)
 	end
 
-	local cam: Camera = trove:Add(make("Camera", { FieldOfView = 34, Parent = vp }))
 	vp.CurrentCamera = cam
 
 	-- Scale slightly by stage so Stage 2/3 visibly look grander in the preview frame
 	local stageScale = CreatureLook.scaleFor(stage)
 	model:ScaleTo(stageScale)
-	model:PivotTo(CFrame.new())
-	local box, size = model:GetBoundingBox()
-	local centre = box.Position
+	local centre = baseCenter * stageScale
+	local size = baseSize * stageScale
 	local radius = math.max(size.Magnitude / 2, 0.5)
 	local tanHalf = math.tan(math.rad(cam.FieldOfView / 2))
 	-- Keep camera framed against a reference size so higher stages feel bigger
@@ -564,6 +588,22 @@ end
 ----------------------------------------------------------------------------
 -- 3D Chamber display (evolving creature + Claim glow burst & pop reveal)
 ----------------------------------------------------------------------------
+local function isInChamberRange(chamber: BasePart): boolean
+	if not chamber.Parent then
+		return false
+	end
+	local char = player.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	if hrp and hrp:IsA("BasePart") then
+		return (hrp.Position - chamber.Position).Magnitude <= CHAMBER_ANIM_RANGE
+	end
+	local cam = workspace.CurrentCamera
+	if cam then
+		return (cam.CFrame.Position - chamber.Position).Magnitude <= CHAMBER_ANIM_RANGE
+	end
+	return false
+end
+
 local function findChamberPart(): BasePart?
 	local container = PlotLocator.root()
 	if not container then
@@ -577,11 +617,56 @@ local function findChamberPart(): BasePart?
 	return if ch and ch:IsA("BasePart") then ch else nil
 end
 
+local function stopChamberAnim()
+	if chamberAnimConn then
+		chamberAnimConn:Disconnect()
+		chamberAnimConn = nil
+	end
+end
+
+local function syncChamberAnim()
+	if chamberJobKey == "reveal" then
+		return
+	end
+	local chamber = activeChamberPart
+	local model = chamberModel
+	local light = chamberLight
+	local shouldRun = isAtBase()
+		and chamber ~= nil
+		and model ~= nil
+		and chamber.Parent ~= nil
+		and model.Parent ~= nil
+		and isInChamberRange(chamber)
+
+	if shouldRun and not chamberAnimConn and chamber and model then
+		local c = chamber
+		local m = model
+		local l = light
+		chamberAnimConn = RunService.Heartbeat:Connect(function()
+			if not isAtBase() or not c.Parent or not m.Parent then
+				stopChamberAnim()
+				return
+			end
+			local t = os.clock() - chamberAnimT0
+			local pos = c.Position + Vector3.new(0, math.sin(t * 2.1) * 0.28, 0)
+			local spin = CFrame.Angles(0, t * 0.9, 0)
+			m:PivotTo(CFrame.new(pos) * spin * CFrame.new(-chamberCenterOffset))
+			if l then
+				l.Brightness = 1.25 + math.sin(t * 2.6) * 0.35
+			end
+		end)
+	elseif not shouldRun and chamberAnimConn then
+		stopChamberAnim()
+	end
+end
+
 local function clearChamber()
+	stopChamberAnim()
 	if chamberTrove then
 		chamberTrove:Clean()
 		chamberTrove = nil
 	end
+	chamberModel = nil
 	chamberJobKey = nil
 	chamberTimerText = nil
 	chamberLight = nil
@@ -696,6 +781,7 @@ local function syncChamber()
 	local key = string.format("%s|%s|%d|%s", chamber:GetFullName(), job.uid, job.fromStage, topMod)
 	if chamberJobKey == key and chamberTrove ~= nil then
 		updateChamberTimerVisual(job)
+		syncChamberAnim()
 		return
 	end
 
@@ -772,18 +858,12 @@ local function syncChamber()
 	)
 	updateChamberTimerVisual(job)
 
+	model:PivotTo(CFrame.new(chamber.Position) * CFrame.new(-centerOffset))
 	model.Parent = chamber.Parent or workspace
-	local t0 = os.clock()
-	trove:Connect(RunService.Heartbeat, function()
-		if not chamber.Parent or not model.Parent then
-			return
-		end
-		local t = os.clock() - t0
-		local pos = chamber.Position + Vector3.new(0, math.sin(t * 2.1) * 0.28, 0)
-		local spin = CFrame.Angles(0, t * 0.9, 0)
-		model:PivotTo(CFrame.new(pos) * spin * CFrame.new(-centerOffset))
-		light.Brightness = 1.25 + math.sin(t * 2.6) * 0.35
-	end)
+	chamberModel = model
+	chamberCenterOffset = centerOffset
+	chamberAnimT0 = os.clock()
+	syncChamberAnim()
 end
 
 -- Plays a glow burst + sparkle explosion inside `Chamber` and pops the evolved creature to its new size.
@@ -890,18 +970,41 @@ local function playClaimReveal(creatureId: string, newStage: number, modifiers: 
 		model.Parent = parentTarget
 
 		local popDuration = 0.52
+		local popDone = false
+		local finalCenterOffset = Vector3.zero
 		local t0 = os.clock()
-		trove:Connect(RunService.Heartbeat, function()
-			if not chamber.Parent or not model.Parent then
+		local revealConn: RBXScriptConnection? = nil
+		revealConn = trove:Connect(RunService.Heartbeat, function()
+			if not isAtBase() or not chamber.Parent or not model.Parent then
+				if revealConn then
+					revealConn:Disconnect()
+					revealConn = nil
+				end
+				return
+			end
+			if not isInChamberRange(chamber) then
 				return
 			end
 			local t = os.clock() - t0
-			local alpha = math.clamp(t / popDuration, 0, 1)
-			local eased = TweenService:GetValue(alpha, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-			local curScale = math.max(0.1, startScale + (targetScale - startScale) * eased)
-			model:ScaleTo(curScale)
-			local box = model:GetBoundingBox()
-			local centerOffset = box.Position - model:GetPivot().Position
+			local centerOffset: Vector3
+			if not popDone then
+				if t >= popDuration then
+					popDone = true
+					model:ScaleTo(targetScale)
+					local box = model:GetBoundingBox()
+					finalCenterOffset = box.Position - model:GetPivot().Position
+					centerOffset = finalCenterOffset
+				else
+					local alpha = math.clamp(t / popDuration, 0, 1)
+					local eased = TweenService:GetValue(alpha, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+					local curScale = math.max(0.1, startScale + (targetScale - startScale) * eased)
+					model:ScaleTo(curScale)
+					local box = model:GetBoundingBox()
+					centerOffset = box.Position - model:GetPivot().Position
+				end
+			else
+				centerOffset = finalCenterOffset
+			end
 			local pos = chamber.Position + Vector3.new(0, math.sin(t * 2.8) * 0.22, 0)
 			local spin = CFrame.Angles(0, t * 1.4, 0)
 			model:PivotTo(CFrame.new(pos) * spin * CFrame.new(-centerOffset))
@@ -927,6 +1030,36 @@ local function collectPickerEntries(data: any): { PickerEntry }
 		return out
 	end
 
+	-- Pre-compute per-species eligible duplicate counts in O(N) instead of calling
+	-- EvolutionRules.eligibleDuplicates (O(N log N)) inside the loop.
+	local companions = EvolutionRules.equippedCompanionSet(data)
+	local habitat = EvolutionRules.habitatSet(data)
+	local evolving = EvolutionRules.evolvingUidSet(data)
+	local speciesEligTotal: { [string]: number } = {}
+	local speciesSkippedComp: { [string]: number } = {}
+	local isSelfElig: { [string]: boolean } = {}
+	local isSelfSkippedComp: { [string]: boolean } = {}
+
+	for uid, owned in data.creatures do
+		if
+			typeof(uid) == "string"
+			and typeof(owned) == "table"
+			and typeof(owned.id) == "string"
+			and not (owned :: any).inCargo
+			and not evolving[uid]
+			and not habitat[uid]
+			and EvolutionRules.stageOf(owned) == 1
+		then
+			if companions[uid] then
+				speciesSkippedComp[owned.id] = (speciesSkippedComp[owned.id] or 0) + 1
+				isSelfSkippedComp[uid] = true
+			else
+				speciesEligTotal[owned.id] = (speciesEligTotal[owned.id] or 0) + 1
+				isSelfElig[uid] = true
+			end
+		end
+	end
+
 	for uid, owned in data.creatures do
 		if typeof(uid) == "string" and typeof(owned) == "table" and typeof(owned.id) == "string" then
 			local def = Creatures.byId[owned.id]
@@ -936,8 +1069,9 @@ local function collectPickerEntries(data: any): { PickerEntry }
 				local isMax = stage >= Evolution.maxStage
 				local step = EvolutionRules.stepFor(stage)
 				local needed = if step then step.duplicates else 0
-				local elig, skippedComp = EvolutionRules.eligibleDuplicates(data, uid)
-				local ready = not isMax and #elig >= needed
+				local eligCount = (speciesEligTotal[owned.id] or 0) - (if isSelfElig[uid] then 1 else 0)
+				local skippedComp = (speciesSkippedComp[owned.id] or 0) - (if isSelfSkippedComp[uid] then 1 else 0)
+				local ready = not isMax and eligCount >= needed
 				table.insert(out, {
 					uid = uid,
 					owned = owned,
@@ -945,7 +1079,7 @@ local function collectPickerEntries(data: any): { PickerEntry }
 					rarity = rarity,
 					stage = stage,
 					isMax = isMax,
-					eligibleCount = #elig,
+					eligibleCount = eligCount,
 					neededCount = needed,
 					ready = ready,
 					skippedCompanions = skippedComp,
@@ -1057,13 +1191,83 @@ local function refreshActiveView(job: Types.EvolutionJob)
 	end
 
 	local topMod = if job.keepModifiers and #job.keepModifiers > 0 then job.keepModifiers[1] else nil
-	updateViewportPreview(activeVp, activeFallback, def, job.toStage, topMod)
+	updateViewportPreview(activeVp, activeCam, activeFallback, def, job.toStage, topMod)
 	refreshActiveJobTimer(job)
+end
+
+local function refreshCoinsAndCost()
+	local data = DataController.get()
+	local coins = if data and typeof(data.coins) == "number" then data.coins else 0
+	if coinsLabel then
+		coinsLabel.Text = NumberFormat.short(coins) .. " COINS"
+	end
+	if not data or activeJobOf(data) ~= nil then
+		return
+	end
+	if not lastDetailHasEntry then
+		if startBtn then
+			startBtn.Text = "SELECT A CREATURE"
+			startBtn.BackgroundColor3 = C.disabled
+			startBtn.TextColor3 = C.muted
+			startBtn.AutoButtonColor = false
+		end
+		return
+	end
+	local quote = lastDetailQuote
+	if lastDetailIsMax or not quote then
+		if startBtn then
+			startBtn.Text = "MAX STAGE"
+			startBtn.BackgroundColor3 = C.disabled
+			startBtn.TextColor3 = C.amber
+			startBtn.AutoButtonColor = false
+		end
+		return
+	end
+	local enoughDups = lastDetailEligCount >= quote.duplicates
+	local enoughCoins = coins >= quote.coins
+	if detailCoinsVal then
+		detailCoinsVal.Text = NumberFormat.short(quote.coins) .. " COINS"
+		detailCoinsVal.TextColor3 = if enoughCoins then C.amber else C.danger
+	end
+	if startBtn then
+		local atBase = isAtBase()
+		if busy then
+			startBtn.Text = "..."
+			startBtn.BackgroundColor3 = C.disabled
+			startBtn.TextColor3 = C.muted
+			startBtn.AutoButtonColor = false
+		elseif not atBase then
+			startBtn.Text = "RETURN TO BASE"
+			startBtn.BackgroundColor3 = C.disabled
+			startBtn.TextColor3 = C.amber
+			startBtn.AutoButtonColor = false
+		elseif not enoughDups then
+			local need = quote.duplicates - lastDetailEligCount
+			startBtn.Text = string.format("NEED %d MORE DUPLICATE%s", need, if need == 1 then "" else "S")
+			startBtn.BackgroundColor3 = C.disabled
+			startBtn.TextColor3 = C.danger
+			startBtn.AutoButtonColor = false
+		elseif not enoughCoins then
+			startBtn.Text = "NOT ENOUGH COINS"
+			startBtn.BackgroundColor3 = C.disabled
+			startBtn.TextColor3 = C.danger
+			startBtn.AutoButtonColor = false
+		else
+			startBtn.Text = string.format("EVOLVE TO STAGE %d", quote.toStage)
+			startBtn.BackgroundColor3 = C.cyan
+			startBtn.TextColor3 = C.cyanDark
+			startBtn.AutoButtonColor = true
+		end
+	end
 end
 
 local function refreshPickerDetail(data: any, entry: PickerEntry?)
 	if not entry then
-		updateViewportPreview(detailVp, detailFallback, nil, 1, nil)
+		lastDetailHasEntry = false
+		lastDetailIsMax = false
+		lastDetailQuote = nil
+		lastDetailEligCount = 0
+		updateViewportPreview(detailVp, detailCam, detailFallback, nil, 1, nil)
 		if detailName then
 			detailName.Text = "No creatures yet"
 		end
@@ -1098,12 +1302,7 @@ local function refreshPickerDetail(data: any, entry: PickerEntry?)
 			detailTimeVal.Text = "-"
 			detailTimeVal.TextColor3 = C.muted
 		end
-		if startBtn then
-			startBtn.Text = "SELECT A CREATURE"
-			startBtn.BackgroundColor3 = C.disabled
-			startBtn.TextColor3 = C.muted
-			startBtn.AutoButtonColor = false
-		end
+		refreshCoinsAndCost()
 		return
 	end
 
@@ -1131,6 +1330,11 @@ local function refreshPickerDetail(data: any, entry: PickerEntry?)
 	local topMod = if #keepMods > 0 then keepMods[1] else nil
 	local totals = EvolutionRules.boostTotalsExcluding(data, pickedDups)
 	local quote = if entry.isMax then nil else EvolutionRules.quoteFor(def.id, curStage, totals)
+
+	lastDetailHasEntry = true
+	lastDetailIsMax = entry.isMax
+	lastDetailQuote = quote
+	lastDetailEligCount = #eligUids
 
 	if detailName then
 		detailName.Text = def.name
@@ -1192,10 +1396,9 @@ local function refreshPickerDetail(data: any, entry: PickerEntry?)
 		detailModLine.TextColor3 = modCol
 	end
 
-	updateViewportPreview(detailVp, detailFallback, def, nextStage, topMod)
+	updateViewportPreview(detailVp, detailCam, detailFallback, def, nextStage, topMod)
 
 	-- Requirements
-	local coins = if typeof(data.coins) == "number" then data.coins else 0
 	if entry.isMax or not quote then
 		if detailDupsVal then
 			detailDupsVal.Text = "MAX"
@@ -1213,18 +1416,11 @@ local function refreshPickerDetail(data: any, entry: PickerEntry?)
 			detailTimeVal.Text = "-"
 			detailTimeVal.TextColor3 = C.muted
 		end
-		if startBtn then
-			startBtn.Text = "MAX STAGE"
-			startBtn.BackgroundColor3 = C.disabled
-			startBtn.TextColor3 = C.amber
-			startBtn.AutoButtonColor = false
-		end
+		refreshCoinsAndCost()
 		return
 	end
 
 	local enoughDups = #eligUids >= quote.duplicates
-	local enoughCoins = coins >= quote.coins
-
 	if detailDupsVal then
 		detailDupsVal.Text = string.format("%d / %d", #eligUids, quote.duplicates)
 		detailDupsVal.TextColor3 = if enoughDups then C.success else C.danger
@@ -1237,10 +1433,6 @@ local function refreshPickerDetail(data: any, entry: PickerEntry?)
 		detailDupsHint.Text = table.concat(hints, " · ")
 		detailDupsHint.TextColor3 = if skippedComp > 0 then C.amber else C.muted
 	end
-	if detailCoinsVal then
-		detailCoinsVal.Text = NumberFormat.short(quote.coins) .. " COINS"
-		detailCoinsVal.TextColor3 = if enoughCoins then C.amber else C.danger
-	end
 	if detailTimeVal then
 		if quote.duration < quote.baseDuration then
 			local pct = math.floor((1 - quote.duration / quote.baseDuration) * 100 + 0.5)
@@ -1252,171 +1444,165 @@ local function refreshPickerDetail(data: any, entry: PickerEntry?)
 		end
 	end
 
-	if startBtn then
-		local atBase = isAtBase()
-		if busy then
-			startBtn.Text = "..."
-			startBtn.BackgroundColor3 = C.disabled
-			startBtn.TextColor3 = C.muted
-			startBtn.AutoButtonColor = false
-		elseif not atBase then
-			startBtn.Text = "RETURN TO BASE"
-			startBtn.BackgroundColor3 = C.disabled
-			startBtn.TextColor3 = C.amber
-			startBtn.AutoButtonColor = false
-		elseif not enoughDups then
-			local need = quote.duplicates - #eligUids
-			startBtn.Text = string.format("NEED %d MORE DUPLICATE%s", need, if need == 1 then "" else "S")
-			startBtn.BackgroundColor3 = C.disabled
-			startBtn.TextColor3 = C.danger
-			startBtn.AutoButtonColor = false
-		elseif not enoughCoins then
-			startBtn.Text = "NOT ENOUGH COINS"
-			startBtn.BackgroundColor3 = C.disabled
-			startBtn.TextColor3 = C.danger
-			startBtn.AutoButtonColor = false
-		else
-			startBtn.Text = string.format("EVOLVE TO STAGE %d", quote.toStage)
-			startBtn.BackgroundColor3 = C.cyan
-			startBtn.TextColor3 = C.cyanDark
-			startBtn.AutoButtonColor = true
-		end
+	refreshCoinsAndCost()
+end
+
+local function createPickerSlot(parent: Frame): PickerCardSlot
+	local card: TextButton = make("TextButton", {
+		Name = "CreatureSlot",
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = true,
+		Visible = false,
+		ZIndex = 5,
+		Parent = parent,
+	}, {
+		corner(9),
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 6),
+			PaddingBottom = UDim.new(0, 6),
+			PaddingLeft = UDim.new(0, 12),
+			PaddingRight = UDim.new(0, 10),
+		}),
+	})
+	local cardStroke = stroke(C.muted, 0.55, 1.2)
+	cardStroke.Parent = card
+
+	local bar: Frame = make("Frame", {
+		Name = "RarityBar",
+		BackgroundColor3 = C.muted,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(-6, 2),
+		Size = UDim2.new(0, 4, 1, -4),
+		ZIndex = 6,
+		Parent = card,
+	}, { corner(2) })
+
+	local nameLabel = makeLabel({
+		Name = "Name",
+		Text = "",
+		Font = FONT_HEAVY,
+		TextSize = 16,
+		TextColor3 = C.fg,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(4, 2),
+		Size = UDim2.new(0.66, 0, 0, 22),
+		ZIndex = 6,
+		Parent = card,
+	})
+
+	local metaLabel = makeLabel({
+		Name = "Meta",
+		Text = "",
+		Font = FONT_BODY,
+		TextSize = 13,
+		TextColor3 = C.muted,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(4, 28),
+		Size = UDim2.new(0.64, 0, 0, 20),
+		ZIndex = 6,
+		Parent = card,
+	})
+
+	local badgeLabel = makeLabel({
+		Name = "StatusBadge",
+		Text = "",
+		Font = FONT_HEAVY,
+		TextSize = 13,
+		TextColor3 = C.muted,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.new(0.36, 0, 0, 24),
+		ZIndex = 6,
+		Parent = card,
+	})
+
+	local slot: PickerCardSlot = {
+		root = card,
+		stroke = cardStroke,
+		bar = bar,
+		nameLabel = nameLabel,
+		metaLabel = metaLabel,
+		badgeLabel = badgeLabel,
+		uid = nil,
+	}
+
+	if guiTrove then
+		guiTrove:Connect(card.Activated, function()
+			local uid = slot.uid
+			if uid and selectedUid ~= uid then
+				AudioController.play("Click")
+				selectedUid = uid
+				if pickerGrid then
+					pickerGrid:refreshVisible()
+				end
+				refreshPickerDetail(DataController.get(), entryByUid[uid])
+			end
+		end)
+	end
+
+	return slot
+end
+
+local function bindPickerSlot(slot: PickerCardSlot, entry: PickerEntry, _index: number)
+	slot.uid = entry.uid
+	local isSelected = entry.uid == selectedUid
+
+	slot.root.BackgroundColor3 = if isSelected then Color3.fromRGB(24, 42, 72) else C.inset
+	slot.stroke.Color = if isSelected then C.cyan else entry.rarity.color
+	slot.stroke.Transparency = if isSelected then 0.05 else 0.55
+	slot.stroke.Thickness = if isSelected then 2 else 1.2
+	slot.bar.BackgroundColor3 = entry.rarity.color
+	slot.nameLabel.Text = entry.def.name
+
+	local modSummary = ""
+	if entry.owned.modifiers and #entry.owned.modifiers > 0 then
+		local m = Modifiers.byId[entry.owned.modifiers[1]]
+		modSummary = " · " .. (if m then m.name else entry.owned.modifiers[1])
+	end
+	slot.metaLabel.Text = string.format("Stage %d%s", entry.stage, modSummary)
+
+	if entry.isMax then
+		slot.badgeLabel.Text = "MAX S3"
+		slot.badgeLabel.TextColor3 = C.amber
+	elseif entry.ready then
+		slot.badgeLabel.Text = string.format("%d/%d READY", entry.eligibleCount, entry.neededCount)
+		slot.badgeLabel.TextColor3 = C.success
+	else
+		slot.badgeLabel.Text = string.format("%d/%d dups", entry.eligibleCount, entry.neededCount)
+		slot.badgeLabel.TextColor3 = C.muted
 	end
 end
 
-local function rebuildPickerList(data: any)
-	local scroll = listScroll
-	if not scroll then
-		return
-	end
-	clearList(listCards)
+local function unbindPickerSlot(slot: PickerCardSlot)
+	slot.uid = nil
+end
 
-	local entries = collectPickerEntries(data)
+local function refreshPickerList(data: any)
+	cachedEntries = collectPickerEntries(data)
+	table.clear(entryByUid)
+	for _, e in cachedEntries do
+		entryByUid[e.uid] = e
+	end
+
 	if emptyListLabel then
-		emptyListLabel.Visible = #entries == 0
+		emptyListLabel.Visible = #cachedEntries == 0
 	end
 
 	-- Keep selection if still owned; otherwise auto-select the first entry
-	local chosen: PickerEntry? = nil
-	if selectedUid then
-		for _, e in entries do
-			if e.uid == selectedUid then
-				chosen = e
-				break
-			end
-		end
-	end
-	if not chosen and #entries > 0 then
-		local first = entries[1]
+	local chosen: PickerEntry? = if selectedUid then entryByUid[selectedUid] else nil
+	if not chosen and #cachedEntries > 0 then
+		local first = cachedEntries[1]
 		chosen = first
 		selectedUid = first.uid
 	elseif not chosen then
 		selectedUid = nil
 	end
 
-	for idx, entry in entries do
-		local isSelected = entry.uid == selectedUid
-		local card: TextButton = make("TextButton", {
-			Name = "Creature_" .. entry.uid,
-			LayoutOrder = idx,
-			Size = UDim2.new(1, 0, 0, 68),
-			BackgroundColor3 = if isSelected then Color3.fromRGB(24, 42, 72) else C.inset,
-			BorderSizePixel = 0,
-			Text = "",
-			AutoButtonColor = true,
-			ZIndex = 5,
-			Parent = scroll,
-		}, {
-			corner(9),
-			stroke(
-				if isSelected then C.cyan else entry.rarity.color,
-				if isSelected then 0.05 else 0.55,
-				if isSelected then 2 else 1.2
-			),
-			make("UIPadding", {
-				PaddingTop = UDim.new(0, 6),
-				PaddingBottom = UDim.new(0, 6),
-				PaddingLeft = UDim.new(0, 12),
-				PaddingRight = UDim.new(0, 10),
-			}),
-		})
-
-		-- Left rarity bar
-		make("Frame", {
-			BackgroundColor3 = entry.rarity.color,
-			BorderSizePixel = 0,
-			Position = UDim2.fromOffset(-6, 2),
-			Size = UDim2.new(0, 4, 1, -4),
-			ZIndex = 6,
-			Parent = card,
-		}, { corner(2) })
-
-		makeLabel({
-			Name = "Name",
-			Text = entry.def.name,
-			Font = FONT_HEAVY,
-			TextSize = 16,
-			TextColor3 = C.fg,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Position = UDim2.fromOffset(4, 2),
-			Size = UDim2.new(0.66, 0, 0, 22),
-			ZIndex = 6,
-			Parent = card,
-		})
-
-		local modSummary = ""
-		if entry.owned.modifiers and #entry.owned.modifiers > 0 then
-			local m = Modifiers.byId[entry.owned.modifiers[1]]
-			modSummary = " · " .. (if m then m.name else entry.owned.modifiers[1])
-		end
-		makeLabel({
-			Name = "Meta",
-			Text = string.format("Stage %d%s", entry.stage, modSummary),
-			Font = FONT_BODY,
-			TextSize = 13,
-			TextColor3 = C.muted,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Position = UDim2.fromOffset(4, 28),
-			Size = UDim2.new(0.64, 0, 0, 20),
-			ZIndex = 6,
-			Parent = card,
-		})
-
-		local badgeText: string
-		local badgeColor: Color3
-		if entry.isMax then
-			badgeText = "MAX S3"
-			badgeColor = C.amber
-		elseif entry.ready then
-			badgeText = string.format("%d/%d READY", entry.eligibleCount, entry.neededCount)
-			badgeColor = C.success
-		else
-			badgeText = string.format("%d/%d dups", entry.eligibleCount, entry.neededCount)
-			badgeColor = C.muted
-		end
-		makeLabel({
-			Name = "StatusBadge",
-			Text = badgeText,
-			Font = FONT_HEAVY,
-			TextSize = 13,
-			TextColor3 = badgeColor,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.fromScale(1, 0.5),
-			Size = UDim2.new(0.36, 0, 0, 24),
-			ZIndex = 6,
-			Parent = card,
-		})
-
-		card.Activated:Connect(function()
-			if selectedUid ~= entry.uid then
-				AudioController.play("Click")
-				selectedUid = entry.uid
-				refresh()
-			end
-		end)
-
-		table.insert(listCards, card)
+	if pickerGrid then
+		pickerGrid:setItems(cachedEntries)
 	end
 
 	refreshPickerDetail(data, chosen)
@@ -1443,7 +1629,7 @@ refresh = function()
 	if job then
 		refreshActiveView(job)
 	else
-		rebuildPickerList(data)
+		refreshPickerList(data)
 	end
 end
 
@@ -1497,7 +1683,7 @@ local function onStartClicked()
 
 	busy = true
 	AudioController.play("Click")
-	refresh()
+	refreshCoinsAndCost()
 
 	task.spawn(function()
 		local ok, res = pcall(Net.invoke, "StartEvolution", targetUid, pickedDups)
@@ -1538,7 +1724,7 @@ local function onClaimClicked()
 
 	busy = true
 	AudioController.play("Click")
-	refresh()
+	refreshActiveJobTimer(job)
 
 	task.spawn(function()
 		local ok, res = pcall(Net.invoke, "ClaimEvolution")
@@ -1563,14 +1749,14 @@ end
 -- Open / Close & Mission Control GUI builder
 ----------------------------------------------------------------------------
 local function close()
-	if not isOpen then
-		return
-	end
-	isOpen = false
 	stopViewportPreview()
 	if gui then
 		gui.Enabled = false
 	end
+	if not isOpen then
+		return
+	end
+	isOpen = false
 	BaseEvents.StationClosed:Fire(STATION_ID)
 end
 
@@ -1580,7 +1766,9 @@ local function buildGui(): ScreenGui
 	end
 	local trove = Trove.new()
 	guiTrove = trove
-	table.clear(listCards)
+	pickerGrid = nil
+	detailCam = nil
+	activeCam = nil
 
 	local pg = player:WaitForChild("PlayerGui")
 	local sg: ScreenGui = make("ScreenGui", {
@@ -1593,6 +1781,7 @@ local function buildGui(): ScreenGui
 		Enabled = false,
 	})
 	trove:Add(sg)
+	gui = sg
 
 	-- Match HUDController UIScale (0.65 on landscape phones, 1.0 on 1280x720 PC)
 	local uiScale: UIScale = make("UIScale", { Parent = sg })
@@ -1757,13 +1946,15 @@ local function buildGui(): ScreenGui
 		Text = "X",
 		TextColor3 = C.fg,
 		TextSize = 24,
-		ZIndex = 4,
+		Active = true,
+		ZIndex = 10,
 		Parent = header,
 	}, {
 		corner(10),
 		stroke(C.cyan, 0.6, 1.2),
 	})
 	trove:Connect(closeBtn.Activated, close)
+	trove:Connect(closeBtn.MouseButton1Click, close)
 
 	-- Body container (sits between header and status footer)
 	local body: Frame = make("Frame", {
@@ -1820,25 +2011,33 @@ local function buildGui(): ScreenGui
 		Name = "CreatureScroll",
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(0, 24),
-		Size = UDim2.new(1, 0, 1, -24),
-		CanvasSize = UDim2.fromScale(0, 0),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		Position = UDim2.fromOffset(0, 26),
+		Size = UDim2.new(1, 0, 1, -26),
+		CanvasSize = UDim2.fromOffset(0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.None,
 		ScrollBarThickness = 6,
 		ScrollBarImageColor3 = C.cyan,
 		ZIndex = 5,
 		Parent = leftPane,
-	}, {
-		make("UIListLayout", {
-			Padding = UDim.new(0, 6),
-			SortOrder = Enum.SortOrder.LayoutOrder,
-		}),
-		make(
-			"UIPadding",
-			{ PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4) }
-		),
 	})
-	listScroll = scroll
+	pickerGrid = VirtualGrid.new({
+		scroll = scroll,
+		trove = trove,
+		rowHeight = 68,
+		rowGap = 6,
+		colGap = 0,
+		minCols = 1,
+		maxCols = 1,
+		defaultCols = 1,
+		scrollBarPad = 8,
+		slackRows = 1,
+		createSlot = createPickerSlot,
+		getRoot = function(slot: PickerCardSlot): GuiObject
+			return slot.root
+		end,
+		bindSlot = bindPickerSlot,
+		unbindSlot = unbindPickerSlot,
+	})
 
 	emptyListLabel = makeLabel({
 		Name = "Empty",
@@ -1848,10 +2047,11 @@ local function buildGui(): ScreenGui
 		TextColor3 = C.muted,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextWrapped = true,
-		Size = UDim2.fromScale(1, 1),
+		Position = UDim2.fromOffset(0, 26),
+		Size = UDim2.new(1, 0, 1, -26),
 		Visible = false,
 		ZIndex = 6,
-		Parent = scroll,
+		Parent = leftPane,
 	})
 
 	-- Right column: Stage 2/3 preview + costs + Start button
@@ -1896,7 +2096,7 @@ local function buildGui(): ScreenGui
 		corner(10),
 		stroke(C.violet, 0.45, 1.2),
 	})
-	detailVp = make("ViewportFrame", {
+	local dVp: ViewportFrame = make("ViewportFrame", {
 		Name = "DetailViewport",
 		Size = UDim2.new(1, 0, 1, -26),
 		BackgroundTransparency = 1,
@@ -1907,6 +2107,10 @@ local function buildGui(): ScreenGui
 		ZIndex = 6,
 		Parent = vpHolder,
 	})
+	local dCam: Camera = make("Camera", { FieldOfView = 34, Parent = dVp })
+	dVp.CurrentCamera = dCam
+	detailVp = dVp
+	detailCam = dCam
 	detailFallback = makeLabel({
 		Name = "Fallback",
 		Text = "",
@@ -2188,7 +2392,7 @@ local function buildGui(): ScreenGui
 		corner(12),
 		stroke(C.violet, 0.3, 1.6),
 	})
-	activeVp = make("ViewportFrame", {
+	local aVp: ViewportFrame = make("ViewportFrame", {
 		Name = "ActiveViewport",
 		Size = UDim2.new(1, 0, 1, -30),
 		BackgroundTransparency = 1,
@@ -2199,6 +2403,10 @@ local function buildGui(): ScreenGui
 		ZIndex = 6,
 		Parent = activeVpHolder,
 	})
+	local aCam: Camera = make("Camera", { FieldOfView = 34, Parent = aVp })
+	aVp.CurrentCamera = aCam
+	activeVp = aVp
+	activeCam = aCam
 	activeFallback = makeLabel({
 		Name = "Fallback",
 		Text = "",
@@ -2386,6 +2594,7 @@ function EvolutionLabController.open()
 		end
 		BaseEvents.StationOpened:Fire(STATION_ID)
 	else
+		sg.Enabled = true
 		refresh()
 	end
 end
@@ -2507,7 +2716,10 @@ function EvolutionLabController.start()
 		end
 	end)
 
-	LaunchEvents.ChapterChosen:Connect(close)
+	LaunchEvents.ChapterChosen:Connect(function()
+		close()
+		clearChamber()
+	end)
 	BaseEvents.StationOpened:Connect(function(stationId: string)
 		if stationId ~= STATION_ID then
 			close()
@@ -2521,7 +2733,11 @@ function EvolutionLabController.start()
 		end
 	end)
 	DataController.Changed:Connect(function(key: string)
-		if key == "lab" or key == "creatures" or key == "habitat" or key == "coins" or key == "companions" then
+		if key == "coins" then
+			if isOpen then
+				refreshCoinsAndCost()
+			end
+		elseif key == "lab" or key == "creatures" or key == "habitat" or key == "companions" then
 			if key == "lab" then
 				syncChamber()
 			end
