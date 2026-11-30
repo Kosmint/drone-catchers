@@ -36,6 +36,7 @@ export type StartValidation = {
 	outputRarity: string?,
 	count: number?,
 	duration: number?,
+	floor: number?,
 }
 
 local FusionRules = {}
@@ -142,8 +143,106 @@ local function pick(odds: Odds, rng: Rng): string
 	return odds[#odds].id
 end
 
--- Rolls the output. `rng` is the server's Random; returns nil when no species exists.
-function FusionRules.roll(inputRarity: string, count: number, maxChapter: number, rng: Rng): Result?
+type SizeDef = { id: string, mult: number, weight: number }
+
+-- Total real value of the inputs (modifiers, size and stage all count).
+function FusionRules.inputValue(creatures: any, uids: { string }): number
+	local total = 0
+	if typeof(creatures) ~= "table" then
+		return 0
+	end
+	for _, uid in uids do
+		local o = creatures[uid]
+		if typeof(o) == "table" and typeof(o.id) == "string" then
+			total += Stats.creatureValue(o.id, o.modifiers, o.size, o.stage)
+		end
+	end
+	return total
+end
+
+-- Minimum output value: ceil(valueFloor * inputTotal). Used by the roll, validateStart and the UI.
+function FusionRules.valueFloor(inputTotal: number): number
+	return math.ceil(Fusion.valueFloor * inputTotal)
+end
+
+-- Modifiers allowed in `maxChapter` (no rift-only), lowest mult first.
+local function modifierLadder(maxChapter: number): { Modifiers.Modifier }
+	local allowed: { Modifiers.Modifier } = {}
+	for _, m in Modifiers.list do
+		if m.riftOnly == nil and (m.minChapter or 1) <= maxChapter then
+			table.insert(allowed, m)
+		end
+	end
+	table.sort(allowed, function(a: Modifiers.Modifier, b: Modifiers.Modifier): boolean
+		return a.mult < b.mult
+	end)
+	return allowed
+end
+
+local function sizeLadder(): { SizeDef }
+	local sizes: { SizeDef } = table.clone(Balance.sizes.list)
+	table.sort(sizes, function(a: SizeDef, b: SizeDef): boolean
+		return a.mult < b.mult
+	end)
+	return sizes
+end
+
+-- Raises (modifier, size) until the value reaches `floor`. For each size tier from the rolled one up,
+-- take the lowest modifier at or above the rolled one that meets the floor; first match wins, so the
+-- modifier goes up before the size does. The species never changes. nil = unreachable.
+function FusionRules.escalate(
+	creatureId: string,
+	modifierId: string,
+	sizeId: string,
+	floor: number,
+	maxChapter: number
+): Result?
+	local mods = modifierLadder(maxChapter)
+	local sizes = sizeLadder()
+	local startMod, startSize = 1, 1
+	for i, m in mods do
+		if m.id == modifierId then
+			startMod = i
+		end
+	end
+	for i, s in sizes do
+		if s.id == sizeId then
+			startSize = i
+		end
+	end
+	for si = startSize, #sizes do
+		for mi = startMod, #mods do
+			if Stats.creatureValue(creatureId, { mods[mi].id }, sizes[si].id, 1) >= floor then
+				return { creatureId = creatureId, modifiers = { mods[mi].id }, size = sizes[si].id }
+			end
+		end
+	end
+	return nil
+end
+
+-- Can `floor` be met at all? Checks the lowest-value species of the output pool at the best modifier
+-- + biggest size.
+function FusionRules.reachable(outputRarityId: string, floor: number, maxChapter: number): boolean
+	local mods = modifierLadder(maxChapter)
+	local sizes = sizeLadder()
+	local best = mods[#mods]
+	local biggest = sizes[#sizes]
+	if not best or not biggest then
+		return false
+	end
+	local lowest: number? = nil
+	for _, id in FusionRules.speciesPool(outputRarityId, maxChapter) do
+		local v = Stats.creatureValue(id, { best.id }, biggest.id, 1)
+		if lowest == nil or v < lowest then
+			lowest = v
+		end
+	end
+	return lowest ~= nil and lowest >= floor
+end
+
+-- Rolls the output. `rng` is the server's Random; returns nil when no species exists or the optional
+-- value `floor` cannot be reached. A roll below the floor is escalated (see escalate).
+function FusionRules.roll(inputRarity: string, count: number, maxChapter: number, rng: Rng, floor: number?): Result?
 	local out = FusionRules.outputRarity(inputRarity)
 	if not out or not countAllowed(count) then
 		return nil
@@ -153,11 +252,15 @@ function FusionRules.roll(inputRarity: string, count: number, maxChapter: number
 		return nil
 	end
 	local idx = math.min(#pool, math.floor(rng:NextNumber() * #pool) + 1)
-	return {
+	local result: Result = {
 		creatureId = pool[idx],
 		modifiers = { pick(FusionRules.modifierOdds(count, maxChapter), rng) },
 		size = pick(FusionRules.sizeOdds(count), rng),
 	}
+	if floor and Stats.creatureValue(result.creatureId, result.modifiers, result.size, 1) < floor then
+		return FusionRules.escalate(result.creatureId, result.modifiers[1], result.size, floor, maxChapter)
+	end
+	return result
 end
 
 function FusionRules.remaining(job: any, now: number): number
@@ -294,14 +397,26 @@ function FusionRules.validateStart(data: any, uids: { string }, _now: number, in
 	if not out then
 		return { ok = false, reason = "max_rarity" }
 	end
-	if #FusionRules.speciesPool(out, Stats.maxChapter(data)) == 0 then
+	local maxChapter = Stats.maxChapter(data)
+	if #FusionRules.speciesPool(out, maxChapter) == 0 then
 		return { ok = false, reason = "no_species" }
+	end
+	local floor = FusionRules.valueFloor(FusionRules.inputValue(data.creatures, uids))
+	if not FusionRules.reachable(out, floor, maxChapter) then
+		return { ok = false, reason = "too_valuable", floor = floor }
 	end
 	local duration = FusionRules.duration(inputRarity)
 	if not duration then
 		return { ok = false, reason = "max_rarity" }
 	end
-	return { ok = true, inputRarity = inputRarity, outputRarity = out, count = count, duration = duration }
+	return {
+		ok = true,
+		inputRarity = inputRarity,
+		outputRarity = out,
+		count = count,
+		duration = duration,
+		floor = floor,
+	}
 end
 
 return FusionRules

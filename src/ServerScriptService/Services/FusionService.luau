@@ -88,8 +88,13 @@ local function onStartFusion(player: Player, uids: unknown): Reply
 	if not check.ok then
 		return { ok = false, reason = check.reason }
 	end
-	local result =
-		FusionRules.roll(check.inputRarity :: string, check.count :: number, Stats.maxChapter(data), rng :: any)
+	local result = FusionRules.roll(
+		check.inputRarity :: string,
+		check.count :: number,
+		Stats.maxChapter(data),
+		rng :: any,
+		check.floor
+	)
 	if not result then
 		return { ok = false, reason = "no_species" }
 	end

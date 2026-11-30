@@ -119,6 +119,7 @@ local function friendlyReason(reason: string?): string
 		job_running = "A fusion is already running",
 		mixed_rarity = "All creatures must share a rarity",
 		max_rarity = "This rarity can't be fused higher",
+		too_valuable = "These creatures are worth too much to fuse. Try ones without big modifiers.",
 		no_species = "No creature of the next rarity exists yet",
 		not_owned = "A creature is no longer in storage",
 		in_cargo = "A creature is still in cargo",
@@ -365,17 +366,28 @@ function refresh()
 	if widgets.info then
 		widgets.info.Text = text
 	end
-	if widgets.odds then
-		widgets.odds.Text = oddsText(selCount, maxChapter)
-	end
 	local reason: string? = nil
+	local floor: number? = nil
 	if #pool == 0 then
 		reason = "no_species"
 	elseif #free < selCount then
 		reason = "Need " .. (selCount - #free) .. " more free " .. selRarity
+	else
+		local picked: { string } = {}
+		for i = 1, selCount do
+			picked[i] = free[i]
+		end
+		floor = FusionRules.valueFloor(FusionRules.inputValue(data.creatures, picked))
+		if not FusionRules.reachable(out, floor :: number, maxChapter) then
+			reason = "too_valuable"
+		end
+	end
+	if widgets.odds then
+		widgets.odds.Text = oddsText(selCount, maxChapter)
+			.. (if floor then ("\nWorth at least " .. NumberFormat.short(floor) .. " coins") else "")
 	end
 	setAction("START FUSION", reason == nil)
-	if reason and reason ~= "no_species" then
+	if reason and reason ~= "no_species" and reason ~= "too_valuable" then
 		setStatus(reason, C.amber)
 	elseif reason then
 		setStatus(friendlyReason(reason), C.amber)

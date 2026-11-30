@@ -201,6 +201,81 @@ do
 	check(FusionRules.validateStart(noSpecies, uids(3), 1000, false).reason == "no_species", "no Mythic species yet")
 end
 
+-- value floor: output >= ceil(1.25 x real input value); modifier rises before size
+do
+	local Stats = mock.require(mock.Shared.Stats)
+	check(Fusion.valueFloor == 1.25, "valueFloor config 1.25")
+	local function floorOf(data: any, n: number): number
+		return FusionRules.valueFloor(FusionRules.inputValue(data.creatures, uids(n)))
+	end
+	local function valueOf(r: any): number
+		return Stats.creatureValue(r.creatureId, r.modifiers, r.size, 1)
+	end
+	local function holds(data: any, n: number, label: string)
+		local floor = floorOf(data, n)
+		local v = FusionRules.validateStart(data, uids(n), 0, false)
+		check(v.ok and v.floor == floor, label .. ": validateStart ok, same floor as preview")
+		for seed = 1, 300 do
+			local r = FusionRules.roll("Common", n, 1, Random.new(seed), floor)
+			check(r ~= nil and valueOf(r) >= floor, label .. ": result >= floor (seed " .. seed .. ")")
+		end
+	end
+	for _, n in Fusion.counts do
+		holds(profile(10), n, n .. " plain")
+	end
+	-- floor = ceil(1.25 x total), real value of plain Commons
+	local plain = profile(10)
+	local one = Stats.creatureValue(commonId, {}, "Normal", 1)
+	check(floorOf(plain, 3) == math.ceil(1.25 * 3 * one), "floor is 1.25 x real total")
+
+	-- modifiers and sizes count
+	local starlit = profile(10)
+	for i = 1, 3 do
+		starlit.creatures["c" .. i].modifiers = { "Starlit" }
+	end
+	check(floorOf(starlit, 3) > floorOf(plain, 3) * 5, "Starlit inputs raise the floor")
+	holds(starlit, 3, "3 Starlit")
+	local mixed = profile(10)
+	mixed.creatures.c1.modifiers = { "Glossy" }
+	mixed.creatures.c2.modifiers = { "Golden" }
+	mixed.creatures.c2.size = "Big"
+	holds(mixed, 3, "mixed")
+	holds(mixed, 5, "mixed x5")
+
+	-- stage counts
+	local staged = profile(10)
+	staged.creatures.c1.stage = 3
+	check(floorOf(staged, 3) > floorOf(plain, 3), "stage 3 input raises the floor")
+	holds(staged, 3, "staged")
+
+	-- escalation: the lowest step that works, modifier before size
+	local uncommon = byRarity.Uncommon[1]
+	local floor = Stats.creatureValue(uncommon, { "Glass" }, "Normal", 1)
+	local r = FusionRules.escalate(uncommon, "Glossy", "Normal", floor, 1)
+	check(r ~= nil and r.modifiers[1] == "Glass" and r.size == "Normal", "modifier rises first, lowest that works")
+	check(r ~= nil and r.creatureId == uncommon, "species kept")
+	local top = Stats.creatureValue(uncommon, { "Prism" }, "Normal", 1) + 1
+	local r2 = FusionRules.escalate(uncommon, "Glossy", "Normal", top, 1)
+	check(
+		r2 ~= nil and r2.size ~= "Normal" and valueOf(r2) >= top,
+		"size grows only when the top modifier is not enough"
+	)
+	check(
+		r2 ~= nil and Stats.creatureValue(uncommon, { "Prism" }, "Big", 1) < top or (r2 :: any).size == "Big",
+		"first size tier that works"
+	)
+	check(FusionRules.escalate(uncommon, "Glossy", "Normal", 1e12, 1) == nil, "unreachable floor -> nil")
+
+	-- unreachable set: 3 Prism + Colossal Commons
+	local huge = profile(10)
+	for i = 1, 3 do
+		huge.creatures["c" .. i].modifiers = { "Prism" }
+		huge.creatures["c" .. i].size = "Colossal"
+	end
+	check(FusionRules.validateStart(huge, uids(3), 0, false).reason == "too_valuable", "too_valuable refused")
+	check(FusionRules.validateStart(plain, uids(3), 0, false).ok, "plain still fine")
+end
+
 -- remaining / isFinished
 do
 	local job = { endsAt = 1100 }

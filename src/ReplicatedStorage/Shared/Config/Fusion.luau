@@ -29,4 +29,9 @@ Fusion.modBias = { [3] = 0, [5] = 0.35, [10] = 0.9 } :: { [number]: number }
 Fusion.minSizeIndex = { [3] = 2, [5] = 2, [10] = 3 } :: { [number]: number }
 Fusion.sizeBias = { [3] = 0.5, [5] = 1.5, [10] = 4 } :: { [number]: number }
 
+-- The output must be worth at least valueFloor x the real total value of its inputs
+-- (Stats.creatureValue, so modifiers, size and stage count). No hidden multiplier: if the roll falls
+-- short, FusionRules.roll raises the modifier first, then the size.
+Fusion.valueFloor = 1.25
+
 return Fusion
