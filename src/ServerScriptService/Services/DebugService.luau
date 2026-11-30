@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Net = require(ReplicatedStorage.Shared.Net)
 local Guard = require(ReplicatedStorage.Shared.Util.Guard)
 local DataService = require(script.Parent.DataService)
+local BaseService = require(script.Parent.BaseService)
 
 local DebugService = {}
 
@@ -54,6 +55,7 @@ commands.reset = function(player)
 	if player.Character then
 		player.Character:SetAttribute("Companions", nil) -- no equipped buddy after a reset (#229)
 	end
+	BaseService.refreshEngine(player)
 	return "profile reset to defaults"
 end
 

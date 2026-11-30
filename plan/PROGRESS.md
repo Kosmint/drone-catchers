@@ -1,6 +1,6 @@
 # PROGRESS
 
-**Current stage:** Stage 6 — Creatures, Galaxy Aquarium, Boosts, Modifiers, Collection (started 2026-11-29)
+**Current stage:** Stage 7 — Evolution Lab, Research, Potions, Persistence (started 2026-11-30). **Stage 6:** gate #261 (2026-11-30); #234, #240 and #254 wait for a human merge.
 
 **Stage 3:** closed 2026-11-29 (gate #183). **Stage 4:** closed 2026-11-29 (gate #186). **Stage 5:** closed 2026-11-29 (gate #204). Since 2026-11-29 the lead may merge PRs that touch no human files (AGENTS.md "Who merges", PR #182).
 
@@ -62,9 +62,12 @@ Must change:
 - [x] Collection Book (#206 → PR #210, Çağan's Gemini).
 - [x] Aquarium creatures swim (boids) + tap info card with Remove (#211 → PR #213, Çağan's Gemini).
 - [x] Galaxy Aquarium dome (lead, Studio): starry interior, nebula, floating rocks; exterior with gold ribs, glass shell (Transparency 0.15), entrance arch, "GALAXY AQUARIUM" sign, path + lamps from the plaza (place v194). `Center` moved to the sphere centre (0,0,50) (it was 11 studs high).
-- [ ] Modifier visual presets (#205, Kosmint's Gemini).
-- [ ] Boosts wired into income/runs (#208 → PR #209, cloud helper; lead-approved, waits for a human merge).
-- [ ] Zero-g swim controller · boost slots UI · Infuser + Luck Reactor stations · free companion (after design PR #214 is merged) · final creature models.
+- [x] Modifier visual presets (#205 → PR #235). Boosts in income/runs (PR #209).
+- [x] Zero-g swim (PR #224), boost slots UI (PR #225), Infuser + Luck Reactor (PR #239, Studio #237).
+- [x] Final models for the 18 Ch1 creatures × 3 stages (#236, lead, Studio). Stage code `Shared/CreatureLook` (PR #242). Model-integrity check + detached-part fixes (PR #255). Idle animations (PR #258).
+- [ ] Free companion (PR #234) and other players' launches (PR #240): lead-approved, wait for a human merge.
+- [x] Night fixes from the player (2026-11-30): panels close only with X/Esc/B (PR #249), catch-sound limiter (PR #251), calm temporary music (PR #253, candidates in #118), thin armor plates (PR #250), night shop lights (PR #252). Music volume 0.5 for new players (PR #254, human merge).
+- Lead decisions (Stage 6, reversible, listed in #261): size roll stays as coded (option A of #238) until the humans decide. Roblox Cube creature meshes were stopped after the independent review rated the old models better (#248); the 3 Cube meshes are kept in `ServerStorage.CreaturePreview`.
 - Lead decisions (Stage 5): storage overflow sells the cheapest extras at full price (never lose a creature); upgrades without an effect yet (fuel, heat shield, luck reactor, modifier infuser) are not for sale; first purchase of a 0-start upgrade costs the base price; 8 plots per server (server size must match).
 - [x] Tooling: cloud helper installs stylua/selene/lune (#115), dispatch job removed (#120), cloud helper acts as the helper GitHub App (#124). First live test failed: `HELPER_APP_ID` secret has an invisible character, and the Claude step returns `is_error` in 0.6 s (subscription/OAuth); Kosmint to fix.
 - Lead decisions (Stage 3):
@@ -180,12 +183,12 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 0 Foundations | ✅ built & tested | ✅ |
 | 0.5 Style Test | ✅ built (scene `Workspace.StyleTest`), style guide in 03 §1a | ✅ 2026-11-24 |
 | 1 Flight Prototype | ✅ built & tested | ✅ 2026-11-24 |
-| 2 Flight Visuals Ch1 + Catch Presentation | 🔨 in progress | — |
-| 3 Mood, Hazards, Return, Soundscape | ⏳ | — |
-| 4 Rocket & Launch | ⏳ | — |
-| 5 Base Core & Economy | ⏳ | — |
-| 6 Creatures, Aquarium, Boosts, Modifiers | ⏳ | — |
-| 7 Evolution/Fusion, Research, Potions, Persistence | ⏳ | — |
+| 2 Flight Visuals Ch1 + Catch Presentation | ✅ | ✅ gate #54 |
+| 3 Mood, Hazards, Return, Soundscape | ✅ | ✅ gate #183 |
+| 4 Rocket & Launch | ✅ | ✅ gate #186 |
+| 5 Base Core & Economy | ✅ | ✅ gate #204 |
+| 6 Creatures, Aquarium, Boosts, Modifiers | ✅ built (3 PRs wait for a human merge) | gate #261 |
+| 7 Evolution/Fusion, Research, Potions, Persistence | 🔨 in progress (#257, #259) | — |
 | 8 Packs, Sky Events, Observatory | ⏳ | — |
 | 9 Chapter 2 | ⏳ | — |
 | 10 Achievements, Quests, Tutorial, Balance | ⏳ | — |
@@ -247,12 +250,10 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Mood vignette: amber in Tension, pulsing red in Danger; rise fast (k=4), fall slow (k=1.2).
 
 ## Placeholders to replace (track greybox here)
-- All 16 creatures use one tinted Cloud Puff model (`Assets.Creatures.Placeholder`) → final models **Stage 6** (`Assets.Creatures.<Id>` is picked up automatically).
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
-- `Config/Audio`: placeholder sound ids (empty keys filled by PR #144; launch keys PR #170, `LaunchRumble` empty) → the humans pick sounds in #118.
+- `Config/Audio`: placeholder sound ids (empty keys filled by PR #144; launch keys PR #170, `LaunchRumble` empty); music slots hold temporary calm picks (PR #253) → the humans pick by ear in #118.
 - `Config/Soundscape`: all zone call ids and `rareCall.id` are `""` → #118.
 - Station kiosks got a first polish pass (awnings, portholes, posters); a richer model can come with expansions (Stage 7).
-- Puff Mole, Chime Lark and Cinder Snout use the tinted placeholder model like the others → Stage 6 models.
 
 ## Known issues
 - Every playtest logs `ContentId: rbxassetid://203785492 failed due to: Asset type does not match requested type` (3×). Not from `src/`; a Studio-only asset with a wrong id. To find and fix.

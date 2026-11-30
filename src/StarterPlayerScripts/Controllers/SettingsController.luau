@@ -1,6 +1,6 @@
 --!strict
 -- SettingsController: base-screen gear button & Mission Control settings panel
--- for musicVolume, sfxVolume and shake (Stage 3, #139).
+-- for musicVolume, sfxVolume, shake and launchAlerts (Stage 3 #139, Stage 5 #215).
 -- Owns its own ScreenGui; never edits HUDController or AudioController.
 
 local Players = game:GetService("Players")
@@ -41,8 +41,9 @@ local POP = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local TOGGLE_TWEEN = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local DEBOUNCE_SECONDS = 0.25
 
-type SettingKey = "musicVolume" | "sfxVolume" | "shake"
+type SettingKey = "musicVolume" | "sfxVolume" | "shake" | "launchAlerts"
 type SliderKey = "musicVolume" | "sfxVolume"
+type ProfileSettings = { musicVolume: number, sfxVolume: number, shake: boolean, launchAlerts: boolean }
 
 type SliderWidgets = {
 	key: SliderKey,
@@ -50,6 +51,13 @@ type SliderWidgets = {
 	fill: Frame,
 	knob: Frame,
 	valueLabel: TextLabel,
+}
+
+type ToggleWidgets = {
+	pill: Frame,
+	knob: Frame,
+	text: TextLabel,
+	stroke: UIStroke,
 }
 
 type DebounceState = {
@@ -68,26 +76,26 @@ local gearIcon: Frame? = nil
 local overlayFrame: Frame? = nil
 local cardScale: UIScale? = nil
 local sliders: { [string]: SliderWidgets } = {}
-local shakePill: Frame? = nil
-local shakeKnob: Frame? = nil
-local shakeText: TextLabel? = nil
-local shakeStroke: UIStroke? = nil
+local shakeToggle: ToggleWidgets? = nil
+local launchAlertsToggle: ToggleWidgets? = nil
 
 local panelOpen = false
 local wasInFlight: boolean? = nil
 local activeSlider: SliderWidgets? = nil
 local activeInput: InputObject? = nil
 
-local localValues: { musicVolume: number, sfxVolume: number, shake: boolean } = {
+local localValues: ProfileSettings = {
 	musicVolume = 0.7,
 	sfxVolume = 0.8,
 	shake = true,
+	launchAlerts = true,
 }
 
 local debounce: { [string]: DebounceState } = {
 	musicVolume = { lastSentAt = 0, lastSentValue = nil, pending = nil, timer = nil, seq = 0 },
 	sfxVolume = { lastSentAt = 0, lastSentValue = nil, pending = nil, timer = nil, seq = 0 },
 	shake = { lastSentAt = 0, lastSentValue = nil, pending = nil, timer = nil, seq = 0 },
+	launchAlerts = { lastSentAt = 0, lastSentValue = nil, pending = nil, timer = nil, seq = 0 },
 }
 
 local function getSliderValue(key: SliderKey): number
@@ -272,40 +280,37 @@ local function renderSlider(key: SliderKey, val: number)
 	s.valueLabel.Text = string.format("%d%%", math.round(clamped * 100))
 end
 
-local function renderShake(enabled: boolean, animate: boolean)
-	local pill = shakePill
-	local knob = shakeKnob
-	local txt = shakeText
-	local st = shakeStroke
-	if not pill or not knob or not txt or not st then
+local function renderToggle(widgets: ToggleWidgets?, enabled: boolean, animate: boolean)
+	if not widgets then
 		return
 	end
 	local pillColor = if enabled then C.cyan else C.disabled
 	local strokeColor = if enabled then Color3.fromRGB(165, 238, 255) else C.muted
 	local knobPos = if enabled then UDim2.new(1, -20, 0.5, 0) else UDim2.new(0, 20, 0.5, 0)
 	local knobColor = if enabled then C.fg else C.muted
-	txt.Text = if enabled then "ON" else "OFF"
-	txt.TextColor3 = if enabled then C.cyanDark else C.muted
-	txt.TextXAlignment = if enabled then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
-	st.Color = strokeColor
+	widgets.text.Text = if enabled then "ON" else "OFF"
+	widgets.text.TextColor3 = if enabled then C.cyanDark else C.muted
+	widgets.text.TextXAlignment = if enabled then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
+	widgets.stroke.Color = strokeColor
 
 	if animate then
-		TweenService:Create(pill, TOGGLE_TWEEN, { BackgroundColor3 = pillColor }):Play()
-		TweenService:Create(knob, TOGGLE_TWEEN, { Position = knobPos, BackgroundColor3 = knobColor }):Play()
+		TweenService:Create(widgets.pill, TOGGLE_TWEEN, { BackgroundColor3 = pillColor }):Play()
+		TweenService:Create(widgets.knob, TOGGLE_TWEEN, { Position = knobPos, BackgroundColor3 = knobColor }):Play()
 	else
-		pill.BackgroundColor3 = pillColor
-		knob.Position = knobPos
-		knob.BackgroundColor3 = knobColor
+		widgets.pill.BackgroundColor3 = pillColor
+		widgets.knob.Position = knobPos
+		widgets.knob.BackgroundColor3 = knobColor
 	end
 end
 
-local function readProfileSettings(): { musicVolume: number, sfxVolume: number, shake: boolean }
+local function readProfileSettings(): ProfileSettings
 	local data = DataController.get()
 	local s = if data then data.settings else nil
 	local musicVol = if s and typeof(s.musicVolume) == "number" then math.clamp(s.musicVolume, 0, 1) else 0.7
 	local sfxVol = if s and typeof(s.sfxVolume) == "number" then math.clamp(s.sfxVolume, 0, 1) else 0.8
 	local shakeOn = if s and typeof(s.shake) == "boolean" then s.shake else true
-	return { musicVolume = musicVol, sfxVolume = sfxVol, shake = shakeOn }
+	local alertsOn = if s and typeof(s.launchAlerts) == "boolean" then s.launchAlerts else true
+	return { musicVolume = musicVol, sfxVolume = sfxVol, shake = shakeOn, launchAlerts = alertsOn }
 end
 
 local function syncFromProfile(forceAll: boolean)
@@ -320,7 +325,9 @@ local function syncFromProfile(forceAll: boolean)
 		renderSlider("sfxVolume", prof.sfxVolume)
 	end
 	localValues.shake = prof.shake
-	renderShake(prof.shake, false)
+	renderToggle(shakeToggle, prof.shake, false)
+	localValues.launchAlerts = prof.launchAlerts
+	renderToggle(launchAlertsToggle, prof.launchAlerts, false)
 end
 
 ----------------------------------------------------------------------------
@@ -531,6 +538,92 @@ local function buildSliderRow(parent: Instance, key: SliderKey, title: string, y
 	end)
 end
 
+local function buildToggleRow(
+	parent: Instance,
+	rowName: string,
+	buttonName: string,
+	title: string,
+	yOffset: number,
+	onToggle: () -> ()
+): ToggleWidgets
+	local row = make("Frame", {
+		Name = rowName,
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(24, yOffset),
+		Size = UDim2.new(1, -48, 0, 68),
+		ZIndex = 12,
+		Parent = parent,
+	})
+	makeLabel({
+		Text = title,
+		Font = FONT,
+		TextSize = 18,
+		TextColor3 = C.fg,
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromScale(0.6, 1),
+		ZIndex = 12,
+		Parent = row,
+	})
+
+	-- Hit button is 68px tall (>= 44px on phone at 0.65 scale)
+	local hit: TextButton = make("TextButton", {
+		Name = buttonName,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(120, 68),
+		ZIndex = 13,
+		Parent = row,
+	})
+	local pill: Frame = make("Frame", {
+		Name = "Pill",
+		BackgroundColor3 = C.cyan,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(112, 40),
+		ZIndex = 13,
+		Parent = hit,
+	}, { roundCorner() })
+	local pillStroke = stroke(Color3.fromRGB(165, 238, 255), 0.3, 1.5)
+	pillStroke.Parent = pill
+
+	local pillKnob: Frame = make("Frame", {
+		Name = "Knob",
+		BackgroundColor3 = C.fg,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, -20, 0.5, 0),
+		Size = UDim2.fromOffset(30, 30),
+		ZIndex = 15,
+		Parent = pill,
+	}, { roundCorner() })
+
+	local pillText = makeLabel({
+		Name = "State",
+		Text = "ON",
+		Font = FONT_HEAVY,
+		TextSize = 16,
+		TextColor3 = C.cyanDark,
+		Position = UDim2.fromOffset(14, 0),
+		Size = UDim2.new(1, -28, 1, 0),
+		ZIndex = 14,
+		Parent = pill,
+	})
+
+	guiTrove:Connect(hit.Activated, onToggle)
+
+	return {
+		pill = pill,
+		knob = pillKnob,
+		text = pillText,
+		stroke = pillStroke,
+	}
+end
+
 ----------------------------------------------------------------------------
 -- Build ScreenGui (cleanly rebuildable)
 ----------------------------------------------------------------------------
@@ -540,6 +633,8 @@ local function buildGui()
 	end
 	guiTrove = Trove.new()
 	sliders = {}
+	shakeToggle = nil
+	launchAlertsToggle = nil
 	activeSlider = nil
 	activeInput = nil
 
@@ -652,7 +747,7 @@ local function buildGui()
 		Name = "Card",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(420, 416),
+		Size = UDim2.fromOffset(420, 476),
 		BackgroundColor3 = C.panel,
 		BackgroundTransparency = 0.06,
 		BorderSizePixel = 0,
@@ -704,88 +799,23 @@ local function buildGui()
 	})
 
 	-- Sliders
-	buildSliderRow(card, "musicVolume", "Music", 80)
-	buildSliderRow(card, "sfxVolume", "Effects", 170)
+	buildSliderRow(card, "musicVolume", "Music", 78)
+	buildSliderRow(card, "sfxVolume", "Effects", 164)
 
 	-- Screen Shake toggle row
-	local shakeRow = make("Frame", {
-		Name = "ShakeRow",
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(24, 260),
-		Size = UDim2.new(1, -48, 0, 68),
-		ZIndex = 12,
-		Parent = card,
-	})
-	makeLabel({
-		Text = "Screen Shake",
-		Font = FONT,
-		TextSize = 18,
-		TextColor3 = C.fg,
-		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.fromScale(0.6, 1),
-		ZIndex = 12,
-		Parent = shakeRow,
-	})
-
-	-- Hit button is 68px tall (>= 44px on phone at 0.65 scale)
-	local shakeHit: TextButton = make("TextButton", {
-		Name = "ShakeToggle",
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Text = "",
-		AutoButtonColor = false,
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.fromScale(1, 0.5),
-		Size = UDim2.fromOffset(120, 68),
-		ZIndex = 13,
-		Parent = shakeRow,
-	})
-	local pill: Frame = make("Frame", {
-		Name = "Pill",
-		BackgroundColor3 = C.cyan,
-		BorderSizePixel = 0,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(112, 40),
-		ZIndex = 13,
-		Parent = shakeHit,
-	}, { roundCorner() })
-	local pillStroke = stroke(Color3.fromRGB(165, 238, 255), 0.3, 1.5)
-	pillStroke.Parent = pill
-
-	local pillKnob: Frame = make("Frame", {
-		Name = "Knob",
-		BackgroundColor3 = C.fg,
-		BorderSizePixel = 0,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(1, -20, 0.5, 0),
-		Size = UDim2.fromOffset(30, 30),
-		ZIndex = 15,
-		Parent = pill,
-	}, { roundCorner() })
-
-	local pillText = makeLabel({
-		Name = "State",
-		Text = "ON",
-		Font = FONT_HEAVY,
-		TextSize = 16,
-		TextColor3 = C.cyanDark,
-		Position = UDim2.fromOffset(14, 0),
-		Size = UDim2.new(1, -28, 1, 0),
-		ZIndex = 14,
-		Parent = pill,
-	})
-
-	shakePill = pill
-	shakeKnob = pillKnob
-	shakeText = pillText
-	shakeStroke = pillStroke
-
-	guiTrove:Connect(shakeHit.Activated, function()
+	shakeToggle = buildToggleRow(card, "ShakeRow", "ShakeToggle", "Screen Shake", 252, function()
 		local nextVal = not localValues.shake
 		localValues.shake = nextVal
-		renderShake(nextVal, true)
+		renderToggle(shakeToggle, nextVal, true)
 		queueSetting("shake", nextVal, true)
+	end)
+
+	-- Launch Alerts toggle row (persisted in profile settings, #215)
+	launchAlertsToggle = buildToggleRow(card, "LaunchAlertsRow", "LaunchAlertsToggle", "Launch Alerts", 320, function()
+		local nextVal = not localValues.launchAlerts
+		localValues.launchAlerts = nextVal
+		renderToggle(launchAlertsToggle, nextVal, true)
+		queueSetting("launchAlerts", nextVal, true)
 	end)
 
 	-- Close button (>= 44px even at 0.65 mobile UIScale -> 68px logical)
@@ -799,7 +829,7 @@ local function buildGui()
 		AutoButtonColor = true,
 		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -18),
+		Position = UDim2.new(0.5, 0, 1, -14),
 		Size = UDim2.fromOffset(204, 68),
 		ZIndex = 12,
 		Parent = card,
@@ -885,6 +915,10 @@ function SettingsController.init()
 			syncFromProfile(false)
 		end
 	end)
+end
+
+function SettingsController.launchAlertsEnabled(): boolean
+	return localValues.launchAlerts
 end
 
 function SettingsController.start()
