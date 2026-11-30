@@ -80,13 +80,13 @@ Must change:
   - gate videos are kept outside the repo (`drone-catchers-media/stage-3` on the lead PC).
 
 ## Stage 7 — Evolution Lab, Research, Potions, Persistence & Expansion (started 2026-11-30)
-All merged on 2026-11-30. Studio-tested together on `integration/stage7-evening` (place v267/v268, results on each PR); the gate needs one more Studio session.
+All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one; #274/#287/#289/#290/#292/#293 (+ #275/#282) together on `integration/stage7-evening` (place v267/v268, results on each PR). The gate needs one more Studio session.
 - [x] Stage Evolution (#257 → PR #264), Fusion with a 1.25× value floor and a live preview that disables Fuse (#263 → PR #287).
 - [x] Research Station tech tree (#266 → PR #267); Lab Wing adds a second parallel slot (#273 → PR #274).
 - [x] PotionService (#259 → PR #260); Potion Brewery with essence (#265 → PR #292); potion ceiling 2 h / 10 runs (#288 → PR #290).
 - [x] Base expansions East Terrace / Sky Garden / Lab Wing (#270 → PR #271). The lead built the three lands and put them live (place v267). East Terrace holds the Research Station; while it isn't owned, a hologram and the board "RESEARCH STATION — unlock East Terrace" show, and the deed sign says "Unlocks: Research Station" (PR #295).
 - [x] Economy decisions (#277 → PR #290): overall ×4 cap on aquarium × research × Coin potion, High Demand on top; sold creatures don't boost their own sale; evolution time uses expansion slots and companions. The Market shows the price the server pays (#291 → PR #293).
-- [x] Data: stress runner (#268 → PR #269, 37/0/2); robustness (#276 → PR #289: per-player pcall in server loops, scalar repair with `UNION_FIELDS` for `research.active` / `brewery.job`, no double load).
+- [x] Data: stress runner (#268 → PR #269, 27/0 at merge; 37/0/2 after #289); robustness (#276 → PR #289: per-player pcall in server loops, scalar repair with `UNION_FIELDS` for `research.active` / `brewery.job`, no double load).
 - [x] Offline earnings + Welcome back (Stage 5), settings menu (Stage 3).
 - [ ] Fusion gives essence (#294, cloud helper).
 - [ ] Gate: playtest on merged main, PC + phone screenshots, issue (draft ready).
@@ -217,7 +217,7 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 14 Polish & Release | ⏳ | — |
 
 ## Decisions log
-- 2026-11-30 (humans, #26/#277): potion ceiling 2 h / 10 runs; overall ×4 cap on income/sell boosts with High Demand on top; no self-boost on sale; evolving creatures may stay in the aquarium / be a buddy; Fusion output ≥ 1.25× the real input value (modifier escalates first, then size; "too_valuable" disables Fuse); the Research Station stays on the East Terrace (research opens with the terrace, a hologram/board shows it before).
+- 2026-11-30 (humans, #277/#287/#270): potion ceiling 2 h / 10 runs; overall ×4 cap on income/sell boosts with High Demand on top; no self-boost on sale; evolving creatures may stay in the aquarium / be a buddy; Fusion output ≥ 1.25× the real input value (modifier escalates first, then size; "too_valuable" disables Fuse); the Research Station stays on the East Terrace (research opens with the terrace, a hologram/board shows it before).
 - 2026-11-30 (lead, reversible): Meteor Shower stays a per-run hazard (not a sky event); Thunderstorm happens in Sunset Heights (no Storm Layer); pack roles drive behaviour, members picked by rarity band (fitting behaviour 4× preferred); the Brewery unlocks at Edge of Space; Lab Wing at az 180, Sky Garden at az −45; expansion prices 15k / 60k / 200k.
 - 2026-11-24: 2.5D (3D world, side-view flight camera, X/Y drone movement).
 - 2026-11-24: Theme = realistic skies & space (not cute, not eerie); calm music normally, intense music + screen effects in danger.
