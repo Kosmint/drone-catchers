@@ -185,6 +185,7 @@ local function validResult(r: any): boolean
 end
 
 -- Drops junk entries from data.lab.fusions (keeps at most Fusion.maxJobs). Returns true if changed.
+-- Note: a dropped job loses its inputs (they were removed at start); only a corrupt save can hit this.
 function FusionRules.reconcile(data: any): boolean
 	if typeof(data) ~= "table" then
 		return false

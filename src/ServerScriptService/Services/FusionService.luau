@@ -130,6 +130,8 @@ local function onClaimFusion(player: Player): Reply
 		return { ok = false, reason = "not_ready", remaining = FusionRules.remaining(job, now) }
 	end
 
+	-- No storageCap check on purpose: the result is a reward, and the inputs were already removed at
+	-- start. If storage filled up meanwhile this may exceed the cap by 1; the next overflow pass handles it.
 	local result = job.result
 	table.remove(data.lab.fusions, 1)
 	local uid = HttpService:GenerateGUID(false)
