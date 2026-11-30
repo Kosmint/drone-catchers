@@ -104,3 +104,52 @@ All ids live in `Config/Audio` so music/sfx can be swapped any time.
 - FOV punch on boosts/catches; slight tilt of drone with velocity.
 - Hit-stop (0.05–0.1 s) on damage; slow-mo for big catches.
 - Option to reduce screen shake (accessibility).
+
+## 7. Base layout (plot template `Workspace.Base`; humans' rule 2026-12-01)
+The plot is one round plateau (walkable to r ≈ 86 studs) with the spawn in the middle.
+Coordinates: **+X = east, +Z = north** (the Galaxy Aquarium is north). Every station turns its
+entrance (and its sign) toward the spawn, and a lit path runs straight from the plaza to it.
+
+```
+                                N (+Z)
+              EvolutionLab        Aquarium        PotionBrewery
+               (-47, 55)      (0, 50, dome r23)     (47, 55)
+                       \     [Richest] [Rarest+High]   /
+                        \   (-12,27)    (12,27)      /
+   LabWing      Storage  \         |                /  Market       EastTerrace
+   bridge W ==  (-44, 17) ----------SPAWN(0,0)------- (44, 17)  == bridge E
+   (expansion)  Hangar   /        plaza r13       \    Workshop    (expansion,
+               (-44,-20)/              |           \   (44,-20)    Research Stn)
+                       /          LaunchPad          \
+   Observatory   ModifierInfuser   (0,-36)    LuckReactor   SkyGarden
+   island SW  ==   (-32,-64)    ramp eye (0,-25)  (38,-60)   == bridge SE
+   (free)                                                       (expansion)
+                                S (-Z)
+```
+
+| Station | Footprint centre (x, z) | Notes |
+|---|---|---|
+| Aquarium | (0, 50) | fixed, the north anchor; entrance faces the spawn |
+| LaunchPad | (0, -36) | fixed, the south anchor; its entrance at (0, -28) is the **ramp** eye point |
+| Hangar / Workshop | (∓44, -20) | inner ring, drone and rocket upgrades next to the launch |
+| Storage / Market | (∓44, 17) | inner ring |
+| EvolutionLab / PotionBrewery | (∓47, 55) | north corners, either side of the aquarium, in full view |
+| ModifierInfuser / LuckReactor | (-32, -64) / (38, -60) | south corners. The Infuser path bends at (-22, -36) around the launch ring. The Reactor sits a little off-mirror so the launch gantry doesn't hide it from the ramp |
+| Observatory | island SW (-88, -89) | free island; its line of sight from the spawn and the ramp stays clear |
+| Research Station | East Terrace (expansion) | checked from its own path only (the land is bought) |
+
+**Leaderboards:** Richest at (-12, 27), and a two-screen tower (RarestFind with HighestAltitude on top) at (12, 27). Both flank the aquarium door and face the spawn; nothing stands behind them.
+
+**Lights:** low path lights (1.3 studs, below every sight line) on both sides of each station path. There are no tall lamp posts on the plaza: from the ramp, rays cross the whole plaza, so any post there hides a sign.
+
+**Free and reserved space:**
+- Bridge mouths E, W, SW and SE at r ≈ 86 lead to the islands. Walking routes reach them through the ≥ 8-stud gaps between stations.
+- **The plaza is full.** A new station goes on a free island (like the Observatory) or on an expansion, and gets a row in this table first.
+
+**Rules (checked by `scripts/studio-checks/scene.luau`):**
+- every station's sign (centre and both ends) and doorway is visible at eye height from the spawn **and** from the ramp;
+- station footprints are ≥ 8 studs apart;
+- nothing stands on a path or in front of an entrance;
+- leaderboard screens are visible from the spawn.
+
+New buildings are added here before they go into Studio.
