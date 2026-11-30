@@ -14,14 +14,21 @@
 --   TradeState (server -> client)       the player's whole view, see viewFor
 -- Session rules:
 --   * one open request, trade or gift per player; a player in a run can't open, accept or confirm
+--   * a trade needs a creature on both sides (one-sided transfers are gifts, with their daily limit)
+--   * offered creatures are frozen (TradeLocks / TradeService.isLocked) from the first offer until
+--     the trade or gift closes: sell, evolve, fuse, place and equip refuse them with "in_trade"; a
+--     player whose trade is committing can't launch
+--   * after a decline or an expiry the same sender can't request or gift that target for
+--     PAIR_COOLDOWN seconds; a target already in a request is "target_busy" for everyone else
 --   * any DataService.changed(player, creatures | habitat | companions | lab) of a player in a trade
 --     resets both confirmations (and the countdown) and drops offered uids that are no longer
 --     offerable; a gift whose creature is no longer offerable is cancelled. Commit re-validates anyway.
 --   * leaving (DataService.Releasing, which also covers BindToClose) cancels anything not committing
 --   * policy: IsPaidItemTradingAllowed for both players (TradeRules.policyAllows), read on load for
 --     canTrade and again right before commit. Errors fail closed.
--- QA: debug commands `tradestate` (this player's trade state) and `tradepolicy <on|off|real>` (Studio
--- override for the policy, to test the policy-false path).
+-- QA: debug commands `tradestate` (this player's trade state), `tradepolicy <on|off|real>` (Studio
+-- override for the policy, to test the policy-false path) and `tradefailed [userId]` (trade sides
+-- recovery refused, from the journal's failed_<userId> list).
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -41,6 +48,7 @@ local DataService = require(Services.DataService)
 local DebugService = require(Services.DebugService)
 local ExpeditionService = require(Services.ExpeditionService)
 local TradeStore = require(Services.TradeStore)
+local TradeLocks = require(Services.TradeLocks)
 
 local TradeService = {}
 
@@ -72,8 +80,10 @@ type Activity = Request | Gift | Session
 local MAX_USER_ID = 2 ^ 53
 local MAX_UID = TradeJournal.MAX_ID_LENGTH
 local RECHECK_KEYS: { [string]: boolean } = { creatures = true, habitat = true, companions = true, lab = true }
+local PAIR_COOLDOWN = 120 -- seconds a declined / expired sender waits before asking the same target again
 
 local activityOf: { [Player]: Activity } = {}
+local cooldownUntil: { [Player]: { [Player]: number } } = {} -- [sender][target] = os.clock() deadline
 
 local function offerOf(s: Session, p: Player): { string }
 	local list = s.offers[p]
@@ -255,6 +265,11 @@ local function close(act: Activity, notice: string)
 	end
 	if act.kind == "trade" then
 		(act :: Session).token += 1 -- stops a running countdown
+	elseif wasOpen and (notice == "declined" or notice == "expired") and p1.Parent and p2.Parent then
+		-- request / gift: p1 is the sender
+		local mine = cooldownUntil[p1] or {}
+		mine[p2] = os.clock() + PAIR_COOLDOWN
+		cooldownUntil[p1] = mine
 	end
 	if wasOpen then
 		push(p1, notice)
@@ -346,42 +361,71 @@ end
 local function policyGate(p1: Player, p2: Player): string?
 	for _, p in { p1, p2 } do
 		if not fetchPolicy(p) then
-			canTrade[p] = false
+			if p.Parent then -- never re-add a player who already left
+				canTrade[p] = false
+			end
 			return "not_allowed"
 		end
 	end
 	return nil
 end
 
-local function runCommit(act: Activity, p1: Player, p2: Player, giveA: { string }, giveB: { string }, gift: boolean)
+-- Both players still here with their profiles, the activity still open, nobody in a run. Run before
+-- the policy read and (through TradeStore.commit) before and after the journal writes.
+local function liveCheck(act: Activity, p1: Player, p2: Player): string?
+	if activityOf[p1] ~= act or activityOf[p2] ~= act then
+		return "cancelled"
+	end
+	if DataService.get(p1) == nil or DataService.get(p2) == nil then
+		return "left"
+	end
+	if ExpeditionService.hasRun(p1) or ExpeditionService.hasRun(p2) then
+		return "in_run"
+	end
+	return nil
+end
+
+local function commitNow(
+	act: Activity,
+	p1: Player,
+	p2: Player,
+	giveA: { string },
+	giveB: { string },
+	gift: boolean
+): (boolean, string?)
+	local early = liveCheck(act, p1, p2)
+	if early then
+		return false, early
+	end
 	local st = TradeStore.live()
-	local reason: string? = nil
-	local ok = false
 	if not st then
-		reason = "store_error"
-	else
-		reason = policyGate(p1, p2)
-		if reason == nil then
-			ok, reason = TradeStore.commit(st :: DataStore, {
-				tradeId = newId(),
-				a = party(p1),
-				b = party(p2),
-				giveA = giveA,
-				giveB = giveB,
-				gift = gift,
-				now = os.time(),
-				beforeApply = function(): string?
-					if activityOf[p1] ~= act or activityOf[p2] ~= act then
-						return "cancelled"
-					end
-					if ExpeditionService.hasRun(p1) or ExpeditionService.hasRun(p2) then
-						return "in_run"
-					end
-					return nil
-				end,
-				afterApply = afterApply(p1, p2, gift),
-			})
-		end
+		return false, "store_error"
+	end
+	local policy = policyGate(p1, p2)
+	if policy then
+		return false, policy
+	end
+	return TradeStore.commit(st :: DataStore, {
+		tradeId = newId(),
+		a = party(p1),
+		b = party(p2),
+		giveA = giveA,
+		giveB = giveB,
+		gift = gift,
+		now = os.time(),
+		beforeApply = function(): string?
+			return liveCheck(act, p1, p2)
+		end,
+		afterApply = afterApply(p1, p2, gift),
+	})
+end
+
+-- Always ends the activity and clears `committing`, even if the commit errors.
+local function runCommit(act: Activity, p1: Player, p2: Player, giveA: { string }, giveB: { string }, gift: boolean)
+	local okCall, ok, reason = pcall(commitNow, act, p1, p2, giveA, giveB, gift)
+	if not okCall then
+		warn(`[TradeService] commit errored for {p1.Name} <-> {p2.Name}: {ok}`)
+		ok, reason = false, "failed"
 	end
 	print(
 		("[TradeService] %s %s <-> %s: %s"):format(
@@ -438,6 +482,10 @@ local function pairCheck(player: Player, targetUserId: unknown): (Player?, strin
 	end
 	if DataService.get(target) == nil or canTrade[target] ~= true then
 		return nil, "target_not_allowed"
+	end
+	local cooled = cooldownUntil[player]
+	if cooled and cooled[target] and os.clock() < cooled[target] then
+		return nil, "cooldown"
 	end
 	if activityOf[player] then
 		return nil, "busy"
@@ -543,8 +591,9 @@ local function onTradeConfirm(player: Player, tradeId: unknown): Reply
 	if why then
 		return refuse(player, "TradeConfirm", why)
 	end
-	if #(offerOf(s, s.a)) == 0 and #(offerOf(s, s.b)) == 0 then
-		return refuse(player, "TradeConfirm", "empty_trade")
+	-- both sides must offer something; a one-sided transfer is a gift (daily limit)
+	if #(offerOf(s, s.a)) == 0 or #(offerOf(s, s.b)) == 0 then
+		return refuse(player, "TradeConfirm", "empty_side")
 	end
 	s.confirmed[player] = true
 	if s.confirmed[s.a] and s.confirmed[s.b] and s.countdownEndsAt == nil then
@@ -707,10 +756,52 @@ local function tradeStateText(player: Player): string
 	})
 end
 
+-- `tradefailed` (this player) or `tradefailed "<userId>"`: trade sides recovery refused, kept for a human
+local function tradeFailedText(player: Player, arg: any): string
+	local userId = player.UserId
+	if arg ~= nil then
+		local n = tonumber(arg)
+		if n == nil or not Guard.int(n, 1, MAX_USER_ID) then
+			return 'usage: tradefailed or tradefailed "<userId>"'
+		end
+		userId = n
+	end
+	local st = TradeStore.live()
+	if not st then
+		return "trade journal unavailable"
+	end
+	local ok, list = TradeStore.readFailed(st :: DataStore, userId)
+	if not ok then
+		return "failed list unreadable"
+	end
+	return HttpService:JSONEncode({ userId = userId, failed = list })
+end
+
 ----------------------------------------------------------------------------
 -- lifecycle
 ----------------------------------------------------------------------------
+-- true while uid is in this player's open trade offer or the gift they are offering (review item 1)
+function TradeService.isLocked(player: Player, uid: string): boolean
+	local act = activityOf[player]
+	if act == nil then
+		return false
+	end
+	if act.kind == "trade" then
+		return table.find(offerOf(act :: Session, player), uid) ~= nil
+	elseif act.kind == "gift" then
+		local g = act :: Gift
+		return g.from == player and g.uid == uid
+	end
+	return false
+end
+
+function TradeService.isCommitting(player: Player): boolean
+	local act = activityOf[player]
+	return act ~= nil and isCommitting(act)
+end
+
 function TradeService.init()
+	TradeLocks.bind(TradeService.isLocked, TradeService.isCommitting)
 	Net.on("TradeRequest", onTradeRequest)
 	Net.on("TradeRespond", onTradeRespond)
 	Net.on("TradeSetOffer", onTradeSetOffer)
@@ -735,6 +826,10 @@ function TradeService.init()
 		cancelFor(player, "partner_left")
 		canTrade[player] = nil
 		policyOverride[player] = nil
+		cooldownUntil[player] = nil
+		for _, targets in cooldownUntil do
+			targets[player] = nil
+		end
 	end)
 	game:BindToClose(function()
 		for player in activityOf do
@@ -758,12 +853,18 @@ function TradeService.init()
 			policyOverride[player] = arg == "on"
 		end
 		local allowed = fetchPolicy(player)
+		if not player.Parent then
+			return "left"
+		end
 		canTrade[player] = allowed
 		if not allowed then
 			cancelFor(player, "not_allowed")
 		end
 		push(player)
 		return "canTrade = " .. tostring(allowed)
+	end
+	DebugService.commands.tradefailed = function(player: Player, arg: any): string
+		return tradeFailedText(player, arg)
 	end
 end
 

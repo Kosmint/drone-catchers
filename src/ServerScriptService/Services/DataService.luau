@@ -11,7 +11,8 @@
 --  * Schema version + migrations + reconcile (fills new default fields).
 --  * A failed load NEVER falls back to a fresh profile; the player is kicked.
 --  * Trade journal recovery (#306, TradeStore.recover) runs on load BEFORE Loaded fires and before
---    the profile is visible to DataService.get, so a player can't act on a half-applied trade.
+--    the profile is visible to DataService.get, so a player can't act on a half-applied trade. An
+--    incomplete recovery (journal unreadable, save failed) refuses the load like a failed load.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -26,7 +27,6 @@ local Signal = require(Shared.Util.Signal)
 local Balance = require(Shared.Config.Balance)
 local PotionRules = require(Shared.PotionRules)
 local DataRetry = require(script.Parent.DataRetry)
-local TradeStore = require(script.Parent.TradeStore)
 
 local IS_STUDIO = RunService:IsStudio()
 local STORE_NAME = if IS_STUDIO then "PlayerData_v1_studio" else "PlayerData_v1"
@@ -152,35 +152,57 @@ end
 
 local writeProfile: (DataStore, string, string, any, boolean, number) -> "ok" | "stolen" | "error"
 
--- Applies committed trades still pending for this user (TradeStore journal). Saves the profile itself
--- (keeping our lock) when something changed. Never fails the load: errors are logged and the ids stay
--- pending for the next load.
-local function recoverTrades(player: Player, st: DataStore, key: string, data: any)
-	local journal = TradeStore.live()
-	if not journal then
-		return
-	end
-	local ok, err = pcall(function(): any
-		local report = TradeStore.recover(journal :: DataStore, player.UserId, data, function(): boolean
-			return writeProfile(st, SERVER_ID, key, data, false, os.time()) == "ok"
+-- Clears our lock on the stored profile without writing `data` (a load that is refused or abandoned).
+local function releaseLock(st: DataStore, key: string)
+	withRetry(3, "release " .. key, function()
+		st:UpdateAsync(key, function(old: any)
+			if old and typeof(old.lock) == "table" and old.lock.job == SERVER_ID then
+				old.lock = nil
+				return old
+			end
+			return nil
 		end)
-		if report.applied + report.failed + report.kept + report.dropped > 0 then
+		return nil
+	end)
+end
+
+-- Applies committed trades still pending for this user (TradeStore journal). Saves the profile itself
+-- (keeping our lock) when something changed. Returns false when recovery is incomplete (journal store
+-- unavailable, a pending list or entry unreadable, a failed save, or an error, including one while
+-- requiring the trade modules): the load must then be refused so nobody plays with an item a pending
+-- trade may still move. TradeStore is required here, inside the pcall, so a broken trade module can
+-- never stop DataService itself from loading or saving the players already in.
+local function recoverTrades(player: Player, st: DataStore, key: string, data: any): boolean
+	local ok, result = pcall(function(): boolean
+		local TradeStore = require(script.Parent.TradeStore) :: any
+		local journal = TradeStore.live()
+		if not journal then
+			warn(`[DataService] trade journal unavailable for {player.Name}; load refused`)
+			return false
+		end
+		local report = TradeStore.recover(journal, player.UserId, data, function(): boolean
+			return writeProfile(st, SERVER_ID, key, data, false, os.time()) == "ok"
+		end, os.time())
+		if report.applied + report.failed + report.kept + report.dropped > 0 or report.incomplete then
 			print(
 				string.format(
-					"[DataService] trade recovery for %s: %d applied, %d failed, %d kept, %d dropped",
+					"[DataService] trade recovery for %s: %d applied, %d failed, %d kept, %d dropped%s",
 					player.Name,
 					report.applied,
 					report.failed,
 					report.kept,
-					report.dropped
+					report.dropped,
+					if report.incomplete then " (incomplete)" else ""
 				)
 			)
 		end
-		return nil
+		return not report.incomplete
 	end)
 	if not ok then
-		warn(`[DataService] trade recovery errored for {player.Name}: {err}`)
+		warn(`[DataService] trade recovery errored for {player.Name}: {result}`)
+		return false
 	end
+	return result
 end
 
 local function loadPlayer(player: Player)
@@ -227,7 +249,14 @@ local function loadPlayer(player: Player)
 	end
 
 	data.lock = nil -- lock lives only in the stored copy
-	recoverTrades(player, store :: DataStore, key, data)
+	if not recoverTrades(player, store :: DataStore, key, data) then
+		-- treated like a failed load: the stored profile stays as recovery left it, pending ids retry
+		releaseLock(store :: DataStore, key)
+		if player.Parent then
+			player:Kick("Your data couldn't be loaded (Roblox servers may be busy). Please rejoin.")
+		end
+		return
+	end
 	if not player.Parent then
 		-- left during recovery: save what we have and release the lock
 		pcall(writeProfile, store :: DataStore, SERVER_ID, key, data, true, os.time())

@@ -50,11 +50,31 @@ end
 clean = TradeJournal.cleanPending(big)
 check(#clean == TradeJournal.MAX_PENDING, "list capped")
 local added = TradeJournal.addPending({ "a" }, "b")
-check(#added == 2 and added[2] == "b", "add appends")
+check(added ~= nil and #added == 2 and added[2] == "b", "add appends")
 added = TradeJournal.addPending(added, "b")
-check(#added == 2, "add is deduped")
+check(added ~= nil and #added == 2, "add is deduped")
 added = TradeJournal.addPending("junk", "c")
-check(#added == 1 and added[1] == "c", "add repairs a corrupt list")
+check(added ~= nil and #added == 1 and added[1] == "c", "add repairs a corrupt list")
+local full = {}
+for i = 1, TradeJournal.MAX_PENDING do
+	full[i] = "id" .. i
+end
+check(TradeJournal.addPending(full, "new") == nil, "full list: new id refused, nothing evicted")
+local again = TradeJournal.addPending(full, "id1")
+check(again ~= nil and #again == TradeJournal.MAX_PENDING, "full list: an id already in it is fine")
+
+-- failed list
+check(TradeJournal.failedKey(42) == "failed_42", "failed key")
+local fl = TradeJournal.addFailed(nil, "t1", "unknown_creature", 5)
+check(#fl == 1 and fl[1].id == "t1" and fl[1].reason == "unknown_creature" and fl[1].at == 5, "failed add")
+fl = TradeJournal.addFailed(fl, "t1", "other", 6)
+check(#fl == 1 and fl[1].reason == "unknown_creature", "failed add is deduped")
+check(#TradeJournal.cleanFailed({ { id = 1 }, "x", { id = "t", reason = "r", at = 1 } }) == 1, "failed junk dropped")
+local many = nil
+for i = 1, TradeJournal.MAX_FAILED + 3 do
+	many = TradeJournal.addFailed(many, "t" .. i, "r", i)
+end
+check(#many == TradeJournal.MAX_FAILED and many[1].id == "t4", "failed list capped, oldest dropped")
 local removed = TradeJournal.removePending({ "a", "b", "c" }, "b")
 check(#removed == 2 and removed[1] == "a" and removed[2] == "c", "remove")
 removed = TradeJournal.removePending({ "a" }, "zzz")
@@ -131,6 +151,30 @@ check((TradeJournal.recoveryAction(c, 1)) == "drop", "cancelled -> drop")
 check(TradeJournal.cancel(c) == nil, "cancel twice = no write")
 check(TradeJournal.cancel(TradeJournal.markSide(entry(), 1, "applied")) == nil, "can't cancel once a side applied")
 check(TradeJournal.cancel(nil) == nil, "cancel missing = no write")
+
+-- gift flag, sameEntry, finished
+local g = entry()
+g.gift = true
+check(TradeJournal.validEntry(g), "gift = true valid")
+g.gift = "yes"
+check(not TradeJournal.validEntry(g), "non-boolean gift invalid")
+local raw = {
+	id = "trade-1",
+	at = 100,
+	a = { userId = 1, partner = 2, gave = { "ua" }, got = {} },
+	b = { userId = 2, partner = 1, gave = {}, got = {} },
+}
+check(TradeJournal.sameEntry(preparedEntry(), raw), "sameEntry: own earlier write")
+local other = table.clone(raw)
+other.at = 101
+check(not TradeJournal.sameEntry(preparedEntry(), other), "sameEntry: different time")
+check(not TradeJournal.sameEntry(nil, raw), "sameEntry: nothing stored")
+check(TradeJournal.finished(TradeJournal.cancel(entry())), "finished: cancelled")
+check(not TradeJournal.finished(entry()), "finished: committed, nothing applied")
+local both = TradeJournal.markSide(TradeJournal.markSide(entry(), 1, "applied"), 2, "applied")
+check(TradeJournal.finished(both), "finished: both applied")
+check(not TradeJournal.finished(f), "finished: a failed side is kept")
+check(not TradeJournal.finished(preparedEntry()), "finished: prepared is not")
 
 print(string.format("TradeJournal.spec: %d passed, %d failed", passed, failures))
 if failures > 0 then

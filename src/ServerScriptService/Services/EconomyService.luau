@@ -55,6 +55,7 @@ local BreweryRules = require(Shared.BreweryRules)
 local DataService = require(script.Parent.DataService)
 local CreatureService = require(script.Parent.CreatureService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
+local TradeLocks = require(script.Parent.TradeLocks)
 
 local EconomyService = {}
 
@@ -243,6 +244,9 @@ function EconomyService.enforceStorage(player: Player): number
 		if equipped[uid] then
 			continue -- equipped companions are never auto-sold
 		end
+		if TradeLocks.isLocked(player, uid) then
+			continue -- offered in an open trade / gift (#306)
+		end
 		local caughtAt = (owned :: any).caughtAt
 		if evolvingSet[uid] then
 			continue -- never auto-sell a creature that is evolving
@@ -384,6 +388,9 @@ local function onSellCreatures(player: Player, uids: unknown): SellResult
 		end
 		if equipped[uid] then
 			return { ok = false, reason = "equipped" }
+		end
+		if TradeLocks.isLocked(player, uid) then
+			return { ok = false, reason = TradeLocks.REASON }
 		end
 		seen[uid] = true
 		table.insert(clean, uid)

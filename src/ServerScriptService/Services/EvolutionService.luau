@@ -36,6 +36,7 @@ local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local CreatureService = require(script.Parent.CreatureService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
+local TradeLocks = require(script.Parent.TradeLocks)
 
 local EvolutionService = {}
 
@@ -98,6 +99,10 @@ local function onStartEvolution(player: Player, uid: unknown, duplicateUids: unk
 	local data = DataService.get(player)
 	if not data then
 		return { ok = false, reason = "no_data" }
+	end
+
+	if TradeLocks.isLocked(player, targetUid) or TradeLocks.anyLocked(player, cleanDups) then
+		return { ok = false, reason = TradeLocks.REASON }
 	end
 
 	EvolutionRules.reconcileLab(data)

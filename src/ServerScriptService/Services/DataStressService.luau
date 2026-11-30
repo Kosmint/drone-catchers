@@ -20,9 +20,12 @@
 --                      normal trade; crash after the commit (recovery applies on both); crash while
 --                      still prepared (recovery cancels, nothing moves);
 --                      A saved + B not (B recovers); replay of an applied id (no-op); corrupt
---                      pending list; cancelled commit; gift.
---                      PASS: every creature exists exactly once, stored = memory, journal sides
---                      applied, pending lists empty.
+--                      pending list; pre-check refusal; cancelled commit; gift; one-sided trade
+--                      refused; "stands" path; recovery refusal (failed + failed_<userId>);
+--                      recovery save failure; unreadable pending list; full pending list.
+--                      PASS: every creature exists exactly once, nothing invented, stored = memory,
+--                      finished journal entries removed, pending lists empty, incomplete
+--                      recoveries refuse the load. (~15 s: two cases wait out DataRetry backoff.)
 --   stress "midrun"    SKIP: ExpeditionService.finalize is bound to a live Player + profile.
 --   stress "timers"    SKIP: lab / brewery / research timers are live-only (os.time); test by hand.
 --
@@ -460,6 +463,7 @@ local function tradeSide(ctx: Ctx, n: number): Side
 	ctx.int.write(ctx.store, SERVER_A, key, data, true, os.time())
 	local userId = fakeUserId()
 	table.insert(ctx.keys, TradeJournal.pendingKey(userId))
+	table.insert(ctx.keys, TradeJournal.failedKey(userId))
 	return { userId = userId, key = key, uid = uid, holder = { data = data } }
 end
 
@@ -485,15 +489,31 @@ local function newTradeId(ctx: Ctx): string
 	return id
 end
 
--- the "rejoin": load the stored profile like DataService does, then run recovery on it
-local function reload(ctx: Ctx, side: Side): any
+-- the "rejoin": load the stored profile like DataService does, then run recovery on it. `st` and
+-- `save` override the journal store / the profile save (failure injection).
+local function reload(ctx: Ctx, side: Side, st: any?, save: (() -> boolean)?): any
 	local result, data = ctx.int.load(ctx.store, SERVER_A, side.key)
 	if result ~= "ok" then
 		return nil
 	end
 	data.lock = nil
 	side.holder.data = data
-	return TradeStore.recover(ctx.store, side.userId, data, saveFn(ctx, side))
+	return TradeStore.recover(st or ctx.store, side.userId, data, save or saveFn(ctx, side), os.time())
+end
+
+-- a journal store whose UpdateAsync fails for keys starting with `prefix` (DataRetry backs off ~7 s)
+local function failingStore(ctx: Ctx, prefix: string): any
+	return {
+		UpdateAsync = function(_self: any, key: string, fn: (any) -> any): any
+			if string.sub(key, 1, #prefix) == prefix then
+				error("stress: simulated DataStore failure")
+			end
+			return ctx.store:UpdateAsync(key, fn)
+		end,
+		RemoveAsync = function(_self: any, key: string): any
+			return ctx.store:RemoveAsync(key)
+		end,
+	}
 end
 
 local function owners(uid: string, a: Side, b: Side): number
@@ -506,14 +526,21 @@ local function owners(uid: string, a: Side, b: Side): number
 	return n
 end
 
+-- the pending list is empty (an empty list stays stored as {})
 local function pendingEmpty(ctx: Ctx, side: Side): boolean
 	local ok, list = TradeStore.readPending(ctx.store, side.userId)
 	return ok and #list == 0
 end
 
-local function bothApplied(ctx: Ctx, tradeId: string): boolean
+-- both sides applied (or cancelled): the entry is removed from the store
+local function journalFinished(ctx: Ctx, tradeId: string): boolean
 	local ok, entry = TradeStore.readEntry(ctx.store, tradeId)
-	return ok and TradeJournal.validEntry(entry) and entry.a.applied == true and entry.b.applied == true
+	return ok and entry == nil
+end
+
+local function pendingHas(ctx: Ctx, side: Side, tradeId: string): boolean
+	local ok, list = TradeStore.readPending(ctx.store, side.userId)
+	return ok and table.find(list, tradeId) ~= nil
 end
 
 local function storedEqualsMemory(ctx: Ctx, side: Side): boolean
@@ -551,7 +578,7 @@ local function trade(ctx: Ctx)
 	check(log, "trade", ok, "normal: commit ok (" .. tostring(reason) .. ")")
 	check(log, "trade", swapped(a, b), "normal: creatures swapped, each exists exactly once")
 	check(log, "trade", storedEqualsMemory(ctx, a) and storedEqualsMemory(ctx, b), "normal: stored = memory")
-	check(log, "trade", bothApplied(ctx, id1), "normal: journal sides applied")
+	check(log, "trade", journalFinished(ctx, id1), "normal: both sides applied, journal entry removed")
 	check(log, "trade", pendingEmpty(ctx, a) and pendingEmpty(ctx, b), "normal: pending lists empty")
 	local recA = a.holder.data.tradeRecords
 	check(
@@ -561,21 +588,37 @@ local function trade(ctx: Ctx)
 		"normal: trade record written"
 	)
 
-	-- 2. replay of an applied id: back in pending (journal applied) and with the journal side reset
+	-- 2. replay of an applied id: back in pending with the entry gone, then with a committed entry
+	-- whose side is not marked
 	local before = Types.deepCopy(a.holder.data.creatures)
 	TradeStore.addPending(ctx.store, a.userId, id1)
 	local r1 = reload(ctx, a)
 	check(
 		log,
 		"trade",
-		r1 ~= nil and deepEqual(a.holder.data.creatures, before) and pendingEmpty(ctx, a),
-		"replay (journal applied): no change, dropped from pending"
+		r1 ~= nil and not r1.incomplete and deepEqual(a.holder.data.creatures, before) and pendingEmpty(ctx, a),
+		"replay (entry removed): no change, dropped from pending"
 	)
 	pcall(function()
-		ctx.store:UpdateAsync(id1, function(old: any)
-			old.a.applied = false
-			return old
-		end)
+		ctx.store:SetAsync(id1, {
+			id = id1,
+			at = os.time(),
+			state = "committed",
+			a = {
+				userId = a.userId,
+				partner = b.userId,
+				gave = { a.uid },
+				got = { [b.uid] = fakeCreature() },
+				applied = false,
+			},
+			b = {
+				userId = b.userId,
+				partner = a.userId,
+				gave = { b.uid },
+				got = { [a.uid] = fakeCreature() },
+				applied = true,
+			},
+		})
 	end)
 	TradeStore.addPending(ctx.store, a.userId, id1)
 	local r2 = reload(ctx, a)
@@ -588,7 +631,7 @@ local function trade(ctx: Ctx)
 			and #a.holder.data.tradeRecords == 1,
 		"replay (journal not marked): applySide is a no-op on the profile"
 	)
-	check(log, "trade", bothApplied(ctx, id1) and pendingEmpty(ctx, a), "replay: journal re-marked, pending empty")
+	check(log, "trade", journalFinished(ctx, id1) and pendingEmpty(ctx, a), "replay: journal re-marked + removed")
 	local okDirect = TradeRules.applySide(a.holder.data, id1, { b.uid }, {}, b.userId, os.time())
 	check(
 		log,
@@ -597,7 +640,7 @@ local function trade(ctx: Ctx)
 		"replay: applySide with an applied id changes nothing"
 	)
 
-	-- 3. crash after the journal write, before any save: recovery applies on both
+	-- 3. crash after the promote, before any save: recovery applies on both
 	local c, d = tradeSide(ctx, 3), tradeSide(ctx, 4)
 	local id2 = newTradeId(ctx)
 	local args2 = commitArgs(ctx, id2, c, d)
@@ -616,8 +659,8 @@ local function trade(ctx: Ctx)
 	check(
 		log,
 		"trade",
-		bothApplied(ctx, id2) and pendingEmpty(ctx, c) and pendingEmpty(ctx, d),
-		"crash: journal applied, pending empty"
+		journalFinished(ctx, id2) and pendingEmpty(ctx, c) and pendingEmpty(ctx, d),
+		"crash: journal finished, pending empty"
 	)
 
 	-- 3b. crash (or a player rejoined elsewhere) while the entry is still prepared: recovery cancels
@@ -628,7 +671,6 @@ local function trade(ctx: Ctx)
 	argsP.stopAfter = "prepared"
 	TradeStore.commit(ctx.store, argsP)
 	local rp = reload(ctx, p1)
-	local okPE, entryP = TradeStore.readEntry(ctx.store, idP)
 	check(
 		log,
 		"trade",
@@ -638,8 +680,8 @@ local function trade(ctx: Ctx)
 	check(
 		log,
 		"trade",
-		okPE and entryP ~= nil and entryP.state == "cancelled" and not TradeStore.promote(ctx.store, idP),
-		"prepared: entry cancelled, a late promote fails"
+		journalFinished(ctx, idP) and not TradeStore.promote(ctx.store, idP),
+		"prepared: entry cancelled + removed, a late promote fails"
 	)
 	reload(ctx, p2)
 	check(
@@ -672,8 +714,8 @@ local function trade(ctx: Ctx)
 	check(
 		log,
 		"trade",
-		bothApplied(ctx, id3) and pendingEmpty(ctx, e) and pendingEmpty(ctx, f),
-		"half: journal applied, pending empty"
+		journalFinished(ctx, id3) and pendingEmpty(ctx, e) and pendingEmpty(ctx, f),
+		"half: journal finished, pending empty"
 	)
 
 	-- 5. corrupt pending lists
@@ -682,7 +724,13 @@ local function trade(ctx: Ctx)
 		ctx.store:SetAsync(TradeJournal.pendingKey(g.userId), "junk")
 	end)
 	local okG, rg = pcall(reload, ctx, g)
-	check(log, "trade", okG and rg ~= nil and pendingEmpty(ctx, g), "corrupt: string pending list repaired, load ok")
+	local okGList, gList = TradeStore.readPending(ctx.store, g.userId)
+	check(
+		log,
+		"trade",
+		okG and rg ~= nil and not rg.incomplete and okGList and #gList == 0,
+		"corrupt: string pending list repaired, load ok"
+	)
 	local h, i = tradeSide(ctx, 8), tradeSide(ctx, 9)
 	local id4 = newTradeId(ctx)
 	local args4 = commitArgs(ctx, id4, h, i)
@@ -704,7 +752,7 @@ local function trade(ctx: Ctx)
 	reload(ctx, i)
 	check(log, "trade", swapped(h, i), "corrupt: partner recovered too, each creature exactly once")
 
-	-- 6. cancelled commit (a player left during the store writes): nothing moves
+	-- 6. a player left before anything was written: refused, nothing written
 	local j, k = tradeSide(ctx, 10), tradeSide(ctx, 11)
 	local id5 = newTradeId(ctx)
 	local args5 = commitArgs(ctx, id5, j, k)
@@ -712,7 +760,6 @@ local function trade(ctx: Ctx)
 		return "left"
 	end
 	local okCancel, why = TradeStore.commit(ctx.store, args5)
-	local okE, entry = TradeStore.readEntry(ctx.store, id5)
 	check(
 		log,
 		"trade",
@@ -720,13 +767,37 @@ local function trade(ctx: Ctx)
 			and why == "left"
 			and j.holder.data.creatures[j.uid] ~= nil
 			and k.holder.data.creatures[k.uid] ~= nil,
-		"cancel: refused, profiles untouched"
+		"pre-check: refused, profiles untouched"
 	)
 	check(
 		log,
 		"trade",
-		okE and entry ~= nil and entry.state == "cancelled" and pendingEmpty(ctx, j) and pendingEmpty(ctx, k),
-		"cancel: journal cancelled, pending empty"
+		journalFinished(ctx, id5) and pendingEmpty(ctx, j) and pendingEmpty(ctx, k),
+		"pre-check: no journal entry or pending written"
+	)
+	-- 6b. left during the store writes: the committed entry is cancelled and removed
+	local id5b = newTradeId(ctx)
+	local args5b = commitArgs(ctx, id5b, j, k)
+	local calls5b = 0
+	args5b.beforeApply = function(): string?
+		calls5b += 1
+		return if calls5b >= 2 then "left" else nil
+	end
+	local okCancelB, whyB = TradeStore.commit(ctx.store, args5b)
+	check(
+		log,
+		"trade",
+		not okCancelB
+			and whyB == "left"
+			and j.holder.data.creatures[j.uid] ~= nil
+			and k.holder.data.creatures[k.uid] ~= nil,
+		"cancel: refused after the writes, profiles untouched"
+	)
+	check(
+		log,
+		"trade",
+		journalFinished(ctx, id5b) and pendingEmpty(ctx, j) and pendingEmpty(ctx, k),
+		"cancel: journal cancelled + removed, pending empty"
 	)
 	local rj = reload(ctx, j)
 	check(log, "trade", rj ~= nil and j.holder.data.creatures[j.uid] ~= nil, "cancel: reload applies nothing")
@@ -751,8 +822,178 @@ local function trade(ctx: Ctx)
 	check(
 		log,
 		"trade",
-		bothApplied(ctx, id6) and storedEqualsMemory(ctx, l) and storedEqualsMemory(ctx, m),
-		"gift: journal applied, both saved"
+		journalFinished(ctx, id6) and storedEqualsMemory(ctx, l) and storedEqualsMemory(ctx, m),
+		"gift: journal finished, both saved"
+	)
+
+	-- 8. one-sided trade: refused before any write (must be a gift)
+	local n1, n2 = tradeSide(ctx, 16), tradeSide(ctx, 17)
+	local id7 = newTradeId(ctx)
+	local args7 = commitArgs(ctx, id7, n1, n2)
+	args7.giveB = {}
+	local okOne, whyOne = TradeStore.commit(ctx.store, args7)
+	check(
+		log,
+		"trade",
+		not okOne and whyOne == "empty_side" and journalFinished(ctx, id7) and n1.holder.data.creatures[n1.uid] ~= nil,
+		"one-sided trade refused, nothing written"
+	)
+
+	-- 9. "stands": the last check fails, but a recovery elsewhere already claimed B's side, so the
+	-- cancel can't land and the gift goes through here (gift count + afterApply too)
+	local s1, s2 = tradeSide(ctx, 18), tradeSide(ctx, 19)
+	local id8 = newTradeId(ctx)
+	local args8 = commitArgs(ctx, id8, s1, s2)
+	args8.giveB = {}
+	args8.gift = true
+	local calls8, afterCalls = 0, 0
+	args8.beforeApply = function(): string?
+		calls8 += 1
+		if calls8 >= 2 then
+			TradeStore.claim(ctx.store, id8, s2.userId)
+			return "changed"
+		end
+		return nil
+	end
+	args8.afterApply = function()
+		afterCalls += 1
+	end
+	local okStands, whyStands = TradeStore.commit(ctx.store, args8)
+	check(
+		log,
+		"trade",
+		okStands
+			and whyStands == "stands"
+			and s1.holder.data.creatures[s1.uid] == nil
+			and s2.holder.data.creatures[s1.uid] ~= nil
+			and owners(s1.uid, s1, s2) == 1,
+		"stands: trade went through, the creature exists exactly once"
+	)
+	check(
+		log,
+		"trade",
+		s1.holder.data.trade.giftsSent == 1 and afterCalls == 1,
+		"stands: gift counted for the sender, afterApply ran"
+	)
+	check(
+		log,
+		"trade",
+		journalFinished(ctx, id8)
+			and pendingEmpty(ctx, s1)
+			and pendingEmpty(ctx, s2)
+			and storedEqualsMemory(ctx, s1)
+			and storedEqualsMemory(ctx, s2),
+		"stands: both saved, journal finished"
+	)
+
+	-- 10. recovery refusal: the giver no longer holds the creature -> side failed, nothing invented
+	local u1, u2 = tradeSide(ctx, 20), tradeSide(ctx, 21)
+	local id9 = newTradeId(ctx)
+	local args9 = commitArgs(ctx, id9, u1, u2)
+	args9.stopAfter = "pending"
+	TradeStore.commit(ctx.store, args9)
+	local broken = Types.deepCopy(u1.holder.data)
+	broken.creatures[u1.uid] = nil
+	ctx.int.write(ctx.store, SERVER_A, u1.key, broken, true, os.time())
+	local ru = reload(ctx, u1)
+	local okU, entryU = TradeStore.readEntry(ctx.store, id9)
+	local okF, failedU = TradeStore.readFailed(ctx.store, u1.userId)
+	check(
+		log,
+		"trade",
+		ru ~= nil and ru.failed == 1 and ru.applied == 0 and not ru.incomplete,
+		"refusal: recovery refused the side, load still ok"
+	)
+	check(
+		log,
+		"trade",
+		u1.holder.data.creatures[u2.uid] == nil and u1.holder.data.creatures[u1.uid] == nil,
+		"refusal: nothing invented"
+	)
+	check(
+		log,
+		"trade",
+		okU
+			and entryU ~= nil
+			and entryU.a.failed == "unknown_creature"
+			and okF
+			and #failedU == 1
+			and failedU[1].id == id9
+			and pendingEmpty(ctx, u1),
+		"refusal: side marked failed, listed in failed_<userId>, dropped from pending"
+	)
+
+	-- 11. recovery save failure (the write landed but reported failure): load refused, ids stay
+	-- pending, the next load replays as a no-op
+	local v1, v2 = tradeSide(ctx, 22), tradeSide(ctx, 23)
+	local id10 = newTradeId(ctx)
+	local args10 = commitArgs(ctx, id10, v1, v2)
+	args10.stopAfter = "pending"
+	TradeStore.commit(ctx.store, args10)
+	local rv = reload(ctx, v1, nil, function(): boolean
+		saveFn(ctx, v1)()
+		return false
+	end)
+	check(
+		log,
+		"trade",
+		rv ~= nil and rv.incomplete and pendingHas(ctx, v1, id10),
+		"save failure: load refused, id stays pending"
+	)
+	local rv2 = reload(ctx, v1)
+	check(
+		log,
+		"trade",
+		rv2 ~= nil
+			and not rv2.incomplete
+			and v1.holder.data.creatures[v2.uid] ~= nil
+			and #v1.holder.data.tradeRecords == 1
+			and pendingEmpty(ctx, v1),
+		"save failure: replay is a no-op on the saved profile, pending cleared"
+	)
+	reload(ctx, v2)
+	check(log, "trade", swapped(v1, v2) and journalFinished(ctx, id10), "save failure: partner recovered, finished")
+
+	-- 12. unreadable pending list: load refused, profile untouched (DataRetry backs off ~7 s)
+	local w1, w2 = tradeSide(ctx, 24), tradeSide(ctx, 25)
+	local id11 = newTradeId(ctx)
+	local args11 = commitArgs(ctx, id11, w1, w2)
+	args11.stopAfter = "pending"
+	TradeStore.commit(ctx.store, args11)
+	local rw = reload(ctx, w1, failingStore(ctx, "pending_"))
+	check(
+		log,
+		"trade",
+		rw ~= nil and rw.incomplete and w1.holder.data.creatures[w2.uid] == nil and pendingHas(ctx, w1, id11),
+		"unreadable pending: load refused, nothing applied, id kept"
+	)
+	reload(ctx, w1)
+	reload(ctx, w2)
+	check(log, "trade", swapped(w1, w2) and journalFinished(ctx, id11), "unreadable pending: next load recovers")
+
+	-- 13. full pending list: refused, nothing evicted, nothing moves
+	local x1, x2 = tradeSide(ctx, 26), tradeSide(ctx, 27)
+	local fullList: { string } = {}
+	for n = 1, TradeJournal.MAX_PENDING do
+		fullList[n] = "stress-full-" .. n
+	end
+	pcall(function()
+		ctx.store:SetAsync(TradeJournal.pendingKey(x1.userId), fullList)
+	end)
+	local id12 = newTradeId(ctx)
+	local okFull, whyFull = TradeStore.commit(ctx.store, commitArgs(ctx, id12, x1, x2))
+	local okXL, xList = TradeStore.readPending(ctx.store, x1.userId)
+	check(
+		log,
+		"trade",
+		not okFull
+			and whyFull == "pending_full"
+			and okXL
+			and #xList == TradeJournal.MAX_PENDING
+			and xList[1] == "stress-full-1"
+			and journalFinished(ctx, id12)
+			and x1.holder.data.creatures[x1.uid] ~= nil,
+		"full pending: refused, nothing evicted, entry cancelled + removed"
 	)
 end
 
