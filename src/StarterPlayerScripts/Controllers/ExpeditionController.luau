@@ -318,8 +318,9 @@ local function launch(chapterId: number?)
 	if debrisMax then
 		res.maxAltitude = math.min(res.maxAltitude, debrisMax)
 	end
-	-- luck from the launch reply (#208): the server built its plan with the same value
-	local plan = SpawnGen.build(res.seed, res.chapter, res.maxAltitude, nil, tonumber(res.luck))
+	-- luck and per-zone sky event inputs (#208, #283) from the launch reply: the server built
+	-- its plan with the same values
+	local plan = SpawnGen.build(res.seed, res.chapter, res.maxAltitude, nil, tonumber(res.luck), res.zoneEvents)
 
 	-- the screen is covered by clouds now: give the base its own light back before the flight
 	-- snapshots it (so the base looks right again after landing)

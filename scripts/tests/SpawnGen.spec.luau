@@ -174,6 +174,103 @@ do
 	check(rareCount(3) > rareCount(1), "luck 3 spawns more Rare+ creatures than luck 1")
 end
 
+-- per-zone sky event inputs (#283): zoneEvents replace eventId / luck in their zone only
+do
+	local Rarities = mock.require(Shared.Config.Rarities)
+	local Creatures = mock.require(Shared.Config.Creatures)
+	local Chapters = mock.require(Shared.Config.Chapters)
+	local zones = Chapters.get(1).zones
+	local lastZone = zones[#zones].id
+	local function zoneOf(p: any, id: string): any
+		for _, zp in p.zones do
+			if zp.zone == id then
+				return zp
+			end
+		end
+		return nil
+	end
+	local function sameZone(a: any, b: any): boolean
+		if a == nil or b == nil then
+			return a == b
+		end
+		return samePlan({ seed = 0, zones = { a } }, { seed = 0, zones = { b } })
+	end
+
+	-- no / empty / junk inputs = the plan without them
+	check(samePlan(plan, SpawnGen.build(12345, 1, MAX_ALT, nil, nil, nil)), "zoneEvents nil = today's plan")
+	check(samePlan(plan, SpawnGen.build(12345, 1, MAX_ALT, nil, nil, {})), "zoneEvents {} = today's plan")
+	local junk: any = { [lastZone] = { eventId = 5, luck = "x" }, LowSky = "junk", Nowhere = { luck = 3 } }
+	check(samePlan(plan, SpawnGen.build(12345, 1, MAX_ALT, nil, nil, junk)), "malformed zoneEvents are ignored")
+	local bad: any = { [lastZone] = { luck = 0 / 0 } }
+	check(samePlan(plan, SpawnGen.build(12345, 1, MAX_ALT, nil, nil, bad)), "NaN zone luck = no luck")
+	local junkAll: any = "junk"
+	check(samePlan(plan, SpawnGen.build(12345, 1, MAX_ALT, nil, nil, junkAll)), "non-table zoneEvents ignored")
+
+	-- a zone entry without luck keeps the run's luck; with the run's luck = the same plan
+	local runLuck3 = SpawnGen.build(12345, 1, MAX_ALT, nil, 3)
+	check(
+		samePlan(runLuck3, SpawnGen.build(12345, 1, MAX_ALT, nil, 3, { [lastZone] = {} })),
+		"zone entry without luck falls back to run luck"
+	)
+	local all3 = {}
+	for _, z in zones do
+		all3[z.id] = { luck = 3 }
+	end
+	check(samePlan(runLuck3, SpawnGen.build(12345, 1, MAX_ALT, nil, 1, all3)), "luck 3 in every zone = run luck 3")
+
+	-- luck in the last zone only: earlier zones unchanged, the last zone gets more rares
+	local function rareIn(zoneId: string, zoneLuck: number?): number
+		local n = 0
+		for seed = 1, 60 do
+			local ze = if zoneLuck then { [zoneId] = { luck = zoneLuck } } else nil
+			local zp = zoneOf(SpawnGen.build(seed, 1, MAX_ALT, nil, nil, ze), zoneId)
+			for _, s in (if zp then zp.queue else {}) do
+				if Rarities.byId[Creatures.byId[s.creature].rarity].rank >= 3 then
+					n += 1
+				end
+			end
+		end
+		return n
+	end
+	local lucky = SpawnGen.build(12345, 1, MAX_ALT, nil, nil, { [lastZone] = { luck = 3 } })
+	for i = 1, #zones - 1 do
+		check(
+			sameZone(zoneOf(plan, zones[i].id), zoneOf(lucky, zones[i].id)),
+			"luck in " .. lastZone .. " leaves " .. zones[i].id .. " unchanged"
+		)
+	end
+	check(not sameZone(zoneOf(plan, lastZone), zoneOf(lucky, lastZone)), "zone luck changes that zone")
+	check(rareIn(lastZone, 3) > rareIn(lastZone, nil), "zone luck 3 spawns more Rare+ in that zone")
+	check(
+		samePlan(lucky, SpawnGen.build(12345, 1, MAX_ALT, nil, nil, { [lastZone] = { luck = 3 } })),
+		"same seed + zoneEvents -> identical plan (client = server)"
+	)
+
+	-- conditional creatures: only in the zone whose entry names their event
+	for _, c in Creatures.list do
+		if c.condition and (Rarities.spawnWeights[c.rarity] or 0) > 0 then
+			local function count(ze: any): number
+				local n = 0
+				for seed = 1, 60 do
+					for _, zp in SpawnGen.build(seed, 1, MAX_ALT, nil, nil, ze).zones do
+						for _, s in zp.queue do
+							if s.creature == c.id then
+								n += 1
+							end
+						end
+					end
+				end
+				return n
+			end
+			local cond = c.condition :: string
+			check(count(nil) == 0, c.id .. ": no event -> never spawns")
+			check(count({ [c.zone] = { eventId = cond } }) > 0, c.id .. ": its event in its zone -> spawns")
+			local other = if c.zone == zones[1].id then zones[2].id else zones[1].id
+			check(count({ [other] = { eventId = cond } }) == 0, c.id .. ": its event in another zone -> never")
+		end
+	end
+end
+
 if failures > 0 then
 	print(("%d test(s) failed"):format(failures))
 	process.exit(1)
