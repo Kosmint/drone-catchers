@@ -1,0 +1,101 @@
+--!strict
+-- ExpansionRules (Stage 7 #270): pure base-expansion helpers shared by the server
+-- (ExpansionService, CreatureService / EconomyService slot + storage reads) and the client (deed
+-- card). Everything is derived from the owned flags `data.base.expansions[id] == true`; stored
+-- numbers are never trusted. Covered by scripts/tests/ExpansionRules.spec.luau.
+--   * owned(data, id) / ownedList(data)
+--   * nextId(data): the next expansion in order not owned yet (nil = all owned)
+--   * validateBuy(data, id, bestAltitudeOk) -> ok, reason
+--       reasons: unknown, owned, requires, locked, coins, busy (busy is the service's, see below)
+--   * slotBonus(data) / slotsFor(data): boost slots (habitat.slots + bonus, clamped to Boosts max)
+--   * storageBonus(data), researchSlots(data)
+
+local Shared = script.Parent
+local Boosts = require(Shared.Config.Boosts)
+local Expansions = require(Shared.Config.Expansions)
+
+local ExpansionRules = {}
+
+local function num(v: any): number
+	return if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then v else 0
+end
+
+function ExpansionRules.owned(data: any, id: string): boolean
+	if type(data) ~= "table" or type(data.base) ~= "table" then
+		return false
+	end
+	local ex = data.base.expansions
+	return Expansions.byId[id] ~= nil and type(ex) == "table" and ex[id] == true
+end
+
+function ExpansionRules.ownedList(data: any): { string }
+	local out: { string } = {}
+	for _, id in Expansions.order do
+		if ExpansionRules.owned(data, id) then
+			table.insert(out, id)
+		end
+	end
+	return out
+end
+
+function ExpansionRules.nextId(data: any): string?
+	for _, id in Expansions.order do
+		if not ExpansionRules.owned(data, id) then
+			return id
+		end
+	end
+	return nil
+end
+
+-- `busy` (mid-run) is checked by ExpansionService before this, because only the server knows.
+function ExpansionRules.validateBuy(data: any, id: any, bestAltitudeOk: boolean): (boolean, string?)
+	local e = if type(id) == "string" then Expansions.byId[id] else nil
+	if not e then
+		return false, "unknown"
+	end
+	if ExpansionRules.owned(data, e.id) then
+		return false, "owned"
+	end
+	if e.requires and not ExpansionRules.owned(data, e.requires) then
+		return false, "requires"
+	end
+	if e.needsEdgeOfSpace and not bestAltitudeOk then
+		return false, "locked"
+	end
+	local coins = if type(data) == "table" then num(data.coins) else 0
+	if coins < e.cost then
+		return false, "coins"
+	end
+	return true, nil
+end
+
+local function sum(data: any, field: "boostSlots" | "storage" | "researchSlots"): number
+	local n = 0
+	for _, id in ExpansionRules.ownedList(data) do
+		n += Expansions.byId[id][field]
+	end
+	return n
+end
+
+function ExpansionRules.slotBonus(data: any): number
+	return sum(data, "boostSlots")
+end
+
+function ExpansionRules.storageBonus(data: any): number
+	return sum(data, "storage")
+end
+
+function ExpansionRules.researchSlots(data: any): number
+	return sum(data, "researchSlots")
+end
+
+-- Boost slots the player has: the stored base (habitat.slots, default Boosts.slots.start) plus the
+-- expansion bonus, clamped to 0..Boosts.slots.max.
+function ExpansionRules.slotsFor(data: any): number
+	local habitat = if type(data) == "table" and type(data.habitat) == "table" then data.habitat else {}
+	local s = habitat.slots
+	local base = if type(s) == "number" and s == s then math.floor(s) else Boosts.slots.start
+	return math.clamp(base + ExpansionRules.slotBonus(data), 0, Boosts.slots.max)
+end
+
+return ExpansionRules

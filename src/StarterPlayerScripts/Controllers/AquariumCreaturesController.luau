@@ -18,6 +18,7 @@ local Shared = ReplicatedStorage.Shared
 local AquariumBoids = require(Shared.AquariumBoids)
 local BoostRules = require(Shared.BoostRules)
 local Boosts = require(Shared.Config.Boosts)
+local ExpansionRules = require(Shared.ExpansionRules)
 local CreatureLook = require(Shared.CreatureLook)
 local CreatureIdleRunner = require(script.Parent.CreatureIdleRunner)
 local Creatures = require(Shared.Config.Creatures)
@@ -803,7 +804,7 @@ local function syncCreatures()
 	end
 
 	local habitat = if typeof(data.habitat) == "table" then data.habitat else nil
-	local slots = if habitat and typeof(habitat.slots) == "number" then habitat.slots else Boosts.slots.start
+	local slots = ExpansionRules.slotsFor(data)
 	local placed: { string } = if habitat then BoostRules.validPlaced(data.creatures, habitat.placed, slots) else {}
 	local wanted: { [string]: Types.OwnedCreature } = {}
 	for _, uid in placed do
@@ -1060,7 +1061,7 @@ function AquariumCreaturesController.init()
 		syncCreatures()
 	end)
 	DataController.Changed:Connect(function(key: string)
-		if key == "habitat" or key == "creatures" then
+		if key == "habitat" or key == "creatures" or key == "base" then
 			syncCreatures()
 		end
 	end)

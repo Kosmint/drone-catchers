@@ -7,6 +7,7 @@
 --   * BaseService.plotOf(player) -> number?
 --   * BaseService.plotOrigin(index) -> Vector3
 --   * BaseService.stationUnlocked(data, stationId) -> boolean   (Config/Base unlock rules)
+--   * BaseService.onPlotCreated(fn(player, plot))   runs before a new plot is parented (#270)
 --   * BaseService.plotModelOf(player) -> Model?                  (Workspace.Plots["<index>"])
 --   * BaseService.moveToPlot(player, owner) -> boolean           put player's character on owner's
 --     PlotSpawn (owner == player sends them home); false without a character or plot (#216 visits)
@@ -39,6 +40,13 @@ local plotByPlayer: { [Player]: number } = {}
 local plotModel: { [Player]: Model } = {}
 local charConn: { [Player]: RBXScriptConnection } = {}
 local template: Model? = nil
+local plotHooks: { (player: Player, plot: Model) -> any } = {}
+
+-- Runs `fn(player, plot)` for every new plot BEFORE it is parented to Workspace (so e.g. locked
+-- expansion land (#270) is never seen by clients). Register in init().
+function BaseService.onPlotCreated(fn: (player: Player, plot: Model) -> any)
+	table.insert(plotHooks, fn)
+end
 
 function BaseService.plotOrigin(index: number): Vector3
 	return PlotRules.origin(index)
@@ -223,6 +231,12 @@ local function createPlot(player: Player, index: number)
 		-- every player has their own RespawnLocation (and placeCharacter fixes the rest)
 		spawn.Neutral = true
 		spawn.Enabled = true
+	end
+	for _, hook in plotHooks do
+		local ok, err = pcall(hook, player, plot)
+		if not ok then
+			warn("[BaseService] plot hook failed: " .. tostring(err))
+		end
 	end
 	plot.Parent = plotsFolder()
 	plotModel[player] = plot

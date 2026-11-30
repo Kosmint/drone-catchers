@@ -23,6 +23,7 @@ local Net = require(Shared.Net)
 local Guard = require(Shared.Util.Guard)
 local Boosts = require(Shared.Config.Boosts)
 local BoostRules = require(Shared.BoostRules)
+local ExpansionRules = require(Shared.ExpansionRules)
 local Creatures = require(Shared.Config.Creatures)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
@@ -32,11 +33,7 @@ local CreatureService = {}
 type Result = { ok: boolean, placed: { string }?, reason: string? }
 
 local function slotsOf(data: any): number
-	local s = data.habitat and data.habitat.slots
-	if type(s) ~= "number" or s ~= s then
-		return Boosts.slots.start
-	end
-	return math.clamp(math.floor(s), 0, Boosts.slots.max)
+	return ExpansionRules.slotsFor(data) -- habitat.slots + base expansion bonus (#270)
 end
 
 -- the placed list, cleaned of uids that no longer exist (sold / fused) and trimmed to the slots

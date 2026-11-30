@@ -14,6 +14,7 @@ local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
 local Modifiers = require(Shared.Config.Modifiers)
 local Upgrades = require(Shared.Config.Upgrades)
+local ExpansionRules = require(Shared.ExpansionRules)
 local Stats = require(Shared.Stats)
 local Types = require(Shared.Types)
 
@@ -211,7 +212,7 @@ end
 ----------------------------------------------------------------------------
 function EconomyRules.storageCap(data: any): number
 	local level = EconomyRules.levelOf(data, "base", "storage")
-	return math.floor(Upgrades.base.storage.value(level))
+	return math.floor(Upgrades.base.storage.value(level)) + ExpansionRules.storageBonus(data)
 end
 
 function EconomyRules.creatureCount(creatures: { [string]: any }): number
