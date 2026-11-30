@@ -142,16 +142,14 @@ local function onStartEvolution(player: Player, uid: unknown, duplicateUids: unk
 	local toStage = check.toStage :: number
 	local keepModifiers = check.keepModifiers :: { string }
 
-	-- Atomic mutation: spend coins first; only mutate creatures/habitat/lab after coins succeed.
+	-- Atomic mutation: spend coins first; only mutate creatures/lab after coins succeed.
 	if not DataService.addCoins(player, -cost) then
 		return { ok = false, reason = "coins", cost = cost }
 	end
 
-	local removed: { [string]: boolean } = {}
 	local creaturesMap = data.creatures :: { [string]: any }
 	for _, dupUid in cleanDups do
 		creaturesMap[dupUid] = nil
-		removed[dupUid] = true
 	end
 
 	local now = os.time()

@@ -371,9 +371,9 @@ local function maxModMultOf(owned: any): number
 	return best
 end
 
--- Returns eligible duplicate UIDs for `targetUid`, sorted least-precious first (unplaced, lowest
--- stage, weakest modifier, smallest size, newest catch), plus how many same-species creatures were
--- skipped because they are equipped as companions.
+-- Returns eligible duplicate UIDs for `targetUid` (Stage 1, not in the aquarium, not evolving),
+-- sorted least-precious first (weakest modifier, smallest size, newest catch), plus how many
+-- same-species creatures were skipped because they are equipped as companions.
 function EvolutionRules.eligibleDuplicates(data: any, targetUid: string): ({ string }, number)
 	if typeof(data) ~= "table" or typeof(data.creatures) ~= "table" then
 		return {}, 0
@@ -411,14 +411,6 @@ function EvolutionRules.eligibleDuplicates(data: any, targetUid: string): ({ str
 
 	table.sort(list, function(a: string, b: string): boolean
 		local oa, ob = data.creatures[a], data.creatures[b]
-		local ha, hb = habitat[a] == true, habitat[b] == true
-		if ha ~= hb then
-			return not ha -- keep aquarium-placed creatures unless needed
-		end
-		local sa, sb = EvolutionRules.stageOf(oa), EvolutionRules.stageOf(ob)
-		if sa ~= sb then
-			return sa < sb -- sacrifice Stage 1 before higher stages
-		end
 		local ma, mb = maxModMultOf(oa), maxModMultOf(ob)
 		if ma ~= mb then
 			return ma < mb -- keep shiny/rare modifiers unless needed

@@ -403,6 +403,12 @@ local function friendlyReason(reason: string?): string
 		return "Creature is no longer in storage"
 	elseif reason == "no_job" then
 		return "No evolution to claim"
+	elseif reason == "in_aquarium" then
+		return "Take duplicates out of the aquarium first"
+	elseif reason == "duplicate_evolved" then
+		return "Evolved creatures can't be used as duplicates"
+	elseif reason == "already_evolving" then
+		return "This creature is already evolving"
 	end
 	return "Could not complete evolution"
 end
@@ -1136,16 +1142,12 @@ local function refreshPickerDetail(data: any, entry: PickerEntry?)
 	local pickedDups: { string } = {}
 	local dupModLists: { { string }? } = {}
 	local habitatSet = EvolutionRules.habitatSet(data)
-	local pickedInHabitat = 0
 	for i = 1, math.min(entry.neededCount, #eligUids) do
 		local dUid = eligUids[i]
 		table.insert(pickedDups, dUid)
 		local dOwned = data.creatures[dUid]
 		if dOwned then
 			table.insert(dupModLists, dOwned.modifiers)
-		end
-		if habitatSet[dUid] then
-			pickedInHabitat += 1
 		end
 	end
 
@@ -1258,11 +1260,8 @@ local function refreshPickerDetail(data: any, entry: PickerEntry?)
 		if skippedComp > 0 then
 			table.insert(hints, string.format("%d buddy excluded", skippedComp))
 		end
-		if pickedInHabitat > 0 then
-			table.insert(hints, string.format("%d pulled from aquarium", pickedInHabitat))
-		end
 		detailDupsHint.Text = table.concat(hints, " · ")
-		detailDupsHint.TextColor3 = if skippedComp > 0 or pickedInHabitat > 0 then C.amber else C.muted
+		detailDupsHint.TextColor3 = if skippedComp > 0 then C.amber else C.muted
 	end
 	if detailCoinsVal then
 		detailCoinsVal.Text = NumberFormat.short(quote.coins) .. " COINS"
