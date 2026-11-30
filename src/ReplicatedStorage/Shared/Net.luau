@@ -48,6 +48,9 @@ local DEFINITIONS: { [string]: Def } = {
 	ReturnHome = { kind = "function", rate = 1, burst = 3 },
 	SendReaction = { kind = "function", rate = 2, burst = 4 },
 	ReactionReceived = { kind = "event" }, -- server -> client (fromName: string, reactionId: string)
+	-- Stage 7 Evolution Lab (#257, EvolutionService)
+	StartEvolution = { kind = "function", rate = 1, burst = 3 },
+	ClaimEvolution = { kind = "function", rate = 1, burst = 3 },
 }
 
 local FOLDER_NAME = "Remotes"

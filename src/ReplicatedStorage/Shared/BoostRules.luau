@@ -16,6 +16,7 @@ local Balance = require(Shared.Config.Balance)
 local CollectionRules = require(Shared.CollectionRules)
 local Companions = require(Shared.Config.Companions)
 local Creatures = require(Shared.Config.Creatures)
+local Evolution = require(Shared.Config.Evolution)
 local Modifiers = require(Shared.Config.Modifiers)
 local Rarities = require(Shared.Config.Rarities)
 
@@ -43,6 +44,14 @@ function BoostRules.validPlaced(creatures: { [string]: Owned }, placed: { string
 	return out
 end
 
+local function stageBoostMult(stage: number?): number
+	if type(stage) ~= "number" or stage ~= stage then
+		return 1
+	end
+	local s = math.clamp(math.floor(stage), 1, Evolution.maxStage)
+	return Evolution.boostMult[s] or Boosts.stageMult[s] or 1
+end
+
 -- The boost one creature gives when placed: (stat, fraction) or nil.
 function BoostRules.boostOf(owned: Owned): (string?, number)
 	local c = Creatures.byId[owned.id]
@@ -50,7 +59,7 @@ function BoostRules.boostOf(owned: Owned): (string?, number)
 	if not b or not Boosts.stats[b.stat] then
 		return nil, 0
 	end
-	local mult = Boosts.stageMult[owned.stage or 1] or 1
+	local mult = stageBoostMult(owned.stage)
 	return b.stat, b.amount * mult
 end
 

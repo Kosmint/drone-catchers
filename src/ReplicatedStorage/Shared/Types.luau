@@ -12,6 +12,16 @@ export type OwnedCreature = {
 	origin: string?, -- "caught" | "robux" (Stage 12); missing = "caught" (#229)
 }
 
+export type EvolutionJob = {
+	uid: string,
+	creatureId: string,
+	fromStage: number,
+	toStage: number,
+	startedAt: number,
+	endsAt: number,
+	keepModifiers: { string },
+}
+
 export type PlayerData = {
 	version: number,
 	coins: number,
@@ -25,7 +35,7 @@ export type PlayerData = {
 	base: { unlockedStations: { [string]: boolean }, expansions: { [string]: boolean } },
 	upgrades: { [string]: number },
 	research: { active: any, done: { [string]: boolean } },
-	lab: { evolutions: { any }, fusions: { any } },
+	lab: { evolutions: { EvolutionJob }, fusions: { any } },
 	potions: { owned: { [string]: number }, active: { [string]: { endsAt: number?, runsLeft: number? } } },
 	achievements: { [string]: any },
 	quests: { [string]: any },
