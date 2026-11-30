@@ -287,6 +287,8 @@ local function incomeOf(data: any, offline: boolean?): number
 		* (if offline then 1 else coinMult(data))
 end
 
+local incomeFailed: { [Player]: boolean } = {} -- players already warned about
+
 local function payIncome(player: Player, now: number)
 	local prev = lastTick[player]
 	local data = DataService.get(player)
@@ -397,6 +399,7 @@ function EconomyService.init()
 		lastTick[player] = nil
 		carry[player] = nil
 		offlineDone[player] = nil
+		incomeFailed[player] = nil
 	end)
 	-- players whose profile loaded before this service connected
 	for _, player in Players:GetPlayers() do
@@ -407,13 +410,29 @@ function EconomyService.init()
 	end
 end
 
+-- One income tick for everyone. Each player is isolated: a throw for one profile is logged and
+-- skipped, never ends the loop for the rest of the server (audit M1, #276).
+function EconomyService.tick(now: number)
+	for player in lastTick do
+		local ok, err = pcall(function(): any
+			payIncome(player, now)
+			return nil
+		end)
+		if not ok then
+			if not incomeFailed[player] then
+				incomeFailed[player] = true
+				warn(`[EconomyService] income failed for {player.Name}: {err}`)
+			end
+		else
+			incomeFailed[player] = nil
+		end
+	end
+end
+
 function EconomyService.start()
 	while true do
 		task.wait(Base.incomeTickSeconds)
-		local now = os.clock()
-		for player in lastTick do
-			payIncome(player, now)
-		end
+		EconomyService.tick(os.clock())
 	end
 end
 

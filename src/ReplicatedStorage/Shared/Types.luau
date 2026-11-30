@@ -94,17 +94,39 @@ end
 -- wrong-typed fields: where the template is a table and the stored value is not, the stored value
 -- is replaced with a deep copy of the template. Valid values are never dropped. Only recurses into
 -- dictionary-style tables. One warning per repaired field.
+-- Fields whose template default is only a placeholder for a union type (false | table): the scalar
+-- repair must not touch them (research.active is validated separately at the end). Checked against
+-- every DEFAULT_PROFILE field: this is the only one.
+local UNION_FIELDS: { [string]: boolean } = { ["research.active"] = true }
+
 local function reconcile(data: any, template: any, path: string?)
 	local prefix = path or ""
 	for k, v in template do
 		local cur = data[k]
 		if cur == nil then
 			data[k] = deepCopy(v)
+		elseif UNION_FIELDS[prefix .. k] then
+			continue
+		elseif
+			typeof(v) ~= "table" and (typeof(cur) ~= typeof(v) or cur ~= cur or cur == math.huge or cur == -math.huge)
+		then
+			-- scalar (number / boolean / string) of the wrong type, NaN or infinite: back to the default
+			warn(`[Types.reconcile] repaired {prefix}{k}: expected {typeof(v)}, got {typeof(cur)}`)
+			data[k] = v
 		elseif typeof(v) == "table" and typeof(cur) ~= "table" then
 			warn(`[Types.reconcile] repaired {prefix}{k}: expected table, got {typeof(cur)}`)
 			data[k] = deepCopy(v)
 		elseif typeof(v) == "table" and next(v) ~= nil and #v == 0 then
 			reconcile(cur, v, `{prefix}{k}.`)
+		end
+	end
+	-- map entries: creatures[uid] must be tables; potions entries are cleaned by PotionRules
+	if path == nil and typeof(data.creatures) == "table" then
+		for uid, c in data.creatures do
+			if typeof(c) ~= "table" then
+				warn(`[Types.reconcile] dropped creatures.{tostring(uid)}: expected table, got {typeof(c)}`)
+				data.creatures[uid] = nil
+			end
 		end
 	end
 	-- research.active is false or { id, endsAt }; anything else is junk
