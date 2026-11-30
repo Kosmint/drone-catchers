@@ -45,7 +45,7 @@ SkyEventArt.colors = {
 	StarShower = Color3.fromRGB(255, 210, 60),
 	AuroraNight = Color3.fromRGB(124, 245, 200),
 	CrystalHail = Color3.fromRGB(134, 214, 245),
-	Thunderstorm = Color3.fromRGB(255, 210, 60),
+	Thunderstorm = Color3.fromRGB(176, 150, 255), -- storm violet (StarShower keeps the gold)
 	WhaleMigration = Color3.fromRGB(127, 168, 232),
 	RiftStorm = Color3.fromRGB(164, 76, 255),
 } :: { [string]: Color3 }

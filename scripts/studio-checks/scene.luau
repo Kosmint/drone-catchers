@@ -419,6 +419,11 @@ local function run(): string
 			else paths and paths:FindFirstChild("Path_" .. st.Name)
 		if land and not (path and path:IsA("BasePart")) then
 			err("sight", ("%s on %s has no Path_%s part to check its sign from"):format(st.Name, land.Name, st.Name))
+		elseif ownIsland and not (path and path:IsA("BasePart")) then
+			err("sight", ("%s on its own island has no Paths.Path_%s part to check its sign from"):format(st.Name, st.Name))
+		end
+		if ownIsland then
+			notes[st.Name .. ": own island, its sign is checked from Path_" .. st.Name .. " only"] = true
 		end
 		if path and path:IsA("BasePart") then
 			sight(path.Position + Vector3.new(0, EYE, 0), st, "Path_" .. st.Name)
