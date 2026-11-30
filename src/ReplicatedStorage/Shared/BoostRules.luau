@@ -16,6 +16,7 @@ local Balance = require(Shared.Config.Balance)
 local CollectionRules = require(Shared.CollectionRules)
 local Companions = require(Shared.Config.Companions)
 local Creatures = require(Shared.Config.Creatures)
+local Evolution = require(Shared.Config.Evolution)
 local Modifiers = require(Shared.Config.Modifiers)
 local Rarities = require(Shared.Config.Rarities)
 
@@ -43,6 +44,14 @@ function BoostRules.validPlaced(creatures: { [string]: Owned }, placed: { string
 	return out
 end
 
+local function stageBoostMult(stage: number?): number
+	if type(stage) ~= "number" or stage ~= stage then
+		return 1
+	end
+	local s = math.clamp(math.floor(stage), 1, Evolution.maxStage)
+	return Evolution.boostMult[s] or Boosts.stageMult[s] or 1
+end
+
 -- The boost one creature gives when placed: (stat, fraction) or nil.
 function BoostRules.boostOf(owned: Owned): (string?, number)
 	local c = Creatures.byId[owned.id]
@@ -50,7 +59,7 @@ function BoostRules.boostOf(owned: Owned): (string?, number)
 	if not b or not Boosts.stats[b.stat] then
 		return nil, 0
 	end
-	local mult = Boosts.stageMult[owned.stage or 1] or 1
+	local mult = stageBoostMult(owned.stage)
 	return b.stat, b.amount * mult
 end
 
@@ -192,10 +201,15 @@ function BoostRules.droneStats(base: { [string]: number }, t: Totals): { [string
 	return out
 end
 
--- Total luck multiplier: 1 + reactor levels x 5 % + creature luck, capped (Balance.luck.cap).
-function BoostRules.luck(reactorLevel: number, t: Totals): number
+-- Total luck multiplier: (1 + reactor levels x 5 %) x creature luck x luck potion, capped
+-- (Balance.luck.cap). potionMult = PotionRules.effects().luck (strongest potion, never stacked).
+function BoostRules.luck(reactorLevel: number, t: Totals, potionMult: number?): number
 	local lvl = math.max(0, math.floor(reactorLevel))
-	local m = (1 + lvl * Boosts.luckPerReactorLevel) * more(t, "luck")
+	local p = potionMult or 1
+	if p ~= p or p < 1 then
+		p = 1
+	end
+	local m = (1 + lvl * Boosts.luckPerReactorLevel) * more(t, "luck") * p
 	return math.min(m, Balance.luck.cap)
 end
 

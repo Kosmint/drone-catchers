@@ -12,6 +12,16 @@ export type OwnedCreature = {
 	origin: string?, -- "caught" | "robux" (Stage 12); missing = "caught" (#229)
 }
 
+export type EvolutionJob = {
+	uid: string,
+	creatureId: string,
+	fromStage: number,
+	toStage: number,
+	startedAt: number,
+	endsAt: number,
+	keepModifiers: { string },
+}
+
 export type PlayerData = {
 	version: number,
 	coins: number,
@@ -25,8 +35,8 @@ export type PlayerData = {
 	base: { unlockedStations: { [string]: boolean }, expansions: { [string]: boolean } },
 	upgrades: { [string]: number },
 	research: { active: any, done: { [string]: boolean } },
-	lab: { evolutions: { any }, fusions: { any } },
-	potions: { owned: { [string]: number }, active: { [string]: number } },
+	lab: { evolutions: { EvolutionJob }, fusions: { any } },
+	potions: { owned: { [string]: number }, active: { [string]: { endsAt: number?, runsLeft: number? } } },
 	achievements: { [string]: any },
 	quests: { [string]: any },
 	skins: { owned: { [string]: boolean }, equipped: { rocket: string, drone: string } },
@@ -64,7 +74,7 @@ local DEFAULT_PROFILE: PlayerData = {
 	purchases = { processedReceiptIds = {} },
 	retention = { loginStreak = 0, lastLoginDay = 0, redeemedCodes = {}, groupRewardClaimed = false },
 	tutorial = { step = 0, done = false },
-	settings = { musicVolume = 0.7, sfxVolume = 0.8, shake = true, launchAlerts = true },
+	settings = { musicVolume = 0.5, sfxVolume = 0.8, shake = true, launchAlerts = true },
 	social = { reactions = { Heart = 0, Star = 0, Clap = 0 } }, -- reactions received (#216)
 	lastOnline = 0,
 }

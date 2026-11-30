@@ -7,6 +7,7 @@ local MockShared = require("./lib/MockShared")
 
 local mock = MockShared.create()
 local EconomyRules = mock.require(mock.Shared.EconomyRules)
+local Evolution = mock.require(mock.Shared.Config.Evolution)
 local Market = mock.require(mock.Shared.Config.Market)
 local Balance = mock.require(mock.Shared.Config.Balance)
 local Stats = mock.require(mock.Shared.Stats)
@@ -75,13 +76,32 @@ check(EconomyRules.sellPrice(puff, board) == math.floor(base * 2 + 0.5), "x(1 + 
 check(EconomyRules.sellPrice(puff, board, 1.1) == math.floor(base * 2 * 1.1 + 0.5), "sell multiplier")
 check(EconomyRules.sellPrice({ id = "Nope" }, board) == 0, "unknown creature sells for 0")
 
--- income
+-- income (and stage income multipliers from Config/Evolution: x1, x2.5, x6)
 local E = Balance.economy
 local owned = { a = puff, b = puff }
 local one = base / E.incomeDivisor
 check(math.abs(EconomyRules.incomePerSecond(owned) - 2 * one) < 1e-9, "income = value / divisor")
 check(math.abs(EconomyRules.incomePerSecond(owned, { "a" }) - (one * E.boostSlotIncomeMult + one)) < 1e-9, "habitat x2")
 check(EconomyRules.incomePerSecond({}) == 0, "no creatures, no income")
+local puffS2 = { id = "CloudPuff", stage = 2, modifiers = { "Glossy" }, size = "Normal" }
+local puffS3 = { id = "CloudPuff", stage = 3, modifiers = { "Glossy" }, size = "Normal" }
+check(math.abs(EconomyRules.stageIncomeMult(1) - Evolution.incomeMult[1]) < 1e-9, "stage 1 income mult")
+check(math.abs(EconomyRules.stageIncomeMult(2) - Evolution.incomeMult[2]) < 1e-9, "stage 2 income mult (x2.5)")
+check(math.abs(EconomyRules.stageIncomeMult(3) - Evolution.incomeMult[3]) < 1e-9, "stage 3 income mult (x6)")
+check(math.abs(EconomyRules.stageIncomeMult(0 / 0) - 1) < 1e-9, "NaN stage falls back to x1")
+check(
+	math.abs(EconomyRules.creatureIncomePerSecond(puffS2, false) - one * Evolution.incomeMult[2]) < 1e-9,
+	"stage 2 income = stage 1 x 2.5 (no double-multiply)"
+)
+check(
+	math.abs(EconomyRules.creatureIncomePerSecond(puffS3, true) - one * Evolution.incomeMult[3] * E.boostSlotIncomeMult)
+		< 1e-9,
+	"stage 3 habitat income = stage 1 x 6 x 2"
+)
+check(
+	math.abs(EconomyRules.incomePerSecond({ s2 = puffS2, s3 = puffS3 }, { "s3" }) - (one * 2.5 + one * 6 * 2)) < 1e-9,
+	"incomePerSecond sums staged + habitat creatures"
+)
 
 -- offline
 check(EconomyRules.offlineEarnings(100, 2) == math.floor(100 * 2 * E.offlineRate), "offline = t x ips x rate")
