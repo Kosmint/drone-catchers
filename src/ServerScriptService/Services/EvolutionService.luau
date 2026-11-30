@@ -28,8 +28,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
 local Guard = require(Shared.Util.Guard)
-local BoostRules = require(Shared.BoostRules)
-local ExpansionRules = require(Shared.ExpansionRules)
 local Evolution = require(Shared.Config.Evolution)
 local EvolutionRules = require(Shared.EvolutionRules)
 local Types = require(Shared.Types)
@@ -58,37 +56,6 @@ type ClaimResult = {
 	remaining: number?,
 	reason: string?,
 }
-
--- Computes aquarium boost totals excluding the duplicate uids about to be sacrificed.
-local function totalsExcluding(data: any, excludedUids: { string }): BoostRules.Totals
-	local excluded: { [string]: boolean } = {}
-	for _, uid in excludedUids do
-		excluded[uid] = true
-	end
-	local filteredPlaced: { string } = {}
-	local placed = data.habitat and data.habitat.placed
-	if type(placed) == "table" then
-		for _, uid in placed do
-			if type(uid) == "string" and not excluded[uid] then
-				table.insert(filteredPlaced, uid)
-			end
-		end
-	end
-	-- same totals the client shows: habitat slots + base expansions (#270) and equipped companions
-	local comp = data.companions
-	local equipped: { string } = BoostRules.validCompanions(
-		data.creatures :: any,
-		if typeof(comp) == "table" then comp.equipped else nil,
-		BoostRules.companionSlots(data.collection)
-	)
-	return BoostRules.totalsWith(
-		data.creatures :: any,
-		filteredPlaced,
-		ExpansionRules.slotsFor(data),
-		equipped,
-		BoostRules.companionSlots(data.collection)
-	)
-end
 
 local function parseDuplicateList(raw: unknown): { string }?
 	if type(raw) ~= "table" then
@@ -134,7 +101,7 @@ local function onStartEvolution(player: Player, uid: unknown, duplicateUids: unk
 	end
 
 	EvolutionRules.reconcileLab(data)
-	local totals = totalsExcluding(data, cleanDups)
+	local totals = EvolutionRules.boostTotalsExcluding(data, cleanDups)
 	local check = EvolutionRules.validateStart(data, targetUid, cleanDups, totals, ExpeditionService.hasRun(player))
 	if not check.ok then
 		return { ok = false, reason = check.reason, cost = check.coins }

@@ -11,6 +11,7 @@ local Shared = script.Parent
 local Boosts = require(Shared.Config.Boosts)
 local BoostRules = require(Shared.BoostRules)
 local Creatures = require(Shared.Config.Creatures)
+local ExpansionRules = require(Shared.ExpansionRules)
 local Evolution = require(Shared.Config.Evolution)
 local Modifiers = require(Shared.Config.Modifiers)
 local Rarities = require(Shared.Config.Rarities)
@@ -374,6 +375,37 @@ end
 -- Returns eligible duplicate UIDs for `targetUid` (Stage 1, not in the aquarium, not evolving),
 -- sorted least-precious first (weakest modifier, smallest size, newest catch), plus how many
 -- same-species creatures were skipped because they are equipped as companions.
+-- Aquarium + companion boost totals as the Start check sees them: the placed list minus the
+-- duplicates about to be sacrificed, habitat slots + expansion bonus, equipped companions. Used by
+-- EvolutionService and the Evolution Lab panel so the quoted time matches the server's.
+function EvolutionRules.boostTotalsExcluding(data: any, excludedUids: { string }?): BoostRules.Totals
+	if typeof(data) ~= "table" or typeof(data.creatures) ~= "table" then
+		return {}
+	end
+	local skip: { [string]: boolean } = {}
+	for _, uid in (excludedUids or {}) :: { string } do
+		skip[uid] = true
+	end
+	local filtered: { string } = {}
+	local habitat = data.habitat
+	local placed = if typeof(habitat) == "table" then habitat.placed else nil
+	if typeof(placed) == "table" then
+		for _, uid in placed do
+			if typeof(uid) == "string" and not skip[uid] then
+				table.insert(filtered, uid)
+			end
+		end
+	end
+	local compSlots = BoostRules.companionSlots(data.collection)
+	local comp = data.companions
+	local equipped = BoostRules.validCompanions(
+		data.creatures :: any,
+		if typeof(comp) == "table" then comp.equipped else nil,
+		compSlots
+	)
+	return BoostRules.totalsWith(data.creatures :: any, filtered, ExpansionRules.slotsFor(data), equipped, compSlots)
+end
+
 function EvolutionRules.eligibleDuplicates(data: any, targetUid: string): ({ string }, number)
 	if typeof(data) ~= "table" or typeof(data.creatures) ~= "table" then
 		return {}, 0
