@@ -1,0 +1,115 @@
+--!strict
+-- Unit tests for Shared/ExpansionRules + Config/Expansions (Stage 7 #270).
+-- Run from the repo root:  lune run scripts/tests/ExpansionRules.spec.luau
+
+local process = require("@lune/process")
+local MockShared = require("./lib/MockShared")
+
+local mock = MockShared.create()
+local ExpansionRules = mock.require(mock.Shared.ExpansionRules)
+local Expansions = mock.require(mock.Shared.Config.Expansions)
+local Boosts = mock.require(mock.Shared.Config.Boosts)
+local EconomyRules = mock.require(mock.Shared.EconomyRules)
+
+local failures, passed = 0, 0
+local function check(cond: boolean, msg: string)
+	if cond then
+		passed += 1
+	else
+		failures += 1
+		print("FAIL: " .. msg)
+	end
+end
+
+local function data(owned: any, coins: number?, slots: any?): any
+	return { coins = coins or 0, base = { unlockedStations = {}, expansions = owned }, habitat = { slots = slots } }
+end
+
+-- order and config
+check(#Expansions.order == 3, "three expansions")
+check(Expansions.order[1] == "EastTerrace", "order 1")
+check(Expansions.order[2] == "SkyGarden", "order 2")
+check(Expansions.order[3] == "LabWing", "order 3")
+check(Expansions.byId.EastTerrace.cost == 15000, "East Terrace costs 15,000")
+check(Expansions.byId.SkyGarden.cost == 60000, "Sky Garden costs 60,000")
+check(Expansions.byId.LabWing.cost == 200000, "Lab Wing costs 200,000")
+for _, e in Expansions.list do
+	check(e.requires == nil or Expansions.byId[e.requires] ~= nil, e.id .. " requires a known id")
+end
+
+-- validateBuy
+local ok, reason = ExpansionRules.validateBuy(data({}, 1e9), "Nope", true)
+check(not ok and reason == "unknown", "unknown id")
+ok, reason = ExpansionRules.validateBuy(data({}, 1e9), 5, true)
+check(not ok and reason == "unknown", "non-string id is unknown")
+ok, reason = ExpansionRules.validateBuy(data({}, 1e9), "EastTerrace", false)
+check(not ok and reason == "locked", "East Terrace locked before Edge of Space")
+ok, reason = ExpansionRules.validateBuy(data({}, 14999), "EastTerrace", true)
+check(not ok and reason == "coins", "East Terrace needs coins")
+ok, reason = ExpansionRules.validateBuy(data({}, 15000), "EastTerrace", true)
+check(ok and reason == nil, "East Terrace buyable at exactly 15,000")
+ok, reason = ExpansionRules.validateBuy(data({ EastTerrace = true }, 1e9), "EastTerrace", true)
+check(not ok and reason == "owned", "owned")
+ok, reason = ExpansionRules.validateBuy(data({}, 1e9), "SkyGarden", true)
+check(not ok and reason == "requires", "Sky Garden needs East Terrace")
+ok, reason = ExpansionRules.validateBuy(data({ EastTerrace = true }, 1e9), "SkyGarden", false)
+check(ok, "Sky Garden does not need the altitude rule itself")
+ok, reason = ExpansionRules.validateBuy(data({ EastTerrace = true }, 59999), "SkyGarden", true)
+check(not ok and reason == "coins", "Sky Garden needs 60,000")
+ok, reason = ExpansionRules.validateBuy(data({ EastTerrace = true }, 1e9), "LabWing", true)
+check(not ok and reason == "requires", "Lab Wing needs Sky Garden")
+ok, reason = ExpansionRules.validateBuy(data({ EastTerrace = true, SkyGarden = true }, 200000), "LabWing", true)
+check(ok, "Lab Wing buyable")
+
+-- nextId / ownedList
+check(ExpansionRules.nextId(data({})) == "EastTerrace", "next is East Terrace")
+check(ExpansionRules.nextId(data({ EastTerrace = true })) == "SkyGarden", "next is Sky Garden")
+check(ExpansionRules.nextId(data({ EastTerrace = true, SkyGarden = true, LabWing = true })) == nil, "all owned")
+
+-- bonuses derive from flags
+check(ExpansionRules.slotsFor(data({})) == Boosts.slots.start, "no expansions: start slots")
+check(ExpansionRules.slotsFor(data({ EastTerrace = true })) == Boosts.slots.start + 1, "2 -> 3 slots")
+local all = { EastTerrace = true, SkyGarden = true, LabWing = true }
+check(ExpansionRules.slotsFor(data(all)) == Boosts.slots.start + 3, "all three: +3 slots")
+check(ExpansionRules.slotBonus(data(all)) == 3, "slot bonus 3")
+check(ExpansionRules.storageBonus(data({ EastTerrace = true })) == 0, "East Terrace: no storage")
+check(ExpansionRules.storageBonus(data({ EastTerrace = true, SkyGarden = true })) == 25, "Sky Garden: +25 storage")
+check(ExpansionRules.researchSlots(data(all)) == 1, "Lab Wing: +1 research slot")
+check(ExpansionRules.researchSlots(data({ EastTerrace = true })) == 0, "no research slot yet")
+check(ExpansionRules.slotsFor(data(all, 0, 9)) == Boosts.slots.max, "max-slot clamp (9 + 3 -> 10)")
+check(ExpansionRules.slotsFor(data({}, 0, 99)) == Boosts.slots.max, "stored 99 clamps to max")
+check(ExpansionRules.slotsFor(data({}, 0, -5)) == 0, "negative stored slots clamp to 0")
+check(ExpansionRules.slotsFor(data({}, 0, 0 / 0)) == Boosts.slots.start, "NaN stored slots -> start")
+
+-- storage cap goes through EconomyRules
+local capBase = EconomyRules.storageCap(data({}))
+check(
+	EconomyRules.storageCap(data({ EastTerrace = true, SkyGarden = true })) == capBase + 25,
+	"storageCap includes +25"
+)
+
+-- junk data never errors and gives no bonus
+for _, junk in
+	{ 1, "x", false, {}, { base = 1 }, { base = {} }, { base = { expansions = 5 } }, { base = { expansions = "x" } } }
+do
+	check(ExpansionRules.slotBonus(junk) == 0, "junk data: no slot bonus")
+	check(ExpansionRules.storageBonus(junk) == 0, "junk data: no storage bonus")
+	check(#ExpansionRules.ownedList(junk) == 0, "junk data: none owned")
+	check(ExpansionRules.nextId(junk) == "EastTerrace", "junk data: next is first")
+	check(ExpansionRules.slotsFor(junk) == Boosts.slots.start, "junk data: start slots")
+end
+check(ExpansionRules.slotBonus(nil) == 0, "nil data")
+-- unknown ids and non-true flags are ignored
+check(
+	ExpansionRules.slotBonus(data({ Ghost = true, EastTerrace = 1, SkyGarden = "yes" })) == 0,
+	"unknown ids / non-true flags ignored"
+)
+check(not ExpansionRules.owned(data({ Ghost = true }), "Ghost"), "unknown id is never owned")
+-- a stored huge coins value or NaN coins does not pass
+ok, reason = ExpansionRules.validateBuy(data({}, 0 / 0), "EastTerrace", true)
+check(not ok and reason == "coins", "NaN coins")
+
+print(("ExpansionRules: %d passed, %d failed"):format(passed, failures))
+if failures > 0 then
+	process.exit(1)
+end

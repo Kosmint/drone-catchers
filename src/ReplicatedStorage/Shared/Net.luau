@@ -36,6 +36,8 @@ local DEFINITIONS: { [string]: Def } = {
 	UpdateSetting = { kind = "function", rate = 4, burst = 8 }, -- Stage 3 settings panel #139
 	SellCreatures = { kind = "function", rate = 2, burst = 4 }, -- Stage 5 Market (EconomyService)
 	BuyUpgrade = { kind = "function", rate = 4, burst = 8 }, -- Stage 5 Hangar/Workshop/Storage (UpgradeService)
+	-- Stage 7 base expansions (#270, ExpansionService): BuyExpansion(id: string) -> { ok, reason?, id? }
+	BuyExpansion = { kind = "function", rate = 2, burst = 4 },
 	OfflineEarnings = { kind = "event" }, -- Stage 5: server -> client "Welcome back" (coins, seconds)
 	PlaceInHabitat = { kind = "function", rate = 4, burst = 8 }, -- Stage 6 aquarium boost slots (CreatureService)
 	RemoveFromHabitat = { kind = "function", rate = 4, burst = 8 }, -- Stage 6 aquarium boost slots (CreatureService)

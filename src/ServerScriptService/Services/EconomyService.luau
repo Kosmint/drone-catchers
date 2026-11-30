@@ -46,9 +46,9 @@ local Market = require(Shared.Config.Market)
 local Base = require(Shared.Config.Base)
 local EconomyRules = require(Shared.EconomyRules)
 local BoostRules = require(Shared.BoostRules)
+local ExpansionRules = require(Shared.ExpansionRules)
 local PotionRules = require(Shared.PotionRules)
 local ResearchRules = require(Shared.ResearchRules)
-local Boosts = require(Shared.Config.Boosts)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local EvolutionRules = require(Shared.EvolutionRules)
 local DataService = require(script.Parent.DataService)
@@ -112,11 +112,7 @@ end
 -- works on DataService.Loaded too)
 ----------------------------------------------------------------------------
 local function slotsOf(data: any): number
-	local s = data.habitat and data.habitat.slots
-	if type(s) ~= "number" or s ~= s then
-		return Boosts.slots.start
-	end
-	return math.clamp(math.floor(s), 0, Boosts.slots.max)
+	return ExpansionRules.slotsFor(data) -- habitat.slots + base expansion bonus (#270)
 end
 
 local function placedOf(data: any): { string }

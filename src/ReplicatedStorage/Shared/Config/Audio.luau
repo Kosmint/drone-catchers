@@ -60,6 +60,8 @@ Audio.sfx = {
 	LaunchIgnition = { id = "rbxassetid://9119379409", volume = 0.9 }, -- whoosh (same clip as MeteorWhoosh for now)
 	-- a SHORT (<= 6 s) rumble: one-shots are never stopped, so a long engine loop would run into the flight
 	LaunchRumble = { id = "" },
+	-- base expansion built (#270; placeholder until a human picks by ear)
+	ExpansionBuilt = { id = "rbxassetid://9119594928", volume = 0.5 },
 	-- UI
 	Click = { id = "rbxassetid://88442833509532", volume = 0.5 }, -- placeholder (#118 row 14)
 	Warning = { id = "rbxassetid://98180814011947", volume = 0.6 }, -- placeholder (#118 row 15)

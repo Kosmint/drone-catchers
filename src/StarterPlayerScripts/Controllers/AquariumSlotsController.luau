@@ -19,6 +19,7 @@ local PanelClose = require(Shared.Util.PanelClose)
 local BoostRules = require(Shared.BoostRules)
 local Base = require(Shared.Config.Base)
 local Boosts = require(Shared.Config.Boosts)
+local ExpansionRules = require(Shared.ExpansionRules)
 local CreatureLook = require(Shared.CreatureLook)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
@@ -314,8 +315,7 @@ local function readHabitat(data: any): ({ [string]: Types.OwnedCreature }, { str
 		then data.creatures
 		else {}
 	local habitat = if data and typeof(data.habitat) == "table" then data.habitat else nil
-	local rawSlots = if habitat and typeof(habitat.slots) == "number" then habitat.slots else Boosts.slots.start
-	local slots = math.clamp(math.floor(rawSlots), 0, Boosts.slots.max)
+	local slots = ExpansionRules.slotsFor(data) -- habitat.slots + base expansions (#270)
 	local placed = BoostRules.validPlaced(creatures :: any, if habitat then habitat.placed else nil, slots)
 	return creatures, placed, slots
 end
@@ -1785,7 +1785,7 @@ function AquariumSlotsController.start()
 		end
 	end)
 	DataController.Changed:Connect(function(key: string)
-		if key == "habitat" or key == "creatures" or key == "companions" then
+		if key == "habitat" or key == "creatures" or key == "base" or key == "companions" then
 			if isOpen then
 				refresh()
 			end

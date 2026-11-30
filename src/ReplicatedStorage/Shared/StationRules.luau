@@ -11,10 +11,10 @@
 
 local Shared = script.Parent
 local Base = require(Shared.Config.Base)
-local Boosts = require(Shared.Config.Boosts)
 local Chapters = require(Shared.Config.Chapters)
 local Modifiers = require(Shared.Config.Modifiers)
 local BoostRules = require(Shared.BoostRules)
+local ExpansionRules = require(Shared.ExpansionRules)
 
 local StationRules = {}
 
@@ -110,10 +110,7 @@ local function totalsOf(data: any): BoostRules.Totals
 		return {}
 	end
 	local habitat = if type(data.habitat) == "table" then data.habitat else {}
-	local s = habitat.slots
-	local slots = if type(s) == "number" and s == s
-		then math.clamp(math.floor(s), 0, Boosts.slots.max)
-		else Boosts.slots.start
+	local slots = ExpansionRules.slotsFor(data)
 	local placed = if type(habitat.placed) == "table" then habitat.placed else nil
 	return BoostRules.totals(data.creatures, placed, slots)
 end
