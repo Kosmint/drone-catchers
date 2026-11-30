@@ -85,7 +85,13 @@ end
 function AscentService.start()
 	while true do
 		for _, p in Players:GetPlayers() do
-			publish(p)
+			local ok, err = pcall(function(): any
+				publish(p)
+				return nil
+			end)
+			if not ok then
+				warn(`[AscentService] publish failed for {p.Name}: {err}`)
+			end
 		end
 		task.wait(PUBLISH_EVERY)
 	end

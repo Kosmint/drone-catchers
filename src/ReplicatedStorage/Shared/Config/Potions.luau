@@ -26,6 +26,11 @@ export type Def = {
 
 local MIN = 60
 
+-- Stacking ceiling (#288): a use that would push a time potion past maxStackSeconds, or a run
+-- potion past maxRuns, is refused and the potion is kept. A Def may override with its own value.
+local maxStackSeconds = 2 * 60 * MIN
+local maxRuns = 10
+
 local list: { Def } = {
 	{
 		id = "Luck1",
@@ -127,4 +132,6 @@ end
 return {
 	list = list,
 	byId = byId,
+	maxStackSeconds = maxStackSeconds,
+	maxRuns = maxRuns,
 }

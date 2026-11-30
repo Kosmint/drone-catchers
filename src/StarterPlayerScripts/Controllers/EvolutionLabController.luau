@@ -325,33 +325,6 @@ local function activeJobOf(data: any): Types.EvolutionJob?
 	return nil
 end
 
-local function boostTotalsExcluding(data: any, excludedUids: { string }?): BoostRules.Totals
-	if typeof(data) ~= "table" or typeof(data.creatures) ~= "table" then
-		return {}
-	end
-	local habitat = if typeof(data.habitat) == "table" then data.habitat else nil
-	local rawSlots = if habitat and typeof(habitat.slots) == "number" then habitat.slots else Boosts.slots.start
-	local slots = math.clamp(math.floor(rawSlots), 0, Boosts.slots.max)
-	local placed = if habitat and typeof(habitat.placed) == "table" then habitat.placed else nil
-	if not placed then
-		return {}
-	end
-	if not excludedUids or #excludedUids == 0 then
-		return BoostRules.totals(data.creatures, placed, slots)
-	end
-	local skip: { [string]: boolean } = {}
-	for _, u in excludedUids do
-		skip[u] = true
-	end
-	local filtered: { string } = {}
-	for _, u in placed do
-		if typeof(u) == "string" and not skip[u] then
-			table.insert(filtered, u)
-		end
-	end
-	return BoostRules.totals(data.creatures, filtered, slots)
-end
-
 local function formatBoostValue(creatureId: string, stage: number): string
 	local stat, amount = BoostRules.boostOf({ id = creatureId, stage = stage })
 	if not stat or amount <= 0 then
@@ -1155,7 +1128,7 @@ local function refreshPickerDetail(data: any, entry: PickerEntry?)
 		then EvolutionRules.bestModifiers(entry.owned.modifiers, nil)
 		else EvolutionRules.bestModifiers(entry.owned.modifiers, dupModLists)
 	local topMod = if #keepMods > 0 then keepMods[1] else nil
-	local totals = boostTotalsExcluding(data, pickedDups)
+	local totals = EvolutionRules.boostTotalsExcluding(data, pickedDups)
 	local quote = if entry.isMax then nil else EvolutionRules.quoteFor(def.id, curStage, totals)
 
 	if detailName then
@@ -1509,7 +1482,7 @@ local function onStartClicked()
 	for i = 1, step.duplicates do
 		pickedDups[i] = elig[i]
 	end
-	local totals = boostTotalsExcluding(data, pickedDups)
+	local totals = EvolutionRules.boostTotalsExcluding(data, pickedDups)
 	local precheck = EvolutionRules.validateStart(data, selectedUid, pickedDups, totals, false)
 	if not precheck.ok then
 		setStatus(friendlyReason(precheck.reason), C.danger, 2.5)

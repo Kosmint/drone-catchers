@@ -51,6 +51,7 @@ local PotionRules = require(Shared.PotionRules)
 local ResearchRules = require(Shared.ResearchRules)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local EvolutionRules = require(Shared.EvolutionRules)
+local BreweryRules = require(Shared.BreweryRules)
 local DataService = require(script.Parent.DataService)
 local CreatureService = require(script.Parent.CreatureService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
@@ -128,8 +129,8 @@ local function equippedSet(data: any): { [string]: boolean }
 end
 
 -- aquarium boosts + companion bonuses, capped (same as CreatureService.totals)
-local function boostsOf(data: any): BoostRules.Totals
-	return EconomyRules.boostTotals(data, nil)
+local function boostsOf(data: any, excluded: { [string]: boolean }?): BoostRules.Totals
+	return EconomyRules.boostTotals(data, excluded)
 end
 
 -- Coin potion (Stage 7): x coins on income and sales while it runs (strongest, never stacked)
@@ -171,11 +172,13 @@ local function sell(player: Player, data: any, uids: { string }): number
 	local sellMult = sellMultOf(data, leaving)
 	local equipped = equippedSet(data)
 	local total = 0
+	local essence = 0 -- Potion Brewery currency: rarity only, so fancy creatures can't be farmed
 	local removed: { [string]: boolean } = {}
 	for _, uid in uids do
 		local owned = data.creatures[uid]
 		if owned and not equipped[uid] then
 			total += EconomyRules.sellPrice(owned, board, sellMult)
+			essence += BreweryRules.essenceForCreature(owned.id)
 			data.creatures[uid] = nil
 			removed[uid] = true
 		end
@@ -198,6 +201,10 @@ local function sell(player: Player, data: any, uids: { string }): number
 	CreatureService.refreshCompanions(player)
 	if total > 0 then
 		DataService.addCoins(player, total)
+	end
+	if essence > 0 then
+		data.essence = BreweryRules.essenceOf(data) + essence
+		DataService.changed(player, "essence")
 	end
 	return total
 end
@@ -267,14 +274,19 @@ end
 ----------------------------------------------------------------------------
 -- income
 ----------------------------------------------------------------------------
--- offline = true: the potion is not counted (its clock may have run out while away)
-local function incomeOf(data: any, offline: boolean?): number
+-- offline = true: the potion is not counted (its clock may have run out while away) unless
+-- `potionMult` gives the time-weighted Coin potion factor. The x4 cap covers the whole product.
+local function incomeOf(data: any, offline: boolean?, potionMult: number?): number
 	local base = EconomyRules.incomePerSecond(data.creatures, placedOf(data))
 	return base
-		* BoostRules.incomeMult(boostsOf(data))
-		* ResearchRules.incomeMult(ResearchRules.effects(data))
-		* (if offline then 1 else coinMult(data))
+		* EconomyRules.capBoost(
+			BoostRules.incomeMult(boostsOf(data))
+				* ResearchRules.incomeMult(ResearchRules.effects(data))
+				* (if offline then (potionMult or 1) else coinMult(data))
+		)
 end
+
+local incomeFailed: { [Player]: boolean } = {} -- players already warned about
 
 local function payIncome(player: Player, now: number)
 	local prev = lastTick[player]
@@ -308,15 +320,16 @@ local function onLoaded(player: Player, data: any)
 	end
 	local seconds = math.max(0, now - last) -- clock skew between servers never goes negative
 	local cap = offlineCapOf(data)
-	local rate = incomeOf(data, true)
 	-- Coin potion: x mult only while its clock ran (from the last visit until endsAt), read
 	-- before the Loaded prune drops it (PotionService defers its prune for this)
 	local counted = math.min(seconds, cap)
 	local mult, endsAt = PotionRules.timedBoost(data.potions, "coin", last)
+	local potionMult = 1
 	if endsAt and counted > 0 then
 		local boosted = math.clamp(math.min(endsAt, now) - last, 0, counted)
-		rate *= 1 + (mult - 1) * boosted / counted
+		potionMult = 1 + (mult - 1) * boosted / counted
 	end
+	local rate = incomeOf(data, true, potionMult)
 	local coins = EconomyRules.offlineEarnings(seconds, rate, cap)
 	if coins <= 0 then
 		return
@@ -386,6 +399,7 @@ function EconomyService.init()
 		lastTick[player] = nil
 		carry[player] = nil
 		offlineDone[player] = nil
+		incomeFailed[player] = nil
 	end)
 	-- players whose profile loaded before this service connected
 	for _, player in Players:GetPlayers() do
@@ -396,13 +410,29 @@ function EconomyService.init()
 	end
 end
 
+-- One income tick for everyone. Each player is isolated: a throw for one profile is logged and
+-- skipped, never ends the loop for the rest of the server (audit M1, #276).
+function EconomyService.tick(now: number)
+	for player in lastTick do
+		local ok, err = pcall(function(): any
+			payIncome(player, now)
+			return nil
+		end)
+		if not ok then
+			if not incomeFailed[player] then
+				incomeFailed[player] = true
+				warn(`[EconomyService] income failed for {player.Name}: {err}`)
+			end
+		else
+			incomeFailed[player] = nil
+		end
+	end
+end
+
 function EconomyService.start()
 	while true do
 		task.wait(Base.incomeTickSeconds)
-		local now = os.clock()
-		for player in lastTick do
-			payIncome(player, now)
-		end
+		EconomyService.tick(os.clock())
 	end
 end
 

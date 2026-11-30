@@ -188,7 +188,7 @@ function EconomyRules.sellMultFor(data: any, excluded: { [string]: boolean }?, n
 end
 
 -- Coins for selling one creature now. sellMult: aquarium x research x Coin potion (1 = none);
--- capped here so every caller agrees. High Demand comes on top.
+-- capped here so every caller (server and client previews) agrees. High Demand comes on top.
 function EconomyRules.sellPrice(owned: Owned, board: { DemandEntry }, sellMult: number?): number
 	local value = Stats.creatureValue(owned.id, owned.modifiers, owned.size, owned.stage)
 	local mult = (1 + EconomyRules.demandBonus(owned, board)) * EconomyRules.capBoost(sellMult or 1)

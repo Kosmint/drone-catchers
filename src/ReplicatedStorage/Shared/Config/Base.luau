@@ -34,6 +34,8 @@ Base.stations = {
 	-- Stage 7 (#266): timed tech tree; the model is Workspace.Base.ResearchStation (lead, Studio)
 	{ id = "ResearchStation", name = "Research Station", unlock = "firstRun", prompt = "Research" },
 	{ id = "Aquarium", name = "Galaxy Aquarium", unlock = "start", prompt = "Boost Slots" },
+	-- Stage 7 (#265): brew potions from coins + essence; the model is Workspace.Base.PotionBrewery
+	{ id = "PotionBrewery", name = "Potion Brewery", unlock = "edgeOfSpace", prompt = "Brew" },
 	{
 		id = "ModifierInfuser",
 		name = "Modifier Infuser",

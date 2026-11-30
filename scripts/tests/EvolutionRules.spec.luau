@@ -312,6 +312,52 @@ do
 	check(not cOrphan.ok and cOrphan.reason == "not_owned" and cOrphan.orphan == true, "claim detects orphaned job")
 end
 
+----------------------------------------------------------------------------
+-- boostTotalsExcluding (shared by EvolutionService and the panel)
+----------------------------------------------------------------------------
+do
+	local Creatures = mock.require(mock.Shared.Config.Creatures)
+	local BoostRules = mock.require(mock.Shared.BoostRules)
+	local id = Creatures.list[1].id
+	local _, amt = BoostRules.boostOf({ id = id, stage = 1 })
+	local function mk(expansions: any, equipped: { string }?): any
+		return {
+			creatures = {
+				a = { id = id, stage = 1 },
+				b = { id = id, stage = 1 },
+				c = { id = id, stage = 1 },
+			},
+			habitat = { slots = 1, placed = { "a", "b" } },
+			base = { unlockedStations = {}, expansions = expansions },
+			companions = { equipped = equipped or {} },
+			collection = {},
+		}
+	end
+	local function total(t: any): number
+		local sum = 0
+		for _, v in t do
+			sum += v
+		end
+		return sum
+	end
+	local base = total(EvolutionRules.boostTotalsExcluding(mk({}), nil))
+	check(near(base, amt), "1 slot: only the first placed creature boosts")
+	check(
+		total(EvolutionRules.boostTotalsExcluding(mk({ EastTerrace = true }), nil)) > base + 1e-9,
+		"an expansion slot adds the second placed creature"
+	)
+	check(
+		total(EvolutionRules.boostTotalsExcluding(mk({}, { "c" }), nil)) > base + 1e-9,
+		"an equipped companion changes the totals"
+	)
+	check(near(total(EvolutionRules.boostTotalsExcluding(mk({}), { "a", "b" })), 0), "excluded duplicates do not boost")
+	check(
+		near(total(EvolutionRules.boostTotalsExcluding(mk({ EastTerrace = true }), { "a" })), amt),
+		"excluding one of two placed leaves the other"
+	)
+	check(next(EvolutionRules.boostTotalsExcluding(nil, nil)) == nil, "junk data gives empty totals")
+end
+
 if failures > 0 then
 	print(("EvolutionRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)
