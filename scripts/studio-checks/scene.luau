@@ -25,6 +25,11 @@
 --     tagged LeaderboardBoard must be visible from the spawn at six points each.
 --  d. Paths: nothing but the path, its station and the Paths model (plaza) stands on a BasePart
 --     named Path_<Station> (path width + 0.5 each side, 0.5 to 7 studs above it).
+--  Expansions (#270): land under Workspace.Base.Expansions.<id> is checked like the rest of the base
+--     (Edit shows every expansion). A station inside an expansion is found by its Prompt/Sign part;
+--     it sits on its own island, so its sign is checked from its own Path_<Station> (anywhere in
+--     that expansion), not from the spawn. `<id>_Locked` models are skipped: they only exist while
+--     the land is hidden.
 --  e. Creature models (#248): in every ReplicatedStorage.Assets.Creatures template, all visible
 --     parts (Stage2/Stage3 extras too) must form one connected piece; a part more than 0.05 stud
 --     from the rest is an error. Real shapes are used (SpecialMesh spheres as ellipsoids).
@@ -47,6 +52,7 @@ local map = workspace:FindFirstChild("Map")
 local plateau = map and map:FindFirstChild("Plateau")
 local spawnPart = workspace:FindFirstChild("SpawnLocation")
 local paths = base and base:FindFirstChild("Paths")
+local expansions = base and base:FindFirstChild("Expansions")
 
 if not (base and plateau) then
 	return "SCENE CHECK: cannot run (Workspace.Base or Workspace.Map.Plateau missing)"
@@ -157,8 +163,19 @@ local function run(): string
 	----------------------------------------------------------------------------
 	local parts: { BasePart } = {}
 	local index: { [BasePart]: number } = {}
+	local function inLocked(d: Instance): boolean
+		if not expansions then
+			return false
+		end
+		for _, m in expansions:GetChildren() do
+			if string.sub(m.Name, -7) == "_Locked" and d:IsDescendantOf(m) then
+				return true
+			end
+		end
+		return false
+	end
 	for _, d in base:GetDescendants() do
-		if d:IsA("BasePart") and visible(d) and not isFloatingTagged(d) then
+		if d:IsA("BasePart") and visible(d) and not isFloatingTagged(d) and not inLocked(d) then
 			table.insert(parts, d)
 			index[d] = #parts
 		end
@@ -256,13 +273,29 @@ local function run(): string
 			notes[name .. " not found in Workspace.Base"] = true
 		end
 	end
+	local function hasStationPart(child: Instance): boolean
+		local prompt = child:FindFirstChild("Prompt", true)
+		local sign = child:FindFirstChild("Sign", true)
+		return (prompt ~= nil and prompt:IsA("BasePart")) or (sign ~= nil and sign:IsA("BasePart"))
+	end
 	for _, child in base:GetChildren() do
-		if not isStation[child] and child ~= paths then
-			local prompt = child:FindFirstChild("Prompt", true)
-			local sign = child:FindFirstChild("Sign", true)
-			if (prompt and prompt:IsA("BasePart")) or (sign and sign:IsA("BasePart")) then
-				table.insert(stations, child)
-				isStation[child] = true
+		if not isStation[child] and child ~= paths and child ~= expansions and hasStationPart(child) then
+			table.insert(stations, child)
+			isStation[child] = true
+		end
+	end
+	-- stations on expansion land: a direct child of Expansions.<id> with a Prompt or Sign part
+	local expansionOf: { [Instance]: Instance } = {}
+	if expansions then
+		for _, land in expansions:GetChildren() do
+			if string.sub(land.Name, -7) ~= "_Locked" then
+				for _, child in land:GetChildren() do
+					if child:IsA("Model") and hasStationPart(child) then
+						table.insert(stations, child)
+						isStation[child] = true
+						expansionOf[child] = land
+					end
+				end
 			end
 		end
 	end
@@ -365,10 +398,16 @@ local function run(): string
 	notes[("%d LeaderboardBoard screen(s) checked from the spawn"):format(boardCount)] = true
 
 	for _, st in stations do
-		if spawnPart then
+		local land = expansionOf[st]
+		if spawnPart and not land then
 			sight(spawnPart.Position + Vector3.new(0, EYE, 0), st, "spawn")
 		end
-		local path = paths and paths:FindFirstChild("Path_" .. st.Name)
+		local path = if land
+			then land:FindFirstChild("Path_" .. st.Name, true)
+			else paths and paths:FindFirstChild("Path_" .. st.Name)
+		if land and not (path and path:IsA("BasePart")) then
+			err("sight", ("%s on %s has no Path_%s part to check its sign from"):format(st.Name, land.Name, st.Name))
+		end
 		if path and path:IsA("BasePart") then
 			sight(path.Position + Vector3.new(0, EYE, 0), st, "Path_" .. st.Name)
 		end
@@ -377,20 +416,41 @@ local function run(): string
 	----------------------------------------------------------------------------
 	-- d. nothing stands on a path
 	----------------------------------------------------------------------------
+	local pathParts: { Instance } = {}
 	if paths then
-		for _, path in paths:GetDescendants() do
+		for _, d in paths:GetDescendants() do
+			table.insert(pathParts, d)
+		end
+	end
+	for st, land in expansionOf do
+		local pth = land:FindFirstChild("Path_" .. st.Name, true)
+		if pth then
+			table.insert(pathParts, pth)
+		end
+	end
+	do
+		for _, path in pathParts do
 			if string.sub(path.Name, 1, 5) == "Path_" then
 				if not path:IsA("BasePart") then
 					notes[path.Name .. " is not a BasePart: path check skipped"] = true
 				else
 					local st = base:FindFirstChild(string.sub(path.Name, 6))
+						or path.Parent
+							and path.Parent.Parent
+							and path.Parent.Parent:FindFirstChild(string.sub(path.Name, 6))
 					-- the margin goes on the short horizontal side (the width)
 					local s = path.Size
 					local size = if s.X <= s.Z then Vector3.new(s.X + 1, 6.5, s.Z) else Vector3.new(s.X, 6.5, s.Z + 1)
 					local cf = path.CFrame * CFrame.new(0, s.Y / 2 + 0.5 + size.Y / 2, 0)
-					local extra: { Instance } = { paths, plateau }
+					local extra: { Instance } = { plateau }
+					if paths then
+						table.insert(extra, paths)
+					end
 					if st then
 						table.insert(extra, st)
+					end
+					if expansions and path:IsDescendantOf(expansions) and path.Parent then
+						table.insert(extra, path.Parent) -- the path's own island model (trims, ground)
 					end
 					for _, q in workspace:GetPartBoundsInBox(cf, size, blockerParams(extra)) do
 						err("path", ("%s stands on %s"):format(label(q), path.Name))
