@@ -33,6 +33,8 @@ Base.stations = {
 	{ id = "Workshop", name = "Rocket Workshop", unlock = "firstRun", prompt = "Upgrade Rocket", upgrades = "rocket" },
 	-- Stage 7 (#266): timed tech tree; the model is Workspace.Base.ResearchStation (lead, Studio)
 	{ id = "ResearchStation", name = "Research Station", unlock = "firstRun", prompt = "Research" },
+	-- Stage 8 (#286): telescope + sky map of upcoming Sky Events; Workspace.Base.Observatory
+	{ id = "Observatory", name = "Observatory", unlock = "firstRun", prompt = "Stargaze" },
 	{ id = "Aquarium", name = "Galaxy Aquarium", unlock = "start", prompt = "Boost Slots" },
 	-- Stage 7 (#265): brew potions from coins + essence; the model is Workspace.Base.PotionBrewery
 	{ id = "PotionBrewery", name = "Potion Brewery", unlock = "edgeOfSpace", prompt = "Brew" },
