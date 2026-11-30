@@ -371,6 +371,7 @@ function refresh()
 	local reason: string? = nil
 	local tooValuable = false
 	local floor: number? = nil
+	local essence: number? = nil
 	if #free < selCount then
 		reason = "Need " .. (selCount - #free) .. " more free " .. selRarity
 	else
@@ -382,6 +383,7 @@ function refresh()
 		local verdict = FusionRules.preview(data, picked)
 		if verdict.ok then
 			floor = verdict.floor
+			essence = verdict.essence
 		else
 			tooValuable = verdict.reason == "too_valuable"
 			reason = friendlyReason(verdict.reason)
@@ -394,6 +396,7 @@ function refresh()
 		else
 			widgets.odds.Text = oddsText(selCount, maxChapter)
 				.. (if floor then ("\nWorth at least " .. NumberFormat.short(floor) .. " coins") else "")
+				.. (if essence and essence > 0 then ("\n+" .. NumberFormat.short(essence) .. " essence") else "")
 		end
 	end
 	setAction("START FUSION", reason == nil)

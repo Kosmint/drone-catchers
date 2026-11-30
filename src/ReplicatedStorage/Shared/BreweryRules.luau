@@ -32,6 +32,22 @@ function BreweryRules.essenceForCreature(creatureId: string): number
 	return if c then BreweryRules.essenceFor(c.rarity) else 0
 end
 
+-- Essence a fusion of these owned creatures gives at start: fusionShare x the sum of their rarity
+-- essence, rounded down (unknown uids/species count 0).
+function BreweryRules.fusionEssence(creatures: any, uids: { string }): number
+	if type(creatures) ~= "table" then
+		return 0
+	end
+	local total = 0
+	for _, uid in uids do
+		local owned = creatures[uid]
+		if type(owned) == "table" and type(owned.id) == "string" then
+			total += BreweryRules.essenceForCreature(owned.id)
+		end
+	end
+	return math.floor(total * Brewery.fusionShare)
+end
+
 function BreweryRules.essenceOf(data: any): number
 	return math.max(0, math.floor(num(if type(data) == "table" then data.essence else 0)))
 end
