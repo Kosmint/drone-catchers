@@ -500,15 +500,16 @@ local function updateDeed()
 		Text = "FOR SALE\n" .. e.name,
 	}, f)
 	if unlocks then
-		make("TextLabel", {
+		local line = make("TextLabel", {
 			BackgroundTransparency = 1,
-			Position = UDim2.fromScale(0, 0.66),
-			Size = UDim2.fromScale(1, 0.3),
+			Position = UDim2.new(0, 8, 0.66, 0),
+			Size = UDim2.new(1, -16, 0.3, 0),
 			Font = FONT_BODY,
-			TextSize = 16,
+			TextScaled = true, -- a longer station name shrinks instead of running past the sign
 			TextColor3 = C.fg,
 			Text = unlocks,
 		}, f)
+		make("UITextSizeConstraint", { MaxTextSize = 16 }, line)
 	end
 	local pp = make("ProximityPrompt", {
 		ActionText = "View Land",
