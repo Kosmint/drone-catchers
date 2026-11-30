@@ -4,7 +4,8 @@
 -- in-dome "Slots" button to manage which creatures occupy the boost slots:
 --   * Top: `data.habitat.slots` cards with pooled 3D ViewportFrames (fallback `Placeholder`),
 --     rarity accent, single-creature boost line (`BoostRules.describe`), and Remove button.
---   * Middle: Total boosts grouped by family from `BoostRules.totals`, marking capped families.
+--   * Middle: Total boosts grouped by family from `BoostRules.totalsWith` (aquarium + equipped
+--     buddy, as the server sums them), marking capped families.
 --   * Bottom: Unplaced creatures sorted by boost strength, filtered by the 5 boost families,
 --     with Place buttons (disabled as "Slots full" when full) and "earns x2 in a slot" hint.
 -- Zero per-frame work; all panel instances, viewports, and connections live in `openTrove`.
@@ -27,6 +28,7 @@ local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
 local BaseEvents = require(Controllers.BaseEvents)
+local CompanionController = require(Controllers.CompanionController)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
@@ -827,7 +829,14 @@ local function rebuildTotals(creatures: { [string]: Types.OwnedCreature }, place
 	end
 	clearList(totalPills)
 
-	local totals = BoostRules.totals(creatures :: any, placed, slots)
+	-- same sum + caps the server applies: aquarium + equipped buddy (#229)
+	local totals = BoostRules.totalsWith(
+		creatures :: any,
+		placed,
+		slots,
+		CompanionController.equipped(),
+		CompanionController.slots()
+	)
 	local statsByFamily: { [string]: { string } } = {}
 	for stat, v in totals do
 		if v > 0 and Boosts.stats[stat] then
@@ -1776,7 +1785,7 @@ function AquariumSlotsController.start()
 		end
 	end)
 	DataController.Changed:Connect(function(key: string)
-		if key == "habitat" or key == "creatures" then
+		if key == "habitat" or key == "creatures" or key == "companions" then
 			if isOpen then
 				refresh()
 			end

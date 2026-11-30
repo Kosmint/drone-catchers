@@ -10,12 +10,26 @@
 --   Allowed during a run too (it changes nothing in the current run: run stats are snapshotted at
 --   launch); the aquarium UI (Stage 6) decides where the buttons live.
 --
--- API: CreatureService.totals(player) -> BoostRules.Totals   (what the boosts add right now)
+-- Companions (#229, Config/Companions, plan/00_GAME_DESIGN.md §5d):
+--   EquipCompanion(uid: string)   -> { ok, equipped?, reason? }   equipped = the new list of uids
+--   UnequipCompanion(uid: string) -> { ok, equipped?, reason? }
+--   Reasons: "bad", "no_data", "not_owned", "already", "full", "not_equipped".
+--   Slots: BoostRules.companionSlots (1, +1 with the Chapter 1 book complete, max 3), saved in
+--   data.companions.slots. A creature may be placed in the aquarium AND be a companion (the same
+--   creature); EconomyService refuses to sell an equipped one. The bonus adds into the aquarium
+--   totals under the same caps (BoostRules.totalsWith): income live, runs snapshot at launch.
+--   Replication: character attribute "Companions" = comma-separated "<creatureId>:<stage>"
+--   (e.g. "DuskManta:1,CloudPuff:3"), so every client renders everyone's companions with their
+--   stage look (CreatureLook) without a remote.
+--
+-- API: CreatureService.totals(player) -> BoostRules.Totals   (aquarium + companions right now)
+--      CreatureService.equipped(player) -> { string }          equipped uids (cleaned)
 --
 -- QA (Studio / owner only, via DebugService): "give '<CreatureId> [count] [stage]'" adds owned
 -- creatures (e.g. give "CloudPuff 5 2"), "habitat" prints the placed uids and the boost totals.
 
 local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
@@ -23,13 +37,18 @@ local Net = require(Shared.Net)
 local Guard = require(Shared.Util.Guard)
 local Boosts = require(Shared.Config.Boosts)
 local BoostRules = require(Shared.BoostRules)
+local Companions = require(Shared.Config.Companions)
 local Creatures = require(Shared.Config.Creatures)
+local CreatureLook = require(Shared.CreatureLook)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 
 local CreatureService = {}
 
 type Result = { ok: boolean, placed: { string }?, reason: string? }
+type CompanionResult = { ok: boolean, equipped: { string }?, reason: string? }
+
+local ATTRIBUTE = "Companions"
 
 local function slotsOf(data: any): number
 	local s = data.habitat and data.habitat.slots
@@ -47,12 +66,165 @@ local function cleanPlaced(data: any): { string }
 	return clean
 end
 
+-- companion slots from the collection (saved so the client can show them)
+local function companionSlotsOf(data: any): number
+	return BoostRules.companionSlots(data.collection)
+end
+
+-- data.companions, created if missing, the equipped list cleaned of uids that no longer exist and
+-- trimmed to the slots. Returns the cleaned list (the saved one) and whether anything changed.
+local function cleanEquipped(data: any): ({ string }, boolean)
+	local comp = data.companions
+	if typeof(comp) ~= "table" then
+		comp = { slots = Companions.slots.start, equipped = {} }
+		data.companions = comp
+	end
+	local before = if typeof(comp.equipped) == "table" then comp.equipped else {}
+	local slots = companionSlotsOf(data)
+	local clean = BoostRules.validCompanions(data.creatures, before, slots)
+	local changed = comp.slots ~= slots or #clean ~= #before
+	if not changed then
+		for i, uid in clean do
+			if before[i] ~= uid then
+				changed = true
+				break
+			end
+		end
+	end
+	comp.slots = slots
+	comp.equipped = clean
+	return clean, changed
+end
+
+-- character attribute "Companions" = comma-separated "<creatureId>:<stage>" of the equipped companions
+local function replicate(player: Player)
+	local character = player.Character
+	local data = DataService.get(player)
+	if not character or not data then
+		return
+	end
+	local ids: { string } = {}
+	for _, uid in (cleanEquipped(data)) do
+		local owned = data.creatures[uid]
+		if owned and Creatures.byId[owned.id] then
+			table.insert(ids, owned.id .. ":" .. tostring(CreatureLook.clampStage(owned.stage)))
+		end
+	end
+	local value = table.concat(ids, ",")
+	if character:GetAttribute(ATTRIBUTE) ~= value then
+		character:SetAttribute(ATTRIBUTE, value)
+	end
+end
+
+-- after anything that may remove creatures (sell, fuse): drop missing companions and replicate
+function CreatureService.refreshCompanions(player: Player)
+	local data = DataService.get(player)
+	if not data then
+		return
+	end
+	local _, changed = cleanEquipped(data)
+	if changed then
+		DataService.changed(player, "companions")
+	end
+	replicate(player)
+end
+
+-- the cleaned equipped list; when cleaning changed it, the client is told and the attribute updated
+local function equippedNow(player: Player, data: any): { string }
+	local equipped, changed = cleanEquipped(data)
+	if changed then
+		DataService.changed(player, "companions")
+		replicate(player)
+	end
+	return equipped
+end
+
 function CreatureService.totals(player: Player): BoostRules.Totals
 	local data = DataService.get(player)
 	if not data then
 		return {}
 	end
-	return BoostRules.totals(data.creatures :: any, data.habitat and data.habitat.placed, slotsOf(data))
+	return BoostRules.totalsWith(
+		data.creatures :: any,
+		data.habitat and data.habitat.placed,
+		slotsOf(data),
+		equippedNow(player, data),
+		companionSlotsOf(data)
+	)
+end
+
+function CreatureService.equipped(player: Player): { string }
+	local data = DataService.get(player)
+	if not data then
+		return {}
+	end
+	return table.clone(equippedNow(player, data))
+end
+
+local function onEquip(player: Player, uid: unknown): CompanionResult
+	if not Guard.string(uid, 64) then
+		return { ok = false, reason = "bad" }
+	end
+	local id = uid :: string
+	local data = DataService.get(player)
+	if not data then
+		return { ok = false, reason = "no_data" }
+	end
+	if not data.creatures[id] then
+		return { ok = false, reason = "not_owned" }
+	end
+	local equipped = cleanEquipped(data)
+	if table.find(equipped, id) then
+		return { ok = false, reason = "already" }
+	end
+	if #equipped >= companionSlotsOf(data) then
+		return { ok = false, reason = "full" }
+	end
+	table.insert(equipped, id)
+	DataService.changed(player, "companions")
+	replicate(player)
+	return { ok = true, equipped = table.clone(equipped) }
+end
+
+local function onUnequip(player: Player, uid: unknown): CompanionResult
+	if not Guard.string(uid, 64) then
+		return { ok = false, reason = "bad" }
+	end
+	local id = uid :: string
+	local data = DataService.get(player)
+	if not data then
+		return { ok = false, reason = "no_data" }
+	end
+	local equipped = cleanEquipped(data)
+	local i = table.find(equipped, id)
+	if not i then
+		return { ok = false, reason = "not_equipped" }
+	end
+	table.remove(equipped, i)
+	DataService.changed(player, "companions")
+	replicate(player)
+	return { ok = true, equipped = table.clone(equipped) }
+end
+
+-- on load: creatures without origin are caught ones; clean the list; replicate on every spawn
+local function onLoaded(player: Player, data: any)
+	for _, owned in data.creatures do
+		if typeof(owned) == "table" and owned.origin == nil then
+			owned.origin = "caught"
+		end
+	end
+	local _, changed = cleanEquipped(data)
+	if changed then
+		DataService.changed(player, "companions")
+	end
+	replicate(player)
+end
+
+local function watchPlayer(player: Player)
+	player.CharacterAdded:Connect(function()
+		replicate(player)
+	end)
+	replicate(player)
 end
 
 local function onPlace(player: Player, uid: unknown): Result
@@ -114,7 +286,7 @@ local function registerDebug()
 		local now = os.time()
 		for _ = 1, n do
 			data.creatures[HttpService:GenerateGUID(false)] =
-				{ id = id, stage = st, caughtAt = now, modifiers = {}, size = "Normal" }
+				{ id = id, stage = st, caughtAt = now, modifiers = {}, size = "Normal", origin = "caught" }
 		end
 		local entry = data.collection[id]
 		if typeof(entry) ~= "table" then
@@ -144,13 +316,31 @@ local function registerDebug()
 		end
 		local placed = cleanPlaced(data)
 		local lines = BoostRules.describe(CreatureService.totals(player))
-		return ("%d/%d placed: %s"):format(#placed, slotsOf(data), table.concat(lines, ", "))
+		local equipped = cleanEquipped(data)
+		return ("%d/%d placed, %d/%d companions: %s"):format(
+			#placed,
+			slotsOf(data),
+			#equipped,
+			companionSlotsOf(data),
+			table.concat(lines, ", ")
+		)
 	end
 end
 
 function CreatureService.init()
 	Net.on("PlaceInHabitat", onPlace)
 	Net.on("RemoveFromHabitat", onRemove)
+	Net.on("EquipCompanion", onEquip)
+	Net.on("UnequipCompanion", onUnequip)
+	DataService.Loaded:Connect(onLoaded)
+	Players.PlayerAdded:Connect(watchPlayer)
+	for _, player in Players:GetPlayers() do
+		watchPlayer(player)
+		local data = DataService.get(player)
+		if data then
+			onLoaded(player, data)
+		end
+	end
 	registerDebug()
 end
 

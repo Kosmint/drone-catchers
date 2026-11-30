@@ -25,6 +25,12 @@
 --     tagged LeaderboardBoard must be visible from the spawn at six points each.
 --  d. Paths: nothing but the path, its station and the Paths model (plaza) stands on a BasePart
 --     named Path_<Station> (path width + 0.5 each side, 0.5 to 7 studs above it).
+--  Expansions (#270): land under Workspace.Base.Expansions.<id> is checked like the rest of the base
+--     (Edit shows every expansion). A station inside an expansion is found by its Prompt/Sign part;
+--     it sits on its own island, so its sign is checked from its own Path_<Station> (anywhere in
+--     that expansion), not from the spawn. `<id>_Locked` (the rim pieces that stand only while the
+--     land is hidden) gets the support check like everything else, but never blocks its own
+--     expansion's station, path or sign: the two never exist at the same time in a live plot.
 --  e. Creature models (#248): in every ReplicatedStorage.Assets.Creatures template, all visible
 --     parts (Stage2/Stage3 extras too) must form one connected piece; a part more than 0.05 stud
 --     from the rest is an error. Real shapes are used (SpecialMesh spheres as ellipsoids).
@@ -47,6 +53,7 @@ local map = workspace:FindFirstChild("Map")
 local plateau = map and map:FindFirstChild("Plateau")
 local spawnPart = workspace:FindFirstChild("SpawnLocation")
 local paths = base and base:FindFirstChild("Paths")
+local expansions = base and base:FindFirstChild("Expansions")
 
 if not (base and plateau) then
 	return "SCENE CHECK: cannot run (Workspace.Base or Workspace.Map.Plateau missing)"
@@ -256,15 +263,41 @@ local function run(): string
 			notes[name .. " not found in Workspace.Base"] = true
 		end
 	end
+	local function hasStationPart(child: Instance): boolean
+		local prompt = child:FindFirstChild("Prompt", true)
+		local sign = child:FindFirstChild("Sign", true)
+		return (prompt ~= nil and prompt:IsA("BasePart")) or (sign ~= nil and sign:IsA("BasePart"))
+	end
 	for _, child in base:GetChildren() do
-		if not isStation[child] and child ~= paths then
-			local prompt = child:FindFirstChild("Prompt", true)
-			local sign = child:FindFirstChild("Sign", true)
-			if (prompt and prompt:IsA("BasePart")) or (sign and sign:IsA("BasePart")) then
-				table.insert(stations, child)
-				isStation[child] = true
+		if not isStation[child] and child ~= paths and child ~= expansions and hasStationPart(child) then
+			table.insert(stations, child)
+			isStation[child] = true
+		end
+	end
+	-- stations on expansion land: a direct child of Expansions.<id> with a Prompt or Sign part
+	local expansionOf: { [Instance]: Instance } = {}
+	if expansions then
+		for _, land in expansions:GetChildren() do
+			if string.sub(land.Name, -7) ~= "_Locked" then
+				for _, child in land:GetChildren() do
+					if child:IsA("Model") and hasStationPart(child) then
+						table.insert(stations, child)
+						isStation[child] = true
+						expansionOf[child] = land
+					end
+				end
 			end
 		end
+	end
+
+	-- an expansion station's own `<id>_Locked` sibling is never there together with it
+	local function withLocked(st: Instance, list: { Instance }): { Instance }
+		local land = expansionOf[st]
+		local locked = land and expansions and expansions:FindFirstChild(land.Name .. "_Locked")
+		if locked then
+			table.insert(list, locked)
+		end
+		return list
 	end
 
 	-- blockers: anything visible in Workspace except the ground under the boxes and invisible parts
@@ -302,7 +335,7 @@ local function run(): string
 		else
 			entrances += 1
 			local cf = att.WorldCFrame * CFrame.new(0, 0.6 + BOX.Y / 2, -BOX.Z / 2)
-			local params = blockerParams({ st, paths, plateau })
+			local params = blockerParams(withLocked(st, { st, paths, plateau }))
 			for _, q in workspace:GetPartBoundsInBox(cf, BOX, params) do
 				err("entrance", ("%s: %s stands in front of the entrance"):format(st.Name, label(q)))
 			end
@@ -329,9 +362,15 @@ local function run(): string
 		local along = if sign.Size.X >= sign.Size.Z
 			then Vector3.new(sign.Size.X, 0, 0)
 			else Vector3.new(0, 0, sign.Size.Z)
+		local params = sightParams
+		if expansionOf[st] then
+			params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = withLocked(st, table.clone(excludeAlways))
+		end
 		for _, fx in { 0, -0.4, 0.4 } do
 			local pt = sign.CFrame:PointToWorldSpace(along * fx)
-			local hit = workspace:Raycast(from, pt - from, sightParams)
+			local hit = workspace:Raycast(from, pt - from, params)
 			if hit and hit.Instance ~= sign and not hit.Instance:IsDescendantOf(sign) then
 				err("sight", ("%s → %s sign: blocked by %s"):format(fromLabel, st.Name, label(hit.Instance)))
 			end
@@ -365,10 +404,16 @@ local function run(): string
 	notes[("%d LeaderboardBoard screen(s) checked from the spawn"):format(boardCount)] = true
 
 	for _, st in stations do
-		if spawnPart then
+		local land = expansionOf[st]
+		if spawnPart and not land then
 			sight(spawnPart.Position + Vector3.new(0, EYE, 0), st, "spawn")
 		end
-		local path = paths and paths:FindFirstChild("Path_" .. st.Name)
+		local path = if land
+			then land:FindFirstChild("Path_" .. st.Name, true)
+			else paths and paths:FindFirstChild("Path_" .. st.Name)
+		if land and not (path and path:IsA("BasePart")) then
+			err("sight", ("%s on %s has no Path_%s part to check its sign from"):format(st.Name, land.Name, st.Name))
+		end
 		if path and path:IsA("BasePart") then
 			sight(path.Position + Vector3.new(0, EYE, 0), st, "Path_" .. st.Name)
 		end
@@ -377,20 +422,46 @@ local function run(): string
 	----------------------------------------------------------------------------
 	-- d. nothing stands on a path
 	----------------------------------------------------------------------------
+	-- { path, its station (nil for plaza paths: looked up by name) }
+	local pathParts: { { any } } = {}
 	if paths then
-		for _, path in paths:GetDescendants() do
+		for _, d in paths:GetDescendants() do
+			table.insert(pathParts, { d, nil })
+		end
+	end
+	for st, land in expansionOf do
+		local pth = land:FindFirstChild("Path_" .. st.Name, true)
+		if pth then
+			table.insert(pathParts, { pth, st })
+		end
+	end
+	do
+		for _, pair in pathParts do
+			local path, ownStation = pair[1], pair[2]
 			if string.sub(path.Name, 1, 5) == "Path_" then
 				if not path:IsA("BasePart") then
 					notes[path.Name .. " is not a BasePart: path check skipped"] = true
 				else
-					local st = base:FindFirstChild(string.sub(path.Name, 6))
+					local st = ownStation or base:FindFirstChild(string.sub(path.Name, 6))
 					-- the margin goes on the short horizontal side (the width)
 					local s = path.Size
 					local size = if s.X <= s.Z then Vector3.new(s.X + 1, 6.5, s.Z) else Vector3.new(s.X, 6.5, s.Z + 1)
 					local cf = path.CFrame * CFrame.new(0, s.Y / 2 + 0.5 + size.Y / 2, 0)
-					local extra: { Instance } = { paths, plateau }
+					local extra: { Instance } = { plateau }
+					if paths then
+						table.insert(extra, paths)
+					end
 					if st then
 						table.insert(extra, st)
+					end
+					if ownStation then
+						-- an expansion path: its own trims (PathTrim) and its land's _Locked sibling
+						withLocked(ownStation, extra)
+						for _, sib in (path.Parent :: Instance):GetChildren() do
+							if sib.Name == "PathTrim" then
+								table.insert(extra, sib)
+							end
+						end
 					end
 					for _, q in workspace:GetPartBoundsInBox(cf, size, blockerParams(extra)) do
 						err("path", ("%s stands on %s"):format(label(q), path.Name))

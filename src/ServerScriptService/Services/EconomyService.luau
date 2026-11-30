@@ -7,8 +7,9 @@
 --     Sells owned creatures at EconomyRules.sellPrice with the High Demand board of the current
 --     rotation slot (server clock). Every uid is checked: string, owned, listed once; at most
 --     Market.maxPerSale. All-or-nothing: one bad uid rejects the whole sale. Sold creatures also
---     leave the habitat. Refused during a run (sell at the base). Reasons: "bad", "no_data",
---     "too_many", "not_owned", "busy".
+--     leave the habitat. Refused during a run (sell at the base). An equipped companion can't be
+--     sold (#229): unequip it first. Reasons: "bad", "no_data", "too_many", "not_owned", "busy",
+--     "equipped".
 --
 -- API for other services (contract):
 --   EconomyService.sellValue(player, uid) -> number?   price the server would pay right now
@@ -30,6 +31,9 @@
 --   income x incomeMult, every sale (remote and auto-sell) x sellMult, offline cap via
 --   offlineCapSeconds. The placed list is trimmed to the slot count first (same rule as
 --   CreatureService), so a longer saved list never pays extra.
+-- Companions (#229): their bonus adds into the same totals under the same caps
+--   (CreatureService.totals / BoostRules.totalsWith). Auto-sell and storage overflow skip
+--   equipped companions.
 --
 -- Pure helpers (scripts/tests/EconomyService.spec.luau): EconomyService.accrue, .overflowPick.
 
@@ -46,6 +50,7 @@ local PotionRules = require(Shared.PotionRules)
 local Boosts = require(Shared.Config.Boosts)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local DataService = require(script.Parent.DataService)
+local CreatureService = require(script.Parent.CreatureService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
 
 local EconomyService = {}
@@ -116,8 +121,29 @@ local function placedOf(data: any): { string }
 	return BoostRules.validPlaced(data.creatures, data.habitat and data.habitat.placed, slotsOf(data))
 end
 
+local function equippedOf(data: any): { string }
+	local comp = data.companions
+	local list = if typeof(comp) == "table" then comp.equipped else nil
+	return BoostRules.validCompanions(data.creatures, list, BoostRules.companionSlots(data.collection))
+end
+
+local function equippedSet(data: any): { [string]: boolean }
+	local set: { [string]: boolean } = {}
+	for _, uid in equippedOf(data) do
+		set[uid] = true
+	end
+	return set
+end
+
+-- aquarium boosts + companion bonuses, capped (same as CreatureService.totals)
 local function boostsOf(data: any): BoostRules.Totals
-	return BoostRules.totals(data.creatures, data.habitat and data.habitat.placed, slotsOf(data))
+	return BoostRules.totalsWith(
+		data.creatures,
+		data.habitat and data.habitat.placed,
+		slotsOf(data),
+		equippedOf(data),
+		BoostRules.companionSlots(data.collection)
+	)
 end
 
 -- Coin potion (Stage 7): x coins on income and sales while it runs (strongest, never stacked)
@@ -142,15 +168,17 @@ function EconomyService.sellValue(player: Player, uid: string): number?
 	return EconomyRules.sellPrice(owned, EconomyService.board(), BoostRules.sellMult(boostsOf(data)) * coinMult(data))
 end
 
--- Removes the creatures and pays for them. Caller has validated the uids.
+-- Removes the creatures and pays for them. Caller has validated the uids. Equipped companions
+-- are never sold (skipped here as a last guard; the remote rejects them first).
 local function sell(player: Player, data: any, uids: { string }): number
 	local board = EconomyService.board()
 	local sellMult = BoostRules.sellMult(boostsOf(data)) * coinMult(data) -- read before anything leaves the habitat
+	local equipped = equippedSet(data)
 	local total = 0
 	local removed: { [string]: boolean } = {}
 	for _, uid in uids do
 		local owned = data.creatures[uid]
-		if owned then
+		if owned and not equipped[uid] then
 			total += EconomyRules.sellPrice(owned, board, sellMult)
 			data.creatures[uid] = nil
 			removed[uid] = true
@@ -171,6 +199,7 @@ local function sell(player: Player, data: any, uids: { string }): number
 	if habitatChanged then
 		DataService.changed(player, "habitat")
 	end
+	CreatureService.refreshCompanions(player)
 	if total > 0 then
 		DataService.addCoins(player, total)
 	end
@@ -204,8 +233,12 @@ function EconomyService.enforceStorage(player: Player): number
 	end
 	local board = EconomyService.board()
 	local sellMult = BoostRules.sellMult(boostsOf(data)) * coinMult(data)
+	local equipped = equippedSet(data)
 	local entries: { OverflowEntry } = {}
 	for uid, owned in data.creatures do
+		if equipped[uid] then
+			continue -- equipped companions are never auto-sold
+		end
 		local caughtAt = (owned :: any).caughtAt
 		table.insert(entries, {
 			uid = uid,
@@ -318,6 +351,7 @@ local function onSellCreatures(player: Player, uids: unknown): SellResult
 	if ExpeditionService.hasRun(player) then
 		return { ok = false, reason = "busy" }
 	end
+	local equipped = equippedSet(data)
 	local seen: { [string]: boolean } = {}
 	local clean: { string } = {}
 	for i = 1, n do
@@ -327,6 +361,9 @@ local function onSellCreatures(player: Player, uids: unknown): SellResult
 		end
 		if not data.creatures[uid] then
 			return { ok = false, reason = "not_owned" }
+		end
+		if equipped[uid] then
+			return { ok = false, reason = "equipped" }
 		end
 		seen[uid] = true
 		table.insert(clean, uid)
