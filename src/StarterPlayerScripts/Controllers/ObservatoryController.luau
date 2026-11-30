@@ -348,6 +348,131 @@ local function createView(parent: Instance, textScale: number): View
 end
 
 ----------------------------------------------------------------------------
+-- wall screen view: simpler layout, big text, readable from the bench
+----------------------------------------------------------------------------
+local function bigLabel(props: { [string]: any }): TextLabel
+	props.TextScaled = true
+	props.TextTruncate = Enum.TextTruncate.None
+	local l = label(props)
+	make("UITextSizeConstraint", { MaxTextSize = 120, Parent = l })
+	return l
+end
+
+local function createWallView(parent: Instance): View
+	local root = make("Frame", {
+		Name = "SkyMapWallView",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Parent = parent,
+	}, {
+		make("UIPadding", {
+			PaddingTop = UDim.new(0.04, 0),
+			PaddingBottom = UDim.new(0.04, 0),
+			PaddingLeft = UDim.new(0.03, 0),
+			PaddingRight = UDim.new(0.03, 0),
+		}),
+	})
+	bigLabel({
+		Text = "SKY MAP",
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextColor3 = C.cyan,
+		Size = UDim2.fromScale(1, 0.17),
+		Parent = root,
+	})
+	local zoneRows = ObservatoryRules.zoneRows(CHAPTER, workspace:GetServerTimeNow())
+	type Band = { stroke: UIStroke, title: TextLabel, timer: TextLabel }
+	local bandOf: { [string]: Band } = {}
+	for i, row in zoneRows do
+		local frame = make("Frame", {
+			Name = row.zoneId,
+			BackgroundColor3 = ZONE_COLORS[row.zoneId] or C.inset,
+			BorderSizePixel = 0,
+			Position = UDim2.fromScale(0, 0.19 + (i - 1) * 0.185),
+			Size = UDim2.fromScale(1, 0.17),
+			Parent = root,
+		}, { corner(12) })
+		local stroke = make("UIStroke", {
+			Color = C.muted,
+			Thickness = 2,
+			Transparency = 0.7,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			Parent = frame,
+		})
+		bigLabel({
+			Text = row.name,
+			Position = UDim2.fromScale(0.02, 0.12),
+			Size = UDim2.fromScale(0.4, 0.76),
+			Parent = frame,
+		})
+		local title = bigLabel({
+			Text = "Quiet sky",
+			TextColor3 = C.muted,
+			Position = UDim2.fromScale(0.44, 0.12),
+			Size = UDim2.fromScale(0.34, 0.76),
+			Parent = frame,
+		})
+		local timer = bigLabel({
+			Text = "",
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Position = UDim2.fromScale(0.79, 0.12),
+			Size = UDim2.fromScale(0.19, 0.76),
+			Parent = frame,
+		})
+		bandOf[row.zoneId] = { stroke = stroke, title = title, timer = timer }
+	end
+	local upRows: { TextLabel } = {}
+	for i = 1, 2 do
+		upRows[i] = bigLabel({
+			Text = "",
+			TextColor3 = C.amber,
+			Position = UDim2.fromScale(0.02, 0.76 + (i - 1) * 0.12),
+			Size = UDim2.fromScale(0.96, 0.11),
+			Parent = root,
+		})
+	end
+	return {
+		update = function(now: number)
+			for _, row in ObservatoryRules.zoneRows(CHAPTER, now) do
+				local b = bandOf[row.zoneId]
+				if b then
+					local o = row.active
+					if o then
+						local col = eventColor(o.id)
+						b.title.Text = eventName(o.id)
+						b.title.TextColor3 = col
+						b.timer.Text = ObservatoryRules.countdown(o.endsAt - now)
+						b.stroke.Color = col
+						b.stroke.Thickness = 5
+						b.stroke.Transparency = 0.1 + 0.2 * (0.5 + 0.5 * math.sin(now * 3))
+					else
+						b.title.Text = "Quiet sky"
+						b.title.TextColor3 = C.muted
+						b.timer.Text = ""
+						b.stroke.Color = C.muted
+						b.stroke.Thickness = 2
+						b.stroke.Transparency = 0.7
+					end
+				end
+			end
+			local upcoming = ObservatoryRules.upcomingList(CHAPTER, now)
+			for i, l in upRows do
+				local o = upcoming[i]
+				if o then
+					l.Text = eventName(o.id) .. " · in " .. ObservatoryRules.countdown(o.startsAt - now)
+					l.TextColor3 = eventColor(o.id)
+				else
+					l.Text = if i == 1 then "No more events soon" else ""
+					l.TextColor3 = C.muted
+				end
+			end
+		end,
+		destroy = function()
+			root:Destroy()
+		end,
+	}
+end
+
+----------------------------------------------------------------------------
 -- camera
 ----------------------------------------------------------------------------
 local function findObservatory(): Model?
@@ -501,9 +626,9 @@ local function buildGui(): ScreenGui
 	-- the camera is the backdrop: only a soft vignette strip behind the panel, no full dim
 	local panel = make("Frame", {
 		Name = "Panel",
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -16, 0.5, 0),
-		Size = UDim2.fromScale(0.42, 0.82),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.54), -- centred: clears the HUD on both sides
+		Size = UDim2.fromScale(0.46, 0.74),
 		BackgroundColor3 = C.panel,
 		BackgroundTransparency = 0.08,
 		BorderSizePixel = 0,
@@ -628,7 +753,7 @@ local function updateWall()
 			child:Destroy() -- clear the Studio placeholder
 		end
 		wallFor = sgui
-		wallView = createView(sgui, 1.6)
+		wallView = createWallView(sgui)
 	end
 	wallView.update(workspace:GetServerTimeNow())
 end
