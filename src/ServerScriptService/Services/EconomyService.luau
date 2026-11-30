@@ -120,60 +120,27 @@ local function placedOf(data: any): { string }
 	return BoostRules.validPlaced(data.creatures, data.habitat and data.habitat.placed, slotsOf(data))
 end
 
-local function equippedOf(data: any): { string }
-	local comp = data.companions
-	local list = if typeof(comp) == "table" then comp.equipped else nil
-	return BoostRules.validCompanions(data.creatures, list, BoostRules.companionSlots(data.collection))
-end
-
 local function equippedSet(data: any): { [string]: boolean }
 	local set: { [string]: boolean } = {}
-	for _, uid in equippedOf(data) do
+	for _, uid in EconomyRules.equippedOf(data) do
 		set[uid] = true
 	end
 	return set
 end
 
 -- aquarium boosts + companion bonuses, capped (same as CreatureService.totals)
--- `excluded`: uids that are being sold; they leave the aquarium for this calculation, so a creature
--- never counts toward its own sell bonus (#288, same idea as EvolutionService's sacrificed duplicates).
 local function boostsOf(data: any, excluded: { [string]: boolean }?): BoostRules.Totals
-	local placed = data.habitat and data.habitat.placed
-	if excluded and placed then
-		local kept: { string } = {}
-		for _, uid in placed do
-			if not excluded[uid] then
-				table.insert(kept, uid)
-			end
-		end
-		placed = kept
-	end
-	return BoostRules.totalsWith(
-		data.creatures,
-		placed,
-		slotsOf(data),
-		equippedOf(data),
-		BoostRules.companionSlots(data.collection)
-	)
+	return EconomyRules.boostTotals(data, excluded)
 end
 
 -- Coin potion (Stage 7): x coins on income and sales while it runs (strongest, never stacked)
 local function coinMult(data: any): number
-	local p = data.potions
-	if type(p) ~= "table" or type(p.active) ~= "table" then
-		return 1
-	end
-	return PotionRules.mult(PotionRules.effects(p, os.time()), "coin")
+	return EconomyRules.coinMult(data, os.time())
 end
 
--- boosts x research (Stage 7 #266) x coin potion, capped overall (#288); High Demand is added
--- on top in EconomyRules.sellPrice
+-- aquarium (sold uids removed) x research x Coin potion, capped; shared with the Market preview
 local function sellMultOf(data: any, excluded: { [string]: boolean }?): number
-	return EconomyRules.capBoost(
-		BoostRules.sellMult(boostsOf(data, excluded))
-			* ResearchRules.sellMult(ResearchRules.effects(data))
-			* coinMult(data)
-	)
+	return EconomyRules.sellMultFor(data, excluded, os.time())
 end
 
 local function offlineCapOf(data: any): number
