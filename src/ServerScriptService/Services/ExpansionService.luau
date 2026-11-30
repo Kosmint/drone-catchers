@@ -77,6 +77,8 @@ local function setShown(player: Player, plot: Model, id: string, shown: boolean)
 		end
 		if folder and inHolder then
 			inHolder.Parent = folder
+		elseif not folder then
+			warnOnce("folder", "no Workspace.Base." .. Expansions.folderName .. " folder (land not built yet)")
 		else
 			warnOnce(id, "no Workspace.Base." .. Expansions.folderName .. "." .. id .. " model (land not built yet)")
 		end
@@ -85,15 +87,13 @@ local function setShown(player: Player, plot: Model, id: string, shown: boolean)
 	end
 end
 
--- Where the "For Sale" deed of a not-yet-owned expansion stands: the model's `DeedPivot` attribute
--- (Vector3 or CFrame, world space) if present, else its pivot. Published as the plot attribute
--- "Deed_<id>" (Vector3) because the hidden model itself is not visible to clients.
+-- Where the "For Sale" deed of a not-yet-owned expansion stands: a BasePart named `Deed` inside the
+-- model (it moves with the plot clone), else the model's pivot. Published as the plot attribute
+-- "Deed_<id>" (Vector3, world space) because the hidden model itself is not visible to clients.
 local function deedPosition(model: Instance): Vector3?
-	local d = model:GetAttribute("DeedPivot")
-	if typeof(d) == "CFrame" then
+	local d = model:FindFirstChild("Deed", true)
+	if d and d:IsA("BasePart") then
 		return d.Position
-	elseif typeof(d) == "Vector3" then
-		return d
 	end
 	return if model:IsA("Model") then model:GetPivot().Position else nil
 end
