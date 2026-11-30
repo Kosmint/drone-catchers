@@ -8,8 +8,8 @@
 --     Validates everything atomically via Shared/EvolutionRules before mutating data:
 --       * not mid-run; no evolution job running (max 1 slot);
 --       * target owned, not at max stage, not in cargo;
---       * exact count of distinct, owned, same-species duplicates, none the target, none equipped
---         as a companion; any duplicate currently in an aquarium boost slot is pulled out;
+--       * exact count of distinct, owned, same-species Stage 1 duplicates, none the target, none
+--         equipped as a companion, none placed in the aquarium, none evolving;
 --       * enough coins.
 --     Duration is shortened by the player's `evolveTime` aquarium boost within its cap
 --     (excluding sacrificed duplicates so destroyed creatures cannot boost their own evolution).
