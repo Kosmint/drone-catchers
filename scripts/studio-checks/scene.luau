@@ -438,13 +438,14 @@ local function run(): string
 		-- a free station on its own island (Workspace.Base.<Station>Island, e.g. the Observatory, #286)
 		-- is also read from its own Path_<Station>
 		local ownIsland = base:FindFirstChild(st.Name .. "Island")
-		if not land and st ~= launchPad then
+		if not land then
 			if spawnPart then
 				local eye = spawnPart.Position + Vector3.new(0, EYE, 0)
 				sight(eye, st, "spawn")
 				sightEntrance(eye, st, "spawn")
 			end
-			if rampEye then
+			-- the ramp eye stands at the LaunchPad itself: skip only that pair
+			if rampEye and st ~= launchPad then
 				sight(rampEye, st, "ramp")
 				sightEntrance(rampEye, st, "ramp")
 			end
@@ -579,14 +580,27 @@ local function run(): string
 		local samples = {}
 		for i, a in hull do
 			local b = hull[i % #hull + 1]
-			local n = math.max(1, math.ceil((b - a).Magnitude))
+			local n = math.max(1, math.ceil((b - a).Magnitude * 2)) -- every half stud
 			for k = 0, n - 1 do
 				table.insert(samples, a:Lerp(b, k / n))
 			end
 		end
-		return samples
+		return samples, hull
 	end
-	local spaced: { { name: string, pts: { Vector2 } } } = {}
+	-- the monotone chain gives a counter-clockwise hull: inside = left of every edge
+	local function insideHull(hull: { Vector2 }, p: Vector2): boolean
+		if #hull < 3 then
+			return false
+		end
+		for i, a in hull do
+			local b = hull[i % #hull + 1]
+			if (b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X) < 0 then
+				return false
+			end
+		end
+		return true
+	end
+	local spaced: { { name: string, pts: { Vector2 }, hull: { Vector2 } } } = {}
 	for _, st in stations do
 		if not expansionOf[st] then
 			local pts = {}
@@ -596,12 +610,33 @@ local function run(): string
 				end
 			end
 			if #pts >= 3 then
-				table.insert(spaced, { name = st.Name, pts = hullSamples(pts) })
+				local samples, hull = hullSamples(pts)
+				table.insert(spaced, { name = st.Name, pts = samples, hull = hull })
 			end
 		end
 	end
 	for i = 1, #spaced do
 		for j = i + 1, #spaced do
+			-- one footprint inside (or across) the other: the perimeter distance alone can miss it
+			local overlaps = false
+			for _, v in spaced[j].hull do
+				if insideHull(spaced[i].hull, v) then
+					overlaps = true
+					break
+				end
+			end
+			if not overlaps then
+				for _, v in spaced[i].hull do
+					if insideHull(spaced[j].hull, v) then
+						overlaps = true
+						break
+					end
+				end
+			end
+			if overlaps then
+				err("spacing", ("%s and %s overlap"):format(spaced[i].name, spaced[j].name))
+				continue
+			end
 			local best = math.huge
 			for _, p in spaced[i].pts do
 				for _, q in spaced[j].pts do
