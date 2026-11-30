@@ -106,13 +106,13 @@ end
 ----------------------------------------------------------------------------
 type LoadResult = "ok" | "locked" | "error"
 
-local function tryLoad(key: string): (LoadResult, any)
+local function tryLoad(st: DataStore, serverId: string, key: string): (LoadResult, any)
 	local lockedElsewhere = false
 	local loaded: any = nil
 	local ok, err = withRetry(4, "load " .. key, function()
 		lockedElsewhere = false
 		loaded = nil
-		(store :: DataStore):UpdateAsync(key, function(old: any)
+		st:UpdateAsync(key, function(old: any)
 			local now = os.time()
 			if old ~= nil then
 				local lock = old.lock
@@ -124,7 +124,7 @@ local function tryLoad(key: string): (LoadResult, any)
 					and string.sub(lock.job, 1, 7) == "studio-"
 				if
 					typeof(lock) == "table"
-					and lock.job ~= SERVER_ID
+					and lock.job ~= serverId
 					and not studioLeftover
 					and now - (lock.time or 0) < LOCK_STALE_SECONDS
 				then
@@ -137,7 +137,7 @@ local function tryLoad(key: string): (LoadResult, any)
 			end
 			local data = migrate(old)
 			Types.reconcile(data, Types.DEFAULT_PROFILE)
-			data.lock = { job = SERVER_ID, time = now }
+			data.lock = { job = serverId, time = now }
 			loaded = data
 			return data
 		end)
@@ -160,7 +160,7 @@ local function onPlayerAdded(player: Player)
 	local key = keyFor(player.UserId)
 	local result, data
 	for attempt = 1, LOCK_RETRIES do
-		result, data = tryLoad(key)
+		result, data = tryLoad(store :: DataStore, SERVER_ID, key)
 		if result ~= "locked" then
 			break
 		end
@@ -212,6 +212,37 @@ end
 ----------------------------------------------------------------------------
 -- save
 ----------------------------------------------------------------------------
+-- One UpdateAsync write of a profile (retries inside). "stolen" = another server holds the lock
+-- and nothing was written. Takes the store and server id so the Studio stress runner can use a
+-- separate store and fake servers (see DataService.Internal); live code passes its own.
+local function writeProfile(
+	st: DataStore,
+	serverId: string,
+	key: string,
+	data: any,
+	release: boolean,
+	now: number
+): "ok" | "stolen" | "error"
+	local stolen = false
+	local ok = withRetry(if release then 5 else 3, "save " .. key, function()
+		stolen = false
+		st:UpdateAsync(key, function(old: any)
+			if old and typeof(old.lock) == "table" and old.lock.job ~= serverId then
+				stolen = true
+				return nil -- someone else owns this profile now; don't overwrite
+			end
+			local out = Types.deepCopy(data) :: any
+			out.lock = if release then nil else { job = serverId, time = now }
+			return out
+		end)
+		return nil
+	end)
+	if stolen then
+		return "stolen"
+	end
+	return if ok then "ok" else "error"
+end
+
 -- release = true clears the lock (player leaving / server closing)
 local function save(player: Player, release: boolean): boolean
 	local profile = profiles[player]
@@ -238,20 +269,9 @@ local function save(player: Player, release: boolean): boolean
 	stats.playTime = (stats.playTime or 0) + (now - profile.loadedAt)
 	profile.loadedAt = now
 
-	local stolen = false
-	local ok = withRetry(if release then 5 else 3, "save " .. profile.key, function()
-		stolen = false
-		(store :: DataStore):UpdateAsync(profile.key, function(old: any)
-			if old and typeof(old.lock) == "table" and old.lock.job ~= SERVER_ID then
-				stolen = true
-				return nil -- someone else owns this profile now; don't overwrite
-			end
-			local out = Types.deepCopy(profile.data) :: any
-			out.lock = if release then nil else { job = SERVER_ID, time = now }
-			return out
-		end)
-		return nil
-	end)
+	local result = writeProfile(store :: DataStore, SERVER_ID, profile.key, profile.data, release, now)
+	local ok = result ~= "error"
+	local stolen = result == "stolen"
 	profile.saving = false
 	if stolen then
 		warn("[DataService] lock for " .. profile.key .. " is held by another server; save skipped")
@@ -339,6 +359,19 @@ function DataService.resetForDebug(player: Player)
 	end
 	profile.data = Types.deepCopy(Types.DEFAULT_PROFILE)
 	Net.fire(player, "DataSnapshot", clientView(profile.data))
+end
+
+-- Studio-only hooks for DataStressService (nil on live servers): the same load/write code,
+-- pointed at a separate store with a caller-chosen server id.
+if IS_STUDIO then
+	DataService.Internal = {
+		load = tryLoad,
+		write = writeProfile,
+		reconcile = function(data: any)
+			migrate(data)
+			Types.reconcile(data, Types.DEFAULT_PROFILE)
+		end,
+	}
 end
 
 function DataService.saveNow(player: Player): boolean
