@@ -6,6 +6,7 @@ Trade.giftsPerDay = 5 -- gifts one player may send per UTC day
 Trade.giftPromptSeconds = 60 -- how long a gift offer waits for the receiver
 Trade.countdownSeconds = 5 -- both-confirmed countdown before a trade is applied
 Trade.maxOfferItems = 9 -- creatures per side in one offer
-Trade.recordsKept = 20 -- trade records kept per profile (and applied trade ids)
+Trade.recordsKept = 20 -- visible trade records kept per profile
+Trade.appliedKept = 200 -- applied trade ids kept per profile (replay guard; outlives the records)
 
 return Trade

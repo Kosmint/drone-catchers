@@ -191,7 +191,68 @@ local n = 0
 for _ in R1.appliedTrades do
 	n += 1
 end
-check(n == Trade.recordsKept, "applied ids capped")
+check(n == Trade.recordsKept + 5, "applied ids outlive records")
+
+-- appliedTrades retention: 25 trades, replay #1 is still a no-op ok
+local P1, P2 = profile({}), profile({})
+for i = 1, 25 do
+	P1.creatures["q" .. i] = creature()
+	TradeRules.applyTrade(P1, P2, "q" .. i, { "q" .. i }, {}, i, 1, 2)
+end
+local snapP1, snapP2 = deepCopy(P1), deepCopy(P2)
+check(TradeRules.applyTrade(P1, P2, "q1", { "q1" }, {}, 99, 1, 2) == true, "replay of old trade ok")
+check(deepEq(P1, snapP1) and deepEq(P2, snapP2), "replay changes nothing")
+for i = 1, Trade.appliedKept + 5 do
+	P1.creatures["z" .. i] = creature()
+	TradeRules.applyTrade(P1, P2, "z" .. i, { "z" .. i }, {}, 100 + i, 1, 2)
+	P2.creatures["z" .. i] = nil -- keep the receiver under its storage cap
+end
+local nApplied = 0
+for _ in P1.appliedTrades do
+	nApplied += 1
+end
+check(nApplied == Trade.appliedKept, "applied ids capped at appliedKept")
+
+-- corrupt gift counter is clamped
+local bad = profile({})
+bad.trade = { giftsDay = 0, giftsSent = -50 }
+check(TradeRules.giftsLeft(bad, 10) == Trade.giftsPerDay, "negative giftsSent clamped")
+bad.trade.giftsSent = 0 / 0
+check(TradeRules.giftsLeft(bad, 10) == Trade.giftsPerDay, "NaN giftsSent clamped")
+bad.trade.giftsSent = 999
+check(TradeRules.giftsLeft(bad, 10) == 0, "huge giftsSent clamped")
+
+-- journalEntry / applySide
+local JA = profile({ a1 = creature({ stage = 3, modifiers = { "Golden" } }) })
+local JB = profile({ b1 = creature() })
+local refA, refB = deepCopy(JA), deepCopy(JB)
+local jok, jwhy, entry = TradeRules.journalEntry(JA, JB, "j1", { "a1" }, { "b1" }, 1, 2, 500)
+check(jok == true and jwhy == nil and entry ~= nil, "journalEntry ok")
+check(deepEq(JA, refA) and deepEq(JB, refB), "journalEntry does not mutate")
+check(entry.b.got.a1.stage == 3 and entry.a.got.b1 ~= nil and entry.a.gave[1] == "a1", "journal carries snapshots")
+check(entry.a.got.b1 ~= JB.creatures.b1, "journal snapshot is a copy")
+check((TradeRules.journalEntry(JA, JB, "j2", { "nope" }, {}, 1, 2, 500)) == false, "journalEntry validates")
+
+-- recovery applies to B alone; a second recovery is a no-op
+local okR = TradeRules.applySide(JB, "j1", entry.b.gave, entry.b.got, entry.b.partner, 500)
+check(okR == true and JB.creatures.a1 ~= nil and JB.creatures.b1 == nil, "recovery applies to B alone")
+check(JA.creatures.a1 ~= nil, "A untouched by B recovery")
+local afterB = deepCopy(JB)
+check(TradeRules.applySide(JB, "j1", entry.b.gave, entry.b.got, entry.b.partner, 600) == true, "second recovery ok")
+check(deepEq(JB, afterB), "second recovery is a no-op")
+-- A applied, B recovered earlier: same result as applyTrade
+TradeRules.applySide(JA, "j1", entry.a.gave, entry.a.got, entry.a.partner, 500)
+local FA, FB = deepCopy(refA), deepCopy(refB)
+TradeRules.applyTrade(FA, FB, "j1", { "a1" }, { "b1" }, 500, 1, 2)
+check(deepEq(JA, FA) and deepEq(JB, FB), "side-by-side equals applyTrade")
+
+-- got uid collision / missing gave refused with no change
+local CA = profile({ a1 = creature() })
+local snapCA = deepCopy(CA)
+local okC, whyC = TradeRules.applySide(CA, "c1", {}, { a1 = creature() }, 2, 1)
+check(okC == false and whyC == "uid_collision" and deepEq(CA, snapCA), "got collision refused, no change")
+local okG, whyG = TradeRules.applySide(CA, "c2", { "ghost" }, {}, 2, 1)
+check(okG == false and whyG == "unknown_creature" and deepEq(CA, snapCA), "missing gave refused, no change")
 
 if failures > 0 then
 	print(("TradeRules: %d failure(s), %d passed"):format(failures, passed))

@@ -132,14 +132,22 @@ local function utcDay(now: number): number
 	return math.floor(now / SECONDS_PER_DAY)
 end
 
--- Read-only. A missing `data.trade` counts as 0 sent; a new UTC day resets the counter.
-function TradeRules.giftsLeft(data: any, now: number): number
+local function sentToday(data: any, now: number): number
 	local t = if typeof(data) == "table" then data.trade else nil
-	local sent = 0
 	if typeof(t) == "table" and t.giftsDay == utcDay(now) and typeof(t.giftsSent) == "number" then
-		sent = t.giftsSent
+		local sent = t.giftsSent
+		if sent ~= sent then
+			return 0 -- NaN
+		end
+		return math.clamp(sent, 0, Trade.giftsPerDay)
 	end
-	return math.max(0, Trade.giftsPerDay - sent)
+	return 0
+end
+
+-- Read-only. A missing `data.trade` counts as 0 sent; a new UTC day resets the counter. A corrupt
+-- giftsSent (negative / NaN) is clamped to 0..giftsPerDay so a broken save can't grant extra gifts.
+function TradeRules.giftsLeft(data: any, now: number): number
+	return Trade.giftsPerDay - sentToday(data, now)
 end
 
 -- Counts one sent gift against today's limit (call after a successful gift). Returns false at the limit.
@@ -147,15 +155,12 @@ function TradeRules.recordGift(data: any, now: number): boolean
 	if TradeRules.giftsLeft(data, now) <= 0 then
 		return false
 	end
+	local sent = sentToday(data, now)
 	if typeof(data.trade) ~= "table" then
 		data.trade = {}
 	end
-	local day = utcDay(now)
-	if data.trade.giftsDay ~= day then
-		data.trade.giftsDay = day
-		data.trade.giftsSent = 0
-	end
-	data.trade.giftsSent = (data.trade.giftsSent or 0) + 1
+	data.trade.giftsDay = utcDay(now)
+	data.trade.giftsSent = sent + 1
 	return true
 end
 
@@ -180,14 +185,15 @@ local function pushRecord(data: any, record: any, tradeId: string, now: number)
 	for id in applied do
 		table.insert(ids, id)
 	end
-	if #ids > Trade.recordsKept then
+	-- applied ids outlive the visible records (Trade.appliedKept) so an old replay is still recognised.
+	if #ids > Trade.appliedKept then
 		table.sort(ids, function(a, b)
 			if applied[a] ~= applied[b] then
 				return applied[a] < applied[b]
 			end
 			return a < b
 		end)
-		for i = 1, #ids - Trade.recordsKept do
+		for i = 1, #ids - Trade.appliedKept do
 			if ids[i] ~= tradeId then
 				applied[ids[i]] = nil
 			end
@@ -199,8 +205,185 @@ local function copyList(list: { string }): { string }
 	return table.clone(list)
 end
 
+local function deepCopy(v: any): any
+	if typeof(v) ~= "table" then
+		return v
+	end
+	local out = {}
+	for k, x in v do
+		out[k] = deepCopy(x)
+	end
+	return out
+end
+
+local function sortedKeys(map: { [string]: any }): { string }
+	local keys: { string } = {}
+	for uid in map do
+		table.insert(keys, uid)
+	end
+	table.sort(keys)
+	return keys
+end
+
+-- One side of a trade on ONE profile. Used by applyTrade (twice) and by journal recovery, where the
+-- partner may be offline or on another server. `gotCreatures` holds the full creature tables (the
+-- receiving server can't read the giver's profile). Idempotent via appliedTrades[tradeId]. Validates
+-- first, then mutates: every `gave` uid must exist, no `got` uid may. Locks and storage are not
+-- re-checked (the trade is already committed).
+function TradeRules.applySide(
+	data: any,
+	tradeId: string,
+	gaveUids: { string },
+	gotCreatures: { [string]: any },
+	partnerUserId: number,
+	now: number
+): (boolean, string?)
+	if typeof(tradeId) ~= "string" or tradeId == "" then
+		return false, "bad_trade_id"
+	end
+	if typeof(data) ~= "table" or typeof(data.creatures) ~= "table" then
+		return false, "bad_profile"
+	end
+	if typeof(data.appliedTrades) == "table" and data.appliedTrades[tradeId] ~= nil then
+		return true, nil
+	end
+	if typeof(gaveUids) ~= "table" or typeof(gotCreatures) ~= "table" then
+		return false, "bad_offer"
+	end
+	local ok, reason = checkOwned(data, gaveUids)
+	if not ok then
+		return false, reason
+	end
+	for uid, c in gotCreatures do
+		if typeof(uid) ~= "string" or typeof(c) ~= "table" then
+			return false, "bad_offer"
+		end
+		if data.creatures[uid] ~= nil then
+			return false, "uid_collision"
+		end
+	end
+	-- all checks passed: mutate
+	for _, uid in gaveUids do
+		data.creatures[uid] = nil
+	end
+	for uid, c in gotCreatures do
+		data.creatures[uid] = deepCopy(c)
+	end
+	pushRecord(
+		data,
+		{ id = tradeId, partner = partnerUserId, gave = copyList(gaveUids), got = sortedKeys(gotCreatures), at = now },
+		tradeId,
+		now
+	)
+	return true, nil
+end
+
+-- Shared by applyTrade and journalEntry. Returns (ok, reason, alreadyDone); alreadyDone = both profiles
+-- already hold the tradeId.
+local function validateTrade(
+	dataA: any,
+	dataB: any,
+	tradeId: string,
+	giveA: { string },
+	giveB: { string }
+): (boolean, string?, boolean)
+	if typeof(tradeId) ~= "string" or tradeId == "" then
+		return false, "bad_trade_id", false
+	end
+	if typeof(dataA) ~= "table" or typeof(dataB) ~= "table" or dataA == dataB then
+		return false, "bad_profile", false
+	end
+	local doneA = typeof(dataA.appliedTrades) == "table" and dataA.appliedTrades[tradeId] ~= nil
+	local doneB = typeof(dataB.appliedTrades) == "table" and dataB.appliedTrades[tradeId] ~= nil
+	if doneA and doneB then
+		return true, nil, true
+	elseif doneA or doneB then
+		return false, "half_applied", false
+	end
+
+	if typeof(giveA) ~= "table" or typeof(giveB) ~= "table" then
+		return false, "bad_offer", false
+	end
+	if #giveA == 0 and #giveB == 0 then
+		return false, "empty_trade", false
+	end
+	if #giveA > Trade.maxOfferItems or #giveB > Trade.maxOfferItems then
+		return false, "too_many", false
+	end
+	for _, side in { { dataA, giveA }, { dataB, giveB } } do
+		local data, uids = side[1], side[2]
+		local ok, reason = checkOwned(data, uids)
+		if not ok then
+			return false, reason, false
+		end
+		local locked = TradeRules.lockedUids(data, nil)
+		for _, uid in uids do
+			if locked[uid] then
+				return false, locked[uid], false
+			end
+		end
+	end
+	for _, uid in giveA do
+		if dataB.creatures[uid] ~= nil then
+			return false, "uid_collision", false
+		end
+	end
+	for _, uid in giveB do
+		if dataA.creatures[uid] ~= nil then
+			return false, "uid_collision", false
+		end
+	end
+	local okB, reasonB = TradeRules.canReceive(dataB, #giveA, #giveB)
+	if not okB then
+		return false, reasonB, false
+	end
+	local okA, reasonA = TradeRules.canReceive(dataA, #giveB, #giveA)
+	if not okA then
+		return false, reasonA, false
+	end
+	return true, nil, false
+end
+
+local function snapshot(data: any, uids: { string }): { [string]: any }
+	local out: { [string]: any } = {}
+	for _, uid in uids do
+		out[uid] = deepCopy(data.creatures[uid])
+	end
+	return out
+end
+
+-- Committed-journal payload (both sides' full creature snapshots), built after the same validation as
+-- applyTrade. Does not mutate. Returns (ok, reason, entry). `a` / `b` are what each side feeds to
+-- applySide: gave = uids leaving, got = creature tables arriving, partner = the other userId.
+function TradeRules.journalEntry(
+	dataA: any,
+	dataB: any,
+	tradeId: string,
+	giveA: { string },
+	giveB: { string },
+	userIdA: number,
+	userIdB: number,
+	now: number
+): (boolean, string?, any?)
+	local ok, reason, done = validateTrade(dataA, dataB, tradeId, giveA, giveB)
+	if not ok then
+		return false, reason, nil
+	end
+	if done then
+		return false, "already_applied", nil
+	end
+	local entry = {
+		id = tradeId,
+		at = now,
+		a = { userId = userIdA, partner = userIdB, gave = copyList(giveA), got = snapshot(dataB, giveB) },
+		b = { userId = userIdB, partner = userIdA, gave = copyList(giveB), got = snapshot(dataA, giveA) },
+	}
+	return true, nil, entry
+end
+
 -- Moves giveA creatures A -> B and giveB creatures B -> A, unchanged (same uid, stage, modifiers, size,
 -- caughtAt, origin). Everything is validated before anything mutates; on refusal nothing changes.
+-- Single mutate path: two applySide calls.
 function TradeRules.applyTrade(
 	dataA: any,
 	dataB: any,
@@ -211,90 +394,23 @@ function TradeRules.applyTrade(
 	userIdA: number,
 	userIdB: number
 ): (boolean, string?)
-	if typeof(tradeId) ~= "string" or tradeId == "" then
-		return false, "bad_trade_id"
+	local ok, reason, done = validateTrade(dataA, dataB, tradeId, giveA, giveB)
+	if not ok then
+		return false, reason
 	end
-	if typeof(dataA) ~= "table" or typeof(dataB) ~= "table" or dataA == dataB then
-		return false, "bad_profile"
-	end
-	local doneA = typeof(dataA.appliedTrades) == "table" and dataA.appliedTrades[tradeId] ~= nil
-	local doneB = typeof(dataB.appliedTrades) == "table" and dataB.appliedTrades[tradeId] ~= nil
-	if doneA and doneB then
+	if done then
 		return true, nil
-	elseif doneA or doneB then
-		return false, "half_applied"
 	end
-
-	if typeof(giveA) ~= "table" or typeof(giveB) ~= "table" then
-		return false, "bad_offer"
-	end
-	if #giveA == 0 and #giveB == 0 then
-		return false, "empty_trade"
-	end
-	if #giveA > Trade.maxOfferItems or #giveB > Trade.maxOfferItems then
-		return false, "too_many"
-	end
-	for _, side in { { dataA, giveA }, { dataB, giveB } } do
-		local data, uids = side[1], side[2]
-		local ok, reason = checkOwned(data, uids)
-		if not ok then
-			return false, reason
-		end
-		local locked = TradeRules.lockedUids(data, nil)
-		for _, uid in uids do
-			if locked[uid] then
-				return false, locked[uid]
-			end
-		end
-	end
-	for _, uid in giveA do
-		if dataB.creatures[uid] ~= nil then
-			return false, "uid_collision"
-		end
-	end
-	for _, uid in giveB do
-		if dataA.creatures[uid] ~= nil then
-			return false, "uid_collision"
-		end
-	end
-	local okB, reasonB = TradeRules.canReceive(dataB, #giveA, #giveB)
-	if not okB then
-		return false, reasonB
-	end
-	local okA, reasonA = TradeRules.canReceive(dataA, #giveB, #giveA)
+	local toA = snapshot(dataB, giveB)
+	local toB = snapshot(dataA, giveA)
+	local okA, reasonA = TradeRules.applySide(dataA, tradeId, giveA, toA, userIdB, now)
 	if not okA then
 		return false, reasonA
 	end
-
-	-- all checks passed: mutate
-	local moveA: { [string]: any } = {}
-	local moveB: { [string]: any } = {}
-	for _, uid in giveA do
-		moveA[uid] = dataA.creatures[uid]
-		dataA.creatures[uid] = nil
+	local okB, reasonB = TradeRules.applySide(dataB, tradeId, giveB, toB, userIdA, now)
+	if not okB then
+		return false, reasonB
 	end
-	for _, uid in giveB do
-		moveB[uid] = dataB.creatures[uid]
-		dataB.creatures[uid] = nil
-	end
-	for uid, c in moveA do
-		dataB.creatures[uid] = c
-	end
-	for uid, c in moveB do
-		dataA.creatures[uid] = c
-	end
-	pushRecord(
-		dataA,
-		{ id = tradeId, partner = userIdB, gave = copyList(giveA), got = copyList(giveB), at = now },
-		tradeId,
-		now
-	)
-	pushRecord(
-		dataB,
-		{ id = tradeId, partner = userIdA, gave = copyList(giveB), got = copyList(giveA), at = now },
-		tradeId,
-		now
-	)
 	return true, nil
 end
 
