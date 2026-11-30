@@ -311,6 +311,10 @@ local function buildModel(def: Creatures.Creature, rarity: Rarities.Rarity, scal
 		local pebble: BasePart
 		if own and own:IsA("BasePart") then
 			pebble = own
+			-- same flags as the generated ball (the template part is welded to Root like every part)
+			own.CanCollide, own.CanQuery, own.CanTouch, own.CastShadow = false, false, false, false
+			own.Massless = true
+			own.Anchored = false
 		else
 			local root0 = m.PrimaryPart :: BasePart
 			local ext = m:GetExtentsSize()
@@ -330,6 +334,10 @@ local function buildModel(def: Creatures.Creature, rarity: Rarities.Rarity, scal
 			weld.Parent = ball
 			pebble = ball
 		end
+		local oldGlow = pebble:FindFirstChild("EmberGlow")
+		if oldGlow then
+			oldGlow:Destroy()
+		end
 		local glow = Instance.new("PointLight")
 		glow.Name = "EmberGlow"
 		glow.Color = EMBER_ORANGE
@@ -338,6 +346,10 @@ local function buildModel(def: Creatures.Creature, rarity: Rarities.Rarity, scal
 		glow.Shadows = false
 		glow.Parent = pebble
 		-- world-space particles: they stay behind as the rider moves = a trail
+		local oldEmbers = pebble:FindFirstChild("Embers")
+		if oldEmbers then
+			oldEmbers:Destroy()
+		end
 		local embers = Instance.new("ParticleEmitter")
 		embers.Name = "Embers"
 		embers.Rate = 22
