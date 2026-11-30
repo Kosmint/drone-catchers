@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Net = require(ReplicatedStorage.Shared.Net)
 local Guard = require(ReplicatedStorage.Shared.Util.Guard)
 local DataService = require(script.Parent.DataService)
+local BaseService = require(script.Parent.BaseService)
 
 local DebugService = {}
 
@@ -51,6 +52,7 @@ end
 
 commands.reset = function(player)
 	DataService.resetForDebug(player)
+	BaseService.refreshEngine(player)
 	return "profile reset to defaults"
 end
 
