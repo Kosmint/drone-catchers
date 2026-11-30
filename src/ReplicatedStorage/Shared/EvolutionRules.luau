@@ -35,7 +35,6 @@ export type StartValidation = {
 	baseDuration: number?,
 	duration: number?,
 	keepModifiers: { string }?,
-	habitatDups: { string }?,
 }
 
 export type ClaimValidation = {
@@ -399,6 +398,8 @@ function EvolutionRules.eligibleDuplicates(data: any, targetUid: string): ({ str
 			and owned.id == speciesId
 			and not (owned :: any).inCargo
 			and not evolving[uid]
+			and not habitat[uid]
+			and EvolutionRules.stageOf(owned) == 1
 		then
 			if companions[uid] then
 				skippedCompanions += 1
@@ -500,7 +501,6 @@ function EvolutionRules.validateStart(
 	local habitat = EvolutionRules.habitatSet(data)
 	local seen: { [string]: boolean } = {}
 	local dupModLists: { { string }? } = {}
-	local habitatDups: { string } = {}
 
 	for i = 1, #duplicateUids do
 		local dupUid = duplicateUids[i]
@@ -531,8 +531,13 @@ function EvolutionRules.validateStart(
 		if evolving[dupUid] then
 			return { ok = false, reason = "already_evolving" }
 		end
+		-- creatures in aquarium boost slots and already-evolved ones are never sacrificed: the
+		-- player removes / picks them on purpose (lead review on #264)
 		if habitat[dupUid] then
-			table.insert(habitatDups, dupUid)
+			return { ok = false, reason = "in_aquarium" }
+		end
+		if EvolutionRules.stageOf(dup) > 1 then
+			return { ok = false, reason = "duplicate_evolved" }
 		end
 		table.insert(dupModLists, dup.modifiers)
 	end
@@ -551,7 +556,6 @@ function EvolutionRules.validateStart(
 		baseDuration = quote.baseDuration,
 		duration = quote.duration,
 		keepModifiers = EvolutionRules.bestModifiers(target.modifiers, dupModLists),
-		habitatDups = habitatDups,
 	}
 end
 

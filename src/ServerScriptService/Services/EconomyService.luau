@@ -44,6 +44,7 @@ local EconomyRules = require(Shared.EconomyRules)
 local BoostRules = require(Shared.BoostRules)
 local Boosts = require(Shared.Config.Boosts)
 local NumberFormat = require(Shared.Util.NumberFormat)
+local EvolutionRules = require(Shared.EvolutionRules)
 local DataService = require(script.Parent.DataService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
 
@@ -195,8 +196,12 @@ function EconomyService.enforceStorage(player: Player): number
 	local board = EconomyService.board()
 	local sellMult = BoostRules.sellMult(boostsOf(data))
 	local entries: { OverflowEntry } = {}
+	local evolvingSet = EvolutionRules.evolvingUidSet(data)
 	for uid, owned in data.creatures do
 		local caughtAt = (owned :: any).caughtAt
+		if evolvingSet[uid] then
+			continue -- never auto-sell a creature that is evolving
+		end
 		table.insert(entries, {
 			uid = uid,
 			price = EconomyRules.sellPrice(owned, board, sellMult),
@@ -299,6 +304,7 @@ local function onSellCreatures(player: Player, uids: unknown): SellResult
 	end
 	local seen: { [string]: boolean } = {}
 	local clean: { string } = {}
+	local evolving = EvolutionRules.evolvingUidSet(data) -- a creature in the Evolution Lab can't be sold
 	for i = 1, n do
 		local uid = list[i]
 		if type(uid) ~= "string" or #uid > 64 or seen[uid] then
@@ -306,6 +312,9 @@ local function onSellCreatures(player: Player, uids: unknown): SellResult
 		end
 		if not data.creatures[uid] then
 			return { ok = false, reason = "not_owned" }
+		end
+		if evolving[uid] then
+			return { ok = false, reason = "evolving" }
 		end
 		seen[uid] = true
 		table.insert(clean, uid)

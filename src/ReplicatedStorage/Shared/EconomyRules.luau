@@ -138,7 +138,7 @@ function EconomyRules.stageIncomeMult(stage: number?): number
 	if type(stage) ~= "number" or stage ~= stage then
 		return 1
 	end
-	local s = math.max(1, math.floor(stage))
+	local s = math.clamp(math.floor(stage), 1, Evolution.maxStage)
 	return Evolution.incomeMult[s] or Balance.economy.stageMult[s] or 1
 end
 

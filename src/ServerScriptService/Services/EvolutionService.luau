@@ -154,18 +154,6 @@ local function onStartEvolution(player: Player, uid: unknown, duplicateUids: unk
 		removed[dupUid] = true
 	end
 
-	-- Pull any sacrificed duplicates out of aquarium boost slots
-	local habitatChanged = false
-	local placed = data.habitat and data.habitat.placed
-	if type(placed) == "table" then
-		for i = #placed, 1, -1 do
-			if removed[placed[i]] then
-				table.remove(placed, i)
-				habitatChanged = true
-			end
-		end
-	end
-
 	local now = os.time()
 	local job: Types.EvolutionJob = {
 		uid = targetUid,
@@ -179,9 +167,6 @@ local function onStartEvolution(player: Player, uid: unknown, duplicateUids: unk
 	table.insert(data.lab.evolutions, job)
 
 	DataService.changed(player, "creatures")
-	if habitatChanged then
-		DataService.changed(player, "habitat")
-	end
 	DataService.changed(player, "lab")
 
 	return {

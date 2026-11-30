@@ -169,11 +169,11 @@ do
 	data.companions.equipped = { "d1" }
 	local elig, skipped = EvolutionRules.eligibleDuplicates(data, "target")
 	check(skipped == 1, "eligibleDuplicates counts equipped companion as skipped")
-	check(#elig == 3, "eligibleDuplicates returns remaining 3 same-species duplicates")
+	check(#elig == 2, "eligibleDuplicates returns the 2 free same-species duplicates (placed d4 excluded)")
 	check(table.find(elig, "d1") == nil, "equipped companion excluded from eligible duplicates")
 	check(table.find(elig, "other") == nil, "other species excluded")
 	check(elig[1] == "d3", "unplaced unmodified duplicate picked first")
-	check(elig[3] == "d4", "habitat-placed duplicate sorted last")
+	check(table.find(elig, "d4") == nil, "habitat-placed duplicate never offered")
 end
 
 ----------------------------------------------------------------------------
@@ -191,18 +191,21 @@ do
 		"start computes highest kept modifier across target + duplicates"
 	)
 
-	-- Habitat duplicate is detected so server can pull it out
+	-- A duplicate in an aquarium boost slot is refused (never sacrificed silently)
 	local resHab = EvolutionRules.validateStart(data, "target", { "d1", "d3", "d4" }, nil, false)
-	check(
-		resHab.ok == true and resHab.habitatDups ~= nil and #resHab.habitatDups == 1 and resHab.habitatDups[1] == "d4",
-		"habitat dup flagged for removal"
-	)
+	check(not resHab.ok and resHab.reason == "in_aquarium", "habitat-placed duplicate refused")
+	-- An already evolved duplicate is refused
+	data.creatures.d2.stage = 2
+	local resEvo = EvolutionRules.validateStart(data, "target", { "d1", "d2", "d3" }, nil, false)
+	check(not resEvo.ok and resEvo.reason == "duplicate_evolved", "stage-2 duplicate refused")
+	data.creatures.d2.stage = 1
 
 	-- Stage 2 -> 3 needs 5 duplicates
 	data.creatures.target.stage = 2
 	data.creatures.d5 = { id = "CloudPuff", stage = 1, caughtAt = 7, modifiers = {}, size = "Normal" }
 	local resS2Short = EvolutionRules.validateStart(data, "target", { "d1", "d2", "d3" }, nil, false)
 	check(not resS2Short.ok and resS2Short.reason == "not_enough_duplicates", "Stage 2->3 rejects 3 duplicates")
+	data.habitat.placed = {} -- d4 out of the aquarium for this case
 	local resS2Ok = EvolutionRules.validateStart(data, "target", { "d1", "d2", "d3", "d4", "d5" }, nil, false)
 	check(resS2Ok.ok == true and resS2Ok.toStage == 3, "Stage 2->3 accepts 5 duplicates")
 
