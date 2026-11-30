@@ -39,6 +39,8 @@ local DEFINITIONS: { [string]: Def } = {
 	OfflineEarnings = { kind = "event" }, -- Stage 5: server -> client "Welcome back" (coins, seconds)
 	PlaceInHabitat = { kind = "function", rate = 4, burst = 8 }, -- Stage 6 aquarium boost slots (CreatureService)
 	RemoveFromHabitat = { kind = "function", rate = 4, burst = 8 }, -- Stage 6 aquarium boost slots (CreatureService)
+	EquipCompanion = { kind = "function", rate = 2, burst = 4 }, -- Stage 6 companions #229 (CreatureService)
+	UnequipCompanion = { kind = "function", rate = 2, burst = 4 }, -- Stage 6 companions #229 (CreatureService)
 	-- Stage 7 Research Station (#266, ResearchService): StartResearch(id: string), ClaimResearch()
 	StartResearch = { kind = "function", rate = 2, burst = 4 },
 	ClaimResearch = { kind = "function", rate = 2, burst = 4 },

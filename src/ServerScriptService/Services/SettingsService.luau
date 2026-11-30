@@ -1,7 +1,7 @@
 --!strict
 -- SettingsService: server-authoritative profile settings updates (Stage 3, #139).
--- Validates client requests via Guard and writes only the three known keys
--- (musicVolume, sfxVolume, shake) into DataService.get(player).settings.
+-- Validates client requests via Guard and writes only the known keys
+-- (musicVolume, sfxVolume, shake, launchAlerts) into DataService.get(player).settings.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -14,6 +14,7 @@ local ALLOWED_KEYS: { [string]: boolean } = {
 	musicVolume = true,
 	sfxVolume = true,
 	shake = true,
+	launchAlerts = true,
 }
 
 local SettingsService = {}
@@ -36,6 +37,11 @@ local function handleUpdateSetting(player: Player, key: unknown, value: unknown)
 			return { ok = false, reason = "bad" }
 		end
 		data.settings.shake = value :: boolean
+	elseif k == "launchAlerts" then
+		if not Guard.boolean(value) then
+			return { ok = false, reason = "bad" }
+		end
+		data.settings.launchAlerts = value :: boolean
 	elseif k == "musicVolume" then
 		if not Guard.number(value, 0, 1) then
 			return { ok = false, reason = "bad" }

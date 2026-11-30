@@ -106,6 +106,100 @@ check(#lines == 3, "three lines")
 check(table.find(lines, "+6% income") ~= nil and table.find(lines, "+2 hull") ~= nil, "describe more / hits")
 check(table.find(lines, "-3% launch cooldown") ~= nil, "describe less")
 
+-- companions (#229): bonus by rarity, family -> stat, slots, caps shared with the aquarium
+local Companions = mock.require(mock.Shared.Config.Companions)
+local Chapters = mock.require(mock.Shared.Config.Chapters)
+local function firstOf(pred: (any) -> boolean): any
+	for _, c in Creatures.list do
+		if pred(c) then
+			return c
+		end
+	end
+	return nil
+end
+local common = firstOf(function(c)
+	return c.rarity == "Common" and c.boost.family == "Money"
+end)
+local legendary = firstOf(function(c)
+	return c.rarity == "Legendary"
+end)
+local luckOne = firstOf(function(c)
+	return c.boost.family == "Luck"
+end)
+local speedOne = firstOf(function(c)
+	return c.boost.family == "Speed"
+end)
+local protOne = firstOf(function(c)
+	return c.boost.family == "Protection"
+end)
+check(common ~= nil and legendary ~= nil and luckOne and speedOne and protOne, "test creatures exist")
+local cs, ca = BoostRules.companionBonusOf({ id = common.id })
+check(cs == "income" and near(ca, 0.01), "Common Money companion = +1% income")
+local _, la = BoostRules.companionBonusOf({ id = legendary.id })
+check(near(la, 0.03), "Legendary companion = +3%")
+local ls = BoostRules.companionBonusOf({ id = luckOne.id })
+check(ls == "luck", "Luck family companion -> luck")
+local ps = BoostRules.companionBonusOf({ id = protOne.id })
+check(ps == "batteryOnCatch", "Protection family companion -> battery")
+local ss = BoostRules.companionBonusOf({ id = speedOne.id })
+check(ss == "income", "other family companion -> coins (income)")
+local _, ra = BoostRules.companionBonusOf({ id = common.id, origin = "robux" })
+check(near(ra, Companions.robuxBonus), "robux pet bonus")
+check(BoostRules.companionBonusOf({ id = "Nope" }) == nil, "unknown creature: no companion bonus")
+for _, c in Creatures.list do
+	local _, amt = BoostRules.companionBonusOf({ id = c.id })
+	check(amt >= 0.01 - 1e-9 and amt <= 0.03 + 1e-9, c.id .. " companion bonus within 1..3 %")
+end
+-- stage does not change the companion bonus
+local _, st4 = BoostRules.companionBonusOf({ id = common.id, stage = 4 })
+check(near(st4, 0.01), "companion bonus ignores stage")
+
+-- totalsWith: aquarium + companion, then capped
+local mix = { p = { id = incomeId, stage = 1 }, q = { id = common.id, stage = 1 } }
+local tw = BoostRules.totalsWith(mix, { "p" }, 10, { "q" }, 1)
+check(near(tw.income, incomeAmt + 0.01), "companion adds onto the aquarium income")
+check(near(BoostRules.totalsWith(mix, { "p" }, 10, nil, 1).income, incomeAmt), "no companion = aquarium only")
+local same = BoostRules.totalsWith(mix, { "q" }, 10, { "q" }, 1)
+check(near(same.income, common.boost.amount + 0.01), "the same creature may be placed and a companion")
+local tw0 = BoostRules.totalsWith(mix, {}, 10, { "q", "p" }, 1)
+check(near(tw0.income, 0.01), "companions trimmed to the companion slots")
+-- full aquarium already at the cap: a companion never pushes past it
+many.cmp = { id = common.id, stage = 1 }
+local capped = BoostRules.totalsWith(many, placed, 200, { "cmp" }, 3)
+check(near(capped.income, Boosts.stats.income.cap), "companion + full aquarium stays at the income cap")
+check(BoostRules.totalsWith(many, placed, 200, { "cmp" }, 3).income <= Boosts.stats.income.cap, "never above cap")
+local batt = { b1 = { id = protOne.id, stage = 4 } }
+local bp: { string } = {}
+for i = 1, 30 do
+	batt["b" .. i] = { id = protOne.id, stage = 4 }
+	table.insert(bp, "b" .. i)
+end
+batt.c1 = { id = protOne.id, stage = 1 }
+check(
+	BoostRules.totalsWith(batt, bp, 30, { "c1" }, 3).batteryOnCatch <= Boosts.stats.batteryOnCatch.cap + 1e-9,
+	"battery cap holds with a companion"
+)
+-- totalsWith with no companions equals totals
+local a, b = BoostRules.totals(creatures, { "a", "b" }, 10), BoostRules.totalsWith(creatures, { "a", "b" }, 10, {}, 1)
+check(near(a.income, b.income), "totalsWith without companions = totals")
+
+-- companion slots: 1, +1 with the Chapter 1 book complete, + extra, max 3
+check(BoostRules.companionSlots({}) == 1, "start with 1 slot")
+check(BoostRules.companionSlots(nil) == 1, "nil collection -> 1 slot")
+local full: { [string]: any } = {}
+for _, zone in Chapters.get(Companions.slots.collectionChapter).zones do
+	for _, c in Creatures.byZone[zone.id] or {} do
+		full[c.id] = { caught = 1, maxStage = 1, firstCaughtAt = 1 }
+	end
+end
+check(BoostRules.companionSlots(full) == 2, "complete Chapter 1 book -> 2 slots")
+local almost = table.clone(full)
+almost[common.id] = nil
+check(BoostRules.companionSlots(almost) == 1, "one missing -> still 1 slot")
+check(BoostRules.companionSlots(full, 1) == 3, "gamepass -> 3 slots")
+check(BoostRules.companionSlots(full, 5) == Companions.slots.max, "never above max")
+check(BoostRules.companionSlots({}, 0 / 0) == 1, "NaN extra ignored")
+
 if failures > 0 then
 	print(("BoostRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)
