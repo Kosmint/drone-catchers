@@ -31,6 +31,9 @@
 --     that expansion), not from the spawn. `<id>_Locked` (the rim pieces that stand only while the
 --     land is hidden) gets the support check like everything else, but never blocks its own
 --     expansion's station, path or sign: the two never exist at the same time in a live plot.
+--     A free station on its own island (Workspace.Base.<Station>Island next to Workspace.Base.<Station>,
+--     e.g. the Observatory) is treated the same way for sight lines: its sign is checked from its
+--     Path_<Station> (in Workspace.Base.Paths), not from the spawn.
 --  e. Creature models (#248): in every ReplicatedStorage.Assets.Creatures template, all visible
 --     parts (Stage2/Stage3 extras too) must form one connected piece; a part more than 0.05 stud
 --     from the rest is an error. Real shapes are used (SpecialMesh spheres as ellipsoids).
@@ -405,7 +408,10 @@ local function run(): string
 
 	for _, st in stations do
 		local land = expansionOf[st]
-		if spawnPart and not land then
+		-- a free station on its own island (Workspace.Base.<Station>Island, e.g. the Observatory, #286)
+		-- is read from its own Path_<Station> like an expansion station, not from the spawn
+		local ownIsland = base:FindFirstChild(st.Name .. "Island")
+		if spawnPart and not land and not ownIsland then
 			sight(spawnPart.Position + Vector3.new(0, EYE, 0), st, "spawn")
 		end
 		local path = if land
