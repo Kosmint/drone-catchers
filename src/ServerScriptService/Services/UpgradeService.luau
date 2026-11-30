@@ -64,6 +64,9 @@ local function onBuyUpgrade(player: Player, category: unknown, id: unknown): Buy
 	local bucket = (data :: any)[key]
 	bucket[upgradeId] = q.level + 1
 	DataService.changed(player, key)
+	if cat == "rocket" and upgradeId == "engine" then
+		BaseService.refreshEngine(player)
+	end
 	return { ok = true, level = q.level + 1, cost = q.cost }
 end
 

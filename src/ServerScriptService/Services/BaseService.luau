@@ -11,6 +11,9 @@
 --   * BaseService.plotModelOf(player) -> Model?                  (Workspace.Plots["<index>"])
 --   * BaseService.moveToPlot(player, owner) -> boolean           put player's character on owner's
 --     PlotSpawn (owner == player sends them home); false without a character or plot (#216 visits)
+--   * BaseService.refreshEngine(player)                          sync LaunchEngine attribute on plot
+--   * BaseService.setInFlight(player, inFlight)                  set InFlight attribute on plot (#215)
+--   * BaseService.noteLaunch(player, grade)                      set InFlight + bump LaunchSeq / LaunchGrade / LaunchEngine (#215)
 --
 -- Plots (#189): at init the template is built ONCE from what designers edit in Studio:
 -- clones of Workspace.Base's children + Workspace.Map.Plateau + Workspace.SpawnLocation (renamed
@@ -30,6 +33,7 @@ local Shared = ReplicatedStorage.Shared
 local Base = require(Shared.Config.Base)
 local PlotRules = require(Shared.PlotRules)
 local StationRules = require(Shared.StationRules)
+local DataService = require(script.Parent.DataService)
 
 local BaseService = {}
 
@@ -203,6 +207,44 @@ function BaseService.plotModelOf(player: Player): Model?
 	return plotModel[player]
 end
 
+local function engineOf(player: Player): number
+	local data = DataService.get(player)
+	local rocket = data and data.rocket
+	local lvl = rocket and rocket.engine
+	return if typeof(lvl) == "number" and lvl >= 1 then math.floor(lvl) else 1
+end
+
+function BaseService.refreshEngine(player: Player)
+	local plot = plotModel[player]
+	if plot then
+		plot:SetAttribute("LaunchEngine", engineOf(player))
+	end
+end
+
+function BaseService.setInFlight(player: Player, inFlight: boolean)
+	local plot = plotModel[player]
+	if plot then
+		plot:SetAttribute("InFlight", inFlight)
+	end
+end
+
+-- Social launches (#215): replicate launch grade, engine level, flight state and sequence via plot
+-- attributes. LaunchGrade, LaunchEngine and InFlight are set before LaunchSeq so clients reading
+-- them in the LaunchSeq changed signal always see the matching values.
+function BaseService.noteLaunch(player: Player, grade: string)
+	local plot = plotModel[player]
+	if not plot then
+		return
+	end
+	local validGrade = if grade == "Perfect" or grade == "Bad" then grade else "Good"
+	local prev = plot:GetAttribute("LaunchSeq")
+	local nextSeq = (if typeof(prev) == "number" then prev else 0) + 1
+	plot:SetAttribute("LaunchGrade", validGrade)
+	plot:SetAttribute("LaunchEngine", engineOf(player))
+	plot:SetAttribute("InFlight", true)
+	plot:SetAttribute("LaunchSeq", nextSeq)
+end
+
 -- Social visits (#216): teleport `player`'s character onto `owner`'s PlotSpawn.
 function BaseService.moveToPlot(player: Player, owner: Player): boolean
 	local spawn = spawnOf(owner)
@@ -224,6 +266,9 @@ local function createPlot(player: Player, index: number)
 	local plot = tpl:Clone()
 	plot.Name = tostring(index)
 	plot:SetAttribute("OwnerUserId", player.UserId)
+	plot:SetAttribute("LaunchEngine", engineOf(player))
+	plot:SetAttribute("InFlight", false)
+	plot:SetAttribute("LaunchSeq", 0)
 	plot:PivotTo(CFrame.new(PlotRules.origin(index)))
 	local spawn = plot:FindFirstChild(SPAWN_NAME)
 	if spawn and spawn:IsA("SpawnLocation") then
@@ -305,6 +350,9 @@ function BaseService.init()
 		)
 	end
 	template = buildTemplate()
+	DataService.Loaded:Connect(function(player: Player)
+		BaseService.refreshEngine(player)
+	end)
 	Players.PlayerAdded:Connect(assign)
 	Players.PlayerRemoving:Connect(release)
 	for _, p in Players:GetPlayers() do

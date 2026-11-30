@@ -28,8 +28,11 @@ end
 -- stubs
 ----------------------------------------------------------------------------
 local fired: { { player: any, name: string, args: { any } } } = {}
+local handlers: { [string]: (...any) -> ...any } = {}
 local NetStub = {
-	on = function() end,
+	on = function(name: string, fn: (...any) -> ...any)
+		handlers[name] = fn
+	end,
 	fire = function(player: any, name: string, ...: any)
 		table.insert(fired, { player = player, name = name, args = { ... } })
 	end,
@@ -65,8 +68,16 @@ local ExpeditionStub = {
 	end,
 }
 
+local refreshed = 0
+local CreatureStub = {
+	refreshCompanions = function()
+		refreshed += 1
+	end,
+}
+
 local stubNodes = {
 	DataService = { _stub = DataStub },
+	CreatureService = { _stub = CreatureStub },
 	ExpeditionService = { _stub = ExpeditionStub },
 }
 local PlayersStub = {
@@ -358,6 +369,48 @@ do
 	onLoaded(player, data)
 	local expected = EconomyRules.offlineEarnings(100 * 3600, ips * BoostRules.incomeMult(totals), capS)
 	check(data.coins == expected and expected > 0, "offline earnings use the boosted cap")
+end
+
+----------------------------------------------------------------------------
+-- companions (#229): an equipped companion is never sold; its bonus counts toward the caps
+----------------------------------------------------------------------------
+do
+	local BoostRules = mock.require(mock.Shared.BoostRules)
+	local player = { Parent = true }
+	local id = Creatures.list[1].id
+	local data = {
+		coins = 0,
+		creatures = { pet = { id = id, stage = 1 }, other = { id = id, stage = 1 } },
+		habitat = { slots = 2, placed = {} },
+		companions = { slots = 1, equipped = { "pet" } },
+		collection = {},
+		upgrades = { storage = 0 },
+		lastOnline = 0,
+	}
+	profiles[player] = data
+	local sellHandler = handlers.SellCreatures
+	check(sellHandler ~= nil, "SellCreatures handler registered")
+	local r = sellHandler(player, { "other", "pet" })
+	check(r.ok == false and r.reason == "equipped", "selling an equipped companion is refused")
+	check(data.creatures.pet ~= nil and data.creatures.other ~= nil, "nothing sold on a refused sale")
+	r = sellHandler(player, { "other" })
+	check(r.ok == true and data.creatures.other == nil, "an unequipped creature still sells")
+	check(EconomyService.autoSell(player, { "pet" }) == 0 and data.creatures.pet ~= nil, "auto-sell skips companions")
+
+	-- storage overflow never picks the companion, even if it is the cheapest
+	local cap = EconomyRules.storageCap(data)
+	local _, dear = anyCreatureIds()
+	for i = 1, cap do
+		data.creatures["full" .. i] = { id = dear, stage = 1, caughtAt = i }
+	end
+	EconomyService.enforceStorage(player)
+	check(data.creatures.pet ~= nil, "storage overflow keeps the equipped companion")
+
+	-- sell price includes the companion bonus only through the capped totals
+	local t = BoostRules.totalsWith(data.creatures, {}, 2, { "pet" }, 1)
+	local _, amt = BoostRules.companionBonusOf(data.creatures.pet)
+	local stat = BoostRules.companionBonusOf(data.creatures.pet)
+	check(stat ~= nil and math.abs((t[stat :: string] or 0) - amt) < 1e-9, "companion bonus in the totals")
 end
 
 print(string.format("EconomyService.spec: %d passed, %d failed", passed, failures))
