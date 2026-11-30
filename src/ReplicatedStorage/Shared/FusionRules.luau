@@ -419,4 +419,10 @@ function FusionRules.validateStart(data: any, uids: { string }, _now: number, in
 	}
 end
 
+-- Client-side verdict for a selection: the very same check the server runs at start (minus the
+-- "in expedition" gate, which the UI handles separately), so the two cannot disagree.
+function FusionRules.preview(data: any, uids: { string }): StartValidation
+	return FusionRules.validateStart(data, uids, 0, false)
+end
+
 return FusionRules

@@ -274,6 +274,13 @@ do
 	end
 	check(FusionRules.validateStart(huge, uids(3), 0, false).reason == "too_valuable", "too_valuable refused")
 	check(FusionRules.validateStart(plain, uids(3), 0, false).ok, "plain still fine")
+	for _, c in { { huge, "huge" }, { plain, "plain" }, { profile(10), "fresh" } } do
+		local d = c[1]
+		local a, b = FusionRules.preview(d, uids(3)), FusionRules.validateStart(d, uids(3), 0, false)
+		check(a.ok == b.ok and a.reason == b.reason and a.floor == b.floor, "preview == validateStart: " .. c[2])
+	end
+	check(FusionRules.preview(huge, uids(3)).reason == "too_valuable", "preview too_valuable")
+	check(FusionRules.preview(plain, uids(4)).reason == "bad_count", "preview bad_count")
 end
 
 -- remaining / isFinished

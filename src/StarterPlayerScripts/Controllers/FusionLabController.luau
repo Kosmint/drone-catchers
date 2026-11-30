@@ -67,6 +67,7 @@ local gui: ScreenGui? = nil
 local trove: any = nil
 local isOpen = false
 local busy = false
+local canStart = false
 local selRarity: string? = nil
 local selCount = 3
 
@@ -332,6 +333,7 @@ function refresh()
 			action.Text = text
 			action.BackgroundColor3 = if enabled then C.violet else C.disabled
 			action.AutoButtonColor = enabled
+			action.Active = enabled
 		end
 	end
 	if not selRarity then
@@ -341,6 +343,7 @@ function refresh()
 		if widgets.odds then
 			widgets.odds.Text = ""
 		end
+		canStart = false
 		setAction("START FUSION", false)
 		return
 	end
@@ -352,7 +355,6 @@ function refresh()
 		table.insert(lockedParts, string.format("%d %s", n, LOCK_TEXT[why] or why))
 	end
 	local maxChapter = Stats.maxChapter(data)
-	local pool = FusionRules.speciesPool(out, maxChapter)
 	local dur = FusionRules.duration(selRarity) or 0
 	local text = string.format(
 		"%d %s -> 1 %s creature\nTime: %s · Free: %d%s",
@@ -367,30 +369,36 @@ function refresh()
 		widgets.info.Text = text
 	end
 	local reason: string? = nil
+	local tooValuable = false
 	local floor: number? = nil
-	if #pool == 0 then
-		reason = "no_species"
-	elseif #free < selCount then
+	if #free < selCount then
 		reason = "Need " .. (selCount - #free) .. " more free " .. selRarity
 	else
 		local picked: { string } = {}
 		for i = 1, selCount do
 			picked[i] = free[i]
 		end
-		floor = FusionRules.valueFloor(FusionRules.inputValue(data.creatures, picked))
-		if not FusionRules.reachable(out, floor :: number, maxChapter) then
-			reason = "too_valuable"
+		-- Same verdict the server computes at start.
+		local verdict = FusionRules.preview(data, picked)
+		if verdict.ok then
+			floor = verdict.floor
+		else
+			tooValuable = verdict.reason == "too_valuable"
+			reason = friendlyReason(verdict.reason)
 		end
 	end
+	canStart = reason == nil
 	if widgets.odds then
-		widgets.odds.Text = oddsText(selCount, maxChapter)
-			.. (if floor then ("\nWorth at least " .. NumberFormat.short(floor) .. " coins") else "")
+		if tooValuable then
+			widgets.odds.Text = reason or ""
+		else
+			widgets.odds.Text = oddsText(selCount, maxChapter)
+				.. (if floor then ("\nWorth at least " .. NumberFormat.short(floor) .. " coins") else "")
+		end
 	end
 	setAction("START FUSION", reason == nil)
-	if reason and reason ~= "no_species" and reason ~= "too_valuable" then
+	if reason then
 		setStatus(reason, C.amber)
-	elseif reason then
-		setStatus(friendlyReason(reason), C.amber)
 	else
 		setStatus("Bigger fusions give rarer modifiers and bigger sizes", C.muted)
 	end
@@ -436,7 +444,7 @@ local function onAction()
 			end
 		else
 			local free = candidates(data, selRarity or "")
-			if not selRarity or #free < selCount then
+			if not canStart or not selRarity or #free < selCount then
 				busy = false
 				return
 			end
