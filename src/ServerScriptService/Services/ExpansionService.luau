@@ -15,6 +15,9 @@
 -- Plot visuals: Workspace.Base.Expansions.<id> (Model, built in Studio) is cloned into every plot.
 -- New plots start with every expansion moved to a per-plot holder in ServerStorage; the owned ones
 -- come back once the owner's data is loaded, and a model returns the moment it is bought.
+-- Optional inverse model Workspace.Base.Expansions.<id>_Locked (e.g. a barrier and edge stone where
+-- a bridge leads to the land): shown while <id> is not owned, moved to the holder once it is bought
+-- or loaded as owned. It is optional, so a missing one never warns.
 -- A missing folder or model warns once and everything else keeps working.
 
 local Players = game:GetService("Players")
@@ -66,7 +69,7 @@ local function holderFor(player: Player): Folder
 end
 
 -- show / hide one expansion model of `plot` (moves it between the plot's folder and the holder)
-local function setShown(player: Player, plot: Model, id: string, shown: boolean)
+local function setShown(player: Player, plot: Model, id: string, shown: boolean, optional: boolean?)
 	local folder = plot:FindFirstChild(Expansions.folderName)
 	local holder = holderFor(player)
 	local inPlot = folder and folder:FindFirstChild(id)
@@ -77,6 +80,8 @@ local function setShown(player: Player, plot: Model, id: string, shown: boolean)
 		end
 		if folder and inHolder then
 			inHolder.Parent = folder
+		elseif optional then
+			return
 		elseif not folder then
 			warnOnce("folder", "no Workspace.Base." .. Expansions.folderName .. " folder (land not built yet)")
 		else
@@ -98,6 +103,11 @@ local function deedPosition(model: Instance): Vector3?
 	return if model:IsA("Model") then model:GetPivot().Position else nil
 end
 
+local function setOwned(player: Player, plot: Model, id: string, owned: boolean)
+	setShown(player, plot, id, owned)
+	setShown(player, plot, id .. "_Locked", not owned, true)
+end
+
 local function publishDeed(plot: Model, id: string)
 	local folder = plot:FindFirstChild(Expansions.folderName)
 	local model = folder and folder:FindFirstChild(id)
@@ -114,12 +124,12 @@ local function onPlotCreated(player: Player, plot: Model)
 	end
 	for _, id in Expansions.order do
 		publishDeed(plot, id)
-		setShown(player, plot, id, false)
+		setOwned(player, plot, id, false)
 	end
 	local data = DataService.get(player)
 	if data then -- data loaded before the plot existed
 		for _, id in ExpansionRules.ownedList(data) do
-			setShown(player, plot, id, true)
+			setOwned(player, plot, id, true)
 		end
 	end
 end
@@ -130,7 +140,7 @@ local function showOwned(player: Player, data: any)
 		return
 	end
 	for _, id in ExpansionRules.ownedList(data) do
-		setShown(player, plot, id, true)
+		setOwned(player, plot, id, true)
 	end
 end
 
@@ -169,7 +179,7 @@ local function onBuy(player: Player, id: unknown): BuyResult
 	DataService.changed(player, "base")
 	local plot = plotOf[player] or BaseService.plotModelOf(player)
 	if plot then
-		setShown(player, plot, expansionId, true)
+		setOwned(player, plot, expansionId, true)
 	end
 	return { ok = true, id = expansionId }
 end
