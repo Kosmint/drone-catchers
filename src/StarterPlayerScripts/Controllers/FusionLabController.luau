@@ -1,0 +1,608 @@
+--!strict
+-- FusionLabController (Stage 7 #263): the Fusion panel of the Evolution Lab.
+-- Opened from the "FUSION" button in the Evolution Lab panel (EvolutionLabController.openFusion).
+--   * Pick an input rarity and a count (3 / 5 / 10); locked creatures (aquarium, companion,
+--     evolving, in cargo) are counted and the reason shown. The least precious free creatures are
+--     picked automatically.
+--   * Shows the odds before starting: output rarity, time, modifier and size chances.
+--   * One job at a time: live countdown (server clock), Claim button, reveal of the rolled creature.
+-- All rules come from Shared/FusionRules; the server (FusionService) re-validates everything.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage.Shared
+local Balance = require(Shared.Config.Balance)
+local Creatures = require(Shared.Config.Creatures)
+local EvolutionRules = require(Shared.EvolutionRules)
+local Fusion = require(Shared.Config.Fusion)
+local FusionRules = require(Shared.FusionRules)
+local Modifiers = require(Shared.Config.Modifiers)
+local Net = require(Shared.Net)
+local NumberFormat = require(Shared.Util.NumberFormat)
+local PanelClose = require(Shared.Util.PanelClose)
+local Rarities = require(Shared.Config.Rarities)
+local Stats = require(Shared.Stats)
+local Trove = require(Shared.Util.Trove)
+
+local Controllers = script.Parent
+local AudioController = require(Controllers.AudioController)
+local DataController = require(Controllers.DataController)
+local ExpeditionController = require(Controllers.ExpeditionController)
+local FlightController = require(Controllers.FlightController)
+local LaunchEvents = require(Controllers.LaunchEvents)
+
+local player = Players.LocalPlayer
+
+local FusionLabController = {}
+
+local C = {
+	panel = Color3.fromRGB(11, 18, 32),
+	inset = Color3.fromRGB(16, 26, 46),
+	fg = Color3.fromRGB(237, 244, 255),
+	muted = Color3.fromRGB(142, 164, 200),
+	cyan = Color3.fromRGB(57, 213, 255),
+	violet = Color3.fromRGB(172, 128, 255),
+	amber = Color3.fromRGB(255, 184, 77),
+	danger = Color3.fromRGB(255, 77, 106),
+	success = Color3.fromRGB(102, 212, 156),
+	disabled = Color3.fromRGB(36, 49, 74),
+}
+local FONT = Enum.Font.GothamBold
+local FONT_HEAVY = Enum.Font.GothamBlack
+local FONT_BODY = Enum.Font.GothamMedium
+
+local LOCK_TEXT: { [string]: string } = {
+	companion = "buddy",
+	habitat = "in aquarium",
+	evolving = "evolving",
+	cargo = "in cargo",
+}
+local SIZE_INDEX: { [string]: number } = {}
+for i, s in Balance.sizes.list do
+	SIZE_INDEX[s.id] = i
+end
+
+local gui: ScreenGui? = nil
+local trove: any = nil
+local isOpen = false
+local busy = false
+local selRarity: string? = nil
+local selCount = 3
+
+local widgets: {
+	rarityRow: Frame?,
+	countRow: Frame?,
+	info: TextLabel?,
+	odds: TextLabel?,
+	status: TextLabel?,
+	action: TextButton?,
+} =
+	{}
+
+local function make(className: string, props: { [string]: any }, children: { Instance }?): any
+	local inst = Instance.new(className)
+	for k, v in props do
+		if k ~= "Parent" then
+			(inst :: any)[k] = v
+		end
+	end
+	if children then
+		for _, c in children do
+			c.Parent = inst
+		end
+	end
+	if props.Parent then
+		inst.Parent = props.Parent
+	end
+	return inst
+end
+
+local function label(props: { [string]: any }): TextLabel
+	props.BackgroundTransparency = 1
+	props.Font = props.Font or FONT_BODY
+	props.TextColor3 = props.TextColor3 or C.fg
+	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
+	props.TextYAlignment = props.TextYAlignment or Enum.TextYAlignment.Top
+	props.TextWrapped = true
+	return make("TextLabel", props)
+end
+
+local function isAtBase(): boolean
+	return ExpeditionController.isAtBase() and not FlightController.state.active
+end
+
+local function friendlyReason(reason: string?): string
+	local t: { [string]: string } = {
+		busy = "Return to base first",
+		bad_count = "Pick 3, 5 or 10 creatures",
+		job_running = "A fusion is already running",
+		mixed_rarity = "All creatures must share a rarity",
+		max_rarity = "This rarity can't be fused higher",
+		no_species = "No creature of the next rarity exists yet",
+		not_owned = "A creature is no longer in storage",
+		in_cargo = "A creature is still in cargo",
+		companion_equipped = "Unequip the buddy first",
+		in_aquarium = "Take it out of the aquarium first",
+		evolving = "A creature is in the Evolution Lab",
+		not_ready = "Fusion is still running",
+		no_job = "No fusion to claim",
+	}
+	return t[reason or ""] or "Could not fuse"
+end
+
+local function activeJob(data: any): any
+	local lab = if typeof(data) == "table" then data.lab else nil
+	local f = if typeof(lab) == "table" then lab.fusions else nil
+	if typeof(f) == "table" and typeof(f[1]) == "table" then
+		return f[1]
+	end
+	return nil
+end
+
+-- Free creatures of a rarity (least precious first) + how many are locked and why.
+local function candidates(data: any, rarityId: string): ({ string }, { [string]: number })
+	local free: { string } = {}
+	local locked: { [string]: number } = {}
+	if typeof(data) ~= "table" or typeof(data.creatures) ~= "table" then
+		return free, locked
+	end
+	local companions = EvolutionRules.equippedCompanionSet(data)
+	local habitat = EvolutionRules.habitatSet(data)
+	local evolving = EvolutionRules.evolvingUidSet(data)
+	for uid, owned in data.creatures do
+		local def = if typeof(owned) == "table" then Creatures.byId[owned.id] else nil
+		if def and def.rarity == rarityId then
+			local why: string? = nil
+			if companions[uid] then
+				why = "companion"
+			elseif habitat[uid] then
+				why = "habitat"
+			elseif evolving[uid] then
+				why = "evolving"
+			elseif (owned :: any).inCargo == true then
+				why = "cargo"
+			end
+			if why then
+				locked[why] = (locked[why] or 0) + 1
+			else
+				table.insert(free, uid)
+			end
+		end
+	end
+	local function score(uid: string): number
+		local o = data.creatures[uid]
+		local best = 0
+		for _, id in o.modifiers or {} do
+			best = math.max(best, EvolutionRules.modifierMult(id))
+		end
+		return best * 100 + (SIZE_INDEX[o.size] or 2) * 10 + (EvolutionRules.stageOf(o) - 1) * 1000
+	end
+	table.sort(free, function(a: string, b: string): boolean
+		local sa, sb = score(a), score(b)
+		if sa ~= sb then
+			return sa < sb
+		end
+		return a < b
+	end)
+	return free, locked
+end
+
+local function setStatus(text: string, color: Color3)
+	if widgets.status then
+		widgets.status.Text = text
+		widgets.status.TextColor3 = color
+	end
+end
+
+local function pct(x: number): string
+	if x >= 0.1 then
+		return string.format("%d%%", math.floor(x * 100 + 0.5))
+	end
+	return string.format("%.1f%%", x * 100)
+end
+
+local function oddsText(count: number, maxChapter: number): string
+	local lines = { "Guaranteed modifier:" }
+	local mods = FusionRules.modifierOdds(count, maxChapter)
+	local shown = {}
+	for _, e in mods do
+		if e.chance >= 0.01 then
+			table.insert(shown, string.format("%s %s", Modifiers.byId[e.id].name, pct(e.chance)))
+		end
+	end
+	table.insert(lines, table.concat(shown, " · "))
+	local sizes = {}
+	for _, e in FusionRules.sizeOdds(count) do
+		table.insert(sizes, string.format("%s %s", e.id, pct(e.chance)))
+	end
+	table.insert(lines, "Size: " .. table.concat(sizes, " · "))
+	return table.concat(lines, "\n")
+end
+
+local function ownedRarities(data: any): { string }
+	local have: { [string]: boolean } = {}
+	for _, owned in if typeof(data) == "table" and typeof(data.creatures) == "table" then data.creatures else {} do
+		local def = if typeof(owned) == "table" then Creatures.byId[owned.id] else nil
+		if def and FusionRules.outputRarity(def.rarity) then
+			have[def.rarity] = true
+		end
+	end
+	local out: { string } = {}
+	for _, r in Rarities.list do
+		if have[r.id] then
+			table.insert(out, r.id)
+		end
+	end
+	return out
+end
+
+local function clearChildren(parent: Instance)
+	for _, c in parent:GetChildren() do
+		if c:IsA("GuiButton") then
+			c:Destroy()
+		end
+	end
+end
+
+local function chip(parent: Frame, text: string, color: Color3, selected: boolean, onClick: () -> ())
+	local b: TextButton = make("TextButton", {
+		Size = UDim2.fromOffset(96, 44),
+		BackgroundColor3 = if selected then color else C.inset,
+		BorderSizePixel = 0,
+		Font = FONT,
+		Text = text,
+		TextSize = 15,
+		TextColor3 = if selected then Color3.fromRGB(8, 12, 22) else C.fg,
+		Parent = parent,
+	}, { make("UICorner", { CornerRadius = UDim.new(0, 8) }) })
+	trove:Connect(b.Activated, onClick)
+end
+
+local refresh: () -> ()
+
+local function refreshJob(job: any)
+	local now = workspace:GetServerTimeNow()
+	local left = FusionRules.remaining(job, now)
+	if widgets.info then
+		widgets.info.Text = string.format(
+			"Fusing %d %s creatures\n%s",
+			job.count,
+			job.inputRarity,
+			if left > 0 then ("Ready in " .. NumberFormat.duration(left)) else "Ready! Claim your new creature"
+		)
+	end
+	if widgets.odds then
+		widgets.odds.Text = ""
+	end
+	if widgets.action then
+		widgets.action.Text = if left > 0 then "FUSING..." else "CLAIM"
+		widgets.action.BackgroundColor3 = if left > 0 then C.disabled else C.success
+		widgets.action.AutoButtonColor = left == 0
+	end
+end
+
+function refresh()
+	if not isOpen or not gui then
+		return
+	end
+	local data = DataController.get()
+	if not data then
+		return
+	end
+	local job = activeJob(data)
+	local rarityRow, countRow = widgets.rarityRow, widgets.countRow
+	if rarityRow then
+		clearChildren(rarityRow)
+	end
+	if countRow then
+		clearChildren(countRow)
+	end
+	if job then
+		refreshJob(job)
+		return
+	end
+
+	local rarities = ownedRarities(data)
+	if not selRarity or not table.find(rarities, selRarity) then
+		selRarity = rarities[1]
+	end
+	if rarityRow then
+		for _, id in rarities do
+			local r = Rarities.byId[id]
+			chip(rarityRow, r.name, r.color, id == selRarity, function()
+				selRarity = id
+				refresh()
+			end)
+		end
+	end
+	if countRow then
+		for _, n in Fusion.counts do
+			chip(countRow, string.format("%d creatures", n), C.cyan, n == selCount, function()
+				selCount = n
+				refresh()
+			end)
+		end
+	end
+
+	local action = widgets.action
+	local function setAction(text: string, enabled: boolean)
+		if action then
+			action.Text = text
+			action.BackgroundColor3 = if enabled then C.violet else C.disabled
+			action.AutoButtonColor = enabled
+		end
+	end
+	if not selRarity then
+		if widgets.info then
+			widgets.info.Text = "No fusable creatures yet. Catch some and come back!"
+		end
+		if widgets.odds then
+			widgets.odds.Text = ""
+		end
+		setAction("START FUSION", false)
+		return
+	end
+
+	local out = FusionRules.outputRarity(selRarity) :: string
+	local free, locked = candidates(data, selRarity)
+	local lockedParts = {}
+	for why, n in locked do
+		table.insert(lockedParts, string.format("%d %s", n, LOCK_TEXT[why] or why))
+	end
+	local maxChapter = Stats.maxChapter(data)
+	local pool = FusionRules.speciesPool(out, maxChapter)
+	local dur = FusionRules.duration(selRarity) or 0
+	local text = string.format(
+		"%d %s -> 1 %s creature\nTime: %s · Free: %d%s",
+		selCount,
+		selRarity,
+		out,
+		NumberFormat.duration(dur),
+		#free,
+		if #lockedParts > 0 then (" · Locked: " .. table.concat(lockedParts, ", ")) else ""
+	)
+	if widgets.info then
+		widgets.info.Text = text
+	end
+	if widgets.odds then
+		widgets.odds.Text = oddsText(selCount, maxChapter)
+	end
+	local reason: string? = nil
+	if #pool == 0 then
+		reason = "no_species"
+	elseif #free < selCount then
+		reason = "Need " .. (selCount - #free) .. " more free " .. selRarity
+	end
+	setAction("START FUSION", reason == nil)
+	if reason and reason ~= "no_species" then
+		setStatus(reason, C.amber)
+	elseif reason then
+		setStatus(friendlyReason(reason), C.amber)
+	else
+		setStatus("Bigger fusions give rarer modifiers and bigger sizes", C.muted)
+	end
+end
+
+local function onAction()
+	if busy or not isOpen then
+		return
+	end
+	local data = DataController.get()
+	if not data then
+		return
+	end
+	if not isAtBase() then
+		setStatus(friendlyReason("busy"), C.amber)
+		return
+	end
+	busy = true
+	AudioController.play("Click")
+	local job = activeJob(data)
+	task.spawn(function()
+		if job then
+			if not FusionRules.isFinished(job, workspace:GetServerTimeNow()) then
+				busy = false
+				return
+			end
+			local ok, res = pcall(Net.invoke, "ClaimFusion")
+			busy = false
+			if ok and typeof(res) == "table" and res.ok then
+				local def = Creatures.byId[res.creatureId]
+				local m = if res.modifiers and res.modifiers[1] then Modifiers.byId[res.modifiers[1]] else nil
+				setStatus(
+					string.format(
+						"New creature: %s %s (%s)!",
+						if m then m.name else "",
+						if def then def.name else res.creatureId,
+						tostring(res.size)
+					),
+					if m then m.color else C.success
+				)
+			else
+				setStatus(friendlyReason(if ok and typeof(res) == "table" then res.reason else nil), C.danger)
+			end
+		else
+			local free = candidates(data, selRarity or "")
+			if not selRarity or #free < selCount then
+				busy = false
+				return
+			end
+			local picked: { string } = {}
+			for i = 1, selCount do
+				picked[i] = free[i]
+			end
+			local ok, res = pcall(Net.invoke, "StartFusion", picked)
+			busy = false
+			if ok and typeof(res) == "table" and res.ok then
+				setStatus("Fusion started!", C.success)
+			else
+				setStatus(friendlyReason(if ok and typeof(res) == "table" then res.reason else nil), C.danger)
+			end
+		end
+		refresh()
+	end)
+end
+
+local function close()
+	isOpen = false
+	if gui then
+		gui.Enabled = false
+	end
+end
+
+local function build(): ScreenGui
+	if trove then
+		trove:Clean()
+	end
+	trove = Trove.new()
+	local sg: ScreenGui = make("ScreenGui", {
+		Name = "FusionLabUI",
+		ResetOnSpawn = false,
+		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = 16,
+		Enabled = false,
+		Parent = player:WaitForChild("PlayerGui"),
+	})
+	trove:Add(sg)
+	PanelClose.bind(trove, close)
+
+	local panel: Frame = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.9, 0.9),
+		BackgroundColor3 = C.panel,
+		BorderSizePixel = 0,
+		Active = true,
+		Parent = sg,
+	}, {
+		make("UISizeConstraint", { MinSize = Vector2.new(420, 320), MaxSize = Vector2.new(640, 480) }),
+		make("UICorner", { CornerRadius = UDim.new(0, 12) }),
+		make("UIStroke", { Color = C.violet, Transparency = 0.3, Thickness = 1.8 }),
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 12),
+			PaddingBottom = UDim.new(0, 12),
+			PaddingLeft = UDim.new(0, 16),
+			PaddingRight = UDim.new(0, 16),
+		}),
+	})
+	label({
+		Text = "FUSION",
+		Font = FONT_HEAVY,
+		TextSize = 26,
+		Size = UDim2.new(1, -80, 0, 34),
+		Parent = panel,
+	})
+	local closeBtn: TextButton = make("TextButton", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(52, 52),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		Text = "X",
+		TextColor3 = C.fg,
+		TextSize = 22,
+		Parent = panel,
+	}, { make("UICorner", { CornerRadius = UDim.new(0, 10) }) })
+	trove:Connect(closeBtn.Activated, close)
+
+	local function row(y: number, name: string): Frame
+		return make("Frame", {
+			Name = name,
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(0, y),
+			Size = UDim2.new(1, 0, 0, 46),
+			Parent = panel,
+		}, {
+			make("UIListLayout", {
+				FillDirection = Enum.FillDirection.Horizontal,
+				Padding = UDim.new(0, 8),
+				SortOrder = Enum.SortOrder.LayoutOrder,
+			}),
+		})
+	end
+	widgets.rarityRow = row(60, "Rarities")
+	widgets.countRow = row(112, "Counts")
+	widgets.info = label({
+		Position = UDim2.fromOffset(0, 168),
+		Size = UDim2.new(1, 0, 0, 56),
+		TextSize = 16,
+		TextColor3 = C.fg,
+		Parent = panel,
+	})
+	widgets.odds = label({
+		Position = UDim2.fromOffset(0, 228),
+		Size = UDim2.new(1, 0, 0, 92),
+		TextSize = 14,
+		TextColor3 = C.muted,
+		Parent = panel,
+	})
+	widgets.status = label({
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(0.55, 0, 0, 52),
+		TextSize = 14,
+		TextColor3 = C.muted,
+		TextYAlignment = Enum.TextYAlignment.Bottom,
+		Parent = panel,
+	})
+	local action: TextButton = make("TextButton", {
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(190, 52),
+		BackgroundColor3 = C.violet,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		Text = "START FUSION",
+		TextColor3 = Color3.fromRGB(8, 12, 22),
+		TextSize = 18,
+		Parent = panel,
+	}, { make("UICorner", { CornerRadius = UDim.new(0, 10) }) })
+	widgets.action = action
+	trove:Connect(action.Activated, onAction)
+	return sg
+end
+
+function FusionLabController.open()
+	if not isAtBase() then
+		return
+	end
+	if not gui or not gui.Parent then
+		gui = build()
+	end
+	isOpen = true
+	(gui :: ScreenGui).Enabled = true
+	refresh()
+end
+
+function FusionLabController.close()
+	close()
+end
+
+function FusionLabController.isOpen(): boolean
+	return isOpen
+end
+
+function FusionLabController.start()
+	LaunchEvents.ChapterChosen:Connect(close)
+	DataController.Changed:Connect(function(key: string)
+		if isOpen and (key == "lab" or key == "creatures" or key == "habitat" or key == "companions") then
+			refresh()
+		end
+	end)
+	task.spawn(function()
+		while true do
+			task.wait(0.5)
+			if isOpen then
+				local job = activeJob(DataController.get())
+				if job then
+					refreshJob(job)
+				end
+			end
+		end
+	end)
+end
+
+return FusionLabController

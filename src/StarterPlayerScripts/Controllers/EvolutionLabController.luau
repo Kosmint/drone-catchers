@@ -40,6 +40,7 @@ local AudioController = require(Controllers.AudioController)
 local BaseEvents = require(Controllers.BaseEvents)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
+local FusionLabController = require(Controllers.FusionLabController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local ModifierFx = require(Controllers.ModifierFx)
@@ -1752,6 +1753,25 @@ local function buildGui(): ScreenGui
 		ZIndex = 5,
 		Parent = coinsPill,
 	})
+
+	local fusionBtn: TextButton = make("TextButton", {
+		Name = "FusionButton",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -270, 0.5, 0),
+		Size = UDim2.fromOffset(110, 42),
+		BackgroundColor3 = C.violet,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		Text = "FUSION",
+		TextColor3 = Color3.fromRGB(8, 12, 22),
+		TextSize = 16,
+		ZIndex = 4,
+		Parent = header,
+	}, { corner(8) })
+	trove:Connect(fusionBtn.Activated, function()
+		AudioController.play("Click")
+		FusionLabController.open()
+	end)
 
 	local closeBtn: TextButton = make("TextButton", {
 		Name = "Close",
