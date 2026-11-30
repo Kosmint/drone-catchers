@@ -1,6 +1,6 @@
 # PROGRESS
 
-**Current stage:** Stage 7 — Evolution Lab, Research, Potions, Persistence (started 2026-11-30). **Stage 6:** gate #261 (2026-11-30); #234, #240 and #254 wait for a human merge.
+**Current stage:** Stage 7 — Evolution Lab, Research, Potions, Persistence (started 2026-11-30): all code merged on 2026-11-30, the gate waits for a Studio session. **Stage 6:** gate #261 (2026-11-30); #234, #240 and #254 merged 2026-11-30. Stage 8 groundwork (pure modules) is merged.
 
 **Stage 3:** closed 2026-11-29 (gate #183). **Stage 4:** closed 2026-11-29 (gate #186). **Stage 5:** closed 2026-11-29 (gate #204). Since 2026-11-29 the lead may merge PRs that touch no human files (AGENTS.md "Who merges", PR #182).
 
@@ -65,7 +65,7 @@ Must change:
 - [x] Modifier visual presets (#205 → PR #235). Boosts in income/runs (PR #209).
 - [x] Zero-g swim (PR #224), boost slots UI (PR #225), Infuser + Luck Reactor (PR #239, Studio #237).
 - [x] Final models for the 18 Ch1 creatures × 3 stages (#236, lead, Studio). Stage code `Shared/CreatureLook` (PR #242). Model-integrity check + detached-part fixes (PR #255). Idle animations (PR #258).
-- [ ] Free companion (PR #234) and other players' launches (PR #240): lead-approved, wait for a human merge.
+- [x] Free companion (PR #234) and other players' launches (PR #240): merged 2026-11-30 (humans).
 - [x] Night fixes from the player (2026-11-30): panels close only with X/Esc/B (PR #249), catch-sound limiter (PR #251), calm temporary music (PR #253, candidates in #118), thin armor plates (PR #250), night shop lights (PR #252). Music volume 0.5 for new players (PR #254, human merge).
 - Lead decisions (Stage 6, reversible, listed in #261): size roll stays as coded (option A of #238) until the humans decide. Roblox Cube creature meshes were stopped after the independent review rated the old models better (#248); the 3 Cube meshes are kept in `ServerStorage.CreaturePreview`.
 - Lead decisions (Stage 5): storage overflow sells the cheapest extras at full price (never lose a creature); upgrades without an effect yet (fuel, heat shield, luck reactor, modifier infuser) are not for sale; first purchase of a 0-start upgrade costs the base price; 8 plots per server (server size must match).
@@ -78,6 +78,24 @@ Must change:
   - mood relief rules (#134);
   - a rare creature call doesn't change the mood;
   - gate videos are kept outside the repo (`drone-catchers-media/stage-3` on the lead PC).
+
+## Stage 7 — Evolution Lab, Research, Potions, Persistence & Expansion (started 2026-11-30)
+All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one; #274/#287/#289/#290/#292/#293 (+ #275/#282) together on `integration/stage7-evening` (place v267/v268, results on each PR). The gate needs one more Studio session.
+- [x] Stage Evolution (#257 → PR #264), Fusion with a 1.25× value floor and a live preview that disables Fuse (#263 → PR #287).
+- [x] Research Station tech tree (#266 → PR #267); Lab Wing adds a second parallel slot (#273 → PR #274).
+- [x] PotionService (#259 → PR #260); Potion Brewery with essence (#265 → PR #292); potion ceiling 2 h / 10 runs (#288 → PR #290).
+- [x] Base expansions East Terrace / Sky Garden / Lab Wing (#270 → PR #271). The lead built the three lands and put them live (place v267). East Terrace holds the Research Station; while it isn't owned, a hologram and the board "RESEARCH STATION — unlock East Terrace" show, and the deed sign says "Unlocks: Research Station" (PR #295).
+- [x] Economy decisions (#277 → PR #290): overall ×4 cap on aquarium × research × Coin potion, High Demand on top; sold creatures don't boost their own sale; evolution time uses expansion slots and companions. The Market shows the price the server pays (#291 → PR #293).
+- [x] Data: stress runner (#268 → PR #269, 27/0 at merge; 37/0/2 after #289); robustness (#276 → PR #289: per-player pcall in server loops, scalar repair with `UNION_FIELDS` for `research.active` / `brewery.job`, no double load).
+- [x] Offline earnings + Welcome back (Stage 5), settings menu (Stage 3).
+- [ ] Fusion gives essence (#294, cloud helper).
+- [ ] Gate: playtest on merged main, PC + phone screenshots, issue (draft ready).
+- Audits (2026-11-30): remotes/data (no high findings → #276/#277/#278); phone performance → drafts #279/#280/#281.
+- **Deploy note:** #274 changed the shape of `research.active`. Publish with "Migrate to Latest Update" so no old-version server loads (and wipes) the new shape.
+
+## Stage 8 — Packs, Sky Events, Observatory (groundwork merged 2026-11-30)
+- [x] Pure modules + specs: Sky Events schedule/rules (PR #275), creature packs (PR #282).
+- [ ] Wiring and content Issues (drafts): #283 sky events in runs, #284 event visuals/audio/HUD, #285 packs in SpawnGen + sim, #286 Observatory.
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
 User: scrap the painted sky, the 3D clouds and the whole Storm Layer; copy the approved Stage 0.5 browser demo style (flat low-poly 2D) into the game. Keep the drone + creature models. Zones = **Low Sky / Sunset Heights / Edge of Space** (no storm: "not realistic, clouds end in Low Sky"). Later chapters will be much longer (Low Sky ~300 km+).
@@ -187,9 +205,10 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 3 Mood, Hazards, Return, Soundscape | ✅ | ✅ gate #183 |
 | 4 Rocket & Launch | ✅ | ✅ gate #186 |
 | 5 Base Core & Economy | ✅ | ✅ gate #204 |
-| 6 Creatures, Aquarium, Boosts, Modifiers | ✅ built (3 PRs wait for a human merge) | gate #261 |
-| 7 Evolution/Fusion, Research, Potions, Persistence | 🔨 in progress (#257, #259) | — |
-| 8 Packs, Sky Events, Observatory | ⏳ | — |
+| 6 Creatures, Aquarium, Boosts, Modifiers | ✅ | gate #261 |
+| 7 Evolution/Fusion, Research, Potions, Persistence | ✅ built & merged; gate pending (Studio) | — |
+| 7.5 Gifts & Trading | ⏳ drafts #230–#232 reviewed | — |
+| 8 Packs, Sky Events, Observatory | 🔨 groundwork merged (#275, #282) | — |
 | 9 Chapter 2 | ⏳ | — |
 | 10 Achievements, Quests, Tutorial, Balance | ⏳ | — |
 | 11 Luck & Rift Ladder | ⏳ | — |
@@ -198,6 +217,8 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 14 Polish & Release | ⏳ | — |
 
 ## Decisions log
+- 2026-11-30 (humans, #277/#287/#270): potion ceiling 2 h / 10 runs; overall ×4 cap on income/sell boosts with High Demand on top; no self-boost on sale; evolving creatures may stay in the aquarium / be a buddy; Fusion output ≥ 1.25× the real input value (modifier escalates first, then size; "too_valuable" disables Fuse); the Research Station stays on the East Terrace (research opens with the terrace, a hologram/board shows it before).
+- 2026-11-30 (lead, reversible): Meteor Shower stays a per-run hazard (not a sky event); Thunderstorm happens in Sunset Heights (no Storm Layer); pack roles drive behaviour, members picked by rarity band (fitting behaviour 4× preferred); the Brewery unlocks at Edge of Space; Lab Wing at az 180, Sky Garden at az −45; expansion prices 15k / 60k / 200k.
 - 2026-11-24: 2.5D (3D world, side-view flight camera, X/Y drone movement).
 - 2026-11-24: Theme = realistic skies & space (not cute, not eerie); calm music normally, intense music + screen effects in danger.
 - 2026-11-24: Solo game; competitive multiplayer is a maybe-later separate mode.
@@ -254,6 +275,9 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - `Config/Audio`: placeholder sound ids (empty keys filled by PR #144; launch keys PR #170, `LaunchRumble` empty); music slots hold temporary calm picks (PR #253) → the humans pick by ear in #118.
 - `Config/Soundscape`: all zone call ids and `rareCall.id` are `""` → #118.
 - Station kiosks got a first polish pass (awnings, portholes, posters); a richer model can come with expansions (Stage 7).
+- `Config/Audio.ExpansionBuilt` reuses a lightning clip (PR #271) → the humans pick by ear (#118).
+- Fusion reveal is a status line in the panel, not an animation in the Evolution Lab `Chamber` (PR #287).
+- Research potion and Evolution potion stay `available = false` until their speed-up hooks are wired (Brewery has no recipes for them yet).
 
 ## Known issues
 - Every playtest logs `ContentId: rbxassetid://203785492 failed due to: Asset type does not match requested type` (3×). Not from `src/`; a Studio-only asset with a wrong id. To find and fix.
