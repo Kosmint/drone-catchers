@@ -56,6 +56,9 @@ local DEFINITIONS: { [string]: Def } = {
 	-- Stage 7 Evolution Lab (#257, EvolutionService)
 	StartEvolution = { kind = "function", rate = 1, burst = 3 },
 	ClaimEvolution = { kind = "function", rate = 1, burst = 3 },
+	-- Stage 7 Fusion (#263, FusionService)
+	StartFusion = { kind = "function", rate = 1, burst = 3 },
+	ClaimFusion = { kind = "function", rate = 1, burst = 3 },
 }
 
 local FOLDER_NAME = "Remotes"
