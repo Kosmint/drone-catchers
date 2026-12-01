@@ -18,13 +18,12 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
-local Chapters = require(Shared.Config.Chapters)
 local PanelClose = require(Shared.Util.PanelClose)
 local SkyEventArt = require(Shared.Config.SkyEventArt)
 local SkyEventFormat = require(Shared.SkyEventFormat)
+local SkyEventPreview = require(Shared.SkyEventPreview)
 local SkyEventSchedule = require(Shared.SkyEventSchedule)
 local SkyEventWatch = require(Shared.SkyEventWatch)
 local SkyEvents = require(Shared.Config.SkyEvents)
@@ -48,7 +47,6 @@ local C = {
 	cyan = Color3.fromRGB(57, 213, 255),
 }
 
-local PREVIEW_ATTRIBUTE = "SkyEventPreview"
 local CHIP_SIZE = Vector2.new(360, 44)
 
 local trove: any = nil
@@ -68,9 +66,6 @@ local shownIsNext = false
 -- toast baseline
 local lastActive: SkyEventSchedule.Occurrence? = nil
 local lastChapter = -1
-
--- Studio preview
-local preview: SkyEventSchedule.Occurrence? = nil
 
 local function make(class: string, props: { [string]: any }, children: { Instance }?): any
 	local inst = Instance.new(class)
@@ -118,34 +113,6 @@ local function currentChapter(): number
 		return FlightController.state.chapter
 	end
 	return baseChapter
-end
-
--- Studio only: the attribute fakes an occurrence of that event, starting when first seen
-local function previewOccurrence(now: number): SkyEventSchedule.Occurrence?
-	if not RunService:IsStudio() then
-		return nil
-	end
-	local id = workspace:GetAttribute(PREVIEW_ATTRIBUTE)
-	local event = if type(id) == "string" then SkyEvents.byId[id] else nil
-	if not event then
-		preview = nil
-		return nil
-	end
-	local p = preview
-	if not p or p.id ~= event.id or now >= p.endsAt then
-		local chapter = Chapters.get(event.chapter)
-		local zone = event.zones[1] or chapter.zones[1].id
-		p = {
-			id = event.id,
-			chapter = event.chapter,
-			zone = zone,
-			startsAt = now,
-			endsAt = now + event.minutes.min * 60,
-			window = -1,
-		}
-		preview = p
-	end
-	return p
 end
 
 ----------------------------------------------------------------------------
@@ -387,7 +354,7 @@ local function poll()
 	end
 	local now = workspace:GetServerTimeNow()
 	local chapter = currentChapter()
-	local active = previewOccurrence(now) or SkyEventSchedule.active(chapter, now)
+	local active = SkyEventPreview.occurrence(now) or SkyEventSchedule.active(chapter, now)
 
 	-- toast: a NEW occurrence in this chapter (the first poll / a chapter change only sets the baseline)
 	local firstPoll = chapter ~= lastChapter
