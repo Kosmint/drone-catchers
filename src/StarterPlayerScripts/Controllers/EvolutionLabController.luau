@@ -223,6 +223,11 @@ local chamberLight: PointLight? = nil
 local chamberParticles: ParticleEmitter? = nil
 local revealUntil = 0
 local fusionOrbs: { BasePart } = {}
+-- Last fusion orbs seen before clearChamber removed them. The server sends the "lab" change before the
+-- ClaimFusion reply, so the job's Chamber is usually cleared just before the reveal starts.
+type OrbSnapshot = { at: number, positions: { Vector3 }, color: Color3, size: number }
+local fusionSnapshot: OrbSnapshot? = nil
+local FUSION_SNAPSHOT_MAX_AGE = 2
 
 ----------------------------------------------------------------------------
 -- UI & formatting helpers
@@ -690,6 +695,17 @@ end
 
 local function clearChamber()
 	stopChamberAnim()
+	local positions: { Vector3 } = {}
+	local color, size = Color3.new(1, 1, 1), 0.45
+	for _, orb in fusionOrbs do
+		if orb.Parent then
+			table.insert(positions, orb.Position)
+			color, size = orb.Color, orb.Size.X
+		end
+	end
+	if #positions > 0 then
+		fusionSnapshot = { at = os.clock(), positions = positions, color = color, size = size }
+	end
 	if chamberTrove then
 		chamberTrove:Clean()
 		chamberTrove = nil
@@ -788,7 +804,11 @@ local function syncFusionChamber(chamber: BasePart, job: any)
 	end
 	clearChamber()
 
-	local inRarity = Rarities.get(job.inputRarity)
+	local inRarity = Rarities.byId[job.inputRarity]
+	if not inRarity then
+		clearChamber()
+		return
+	end
 	local outId = FusionRules.outputRarity(job.inputRarity)
 	local outRarity = if outId then Rarities.get(outId) else nil
 	local outName = if outRarity then outRarity.name else "?"
@@ -1218,6 +1238,13 @@ local function playFusionReveal(reply: FusionLabController.ClaimReply)
 			orbColor = orb.Color
 		end
 	end
+	local snap = fusionSnapshot
+	if #starts == 0 and snap and os.clock() - snap.at <= FUSION_SNAPSHOT_MAX_AGE then
+		starts = table.clone(snap.positions)
+		orbSize = snap.size
+		orbColor = snap.color
+	end
+	fusionSnapshot = nil
 	if #starts == 0 then
 		local r = math.clamp(math.min(chamber.Size.X, chamber.Size.Y, chamber.Size.Z) * 0.2, 0.5, 1.4)
 		for i = 1, 5 do

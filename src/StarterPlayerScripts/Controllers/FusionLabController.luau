@@ -40,7 +40,7 @@ local player = Players.LocalPlayer
 
 local FusionLabController = {}
 
-export type ClaimReply = { creatureId: string, modifiers: { string }?, size: any? }
+export type ClaimReply = { creatureId: string, modifiers: { string }?, size: string? }
 local claimHandler: ((ClaimReply) -> ())? = nil
 
 local C = {
@@ -505,7 +505,7 @@ local function onAction()
 					task.spawn(claimHandler, {
 						creatureId = res.creatureId,
 						modifiers = if typeof(res.modifiers) == "table" then res.modifiers else nil,
-						size = res.size,
+						size = if typeof(res.size) == "string" then res.size else nil,
 					})
 				end
 				local def = Creatures.byId[res.creatureId]
