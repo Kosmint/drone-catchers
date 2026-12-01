@@ -91,6 +91,7 @@ end
 
 local function label(props: { [string]: any }): TextLabel
 	props.BackgroundTransparency = 1
+	props.Text = props.Text or ""
 	props.Font = props.Font or Enum.Font.GothamBold
 	props.TextColor3 = props.TextColor3 or C.fg
 	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
@@ -160,6 +161,8 @@ local function closeCard()
 	end
 end
 
+local refreshCard: (now: number) -> ()
+
 local function openCard()
 	local o = shown
 	if not o or not card then
@@ -170,9 +173,10 @@ local function openCard()
 	card.Visible = true
 	PanelClose.bind(cardTrove, closeCard)
 	cardTrove:Connect(cardRefs.close.Activated, closeCard)
+	refreshCard(workspace:GetServerTimeNow())
 end
 
-local function refreshCard(now: number)
+function refreshCard(now: number)
 	local c = card
 	local o = shown
 	if not c or not c.Visible or not o then
