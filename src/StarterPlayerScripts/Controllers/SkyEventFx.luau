@@ -244,6 +244,7 @@ local function aspectOf(l: GuiObject, ratio: number, axis: Enum.DominantAxis)
 	local a = Instance.new("UIAspectRatioConstraint")
 	a.AspectRatio = ratio
 	a.DominantAxis = axis
+	a.AspectType = Enum.AspectType.ScaleWithParentSize -- one-axis sizes would collapse under FitWithinMaxSize
 	a.Parent = l
 end
 
@@ -544,10 +545,10 @@ end
 -- RIFT STORM: the rift far behind the clouds, turning 6 degrees a second, sparkles drifting out
 local function buildRift(s: Scene)
 	local art = SkyEventArt.sprites.rift
-	local size = 300 -- demo units
+	local size = 250 -- demo units
 	local card = newCard(s, "Rift", OFFSET.rift, Vector2.new(art.pxW, art.pxH), {
 		sx = wUnits * 0.62,
-		sy = VIEW_UNITS * 0.34,
+		sy = VIEW_UNITS * 0.22, -- upper third, above the far mountain line
 		w = size,
 		h = size,
 	}, lowDirect())
