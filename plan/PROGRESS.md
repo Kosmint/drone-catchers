@@ -264,6 +264,7 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 14 Polish & Release | ⏳ | — |
 
 ## Decisions log
+- 2026-12-01 (muhammet842, #357): Recall = a 3–4 s exit (dive out of frame + launch clouds + back at the base); no steering, hazards end at Recall, heat follows the dive. Replaces the steered re-entry and #54 decision 5. `plan/STAGES.md` Stage 3 "Re-entry descent" line is for the humans to update.
 - 2026-11-30 (humans, #277/#287/#270): potion ceiling 2 h / 10 runs; overall ×4 cap on income/sell boosts with High Demand on top; no self-boost on sale; evolving creatures may stay in the aquarium / be a buddy; Fusion output ≥ 1.25× the real input value (modifier escalates first, then size; "too_valuable" disables Fuse); the Research Station stays on the East Terrace (research opens with the terrace, a hologram/board shows it before).
 - 2026-11-30 (lead, reversible): Meteor Shower stays a per-run hazard (not a sky event); Thunderstorm happens in Sunset Heights (no Storm Layer); pack roles drive behaviour, members picked by rarity band (fitting behaviour 4× preferred); the Brewery unlocks at Edge of Space; Lab Wing at az 180, Sky Garden at az −45; expansion prices 15k / 60k / 200k.
 - 2026-11-24: 2.5D (3D world, side-view flight camera, X/Y drone movement).
