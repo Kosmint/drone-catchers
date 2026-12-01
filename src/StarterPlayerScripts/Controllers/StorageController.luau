@@ -25,6 +25,7 @@ local Rarities = require(Shared.Config.Rarities)
 local Upgrades = require(Shared.Config.Upgrades)
 local EconomyRules = require(Shared.EconomyRules)
 local Net = require(Shared.Net)
+local CreatureLook = require(Shared.CreatureLook)
 local Quality = require(Shared.Quality)
 local Stats = require(Shared.Stats)
 local NumberFormat = require(Shared.Util.NumberFormat)
@@ -50,15 +51,20 @@ local WARN_RATIO = 0.8
 
 -- panel size and layout (#363): logical px (before the ScreenGui UIScale 0.65..1.25)
 local PANEL_MIN = Vector2.new(460, 340)
-local PANEL_MAX = Vector2.new(1000, 640)
+local PANEL_MAX = Vector2.new(1000, 680) -- 680: three whole card rows on a wide panel
 local PANEL_PAD_X = 36 -- UIPadding left + right
+local PANEL_PAD_Y = 28 -- UIPadding top + bottom
+local GRID_PAD = 16 -- the grid container's UIPadding top + bottom
+local ROW_GAP = 8 -- between card rows and columns (VirtualGrid)
 local WIDE_PANEL = 820 -- inner width from which capacity + upgrade sit side by side
 
--- creature cards: a 96 px creature thumbnail left, text right, BUDDY bottom-right
-local CARD_H = 112
+-- creature cards: a 96 px creature thumbnail left; right of it three text lines (name, rarity +
+-- tags, value) and under them the BUDDY row. The BUDDY hit area is that whole row and nothing else:
+-- 68 logical px tall (44 px at the 0.65 phone scale), below the text, beside the thumbnail.
+local CARD_H = 120
 local THUMB = 96
 local TEXT_X = 116 -- left edge of the text column
-local BUDDY_HIT = Vector2.new(100, 68) -- 68 logical px = 44 px at the 0.65 phone scale
+local BUDDY_H = 68
 
 -- thumbnails: the Collection Book's look (#319): flight pose, close framing, soft bright light
 local THUMB_FOV = 34
@@ -142,9 +148,8 @@ type CreatureCardSlot = {
 	token: Frame, -- low quality tier: the creature's colour + initial instead of a viewport
 	tokenLabel: TextLabel,
 	nameLabel: TextLabel,
-	rarityLabel: TextLabel,
+	rarityLabel: TextLabel, -- rich text: the rarity in its colour, then the tags
 	valueLabel: TextLabel,
-	tagsLabel: TextLabel,
 	buddyBtn: TextButton, -- the (invisible) 68 px hit area
 	buddyPill: TextLabel, -- what the player sees
 	buddyStroke: UIStroke,
@@ -175,6 +180,7 @@ local emptyLabel: TextLabel? = nil
 local filterPool: { FilterPillWidget } = {}
 local creatureGrid: VirtualGrid.Handle<CreatureEntry>? = nil
 local cachedEntries: { CreatureEntry } = {}
+local layoutPanel: (() -> ())? = nil -- set by buildGui
 local filteredEntries: { CreatureEntry } = {}
 
 -- Base chip state (separate ScreenGui)
@@ -862,25 +868,26 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		Name = "Name",
 		Text = "",
 		Font = FONT_HEAVY,
-		TextSize = 16,
+		TextSize = 15,
 		TextColor3 = C.fg,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(TEXT_X, 8),
-		Size = UDim2.new(1, -(TEXT_X + 8), 0, 20),
+		Position = UDim2.fromOffset(TEXT_X, 7),
+		Size = UDim2.new(1, -(TEXT_X + 8), 0, 19),
 		ZIndex = 6,
 		Parent = card,
 	})
 
-	-- Rarity label
+	-- Rarity (in its colour) + modifiers / size / stage / habitat / buddy tags, one line
 	local rarityLbl = makeLabel({
 		Name = "Rarity",
 		Text = "",
 		Font = FONT,
 		TextSize = 12,
 		TextColor3 = C.muted,
+		RichText = true,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(TEXT_X, 28),
-		Size = UDim2.new(1, -(TEXT_X + 8), 0, 16),
+		Position = UDim2.fromOffset(TEXT_X, 26),
+		Size = UDim2.new(1, -(TEXT_X + 8), 0, 15),
 		ZIndex = 6,
 		Parent = card,
 	})
@@ -893,34 +900,19 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		TextSize = 14,
 		TextColor3 = C.amber,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(TEXT_X, 45),
-		Size = UDim2.new(1, -(TEXT_X + 8), 0, 17),
+		Position = UDim2.fromOffset(TEXT_X, 40),
+		Size = UDim2.new(1, -(TEXT_X + 8), 0, 15),
 		ZIndex = 6,
 		Parent = card,
 	})
 
-	-- Optional modifiers / size / stage / habitat tag
-	local tagsLbl = makeLabel({
-		Name = "Tags",
-		Text = "",
-		Font = FONT_BODY,
-		TextSize = 11,
-		TextColor3 = C.muted,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(TEXT_X, 63),
-		Size = UDim2.new(1, -(TEXT_X + 8), 0, 14),
-		Visible = false,
-		ZIndex = 6,
-		Parent = card,
-	})
-
-	-- Companion button (#229): equip / unequip this creature as your buddy. The pill is what you see;
-	-- the hit area around it is 68 logical px tall (44 px at the 0.65 phone scale).
+	-- Companion button (#229): equip / unequip this creature as your buddy. The hit area is the whole
+	-- BUDDY row under the text (68 logical px = 44 px at the 0.65 phone scale); the pill fills it.
 	local buddyBtn: TextButton = make("TextButton", {
 		Name = "Buddy",
-		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.fromScale(1, 1),
-		Size = UDim2.fromOffset(BUDDY_HIT.X, BUDDY_HIT.Y),
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, TEXT_X - 4, 1, 0),
+		Size = UDim2.new(1, -(TEXT_X - 4), 0, BUDDY_H),
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
 		Text = "",
@@ -929,9 +921,9 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 	})
 	local buddyPill: TextLabel = make("TextLabel", {
 		Name = "Pill",
-		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, -6, 1, -7),
-		Size = UDim2.fromOffset(88, 30),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -8),
+		Size = UDim2.new(1, -8, 0, 32),
 		BackgroundColor3 = C.track,
 		BorderSizePixel = 0,
 		Font = FONT_HEAVY,
@@ -966,7 +958,6 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		nameLabel = nameLbl,
 		rarityLabel = rarityLbl,
 		valueLabel = valueLbl,
-		tagsLabel = tagsLbl,
 		buddyBtn = buddyBtn,
 		buddyPill = buddyPill,
 		buddyStroke = buddyStroke,
@@ -974,6 +965,15 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 	}
 
 	if guiTrove then
+		-- press feedback (the hit area itself is invisible)
+		guiTrove:Connect(buddyBtn.MouseButton1Down, function()
+			buddyPill.BackgroundTransparency = 0.3
+		end)
+		local function release()
+			buddyPill.BackgroundTransparency = 0
+		end
+		guiTrove:Connect(buddyBtn.MouseButton1Up, release)
+		guiTrove:Connect(buddyBtn.MouseLeave, release)
 		guiTrove:Connect(buddyBtn.Activated, function()
 			local e = slot.entry
 			if not e or pendingBuddyUids[e.uid] then
@@ -1004,19 +1004,29 @@ end
 
 -- The creature on a card. A pooled slot keeps its model while the creature and stage stay the same,
 -- so scrolling only builds models for cards that come into view with a different creature.
+local function showToken(slot: CreatureCardSlot, entry: CreatureEntry)
+	slot.vp.Visible = false
+	slot.token.Visible = true
+	local col = entry.bodyColor
+	slot.token.BackgroundColor3 = col
+	-- dark letter on a light creature colour, light on a dark one
+	local luma = 0.299 * col.R + 0.587 * col.G + 0.114 * col.B
+	slot.tokenLabel.TextColor3 = if luma > 0.55 then C.cyanDark else C.fg
+	slot.tokenLabel.Text = string.upper(string.sub(entry.name, 1, 1))
+end
+
 local function showThumb(slot: CreatureCardSlot, entry: CreatureEntry)
 	slot.thumbStroke.Color = entry.rarityColor
-	local low = Quality.isLow()
-	slot.vp.Visible = not low
-	slot.token.Visible = low
-	if low then
+	if Quality.isLow() then
 		-- the cheap look: no 3D render (a parked model stays in the slot for a later tier change)
-		slot.token.BackgroundColor3 = entry.bodyColor
-		slot.tokenLabel.Text = string.upper(string.sub(entry.name, 1, 1))
+		showToken(slot, entry)
 		return
 	end
-	local key = entry.id .. ":" .. tostring(entry.stage)
+	local stage = CreatureLook.clampStage(entry.stage)
+	local key = entry.id .. ":" .. tostring(stage)
 	if slot.modelKey == key and slot.model then
+		slot.vp.Visible = true
+		slot.token.Visible = false
 		return
 	end
 	local old = slot.model
@@ -1026,13 +1036,15 @@ local function showThumb(slot: CreatureCardSlot, entry: CreatureEntry)
 	end
 	slot.modelKey = key
 	local creature = Creatures.byId[entry.id]
-	if not creature then
-		return
-	end
-	local m = VirtualGrid.clonePreviewModel(creature, entry.stage)
+	local m = if creature then VirtualGrid.clonePreviewModel(creature, stage) else nil
 	if not m then
+		-- unknown creature or no model assets: the token, never an empty dark square
+		slot.modelKey = nil
+		showToken(slot, entry)
 		return
 	end
+	slot.vp.Visible = true
+	slot.token.Visible = false
 	-- the flight angle; then frame what the camera (looking down -Z) actually sees (as the book does)
 	m:PivotTo(FLIGHT_POSE)
 	local box, size = m:GetBoundingBox()
@@ -1063,17 +1075,10 @@ local function bindCreatureSlot(slot: CreatureCardSlot, entry: CreatureEntry, _i
 	slot.strip.BackgroundColor3 = entry.rarityColor
 	showThumb(slot, entry)
 	slot.nameLabel.Text = entry.name
-	slot.rarityLabel.Text = entry.rarityName
-	slot.rarityLabel.TextColor3 = entry.rarityColor
-	slot.valueLabel.Text = NumberFormat.short(entry.value) .. " coins"
-
 	local tags = formatTags(entry)
-	if tags ~= "" then
-		slot.tagsLabel.Text = tags
-		slot.tagsLabel.Visible = true
-	else
-		slot.tagsLabel.Visible = false
-	end
+	local rarity = string.format('<font color="#%s">%s</font>', entry.rarityColor:ToHex(), entry.rarityName)
+	slot.rarityLabel.Text = if tags ~= "" then rarity .. " · " .. tags else rarity
+	slot.valueLabel.Text = NumberFormat.short(entry.value) .. " coins"
 
 	local on = entry.companion
 	local isPending = pendingBuddyUids[entry.uid] == true
@@ -1152,7 +1157,7 @@ local function refreshCapacity()
 			end
 			capNoteLabel.TextColor3 = C.danger
 		elseif ratio >= WARN_RATIO then
-			capNoteLabel.Text = "Almost full! Upgrade capacity below or sell extras at the Market."
+			capNoteLabel.Text = "Almost full! Upgrade capacity or sell extras at the Market."
 			capNoteLabel.TextColor3 = C.amber
 		else
 			capNoteLabel.Text = "Stored creatures earn coins automatically · Sell at the Market"
@@ -1376,6 +1381,8 @@ local function buildGui(): ScreenGui
 	})
 	PanelClose.bind(trove, close)
 
+	local sizeLimit: UISizeConstraint =
+		make("UISizeConstraint", { Name = "SizeLimit", MinSize = PANEL_MIN, MaxSize = PANEL_MAX })
 	-- Main Mission Control panel: 92 % of the screen up to 1000x640 logical px (a 750x381 phone at
 	-- the 0.65 scale gets 1000x539 logical, i.e. 650x350 px)
 	local panel: Frame = make("Frame", {
@@ -1390,7 +1397,7 @@ local function buildGui(): ScreenGui
 		ZIndex = 2,
 		Parent = sg,
 	}, {
-		make("UISizeConstraint", { Name = "SizeLimit", MinSize = PANEL_MIN, MaxSize = PANEL_MAX }),
+		sizeLimit,
 		corner(12),
 		make("UIGradient", {
 			Rotation = 90,
@@ -1756,9 +1763,9 @@ local function buildGui(): ScreenGui
 		scroll = gScroll,
 		trove = trove,
 		rowHeight = CARD_H,
-		rowGap = 8,
-		colGap = 8,
-		minCellWidth = 228,
+		rowGap = ROW_GAP,
+		colGap = ROW_GAP,
+		minCellWidth = 224, -- 4 columns at the 1000 px max (936 + slack), 102 px of text column
 		minCols = 2,
 		maxCols = 4,
 		defaultCols = 3,
@@ -1792,8 +1799,7 @@ local function buildGui(): ScreenGui
 	-- sets). Narrow: everything stacked (the old layout). Wide: capacity and upgrade side by side,
 	-- so the grid gets one card row more. The panel's height is then trimmed to whole card rows, so
 	-- no row sits cut off at the bottom while the grid is at rest.
-	local sizeLimit = panel:FindFirstChild("SizeLimit") :: UISizeConstraint
-	local function layoutPanel()
+	local function doLayout()
 		local scale = if guiScale then guiScale.Scale else 1
 		local screen = sg.AbsoluteSize
 		if screen.X <= 0 or screen.Y <= 0 or scale <= 0 then
@@ -1822,17 +1828,17 @@ local function buildGui(): ScreenGui
 		y += 24
 		gridWrap.Position = UDim2.fromOffset(0, y)
 		gridWrap.Size = UDim2.new(1, 0, 1, -y)
-		-- whole rows: panel padding (28) + sections (y) + grid padding (16) + rows of CARD_H + 8 gap
-		local stride = CARD_H + 8
-		local rows = math.max(1, math.floor((panelH - 28 - y - 16 + 8) / stride))
-		local fitH = math.max(PANEL_MIN.Y, 28 + y + 16 + rows * stride - 8)
+		-- whole rows: panel padding + sections (y) + grid padding + rows of CARD_H with gaps between
+		local stride = CARD_H + ROW_GAP
+		local rows = math.max(1, math.floor((panelH - PANEL_PAD_Y - y - GRID_PAD + ROW_GAP) / stride))
+		local fitH = math.max(PANEL_MIN.Y, PANEL_PAD_Y + y + GRID_PAD + rows * stride - ROW_GAP)
 		sizeLimit.MaxSize = Vector2.new(PANEL_MAX.X, math.min(PANEL_MAX.Y, fitH))
 	end
-	trove:Connect(sg:GetPropertyChangedSignal("AbsoluteSize"), layoutPanel)
+	layoutPanel = doLayout
+	trove:Connect(sg:GetPropertyChangedSignal("AbsoluteSize"), doLayout)
 	if guiScale then
-		trove:Connect(guiScale:GetPropertyChangedSignal("Scale"), layoutPanel)
+		trove:Connect(guiScale:GetPropertyChangedSignal("Scale"), doLayout)
 	end
-	layoutPanel()
 
 	-- a tier change swaps viewports and tokens on the cards in view
 	trove:Connect(Quality.Changed, function()
@@ -1842,6 +1848,7 @@ local function buildGui(): ScreenGui
 	end)
 
 	sg.Parent = pg
+	doLayout() -- now that the ScreenGui has a size
 	return sg
 end
 
@@ -1855,6 +1862,10 @@ function StorageController.open()
 	if not isOpen then
 		isOpen = true
 		sg.Enabled = true
+		local lay = layoutPanel
+		if lay then
+			lay()
+		end
 		refresh()
 		if cardScale then
 			cardScale.Scale = 0.92
