@@ -616,7 +616,11 @@ local function hookGlow(part: BasePart, spec: StationSpec)
 	local allowLights = Quality.allowOptionalLights()
 	for _, child in part:GetChildren() do
 		if child:IsA("Light") then
-			local baseEnabled = child.Enabled
+			-- Remember the Studio value once per light: a re-hooked part may come back while we
+			-- have its lights off (low tier / paused), and must not lose them for good.
+			local stored = child:GetAttribute("QualityBaseEnabled")
+			local baseEnabled = if type(stored) == "boolean" then stored else child.Enabled
+			child:SetAttribute("QualityBaseEnabled", baseEnabled)
 			if not allowLights then
 				child.Enabled = false
 			end

@@ -152,9 +152,6 @@ local function buildClouds()
 		local x = rng:NextNumber(-2800, 2800) -- demo units at the flight plane
 		local art = SkyArt.clouds[rng:NextInteger(1, #SkyArt.clouds)]
 		local scale = rng:NextNumber(0.75, 1.1) * (0.55 + 0.45 * d) / d * UNIT
-		if d > 1.1 and not allowNear then
-			continue
-		end
 		local w, h = art.unitsW * scale, art.unitsH * scale
 		local ox = ORIGIN.X + x * UNIT
 		local oy = ORIGIN.Y + alt * UNIT
@@ -169,6 +166,8 @@ local function buildClouds()
 		img.ImageColor3 = Color3.new(math.min(1, base.R / tone), math.min(1, base.G / tone), math.min(1, base.B / tone))
 		img.ImageTransparency = if d > 1.1 then 0.5 else 0
 		if d > 1.1 then
+			-- always built so a tier change mid-flight can switch them both ways
+			g.Enabled = allowNear
 			table.insert(nearCloudGuis, g)
 		end
 	end

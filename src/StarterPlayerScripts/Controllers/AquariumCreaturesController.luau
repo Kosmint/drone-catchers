@@ -425,7 +425,7 @@ local function applyQualityAndBudgets(refPos: Vector3?, near: boolean)
 		else
 			entry.distSq = math.huge
 		end
-		if allowHighlights and entry.highlight then
+		if allowHighlights and entry.highlight and entry.distSq < math.huge then
 			table.insert(hlDists, entry.distSq)
 		end
 	end
@@ -437,14 +437,14 @@ local function applyQualityAndBudgets(refPos: Vector3?, near: boolean)
 	local sel = if near and selectedUid then activeEntries[selectedUid] else nil
 	for _, entry in entryList do
 		if entry.highlight then
-			local want = entry == sel or (allowHighlights and entry.distSq <= cutoff)
+			local want = entry == sel or (allowHighlights and entry.distSq < math.huge and entry.distSq <= cutoff)
 			if entry.highlight.Enabled ~= want then
 				entry.highlight.Enabled = want
 			end
 		end
 	end
 
-	-- CreatureIdle cap on low tier: nearest 4 only; unlimited on mid/high.
+	-- CreatureIdle cap on low tier: nearest 4 only; 8 on mid; unlimited on high.
 	if maxIdle == nil then
 		for _, entry in entryList do
 			if not entry.idleAttached then

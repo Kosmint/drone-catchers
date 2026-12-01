@@ -35,7 +35,8 @@ local function isTouchOnly(): boolean
 	if not UserInputService then
 		return false
 	end
-	return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	return UserInputService.TouchEnabled
+		and not (UserInputService.KeyboardEnabled or UserInputService.MouseEnabled or UserInputService.GamepadEnabled)
 end
 
 local function readSavedLevel(): (number, UserGameSettings?)
