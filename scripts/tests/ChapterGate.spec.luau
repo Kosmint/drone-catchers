@@ -8,7 +8,10 @@
 -- Run from the repo root:  lune run scripts/tests/ChapterGate.spec.luau
 -- Exits with code 1 if a test fails.
 
+local fs = require("@lune/fs")
 local process = require("@lune/process")
+local serde = require("@lune/serde")
+local Ch1Golden = require("./lib/Ch1Golden")
 local MockShared = require("./lib/MockShared")
 
 local failures = 0
@@ -104,6 +107,8 @@ local function loadAll(stripChapter2: boolean)
 		end
 	end
 	return {
+		Chapters = Chapters,
+		Packs = mock.require(S.Config.Packs),
 		Creatures = mock.require(S.Config.Creatures),
 		Rarities = mock.require(S.Config.Rarities),
 		Stats = mock.require(S.Stats),
@@ -308,11 +313,24 @@ do
 	check(a.total == 18, "Chapter 1 book total 18")
 end
 
--- Packs: no Chapter 1 pack forms in a Chapter 2 zone (Ch2 packs come with #340)
+-- Packs: every pack forms only in zones of its own chapter, and a Chapter 2 run has no Chapter 1
+-- pack (Ch2 packs come with #340)
 do
-	for _, z in { "LowOrbit", "MoonApproach", "AsteroidBelt" } do
-		for _, p in full.PackRules.allowedIn(z) do
-			check(p.chapter == 2, p.id .. " allowed in " .. z .. " is a Chapter 2 pack")
+	local Chapters = full.Chapters
+	for _, p in full.Packs.list do
+		for _, z in p.zones do
+			check(
+				(Chapters.zoneChapter[z] or 0) == p.chapter,
+				("pack %s (chapter %d) only forms in its chapter's zones, not %s"):format(p.id, p.chapter, z)
+			)
+		end
+	end
+	for seed = 1, 30 do
+		for _, s in full.SpawnGen.build(seed * 7727, 2, 600).byId do
+			if s.packKind then
+				local def = full.Packs.byId[s.packKind]
+				check(def ~= nil and def.chapter == 2, "Chapter 2 run pack " .. s.packKind .. " is a Chapter 2 pack")
+			end
 		end
 	end
 	for _, z in { "LowSky", "SunsetHeights", "EdgeOfSpace" } do
@@ -320,6 +338,38 @@ do
 			deepEqual(full.PackRules.allowedIn(z), ch1.PackRules.allowedIn(z)),
 			"packs allowed in " .. z .. " identical"
 		)
+	end
+end
+
+-- Golden fixtures recorded on origin/main before Chapter 2 existed (scripts/tests/lib/Ch1Golden.luau).
+-- Unlike the stripped-copy checks above, these also catch a changed Chapter 1 creature, a
+-- reordered Chapter 1 event or a change in shared rule code (seeds, pool order).
+do
+	local golden = serde.decode("json", fs.readFile("scripts/tests/fixtures/ch1-golden.json"))
+	local now = Ch1Golden.record(MockShared.create())
+	local function sameList(name: string, a: { string }, b: { string })
+		local n = math.max(#a, #b)
+		for i = 1, n do
+			if a[i] ~= b[i] then
+				check(
+					false,
+					("golden %s differs at row %d: main %s, now %s"):format(name, i, tostring(a[i]), tostring(b[i]))
+				)
+				return
+			end
+		end
+		check(n > 0, "golden " .. name .. " is not empty")
+	end
+	sameList("market", golden.market, now.market)
+	sameList("schedule", golden.schedule, now.schedule)
+	sameList("rareHint", golden.rareHint, now.rareHint)
+	for _, kind in { "spawns", "hazards" } do
+		local count = 0
+		for key, rows in golden[kind] do
+			count += 1
+			sameList(kind .. " " .. key, rows, now[kind][key] or {})
+		end
+		check(count == #Ch1Golden.seeds * #Ch1Golden.maxAltitudes, "golden " .. kind .. " has every seed x altitude")
 	end
 end
 

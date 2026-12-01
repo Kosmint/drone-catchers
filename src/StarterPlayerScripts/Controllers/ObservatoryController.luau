@@ -48,7 +48,7 @@ local ObservatoryController = {}
 
 local STATION_ID = "Observatory"
 local STATION = Base.stationById[STATION_ID]
-local CHAPTER = 1 -- Chapter 1 is the only one with Sky Events so far
+local CHAPTER = 1 -- the base shows Chapter 1 events until the player's chapter is wired in (Stage 9)
 
 local C = {
 	panel = Color3.fromRGB(11, 18, 32),

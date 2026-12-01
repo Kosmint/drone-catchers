@@ -372,7 +372,8 @@ local function chapterOf(id: string): number?
 	return if c then Chapters.zoneChapter[c.zone] else nil
 end
 
--- creatures of chapters 1..maxChapter, config order (deterministic); cached per chapter
+-- creatures of chapters 1..maxChapter, config order (deterministic); cached per chapter.
+-- The returned table is shared and frozen: don't mutate it (copy first).
 local upToCache: { [number]: { Creature } } = {}
 local function upTo(maxChapter: number): { Creature }
 	local key = if type(maxChapter) == "number" and maxChapter == maxChapter then math.floor(maxChapter) else 1
@@ -392,7 +393,8 @@ local function upTo(maxChapter: number): { Creature }
 	return out
 end
 
--- creatures of exactly this chapter, config order; cached per chapter
+-- creatures of exactly this chapter, config order; cached per chapter.
+-- The returned table is shared and frozen: don't mutate it (copy first).
 local inChapterCache: { [number]: { Creature } } = {}
 local function inChapter(chapter: number): { Creature }
 	chapter = if type(chapter) == "number" and chapter == chapter then math.floor(chapter) else 1

@@ -191,6 +191,17 @@ do
 			for packId, mult in e.packs do
 				check(Packs.byId[packId] ~= nil, where .. " unknown pack " .. packId)
 				check(isNum(mult) and mult > 0, where .. " pack multiplier must be > 0")
+				-- the pack must be able to form in at least one of the event's zones
+				local def = Packs.byId[packId]
+				local forms = false
+				if def and def.weight > 0 then
+					for _, z in e.zones do
+						if table.find(def.zones, z) then
+							forms = true
+						end
+					end
+				end
+				check(forms, where .. " pack " .. packId .. " can't form in any of the event's zones")
 			end
 		end
 		if e.hazard then
