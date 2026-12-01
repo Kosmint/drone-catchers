@@ -790,7 +790,16 @@ local function syncFusionChamber(chamber: BasePart, job: any)
 
 	local inRarity = Rarities.get(job.inputRarity)
 	local outId = FusionRules.outputRarity(job.inputRarity)
-	local outName = if outId then Rarities.get(outId).name else "?"
+	local outRarity = if outId then Rarities.get(outId) else nil
+	local outName = if outRarity then outRarity.name else "?"
+	-- Neon in a near-black rarity colour reads as a hole: use its second colour then
+	local function glowColor(r: Rarities.Rarity): Color3
+		local c = r.color
+		local lum = 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B
+		return if lum < 0.3 and r.color2 then r.color2 else c
+	end
+	local orbColor = glowColor(inRarity)
+	local trailEnd = if outRarity then glowColor(outRarity) else orbColor
 
 	local trove = Trove.new()
 	chamberTrove = trove
@@ -848,11 +857,11 @@ local function syncFusionChamber(chamber: BasePart, job: any)
 	local n = math.clamp(math.floor(job.count), 1, FUSION_MAX_ORBS)
 	local orbs: { BasePart } = {}
 	for i = 1, n do
-		orbs[i] = trove:Add(make("Part", {
+		local orb: Part = trove:Add(make("Part", {
 			Name = "FusionOrb",
 			Shape = Enum.PartType.Ball,
 			Material = Enum.Material.Neon,
-			Color = inRarity.color,
+			Color = orbColor,
 			Size = Vector3.one * orbSize,
 			CFrame = CFrame.new(chamber.Position),
 			Anchored = true,
@@ -862,6 +871,23 @@ local function syncFusionChamber(chamber: BasePart, job: any)
 			CastShadow = false,
 			Parent = parentTarget,
 		}))
+		-- a short trail that fades from the input colour to the output rarity's colour
+		local a0 = make("Attachment", { Position = Vector3.new(0, orbSize * 0.3, 0), Parent = orb })
+		local a1 = make("Attachment", { Position = Vector3.new(0, -orbSize * 0.3, 0), Parent = orb })
+		make("Trail", {
+			Attachment0 = a0,
+			Attachment1 = a1,
+			Lifetime = 0.35,
+			LightEmission = 1,
+			FaceCamera = true,
+			Color = ColorSequence.new(orbColor, trailEnd),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.25),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+			Parent = orb,
+		})
+		orbs[i] = orb
 	end
 	fusionOrbs = orbs
 
