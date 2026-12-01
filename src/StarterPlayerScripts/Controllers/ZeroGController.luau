@@ -489,7 +489,8 @@ local function findJoints(char: Model): { [string]: Joint }
 	return out
 end
 
--- writes a character-space rotation (X right, Y up, -Z forward) into the joint's own frame
+-- writes a rotation given in the parent part's axes (X right, Y up, -Z forward: the torso for the
+-- shoulders/hips, the upper limb for elbows/knees) into the joint's own frame
 local function setJoint(jt: Joint?, rx: number, ry: number, rz: number)
 	if jt then
 		(jt.m :: any).Transform = jt.inv * CFrame.Angles(rx, ry, rz) * jt.rot
@@ -514,7 +515,7 @@ local function applyPose(r: Rig, k: number, t: number, speedT: number, dt: numbe
 		yawRate = dy / dt
 	end
 	lastYaw = yaw
-	local rollTarget = math.clamp(-yawRate * ROLL_PER_YAW, -ROLL_MAX, ROLL_MAX)
+	local rollTarget = math.clamp(yawRate * ROLL_PER_YAW, -ROLL_MAX, ROLL_MAX)
 	roll += (rollTarget - roll) * math.min(1, dt * ROLL_EASE)
 
 	-- forward lean + slow sway (root), the head looks up to keep facing forward
@@ -540,8 +541,6 @@ local function clearPose(r: Rig)
 			(jt.m :: any).Transform = CFrame.identity
 		end
 	end
-	roll = 0
-	lastYaw = nil
 end
 
 -- the default Animate script would play the fall animation over the pose: off while floating
@@ -660,8 +659,12 @@ local function release()
 	if not r then
 		return
 	end
-	clearPose(r)
+	if r.hum.Parent then
+		r.hum.PlatformStand = false -- before Animate restarts, so it starts from a clean state
+	end
 	restoreAnimate(r)
+	roll, lastYaw = 0, nil
+	clearPose(r)
 	r.trail.Enabled = false
 	r.lv:Destroy()
 	r.ao:Destroy()
