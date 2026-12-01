@@ -26,7 +26,8 @@
 --     hidden behind another building is an error. Also from the middle of each station's path to its
 --     own sign. Screens tagged LeaderboardBoard must be visible from the spawn at six points each.
 --  d. Paths: nothing but the path, its station and the Paths model (plaza) stands on a BasePart
---     named Path_<Station> (path width + 0.5 each side, 0.5 to 7 studs above it).
+--     named Path_<Station> (path width + 0.5 each side, 0.5 to 7 studs above it). Anything but a
+--     world-aligned block is confirmed with its real shape (a round pad's bounding box is a square).
 --  Expansions (#270): land under Workspace.Base.Expansions.<id> is checked like the rest of the base
 --     (Edit shows every expansion). A station inside an expansion is found by its Prompt/Sign part;
 --     it sits on its own island, so its sign is checked from its own Path_<Station> (anywhere in
@@ -518,8 +519,34 @@ local function run(): string
 							end
 						end
 					end
+					-- the box query sees a part's bounding box (a round pad's square corners); confirm
+					-- every other shape against a box probe with its real collision geometry
+					local probe: Part? = nil
 					for _, q in workspace:GetPartBoundsInBox(cf, size, blockerParams(extra)) do
-						err("path", ("%s stands on %s"):format(label(q), path.Name))
+						local real = isAlignedBlock(q) and isAlignedBlock(path)
+						if not real then
+							if not probe then
+								local pr = Instance.new("Part")
+								pr.Anchored = true
+								pr.CanCollide = false
+								pr.Transparency = 1
+								pr.Size = size
+								pr.CFrame = cf
+								pr.Parent = workspace
+								table.insert(copies, pr)
+								probe = pr
+							end
+							local only = OverlapParams.new()
+							only.FilterType = Enum.RaycastFilterType.Include
+							only.FilterDescendantsInstances = { q }
+							real = #workspace:GetPartsInPart(probe :: Part, only) > 0
+						end
+						if real then
+							err("path", ("%s stands on %s"):format(label(q), path.Name))
+						end
+					end
+					if probe then
+						probe:Destroy()
 					end
 				end
 			end
