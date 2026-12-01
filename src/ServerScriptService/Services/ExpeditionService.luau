@@ -86,7 +86,7 @@ type Run = {
 	-- highest flight-space y (studs) of an accepted catch, hazard or predator hit: the server's
 	-- evidence that bounds the reported peak (RunBounds.evidenceCeiling, #278); nil = none yet
 	evidenceY: number?,
-	recallAt: number?, -- os.clock() when the player recalled (re-entry descent, #67); nil = still flying
+	recallAt: number?, -- os.clock() when the player recalled (the exit, #357); nil = still flying
 	-- launch sequence (Stage 4 #150): the timing mini-game is graded once, before the deploy
 	minigame: LaunchRules.Params,
 	minigameAt: number, -- os.clock() when the client's bar starts (launch reply + countdown)
@@ -113,8 +113,15 @@ local nextRunId = 0
 -- swarm members pulled together by one beam finish within this many seconds of each other
 local SWARM_BURST_WINDOW = 0.3
 local PREDATOR_COOLDOWN = 2 -- minimum seconds between bumps from the same Aggressive spawn
--- re-entry (#67): catches the client finished just before Recall may arrive this late
+-- Recall (#67/#357): catches the client finished just before Recall may arrive this late
 local RETURN_CATCH_GRACE = 1
+-- hazards end at Recall (#357): a hit still in flight may land this long after it, then none
+local RECALL_HIT_GRACE = 0.3
+
+local function recalled(run: Run, now: number): boolean
+	local recallAt = run.recallAt
+	return recallAt ~= nil and now - recallAt > RECALL_HIT_GRACE
+end
 -- sky event snapshot horizon past the battery: countdown, mini-game, ascent and catch refills
 local SKY_EVENT_HORIZON_EXTRA = 300
 -- QA (`skyevent` debug command): occurrences forced into this player's next snapshots
@@ -224,8 +231,8 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 	runs[player] = nil
 	BaseService.setInFlight(player, false)
 
-	-- the battery stops counting at Recall: the re-entry descent glides home (#67), so a player
-	-- who recalled in time is never towed because the descent took a while
+	-- the battery stops counting at Recall (#67): a player who recalled in time is never towed
+	-- because the exit took a moment
 	local recallAt = run.recallAt
 	local elapsed = (if recallAt then recallAt else os.clock()) - run.startedAt
 	local exploded = run.hull <= 0
@@ -596,7 +603,7 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	end
 
 	-- plausible timing: pulling takes resist / beamStrength seconds
-	-- no catching on the way home (the beam is off during the re-entry descent)
+	-- no catching on the way home (the beam is off during the exit)
 	local recallAt = run.recallAt
 	if recallAt and now - recallAt > RETURN_CATCH_GRACE then
 		return { ok = false, reason = "returning" }
@@ -703,6 +710,9 @@ local function onHazardHit(player: Player, runId: unknown, hazardId: unknown): H
 	if run.hull <= 0 then
 		return { ok = false, reason = "destroyed" }
 	end
+	if recalled(run, os.clock()) then
+		return { ok = false, reason = "returning" }
+	end
 	if not Guard.int(hazardId, 1, 100000) then
 		return { ok = false, reason = "bad" }
 	end
@@ -734,6 +744,9 @@ local function onPredatorHit(player: Player, runId: unknown, spawnId: unknown): 
 	if run.hull <= 0 then
 		return { ok = false, reason = "destroyed" }
 	end
+	if recalled(run, os.clock()) then
+		return { ok = false, reason = "returning" }
+	end
 	if not Guard.int(spawnId, 1, 100000) then
 		return { ok = false, reason = "bad" }
 	end
@@ -761,7 +774,7 @@ local function onPredatorHit(player: Player, runId: unknown, spawnId: unknown): 
 	return { ok = true, hull = run.hull, hullMax = run.stats.armor, destroyed = run.hull <= 0 }
 end
 
--- Stage 3 (#67): the player pressed Recall and the re-entry descent starts. Only the time
+-- Stage 3 (#67/#357): the player pressed Recall and the exit starts. Only the time
 -- is recorded (server clock, once per run); the run itself ends with EndRun on landing.
 local function onStartReturn(player: Player, runId: unknown): { ok: boolean }
 	local run = runs[player]

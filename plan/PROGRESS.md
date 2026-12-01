@@ -97,7 +97,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 
 ## Stage 7.5 — Gifts & Trading (started 2026-11-30)
 - [x] TradeRules: pure offer/gift validation + spec (#300 → PR #302).
-- [ ] TradeService: journal, idempotent apply, crash recovery, policy gate (#306 → PR #307, changes requested). Lead Studio test with 2 players: trade, gift, leaving mid-trade, the same creature in two trades, selling/evolving/placing an offered creature, 120 s cooldown. Human merge (trade + saving).
+- [ ] TradeService: journal, idempotent apply, crash recovery, policy gate (#306 → PR #307). Single-player `stress "trade"` 44/44 PASS. Two-player Studio test planned for the evening of 2026-12-01 (a human starts Test → Clients and Servers, the lead drives both clients): trade, gift, leaving mid-trade, the same creature in two trades, selling/evolving/placing an offered creature, 120 s cooldown. Human merge (trade + saving).
 - [ ] Gift and trade UI (#231), dupe tests as the gate (#232).
 
 ## Stage 8 — Packs, Sky Events, Observatory (started 2026-11-30)
@@ -111,7 +111,9 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   Studio: the indoor telescope and the outside planet are removed; the wall prompt is "Sky Map" (v304).
 - [x] #283 sky events in runs (PR #320, merged by muhammet842 on 2026-12-01).
 - [x] #285 creature packs (PR #344, merged by muhammet842): SpawnGen packs, client roles (guards, herd, escort, ambush, symbiotes), server modifier chance from the server's plan. Studio-tested with `DevHooks.ShowPack`; the Guarded Giant core is ×1.5 and the symbiote tether glows. Catch reactions are for the humans to check in a real run.
-- [ ] #284 event visuals and audio in flight: Kosmint's Claude (since 2026-12-01; Çağan's Gemini hit its weekly limit).
+- [ ] #284 event visuals and audio in flight: Kosmint's Claude (PR #349). Re-test 2026-12-01: Star Shower, Crystal Hail and Aurora are good. Changes requested:
+  - whales, storm clouds and the bolt are 0×0 (`UIAspectRatioConstraint` FitWithinMaxSize on a one-axis size);
+  - the Rift sits behind a mountain peak.
 - [x] Edge blips avoid the Sky Event chip (PR #346).
 - [x] #334 EVENT ACTIVE HUD chip + event toast (PR #335, Studio-tested): "Next: …" at the base, the active event in flight (top right), a tap card, a start toast and the Studio `SkyEventPreview` attribute.
 - [x] Fusion in the Evolution Lab Chamber: input orbs close in while it runs; on claim the panels close, the orbs merge and the new creature pops with a name card (PR #333).
@@ -131,6 +133,26 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 - [x] Hardening #278: plot check on station remotes, best altitude bounded by server evidence (PR #323, merged by muhammet842). The panel text for the new reason is merged (PR #325).
 - [x] Phone perf 1 #279 (PR #347, supersedes #301): low/mid/high quality tier, a shared Highlight budget kept under Roblox's 31, the phone stepper only after loading + 15 s and below 28 fps, other players' launches limited. Studio-tested. Phone check by the humans.
 - [ ] Phone perf 3 #281: Kosmint's Gemini.
+- [x] Playtest fixes, round 3 (muhammet842, 2026-12-01), each Studio-tested:
+  - **Fusion panel:** an active-job view with the melting creatures, a progress bar and the result (PR #350).
+  - **Zero-g astronaut float** in the aquarium for R15 and R6 (#352 → PR #355).
+  - **Rocket ascent:** a 7 s climb into a 3D cloud layer before the curtain, so the rocket no longer vanishes; `deployGrace` is 15 (#353 → PR #356).
+  - **Flight exit** (#357 → PR #359):
+    - Recall is a ~3.3 s exit: dive out of the frame, the launch clouds, back at the base with the pre-launch camera;
+    - hazards end at Recall, and the server refuses hits after Recall + 0.3 s.
+  - **Telescope shot** (#354 → PR #360):
+    - through the tube to a night sky whose stars flare and settle;
+    - look around with the cursor, touch drag or the right stick;
+    - the return retraces the shot under a night veil in 0.5 s.
+  - **Storage Vault** (#363 → PR #365):
+    - creatures on the cards (pooled viewports; a token on the low tier);
+    - the panel up to 1000×680 with 4 columns, side-by-side top cards and whole rows;
+    - BUDDY is a 44 px row;
+    - scrolling 356 entries holds 60 fps on average.
+- [x] DeepSeek on `deepseek/deepseek-v4-pro` since 2026-12-01 (`vars.DEEPSEEK_MODEL`; limits unchanged, doc PR #367).
+  - Specs: Spring (#362 → PR #364), Trove (#366 → PR #368).
+  - The Util modules without specs are now covered. StateMachine and Signal need `task`, which lune doesn't have.
+  - New DeepSeek jobs will come from new pure modules.
 - [x] Pebble Surfer in flight: one pebble, with the glow and embers on it. The lead checked it in flight with the Studio dev hook `DevHooks.ShowRider` (#327 → PR #328); screenshot in the 2026-12-01 morning report on #26.
 - [x] Playtest fixes, round 2 (humans, 2026-12-01; PR #330, Studio v322):
   - Brewery, Research and Sky Map panel countdowns tick (the loop started before the panel was on screen);
@@ -264,6 +286,7 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 14 Polish & Release | ⏳ | — |
 
 ## Decisions log
+- 2026-12-01 (muhammet842, #357): Recall = a 3–4 s exit (dive out of frame + launch clouds + back at the base); no steering, hazards end at Recall, heat follows the dive. Replaces the steered re-entry and #54 decision 5. `plan/STAGES.md` Stage 3 "Re-entry descent" line is for the humans to update.
 - 2026-11-30 (humans, #277/#287/#270): potion ceiling 2 h / 10 runs; overall ×4 cap on income/sell boosts with High Demand on top; no self-boost on sale; evolving creatures may stay in the aquarium / be a buddy; Fusion output ≥ 1.25× the real input value (modifier escalates first, then size; "too_valuable" disables Fuse); the Research Station stays on the East Terrace (research opens with the terrace, a hologram/board shows it before).
 - 2026-11-30 (lead, reversible): Meteor Shower stays a per-run hazard (not a sky event); Thunderstorm happens in Sunset Heights (no Storm Layer); pack roles drive behaviour, members picked by rarity band (fitting behaviour 4× preferred); the Brewery unlocks at Edge of Space; Lab Wing at az 180, Sky Garden at az −45; expansion prices 15k / 60k / 200k.
 - 2026-11-24: 2.5D (3D world, side-view flight camera, X/Y drone movement).

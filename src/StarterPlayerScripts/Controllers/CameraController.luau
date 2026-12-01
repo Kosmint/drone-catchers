@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Balance = require(ReplicatedStorage.Shared.Config.Balance)
+local Rocket = require(ReplicatedStorage.Shared.Config.Rocket)
 local DataController = require(script.Parent.DataController)
 
 local F = Balance.flight
@@ -87,12 +88,18 @@ local ASCENT_END_FOV = 40 -- the blend narrows the rest of the way to F.fov
 local ASCENT_FOLLOW = 8 -- focus smoothing (1/s); AscentController already leads the focus
 local ASCENT_TILT0 = -0.16 -- view direction Y at lift-off (camera low, looking up)
 local ASCENT_TILT1 = 0.06 -- the flight camera's tilt (see updateFlight)
+-- (#353) mid-ascent the shot pulls back and looks down a little, so the island and plaza shrink
+-- below the rocket, then it narrows again to the flight framing before the cloud curtain
+local ASCENT_WIDE = 150 -- studs framed vertically at the widest point
+local ASCENT_TILT_WIDE = 0.24 -- view direction Y at the widest point (camera above, looking down)
+local ASCENT_WIDE_FROM, ASCENT_WIDE_PEAK, ASCENT_WIDE_TO = 0.1, 0.48, 0.84 -- progress marks
 
 local ascent = {
 	active = false,
 	blending = false,
 	t = 0, -- s since enterAscent
-	duration = 4.5, -- ascent length (frame/FOV ramps)
+	duration = Rocket.ascentSeconds, -- ascent length (frame/FOV ramps)
+	wide = true, -- the mid-ascent pull-back (off for a debris run: AscentController sets AscentWide)
 	yaw = 0, -- rad: side the camera films from (0 = +Z, like the flight camera)
 	frame0 = 40, -- studs framed vertically at lift-off (from the rocket's height)
 	fromCF = CFrame.identity, -- base camera at enterAscent
@@ -115,15 +122,26 @@ local function smooth01(x: number): number
 	return x * x * (3 - 2 * x)
 end
 
--- the side-on ascent pose at progress u (0..1) around `look`
+-- the side-on ascent pose at progress u (0..1) around `look`:
+-- tight on the rocket at lift-off -> pulled back and slightly above (the base shrinks below, the
+-- rocket rides in the upper part of the frame) -> the flight framing before the curtain
 local function ascentPose(u: number, look: Vector3): (CFrame, number)
 	local e = smooth01(u)
 	local fov = ascent.fromFov + (ASCENT_END_FOV - ascent.fromFov) * e
-	local frame = ascent.frame0 + (F.viewHeight - ascent.frame0) * e
+	-- 0 -> 1 -> 0 over the wide part of the climb
+	local w = if not ascent.wide
+		then 0
+		elseif u < ASCENT_WIDE_PEAK then smooth01((u - ASCENT_WIDE_FROM) / (ASCENT_WIDE_PEAK - ASCENT_WIDE_FROM))
+		else 1 - smooth01((u - ASCENT_WIDE_PEAK) / (ASCENT_WIDE_TO - ASCENT_WIDE_PEAK))
+	local baseFrame = ascent.frame0 + (F.viewHeight - ascent.frame0) * e
+	local frame = baseFrame + (ASCENT_WIDE - baseFrame) * w
 	local d = (frame / 2) / math.tan(math.rad(fov / 2))
-	local tilt = ASCENT_TILT0 + (ASCENT_TILT1 - ASCENT_TILT0) * e
+	local baseTilt = ASCENT_TILT0 + (ASCENT_TILT1 - ASCENT_TILT0) * e
+	local tilt = baseTilt + (ASCENT_TILT_WIDE - baseTilt) * w
+	-- aim a bit below the rocket while wide, so it sits in the upper third with the base under it
+	local aim = look - Vector3.yAxis * (frame * 0.16 * w)
 	local dir = Vector3.new(math.sin(ascent.yaw), tilt, math.cos(ascent.yaw)).Unit
-	return CFrame.lookAt(look + dir * d, look), fov
+	return CFrame.lookAt(aim + dir * d, aim), fov
 end
 
 function CameraController.enterAscent(rocket: Model?)
@@ -145,6 +163,7 @@ function CameraController.enterAscent(rocket: Model?)
 		if typeof(yaw) == "number" then
 			ascent.yaw = math.rad(yaw)
 		end
+		ascent.wide = rocket:GetAttribute("AscentWide") ~= false
 		local secs = rocket:GetAttribute("AscentSeconds")
 		if typeof(secs) == "number" and secs > 0 then
 			ascent.duration = secs
@@ -263,6 +282,11 @@ function CameraController.exitAscent()
 	if hum then
 		cam.CameraSubject = hum
 	end
+end
+
+-- the smoothed flight look target (the exit dive holds the camera exactly here, #357)
+function CameraController.flightFocus(): Vector3
+	return focus
 end
 
 function CameraController.exitFlight()

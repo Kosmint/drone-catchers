@@ -31,7 +31,10 @@ Rocket.minigame = {
 	clockSlack = 0.6, -- reported press time vs the server's own clock
 }
 
-Rocket.ascentSeconds = 4.5 -- ignition -> drone deployed (the run clock starts at deploy)
+-- ignition -> drone deployed (the run clock starts at deploy). 7 s since #353 (2026-12-01): the
+-- rocket is seen leaving the island, entering a cloud layer and coming out above it before the
+-- cloud curtain closes. The server reads this too (run.startedAt = launch + ascentSeconds).
+Rocket.ascentSeconds = 7
 Rocket.blendSeconds = 1.2 -- ascent camera -> flight camera
 
 -- ascent debris (Stage 4 #155): off in Chapter 1. `count` pieces per ascent (AscentDebris builds

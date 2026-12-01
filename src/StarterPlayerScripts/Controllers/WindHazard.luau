@@ -84,7 +84,7 @@ local fadeShowAll = false
 ----------------------------------------------------------------------------
 local function inBand(): boolean
 	local fs = FlightController.state
-	if not fs.active or (fs.diving and not fs.reentry) then -- gusts stay live on the re-entry descent (#67)
+	if not fs.active or fs.diving then -- hazards end at Recall (#357)
 		return false
 	end
 	return fs.y >= DEF.bandFrom and fs.y <= DEF.bandTo

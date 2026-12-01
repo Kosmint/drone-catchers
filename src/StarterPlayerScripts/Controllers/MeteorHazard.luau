@@ -960,7 +960,7 @@ local function onTelegraph(event: HazardEvents.Event)
 	ensureWorldPool()
 
 	local fs = FlightController.state
-	if fs.active and not (fs.diving and not fs.reentry) and inBand(fs.y) then
+	if fs.active and not fs.diving and inBand(fs.y) then
 		ensureGui()
 		warnOnce()
 		setMood("Tension", TELEGRAPH_DURATION)
@@ -982,7 +982,7 @@ local function onStrike(event: HazardEvents.Event)
 	eventPhase = "striking"
 
 	local fs = FlightController.state
-	if fs.active and not (fs.diving and not fs.reentry) and inBand(fs.y) then
+	if fs.active and not fs.diving and inBand(fs.y) then
 		ensureGui()
 		warnOnce()
 		setMood("Danger")

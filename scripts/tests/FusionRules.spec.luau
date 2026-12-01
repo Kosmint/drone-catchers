@@ -340,6 +340,59 @@ do
 	check(#rift.lab.fusions == 0, "rift input dropped")
 end
 
+-- snapshotInputs / inputsOf / progress (the panel's active-job view, 2026-12-01)
+do
+	local creatures = {
+		a = { id = "HaloGlider", stage = 1, modifiers = { "Frosted" }, size = "Big" },
+		b = { id = "NimbusWink", stage = 1, modifiers = {}, size = "Normal" },
+		c = { id = "NoSuchCreature", stage = 1, modifiers = {} },
+		d = { id = "HaloGlider", stage = 1, modifiers = { "NoSuchMod" } },
+	}
+	local snap = FusionRules.snapshotInputs(creatures, { "a", "b", "c", "d", "missing" })
+	check(#snap == 3, "snapshot keeps known species only")
+	check(
+		snap[1].id == "HaloGlider" and snap[1].modifier == "Frosted" and snap[1].size == "Big",
+		"snapshot copies top modifier + size"
+	)
+	check(snap[2].modifier == nil, "no modifier -> nil")
+	check(snap[3].modifier == nil, "unknown modifier dropped")
+	check(#FusionRules.snapshotInputs(nil, { "a" }) == 0, "snapshot of nil storage is empty")
+
+	local job = { count = 3, inputs = { snap[1], snap[2], { id = "NoSuchCreature" }, snap[3], snap[1] } }
+	local ins = FusionRules.inputsOf(job)
+	check(#ins == 3, "inputsOf caps at job.count and skips unknown species")
+	check(ins[1].id == "HaloGlider" and ins[2].id == "NimbusWink", "inputsOf keeps order")
+	check(#FusionRules.inputsOf({ count = 3 }) == 0, "old job without inputs -> empty")
+	check(#FusionRules.inputsOf({ count = 3, inputs = "junk" }) == 0, "junk inputs -> empty")
+	check(#FusionRules.inputsOf(nil) == 0, "nil job -> empty")
+	local badMod = FusionRules.inputsOf({ count = 1, inputs = { { id = "HaloGlider", modifier = "Nope", size = 5 } } })
+	check(badMod[1].modifier == nil and badMod[1].size == nil, "inputsOf drops bad modifier/size")
+
+	local pj = { startedAt = 100, endsAt = 200 }
+	check(FusionRules.progress(pj, 100) == 0, "progress 0 at start")
+	check(math.abs(FusionRules.progress(pj, 150) - 0.5) < 1e-9, "progress 0.5 halfway")
+	check(FusionRules.progress(pj, 250) == 1, "progress clamps at 1")
+	check(FusionRules.progress(pj, 50) == 0, "progress clamps at 0")
+	check(FusionRules.progress({ startedAt = 100, endsAt = 100 }, 100) == 1, "zero-length job is done")
+	check(
+		FusionRules.progress(nil, 1) == 0 and FusionRules.progress({ startedAt = 0 / 0, endsAt = 1 }, 1) == 0,
+		"junk -> 0"
+	)
+
+	-- reconcile keeps the inputs of a valid job
+	local good = FusionRules.roll("Rare", 3, 1, Random.new(1) :: any, nil)
+	local data = {
+		lab = {
+			evolutions = {},
+			fusions = {
+				{ id = "j1", inputRarity = "Rare", count = 3, startedAt = 1, endsAt = 2, result = good, inputs = snap },
+			},
+		},
+	}
+	FusionRules.reconcile(data)
+	check(#data.lab.fusions == 1 and data.lab.fusions[1].inputs == snap, "reconcile keeps inputs")
+end
+
 if failures > 0 then
 	print(("FusionRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)
