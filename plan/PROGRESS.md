@@ -110,7 +110,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - Rare Sightings wall of the player's rarest catches.
   Studio: the indoor telescope and the outside planet are removed; the wall prompt is "Sky Map" (v304).
 - [x] #283 sky events in runs (PR #320, merged by muhammet842 on 2026-12-01).
-- [ ] #285 packs in SpawnGen + sim: PR #344 (Kosmint's Claude, `model:guclu`), lead Studio test next, **human merge** (`ExpeditionService`).
+- [ ] #285 packs in SpawnGen + sim: PR #344 (Kosmint's Claude; the Issue is `model:guclu`), lead Studio test next, **human merge** (`ExpeditionService`).
 - [ ] #284 event visuals and audio in flight: code, Çağan's helper after #301.
 - [x] #334 EVENT ACTIVE HUD chip + event toast (PR #335, Studio-tested): "Next: …" at the base, the active event in flight (top right), a tap card, a start toast and the Studio `SkyEventPreview` attribute.
 - [x] Fusion in the Evolution Lab Chamber: input orbs close in while it runs; on claim the panels close, the orbs merge and the new creature pops with a name card (PR #333).
@@ -331,7 +331,7 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Sky event visuals (#284) use first-pass sprites from `art/sky_events.py` (PR #308); they are tuned in flight once the code lands.
 
 ## Known issues
-- Every playtest logs `ContentId: rbxassetid://203785492 failed due to: Asset type does not match requested type` (3×). The asset is an audio ("Pop Close Sound"). It is not in `src/`, the place (13k instances scanned, 2026-12-01), the character or the player's trees in a playtest, so it comes from Roblox's CoreGui or a Studio plugin, not from the game. No action unless it shows up in a published server.
+- Every playtest logs `ContentId: rbxassetid://203785492 failed due to: Asset type does not match requested type` (3×). The asset is an audio ("Pop Close Sound"). It was not found in `src/`, the place (13k instances scanned, 2026-12-01), or the character and player trees in a playtest, so the source is still unknown (possibly CoreGui or a Studio plugin). To find.
 - The `Helper App token` step fails in both helper workflows (`'iss' must be an Integer`), so helper PRs come from `github-actions[bot]` and their Checks need a manual approval. The `HELPER_APP_ID` secret must be the App's numeric ID (human).
 
 ## Session notes
