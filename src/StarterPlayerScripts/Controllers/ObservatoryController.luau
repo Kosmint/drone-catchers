@@ -1,7 +1,7 @@
 --!strict
 -- ObservatoryController (Stage 8 #286): the Observatory station (plan/00_GAME_DESIGN.md §4b).
--- Walk up to Workspace.Plots.<n>.Observatory (model with a "Prompt" part) or use the indoor
--- Interior.SkyMapWall ("Sky Map" prompt) -> the camera tweens out of Lens.SkyCam and up into the
+-- Walk into Workspace.Plots.<n>.Observatory and use the indoor Interior.SkyMapWall ("Sky Map"
+-- prompt; observing happens only inside, there is no outdoor console) -> the camera tweens out of Lens.SkyCam and up into the
 -- sky, and the sky map panel opens:
 --   * the zones of the chapter stacked like the flight column (top = Edge of Space), the active
 --     Sky Event glows in its zone with the time left; tap a zone for its event detail
@@ -726,7 +726,9 @@ local function buildGui(): ScreenGui
 	})
 	trove:Add(body)
 
-	-- countdowns tick while the panel is open
+	sg.Parent = player:WaitForChild("PlayerGui")
+
+	-- countdowns tick while the panel is open (started after parenting: the loop ends once sg has no parent)
 	task.spawn(function()
 		while sg.Parent and guiTrove == trove do
 			task.wait(0.25)
@@ -735,8 +737,6 @@ local function buildGui(): ScreenGui
 			end
 		end
 	end)
-
-	sg.Parent = player:WaitForChild("PlayerGui")
 	return sg
 end
 
@@ -982,39 +982,49 @@ local function isObservatoryModel(inst: Instance?): boolean
 	return inst ~= nil and inst:IsA("Model") and inst.Name == STATION_ID
 end
 
--- the outdoor console ("Prompt") and the indoor SkyMapWall ("Sky Map") both open the view
+-- only the indoor SkyMapWall opens the view: observing happens inside the dome (humans 2026-12-01)
 local function isPromptPart(inst: Instance): boolean
-	if not inst:IsA("BasePart") then
+	if not (inst:IsA("BasePart") and inst.Name == "SkyMapWall") then
 		return false
 	end
 	local container = PlotLocator.root()
 	if not (container and inst:IsDescendantOf(container)) then
 		return false
 	end
-	if inst.Name == "Prompt" then
-		return isObservatoryModel(inst.Parent)
-	elseif inst.Name == "SkyMapWall" then
-		return inst:FindFirstAncestor(STATION_ID) ~= nil
-	end
-	return false
+	local obs = inst:FindFirstAncestor(STATION_ID)
+	return isObservatoryModel(obs)
 end
 
+-- The prompt hangs on a point in the room in front of the wall, not on the wall itself: the wall
+-- stands about 2 studs inside the dome's back wall, so a prompt on it could be reached from
+-- outside. PROMPT_POINT is 2.85 studs from the dome's centre; a player standing outside is at
+-- least 9.5 studs from the centre, so 6.65 from the point, more than PROMPT_DISTANCE on every side.
+-- The middle of the room and the wall front are in reach. RequiresLineOfSight on top of that, so
+-- the point sits above the bench backs (top 3.9) or they hide it from the camera.
+-- (Measured in Studio 2026-12-01: 16 directions outside the wall + the doorstep: no prompt.)
+local PROMPT_POINT = CFrame.new(0, -0.6, -4.5) -- wall space: 4.8 studs up (above the benches), 4.5 into the room
+local PROMPT_DISTANCE = 6
+
 local function hookPrompt(part: BasePart)
-	local existing = part:FindFirstChild("ObservatoryPrompt")
+	local existing = part:FindFirstChild("ObservatoryPrompt", true)
 	if existing and existing:IsA("ProximityPrompt") then
 		return
 	end
+	local point = Instance.new("Attachment")
+	point.Name = "SkyMapPromptPoint"
+	point.CFrame = PROMPT_POINT
+	point.Parent = part
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "ObservatoryPrompt"
-	local action = if part.Name == "SkyMapWall" then "Sky Map" elseif STATION then STATION.prompt else "Stargaze"
+	local action = "Sky Map"
 	prompt:SetAttribute("Action", action)
 	prompt.ActionText = action
 	prompt.ObjectText = if STATION then STATION.name else "Observatory"
 	prompt.HoldDuration = 0.2
-	prompt.MaxActivationDistance = 12
-	prompt.RequiresLineOfSight = false
+	prompt.MaxActivationDistance = PROMPT_DISTANCE
+	prompt.RequiresLineOfSight = true
 	prompt.Enabled = isAtBase()
-	prompt.Parent = part
+	prompt.Parent = point
 	prompt.Triggered:Connect(ObservatoryController.open)
 	table.insert(prompts, prompt)
 end

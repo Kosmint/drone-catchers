@@ -45,6 +45,7 @@ local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local ModifierFx = require(Controllers.ModifierFx)
 local PlotLocator = require(Controllers.PlotLocator)
+local StationBillboard = require(Controllers.StationBillboard)
 local VirtualGrid = require(Controllers.VirtualGrid)
 
 local player = Players.LocalPlayer
@@ -688,14 +689,13 @@ end
 local function buildChamberTimerBillboard(anchor: BasePart, title: string, parent: Instance): TextLabel
 	local bb: BillboardGui = make("BillboardGui", {
 		Name = "EvolutionChamberTimer",
-		Adornee = anchor,
 		Size = UDim2.fromOffset(220, 56),
-		StudsOffsetWorldSpace = Vector3.new(0, 3.6, 0),
-		MaxDistance = 55,
 		AlwaysOnTop = false,
 		ResetOnSpawn = false,
 		Parent = parent,
 	})
+	-- above the lab's sign, not over the chamber: the chamber cap hid it (humans 2026-12-01)
+	StationBillboard.place(bb, anchor, anchor:FindFirstAncestor(STATION_ID) or parent)
 	local card: Frame = make("Frame", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = C.panel,

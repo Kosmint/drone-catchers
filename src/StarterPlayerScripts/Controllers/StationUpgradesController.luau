@@ -36,6 +36,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
+local StationBillboard = require(Controllers.StationBillboard)
 
 local player = Players.LocalPlayer
 
@@ -835,18 +836,17 @@ local function inMyPlot(inst: Instance): boolean
 	return PlotLocator.owns(inst)
 end
 
-local function buildBanner(def: StationDef, part: BasePart): BillboardGui
+local function buildBanner(def: StationDef, model: Model, part: BasePart): BillboardGui
 	local station = Base.stationById[def.id]
 	local bb: BillboardGui = make("BillboardGui", {
 		Name = "StationLockBanner",
-		Adornee = part,
 		Size = UDim2.fromOffset(244, 62),
-		StudsOffsetWorldSpace = Vector3.new(0, 4.2, 0),
-		MaxDistance = 44,
 		ResetOnSpawn = false,
 		Enabled = false,
 		Parent = part,
 	})
+	-- above the station's sign, where the player sees it while walking up (humans 2026-12-01)
+	StationBillboard.place(bb, part, model)
 	local card: Frame = make("Frame", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = C.panel,
@@ -946,7 +946,7 @@ local function hookPrompt(def: StationDef, model: Model, part: BasePart)
 		model = model,
 		part = part,
 		prompt = prompt,
-		banner = buildBanner(def, part),
+		banner = buildBanner(def, model, part),
 		shade = shade,
 	})
 	syncStations()

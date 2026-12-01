@@ -26,7 +26,8 @@
 --     hidden behind another building is an error. Also from the middle of each station's path to its
 --     own sign. Screens tagged LeaderboardBoard must be visible from the spawn at six points each.
 --  d. Paths: nothing but the path, its station and the Paths model (plaza) stands on a BasePart
---     named Path_<Station> (path width + 0.5 each side, 0.5 to 7 studs above it).
+--     named Path_<Station> (path width + 0.5 each side, 0.5 to 7 studs above it). Anything but a
+--     world-aligned block is confirmed with its real shape (a round pad's bounding box is a square).
 --  Expansions (#270): land under Workspace.Base.Expansions.<id> is checked like the rest of the base
 --     (Edit shows every expansion). A station inside an expansion is found by its Prompt/Sign part;
 --     it sits on its own island, so its sign is checked from its own Path_<Station> (anywhere in
@@ -39,6 +40,11 @@
 --  f. Spacing (layout rule): the footprints of any two stations (plaza and free islands; Aquarium and
 --     LaunchPad included) are at least 8 studs apart. A footprint is the 2D convex hull of the
 --     station's visible parts (balls and upright cylinders as circles).
+--  g. Path axis (humans 2026-12-01): each station's entrance middle (its Mat, else the middle of
+--     DoorJambL/DoorJambR, else its Entrance) is within 0.1 stud of the long axis of its
+--     Path_<Station> and PathEdge_<Station>, and the path reaches it (stops no more than 1.5 short).
+--  h. Plaza joins (humans 2026-12-01): every Path_/PathEdge_ part in Workspace.Base.Paths whose inner
+--     end is near the plaza starts at least 0.3 stud inside the Plaza circle (no gap at the rim).
 --  e. Creature models (#248): in every ReplicatedStorage.Assets.Creatures template, all visible
 --     parts (Stage2/Stage3 extras too) must form one connected piece; a part more than 0.05 stud
 --     from the rest is an error. Real shapes are used (SpecialMesh spheres as ellipsoids).
@@ -513,8 +519,34 @@ local function run(): string
 							end
 						end
 					end
+					-- the box query sees a part's bounding box (a round pad's square corners); confirm
+					-- every other shape against a box probe with its real collision geometry
+					local probe: Part? = nil
 					for _, q in workspace:GetPartBoundsInBox(cf, size, blockerParams(extra)) do
-						err("path", ("%s stands on %s"):format(label(q), path.Name))
+						local real = isAlignedBlock(q) and isAlignedBlock(path)
+						if not real then
+							if not probe then
+								local pr = Instance.new("Part")
+								pr.Anchored = true
+								pr.CanCollide = false
+								pr.Transparency = 1
+								pr.Size = size
+								pr.CFrame = cf
+								pr.Parent = workspace
+								table.insert(copies, pr)
+								probe = pr
+							end
+							local only = OverlapParams.new()
+							only.FilterType = Enum.RaycastFilterType.Include
+							only.FilterDescendantsInstances = { q }
+							real = #workspace:GetPartsInPart(probe :: Part, only) > 0
+						end
+						if real then
+							err("path", ("%s stands on %s"):format(label(q), path.Name))
+						end
+					end
+					if probe then
+						probe:Destroy()
 					end
 				end
 			end
@@ -655,6 +687,117 @@ local function run(): string
 		end
 	end
 	notes[("%d station footprints checked for spacing"):format(#spaced)] = true
+
+	----------------------------------------------------------------------------
+	-- g. path axis: each station's entrance middle sits on its path's axis, and the path reaches it
+	----------------------------------------------------------------------------
+	-- Entrance middle: the station's part named Mat (the doormat), else the middle of DoorJambL and
+	-- DoorJambR, else its Entrance attachment. The path's axis is the long horizontal side of
+	-- Path_<Station> (and of PathEdge_<Station> when there is one).
+	local AXIS_TOL = 0.1
+	local REACH_SLACK = 1.5 -- the path may stop at the mat's front edge (mats are 3 deep)
+	local function flat(v: Vector3): Vector2
+		return Vector2.new(v.X, v.Z)
+	end
+	local function longAxis(p: BasePart): Vector2
+		local v = if p.Size.Z >= p.Size.X then p.CFrame.LookVector else p.CFrame.RightVector
+		return flat(v).Unit
+	end
+	local function entranceMiddle(st: Instance): (Vector2?, string)
+		local mat = st:FindFirstChild("Mat", true)
+		if mat and mat:IsA("BasePart") and visible(mat) then
+			return flat(mat.Position), "mat"
+		end
+		local jl, jr = st:FindFirstChild("DoorJambL", true), st:FindFirstChild("DoorJambR", true)
+		if jl and jr and jl:IsA("BasePart") and jr:IsA("BasePart") then
+			return flat((jl.Position + jr.Position) / 2), "door"
+		end
+		local ent = st:FindFirstChild("Entrance", true)
+		if ent and ent:IsA("Attachment") then
+			return flat(ent.WorldPosition), "Entrance"
+		end
+		return nil, ""
+	end
+	local axesChecked = 0
+	for _, st in stations do
+		local land = expansionOf[st]
+		local root = if land then land else paths
+		local path = root and root:FindFirstChild("Path_" .. st.Name, true)
+		if path and path:IsA("BasePart") then
+			local mid, kind = entranceMiddle(st)
+			if mid then
+				axesChecked += 1
+				local edge = root:FindFirstChild("PathEdge_" .. st.Name, true)
+				for _, part in { path, edge } do
+					if part and part:IsA("BasePart") then
+						local axis = longAxis(part)
+						local rel = mid - flat(part.Position)
+						local off = math.abs(rel.X * axis.Y - rel.Y * axis.X)
+						if off > AXIS_TOL then
+							err(
+								"path-axis",
+								("%s %s is %.2f studs off the axis of %s (max %.1f)"):format(
+									st.Name,
+									kind,
+									off,
+									part.Name,
+									AXIS_TOL
+								)
+							)
+						end
+						local half = math.max(part.Size.X, part.Size.Z) / 2
+						local along = math.abs(rel:Dot(axis))
+						if part == path and half < along - REACH_SLACK then
+							err(
+								"path-axis",
+								("%s stops %.2f studs before the %s %s"):format(part.Name, along - half, st.Name, kind)
+							)
+						end
+					end
+				end
+			end
+		end
+	end
+	notes[("%d station path axes checked (entrance middle within %.1f stud)"):format(axesChecked, AXIS_TOL)] = true
+
+	----------------------------------------------------------------------------
+	-- h. plaza joins: every path that starts at the plaza starts inside its circle
+	----------------------------------------------------------------------------
+	local PLAZA_INSET = 0.3
+	local plaza = paths and paths:FindFirstChild("Plaza")
+	if plaza and plaza:IsA("BasePart") then
+		-- an upright cylinder: its radius is the smaller of its Y/Z half sizes
+		local radius = math.min(plaza.Size.Y, plaza.Size.Z) / 2
+		local centre = flat(plaza.Position)
+		local joins = 0
+		for _, part in (paths :: Instance):GetDescendants() do
+			local isPath = string.sub(part.Name, 1, 5) == "Path_" or string.sub(part.Name, 1, 9) == "PathEdge_"
+			if isPath and part:IsA("BasePart") then
+				local axis = longAxis(part)
+				local half = math.max(part.Size.X, part.Size.Z) / 2
+				local a = (flat(part.Position) + axis * half - centre).Magnitude
+				local b = (flat(part.Position) - axis * half - centre).Magnitude
+				local inner = math.min(a, b)
+				if inner < radius + 8 then -- this path is meant to join the plaza
+					joins += 1
+					if inner > radius - PLAZA_INSET then
+						err(
+							"plaza-join",
+							("%s starts %.2f studs from the plaza centre: must be at least %.1f inside its edge (r %.1f)"):format(
+								part.Name,
+								inner,
+								PLAZA_INSET,
+								radius
+							)
+						)
+					end
+				end
+			end
+		end
+		notes[("%d plaza path joins checked (at least %.1f inside r %.1f)"):format(joins, PLAZA_INSET, radius)] = true
+	else
+		notes["Paths.Plaza not found: plaza join check skipped"] = true
+	end
 
 	----------------------------------------------------------------------------
 	-- e. creature model integrity: every visible part of every creature template is connected
