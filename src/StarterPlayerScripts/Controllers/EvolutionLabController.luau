@@ -376,7 +376,9 @@ local function formatModifierText(mods: { string }?): (string, Color3)
 end
 
 local function friendlyReason(reason: string?): string
-	if reason == "coins" then
+	if reason == "not_on_plot" then
+		return "Go back to your base to do this!"
+	elseif reason == "coins" then
 		return "Not enough coins"
 	elseif reason == "not_enough_duplicates" then
 		return "Not enough duplicates of this species"
