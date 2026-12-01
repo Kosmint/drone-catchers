@@ -10,7 +10,7 @@
 
 local StationBillboard = {}
 
-local GAP = 2.4 -- studs between the sign's top edge and the card's centre
+local GAP = 0.8 -- studs between the sign's top edge and the card's bottom edge
 local FALLBACK_LIFT = 4.2
 StationBillboard.MAX_DISTANCE = 90 -- far enough to read it from the plaza
 
@@ -40,6 +40,9 @@ function StationBillboard.place(bb: BillboardGui, from: Instance)
 	if sign then
 		bb.Adornee = sign
 		bb.StudsOffsetWorldSpace = Vector3.new(0, halfY(sign) + GAP, 0)
+		-- the card's bottom edge (not its centre) sits on that point: a pixel-sized card grows in
+		-- studs with distance, and centred it would slide down over the sign from far away
+		bb.SizeOffset = Vector2.new(0, 0.5)
 	elseif from:IsA("BasePart") then
 		bb.Adornee = from
 		bb.StudsOffsetWorldSpace = Vector3.new(0, FALLBACK_LIFT, 0)
