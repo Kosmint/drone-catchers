@@ -551,16 +551,19 @@ local function buildGui(): ScreenGui
 	sg.Parent = player:WaitForChild("PlayerGui")
 
 	-- the bar and timer tick while the panel is open (started after parenting: the loop ends once sg has no parent)
+	-- the recipe list is rebuilt once, when the brew turns finished (not on every tick after that)
 	task.spawn(function()
+		local wasFinished = BreweryRules.isFinished(DataController.get() or {}, workspace:GetServerTimeNow())
 		while sg.Parent and guiTrove == trove do
 			task.wait(0.5)
+			local finished = BreweryRules.isFinished(DataController.get() or {}, workspace:GetServerTimeNow())
 			if isOpen then
-				local before = BreweryRules.isFinished(DataController.get() or {}, workspace:GetServerTimeNow())
 				refreshJob()
-				if before then
+				if finished and not wasFinished then
 					buildList()
 				end
 			end
+			wasFinished = finished
 		end
 	end)
 	return sg

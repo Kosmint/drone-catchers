@@ -4,9 +4,11 @@
 -- scene check proves visible from the spawn, the ramp and the station's own path, so a card above
 -- it is in plain view while the player walks up. A card at the chamber or the prompt part ended up
 -- under the awning (humans 2026-12-01).
---   StationBillboard.place(bb, from)  sets bb.Adornee + StudsOffsetWorldSpace; `from` is any part
---                                     of the station (or the station model). Falls back to `from`
---                                     itself (FALLBACK_LIFT studs up) when the station has no Sign.
+--   StationBillboard.place(bb, from, station)
+--       sets bb.Adornee + StudsOffsetWorldSpace. `station` is the station model; its Sign is looked
+--       up inside it only (never above it: the plot model holds every station's Sign). Until the
+--       Sign is there (streaming), the card floats FALLBACK_LIFT studs above `from` and moves onto
+--       the Sign as soon as it streams in.
 
 local StationBillboard = {}
 
@@ -20,34 +22,54 @@ local function halfY(p: BasePart): number
 	return 0.5 * (math.abs(cf.RightVector.Y) * s.X + math.abs(cf.UpVector.Y) * s.Y + math.abs(cf.LookVector.Y) * s.Z)
 end
 
--- the nearest ancestor model (or `from` itself) that holds a BasePart named Sign
-function StationBillboard.signOf(from: Instance): BasePart?
-	local node: Instance? = from
-	while node and node ~= workspace do
-		if node:IsA("Model") then
-			local sign = node:FindFirstChild("Sign", true)
-			if sign and sign:IsA("BasePart") then
-				return sign
-			end
-		end
-		node = node.Parent
+local function signIn(station: Instance): BasePart?
+	local sign = station:FindFirstChild("Sign", true)
+	if sign and sign:IsA("BasePart") then
+		return sign
 	end
 	return nil
 end
 
-function StationBillboard.place(bb: BillboardGui, from: Instance)
-	local sign = StationBillboard.signOf(from)
-	if sign then
-		bb.Adornee = sign
-		bb.StudsOffsetWorldSpace = Vector3.new(0, halfY(sign) + GAP, 0)
-		-- the card's bottom edge (not its centre) sits on that point: a pixel-sized card grows in
-		-- studs with distance, and centred it would slide down over the sign from far away
-		bb.SizeOffset = Vector2.new(0, 0.5)
-	elseif from:IsA("BasePart") then
-		bb.Adornee = from
-		bb.StudsOffsetWorldSpace = Vector3.new(0, FALLBACK_LIFT, 0)
-	end
+local function onSign(bb: BillboardGui, sign: BasePart)
+	bb.Adornee = sign
+	bb.StudsOffsetWorldSpace = Vector3.new(0, halfY(sign) + GAP, 0)
+	-- the card's bottom edge (not its centre) sits on that point: a pixel-sized card grows in
+	-- studs with distance, and centred it would slide down over the sign from far away
+	bb.SizeOffset = Vector2.new(0, 0.5)
+end
+
+function StationBillboard.place(bb: BillboardGui, from: BasePart, station: Instance)
 	bb.MaxDistance = StationBillboard.MAX_DISTANCE
+	local sign = signIn(station)
+	if sign then
+		onSign(bb, sign)
+		return
+	end
+	bb.Adornee = from
+	bb.StudsOffsetWorldSpace = Vector3.new(0, FALLBACK_LIFT, 0)
+	bb.SizeOffset = Vector2.zero
+	-- streaming: move onto the Sign once it arrives; stop listening when the card goes away
+	local added: RBXScriptConnection? = nil
+	local gone: RBXScriptConnection? = nil
+	local function stop()
+		if added then
+			added:Disconnect()
+		end
+		if gone then
+			gone:Disconnect()
+		end
+	end
+	added = station.DescendantAdded:Connect(function(d: Instance)
+		if d.Name == "Sign" and d:IsA("BasePart") and bb.Parent then
+			onSign(bb, d)
+			stop()
+		end
+	end)
+	gone = bb.AncestryChanged:Connect(function()
+		if not bb:IsDescendantOf(game) then
+			stop()
+		end
+	end)
 end
 
 return StationBillboard

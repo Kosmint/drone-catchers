@@ -770,7 +770,7 @@ local function run(): string
 		local radius = math.min(plaza.Size.Y, plaza.Size.Z) / 2
 		local centre = flat(plaza.Position)
 		local joins = 0
-		for _, part in (paths :: Instance):GetChildren() do
+		for _, part in (paths :: Instance):GetDescendants() do
 			local isPath = string.sub(part.Name, 1, 5) == "Path_" or string.sub(part.Name, 1, 9) == "PathEdge_"
 			if isPath and part:IsA("BasePart") then
 				local axis = longAxis(part)

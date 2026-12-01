@@ -836,7 +836,7 @@ local function inMyPlot(inst: Instance): boolean
 	return PlotLocator.owns(inst)
 end
 
-local function buildBanner(def: StationDef, part: BasePart): BillboardGui
+local function buildBanner(def: StationDef, model: Model, part: BasePart): BillboardGui
 	local station = Base.stationById[def.id]
 	local bb: BillboardGui = make("BillboardGui", {
 		Name = "StationLockBanner",
@@ -846,7 +846,7 @@ local function buildBanner(def: StationDef, part: BasePart): BillboardGui
 		Parent = part,
 	})
 	-- above the station's sign, where the player sees it while walking up (humans 2026-12-01)
-	StationBillboard.place(bb, part)
+	StationBillboard.place(bb, part, model)
 	local card: Frame = make("Frame", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = C.panel,
@@ -946,7 +946,7 @@ local function hookPrompt(def: StationDef, model: Model, part: BasePart)
 		model = model,
 		part = part,
 		prompt = prompt,
-		banner = buildBanner(def, part),
+		banner = buildBanner(def, model, part),
 		shade = shade,
 	})
 	syncStations()

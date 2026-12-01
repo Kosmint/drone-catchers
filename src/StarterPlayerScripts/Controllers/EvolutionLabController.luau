@@ -695,7 +695,7 @@ local function buildChamberTimerBillboard(anchor: BasePart, title: string, paren
 		Parent = parent,
 	})
 	-- above the lab's sign, not over the chamber: the chamber cap hid it (humans 2026-12-01)
-	StationBillboard.place(bb, anchor)
+	StationBillboard.place(bb, anchor, anchor:FindFirstAncestor(STATION_ID) or parent)
 	local card: Frame = make("Frame", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = C.panel,
