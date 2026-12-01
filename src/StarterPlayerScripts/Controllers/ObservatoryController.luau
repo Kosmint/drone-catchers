@@ -1,8 +1,8 @@
 --!strict
 -- ObservatoryController (Stage 8 #286): the Observatory station (plan/00_GAME_DESIGN.md §4b).
 -- Walk into Workspace.Plots.<n>.Observatory and use the indoor Interior.SkyMapWall ("Sky Map"
--- prompt; observing happens only inside, there is no outdoor console) -> the camera tweens out of Lens.SkyCam and up into the
--- sky, and the sky map panel opens:
+-- prompt; observing happens only inside, there is no outdoor console) -> the telescope shot (TelescopeShot, #354: through
+-- the tube, out of Lens.SkyCam, up into a starry sky you can look around in), and the sky map panel opens:
 --   * the zones of the chapter stacked like the flight column (top = Edge of Space), the active
 --     Sky Event glows in its zone with the time left; tap a zone for its event detail
 --   * the next SkyEvents.upcomingCount events with countdowns
@@ -40,6 +40,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
+local TelescopeShot = require(Controllers.TelescopeShot)
 
 local player = Players.LocalPlayer
 
@@ -606,28 +607,23 @@ local function playTelescopeCamera(onSky: () -> ())
 	savedCamera = { type = cam.CameraType, cframe = cam.CFrame, fov = cam.FieldOfView }
 	cam.CameraType = Enum.CameraType.Scriptable
 
-	local cancelled = false
-	trove:Add(function()
-		cancelled = true
-	end)
-	task.spawn(function()
-		-- out along the lens, then up into the sky above the island
-		local tw1 = tweenCamera(cam, lens, 0.9)
-		trove:Add(function()
-			tw1:Cancel()
-		end)
-		tw1.Completed:Wait()
-		if cancelled then
-			return
-		end
-		local skyCf = lens * CFrame.new(0, 0, -6) * CFrame.Angles(math.rad(20), 0, 0) + Vector3.new(0, 24, 0)
-		local tw2 = tweenCamera(cam, skyCf, 1.4)
-		trove:Add(function()
-			tw2:Cancel()
-		end)
-		onSky()
-		tw2.Completed:Wait()
-	end)
+	-- through the tube, out of the lens and up into the sky above the island (#354)
+	local tube = obs:FindFirstChild("Telescope", true)
+	local tubeBack: Vector3? = nil
+	if tube and tube:IsA("BasePart") then
+		-- the end of the tube's long axis that is farther from the lens
+		local axisVec = tube.CFrame.RightVector * (tube.Size.X / 2)
+		local a, b = tube.Position + axisVec, tube.Position - axisVec
+		tubeBack = if (a - lens.Position).Magnitude > (b - lens.Position).Magnitude then a else b
+	end
+	TelescopeShot.play({
+		cam = cam,
+		trove = trove,
+		lens = lens,
+		tubeBack = tubeBack,
+		skyCf = lens * CFrame.new(0, 0, -6) * CFrame.Angles(math.rad(20), 0, 0) + Vector3.new(0, 24, 0),
+		onSky = onSky,
+	})
 end
 
 ----------------------------------------------------------------------------
