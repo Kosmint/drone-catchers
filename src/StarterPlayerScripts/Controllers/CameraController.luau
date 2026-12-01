@@ -99,6 +99,7 @@ local ascent = {
 	blending = false,
 	t = 0, -- s since enterAscent
 	duration = Rocket.ascentSeconds, -- ascent length (frame/FOV ramps)
+	wide = true, -- the mid-ascent pull-back (off for a debris run: AscentController sets AscentWide)
 	yaw = 0, -- rad: side the camera films from (0 = +Z, like the flight camera)
 	frame0 = 40, -- studs framed vertically at lift-off (from the rocket's height)
 	fromCF = CFrame.identity, -- base camera at enterAscent
@@ -128,8 +129,9 @@ local function ascentPose(u: number, look: Vector3): (CFrame, number)
 	local e = smooth01(u)
 	local fov = ascent.fromFov + (ASCENT_END_FOV - ascent.fromFov) * e
 	-- 0 -> 1 -> 0 over the wide part of the climb
-	local w = if u < ASCENT_WIDE_PEAK
-		then smooth01((u - ASCENT_WIDE_FROM) / (ASCENT_WIDE_PEAK - ASCENT_WIDE_FROM))
+	local w = if not ascent.wide
+		then 0
+		elseif u < ASCENT_WIDE_PEAK then smooth01((u - ASCENT_WIDE_FROM) / (ASCENT_WIDE_PEAK - ASCENT_WIDE_FROM))
 		else 1 - smooth01((u - ASCENT_WIDE_PEAK) / (ASCENT_WIDE_TO - ASCENT_WIDE_PEAK))
 	local baseFrame = ascent.frame0 + (F.viewHeight - ascent.frame0) * e
 	local frame = baseFrame + (ASCENT_WIDE - baseFrame) * w
@@ -161,6 +163,7 @@ function CameraController.enterAscent(rocket: Model?)
 		if typeof(yaw) == "number" then
 			ascent.yaw = math.rad(yaw)
 		end
+		ascent.wide = rocket:GetAttribute("AscentWide") ~= false
 		local secs = rocket:GetAttribute("AscentSeconds")
 		if typeof(secs) == "number" and secs > 0 then
 			ascent.duration = secs

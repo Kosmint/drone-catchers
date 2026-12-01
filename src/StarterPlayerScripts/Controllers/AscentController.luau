@@ -600,9 +600,9 @@ local function step(rawDt: number)
 	end
 
 	if blending then
-		CameraController.updateAscent(dt, FlightController.cameraTarget())
+		CameraController.updateAscent(rawDt, FlightController.cameraTarget())
 	else
-		CameraController.updateAscent(dt, focus)
+		CameraController.updateAscent(rawDt, focus)
 	end
 end
 
@@ -611,7 +611,8 @@ end
 local function buildCloudLayer(parent: Instance, base: CFrame, height: number, yawDeg: number?)
 	local sea = workspace:FindFirstChild("Map")
 	local seaFolder = sea and sea:FindFirstChild("CloudSea")
-	local tpl = seaFolder and seaFolder:FindFirstChild("CloudMesh")
+	local found = seaFolder and seaFolder:FindFirstChild("CloudMesh")
+	local tpl = if found and found:IsA("BasePart") and found.Archivable then found else nil
 	local rng = Random.new(math.floor(os.clock() * 1000) % 100000)
 	local yaw = math.rad(yawDeg or 0)
 	local toCam = Vector3.new(math.sin(yaw), 0, math.cos(yaw)) -- side the camera films from
@@ -619,7 +620,7 @@ local function buildCloudLayer(parent: Instance, base: CFrame, height: number, y
 	local layer = Instance.new("Folder")
 	layer.Name = "CloudLayer"
 	for i = 1, CLOUD_COUNT do
-		local along, depth: number
+		local along: number, depth: number
 		if i <= 3 then
 			along, depth = rng:NextNumber(-6, 6), rng:NextNumber(-6, 4) -- on the rocket's line
 		elseif i <= 5 then
@@ -631,15 +632,18 @@ local function buildCloudLayer(parent: Instance, base: CFrame, height: number, y
 		local pos = base.Position + side * along + toCam * depth + Vector3.new(0, y, 0)
 		local width = if i <= 5 then rng:NextNumber(26, 40) else rng:NextNumber(30, 70)
 		local p: BasePart
-		if tpl and tpl:IsA("BasePart") then
+		if tpl then
 			p = tpl:Clone()
 			local s = tpl.Size
 			p.Size = s * (width / math.max(s.X, 1))
 		else
-			local ball = Instance.new("Part")
-			ball.Shape = Enum.PartType.Ball
-			ball.Size = Vector3.new(width, width * 0.3, width * 0.8)
-			p = ball
+			-- no cloud mesh in this place: a flat puff (a sphere mesh can be squashed, a Ball part can't)
+			local puffPart = Instance.new("Part")
+			puffPart.Size = Vector3.new(width, width * 0.3, width * 0.8)
+			local mesh = Instance.new("SpecialMesh")
+			mesh.MeshType = Enum.MeshType.Sphere
+			mesh.Parent = puffPart
+			p = puffPart
 		end
 		p.Name = "AscentCloud"
 		p.Anchored = true
@@ -696,7 +700,12 @@ local function onAscentStart(given: unknown, secs: unknown)
 		end
 	end
 	topSpeed = math.max(1, CLIMB * look.climb * look.power / seconds)
-	buildCloudLayer(f, startCF, CLIMB * look.climb, yaw)
+	-- a Chapter 2+ debris run (AscentDebris) needs a clear view of its rocks at their tuned size: no
+	-- cloud layer across them and no wide pull-back
+	local debrisRun = Players.LocalPlayer:GetAttribute("AscentRunId") ~= nil
+	if not debrisRun then
+		buildCloudLayer(f, startCF, CLIMB * look.climb, yaw)
+	end
 	local primary = m.PrimaryPart :: BasePart
 	local bay = m:FindFirstChild("DroneBay", true)
 	local pivot = m:GetPivot()
@@ -711,6 +720,7 @@ local function onAscentStart(given: unknown, secs: unknown)
 	m:PivotTo(startCF)
 	m:SetAttribute("CameraYaw", yaw or 0)
 	m:SetAttribute("AscentSeconds", seconds)
+	m:SetAttribute("AscentWide", not debrisRun)
 	m.Parent = f
 	rocket = m
 	f.Parent = workspace

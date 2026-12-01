@@ -96,7 +96,9 @@ return {
 		maxSeconds = 45, -- safety: close the run even if touchdown never happens
 	},
 	expedition = {
-		deployGrace = 8, -- seconds between launch and battery start (deploy, camera)
+		-- seconds between launch and battery start on an ungraded launch (the timing report never
+		-- landed): countdown 3 + minigame timeout 4 + Rocket.ascentSeconds 7 + 1 slack (#353)
+		deployGrace = 15,
 		batteryGrace = 6, -- extra seconds before the server assumes the battery died
 		timeoutExtra = 60, -- server force-ends a run this long after the battery must be empty
 		minCatchGap = 0.25,
