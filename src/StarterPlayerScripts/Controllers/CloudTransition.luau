@@ -4,8 +4,8 @@
 --   * AscentStart: build the cloud cards once (flat low-poly demo clouds from Config/SkyArt, tinted
 --     like the Low Sky clouds) in an own ScreenGui, all off-screen; also start easing the base
 --     atmosphere toward the Low Sky colours at the deploy altitude (so the reveal matches).
---   * AscentProgress 0.75 -> 0.86: a few wisps drift in from the edges;
---     0.86 -> 0.97: the cards slide in and grow until the screen is fully covered (soft, no flash);
+--   * AscentProgress 0.86 -> 0.92: a few wisps drift in from the edges;
+--     0.92 -> 0.99: the cards slide in and grow until the screen is fully covered (soft, no flash);
 --     ExpeditionController swaps the world (SkyController.begin, lighting, camera blend) after
 --     alpha 1, i.e. while covered.
 --   * Deployed: the clouds part outward and fade (~0.3 s), then everything is destroyed.
@@ -26,7 +26,9 @@ local LaunchEvents = require(script.Parent.LaunchEvents)
 
 local CloudTransition = {}
 
-local WISP_FROM, COVER_FROM, COVER_AT = 0.75, 0.9, 0.985
+-- (#353) the curtain only starts once the rocket is above the 3D cloud layer (AscentController)
+-- and covers over ~0.5 s of the 7 s ascent instead of ~0.3 s: softer, never an instant cut
+local WISP_FROM, COVER_FROM, COVER_AT = 0.86, 0.92, 0.99
 local REVEAL_SECONDS = 0.3
 local ABORT_SECONDS = 4 -- after alpha 1 without Deployed
 local CARD_COUNT = 12
@@ -162,7 +164,7 @@ local function render(dt: number)
 		revealing, revealT = true, 0
 	end
 	if cover <= 0 and not revealing then
-		return -- nothing on screen yet (the first 75 % of the climb)
+		return -- nothing on screen yet (until WISP_FROM of the climb)
 	end
 	local out = if revealing then smooth(revealT / REVEAL_SECONDS) else 0
 	for _, c in cards do
@@ -184,7 +186,7 @@ local function onProgress(alpha: number)
 	if not gui or typeof(alpha) ~= "number" then
 		return
 	end
-	-- wisps from 0.75, full cover by 0.97
+	-- wisps from WISP_FROM, full cover by COVER_AT
 	if alpha < COVER_FROM then
 		cover = math.clamp((alpha - WISP_FROM) / (COVER_FROM - WISP_FROM), 0, 1) * 0.35
 	else
