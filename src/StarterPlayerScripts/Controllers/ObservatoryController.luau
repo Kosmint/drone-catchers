@@ -79,7 +79,9 @@ local returnConn: RBXScriptConnection? = nil -- the 0.5 s camera return in progr
 local returning: SavedCamera? = nil -- ...and the camera state it is heading back to
 -- the way back from the sky into the dome: the lens, then the back of the tube (the shot in reverse)
 local returnVia: { Vector3 }? = nil
-local RETURN_KNOTS = { 0, 0.35, 0.6, 1 } -- eased progress at each point: sky, lens, tube back, player
+local returnAxis: Vector3? = nil -- the lens axis (out of the telescope)
+-- eased progress at each point, by point count: (sky, lens, tube back, player), (tube, back, player)
+local RETURN_KNOTS = { [2] = { 0, 1 }, [3] = { 0, 0.4, 1 }, [4] = { 0, 0.35, 0.6, 1 } }
 local RETURN_SECONDS = 0.5
 local panelView: any = nil
 local wallView: any = nil
@@ -594,17 +596,18 @@ local function restoreCamera(animated: boolean)
 		local from, fromFov = cam.CFrame, cam.FieldOfView
 		local to = saved.cframe
 		local pts: { Vector3 } = { from.Position }
-		local via = returnVia
-		if via then
+		local via, axis = returnVia, returnAxis
+		if via and axis then
 			for _, p in via do
-				table.insert(pts, p)
+				-- only the points the camera already passed (closed mid-intro: straight back; mid-rush:
+				-- back down the tube only)
+				if (from.Position - p):Dot(axis) > 0 then
+					table.insert(pts, p)
+				end
 			end
 		end
 		table.insert(pts, to.Position)
-		local knots = if #pts == #RETURN_KNOTS then RETURN_KNOTS else { 0, 1 }
-		if #knots ~= #pts then
-			pts = { from.Position, to.Position }
-		end
+		local knots = RETURN_KNOTS[#pts]
 		local t = 0
 		local conn: RBXScriptConnection
 		conn = RunService.RenderStepped:Connect(function(dt: number)
@@ -682,6 +685,7 @@ local function playTelescopeCamera(onSky: () -> ())
 		end
 	end
 	returnVia = { lens.Position, (tubeBack or (lens.Position - axis * 11)) - axis * 2.5 }
+	returnAxis = axis
 	local ok, result = pcall(TelescopeShot.play, {
 		cam = cam,
 		trove = trove,
