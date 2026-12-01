@@ -147,9 +147,10 @@ The lead labels such Issues `agent:deepseek` and assigns them to Kosmint.
 
 **How a run works:**
 1. **Route.** It reuses the cloud rules: team members only, `#nobot`, `otomasyon-durdur`, one assignee, one agent label. It also skips while the triggering Issue, its PR or the Daily report (#26) has a team member's `dur` without a later `devam`.
-2. **Agent.** OpenCode CLI (`opencode-ai`, pinned by `vars.OPENCODE_VERSION`, default `1.19.6`) runs `opencode run --pure --auto` with model `deepseek/deepseek-flash`.
-   - That is DeepSeek V4 Flash, the successor of `deepseek-chat`; OpenCode no longer lists the V3 names `deepseek-chat` / `deepseek-reasoner`.
-   - `deepseek/deepseek-v4-pro` is the stronger, pricier model. Set `vars.DEEPSEEK_MODEL` only if Flash fails on a job type; `model:guclu` jobs don't go to DeepSeek.
+2. **Agent.** OpenCode CLI (`opencode-ai`, pinned by `vars.OPENCODE_VERSION`, default `1.19.6`) runs `opencode run --pure --auto` with the model in `vars.DEEPSEEK_MODEL`.
+   - **Since 2026-12-01 that is `deepseek/deepseek-v4-pro`** (the stronger model; a team decision). The first run (#362) went through the proxy without problems.
+   - Without the variable the workflow falls back to `deepseek/deepseek-flash` (DeepSeek V4 Flash, the successor of `deepseek-chat`; OpenCode no longer lists the V3 names `deepseek-chat` / `deepseek-reasoner`).
+   - The limits stay as they are: `vars.DEEPSEEK_MAX_REQUESTS` (150 per run) and `vars.DEEPSEEK_RUNS_PER_DAY` (8 runs per Issue in 24 h). `model:guclu` jobs still don't go to DeepSeek.
 3. **Sandbox.**
    - **Its own user:** the agent runs as a separate Linux user (no sudo), in a copy of the tree without `.git`, inside a transient systemd unit:
      - `NoNewPrivileges`, read-only system, private `/tmp`;
