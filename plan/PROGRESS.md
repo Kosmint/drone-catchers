@@ -110,8 +110,9 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - Rare Sightings wall of the player's rarest catches.
   Studio: the indoor telescope and the outside planet are removed; the wall prompt is "Sky Map" (v304).
 - [x] #283 sky events in runs (PR #320, merged by muhammet842 on 2026-12-01).
-- [ ] #285 packs in SpawnGen + sim: PR #344 (Kosmint's Claude; the Issue is `model:guclu`), lead Studio test next, **human merge** (`ExpeditionService`).
-- [ ] #284 event visuals and audio in flight: code, Çağan's helper after #301.
+- [x] #285 creature packs (PR #344, merged by muhammet842): SpawnGen packs, client roles (guards, herd, escort, ambush, symbiotes), server modifier chance from the server's plan. Studio-tested with `DevHooks.ShowPack`; the Guarded Giant core is ×1.5 and the symbiote tether glows. Catch reactions are for the humans to check in a real run.
+- [ ] #284 event visuals and audio in flight: Kosmint's Claude (since 2026-12-01; Çağan's Gemini hit its weekly limit).
+- [x] Edge blips avoid the Sky Event chip (PR #346).
 - [x] #334 EVENT ACTIVE HUD chip + event toast (PR #335, Studio-tested): "Next: …" at the base, the active event in flight (top right), a tap card, a start toast and the Studio `SkyEventPreview` attribute.
 - [x] Fusion in the Evolution Lab Chamber: input orbs close in while it runs; on claim the panels close, the orbs merge and the new creature pops with a name card (PR #333).
 - [x] Fable creature kit source in `art/creatures-fable/` (PR #329).
@@ -126,8 +127,10 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
     - no footsteps in zero-g.
   - **Collection Book and Catch Card** use the flight pose, closer framing and brighter light (PR #319).
   - **Island rims** (Observatory, expansions, plaza): even, same-size stones.
-  - **Standing rules** written for lead-loop (PR #316, still open: human merge).
-- [ ] Hardening #278: plot check on station remotes, best altitude bounded by server evidence (PR #323, lead-approved, **human merge**). The panel text for the new reason is merged (PR #325).
+  - **Standing rules** written for lead-loop (PR #316, merged).
+- [x] Hardening #278: plot check on station remotes, best altitude bounded by server evidence (PR #323, merged by muhammet842). The panel text for the new reason is merged (PR #325).
+- [x] Phone perf 1 #279 (PR #347, supersedes #301): low/mid/high quality tier, a shared Highlight budget kept under Roblox's 31, the phone stepper only after loading + 15 s and below 28 fps, other players' launches limited. Studio-tested. Phone check by the humans.
+- [ ] Phone perf 3 #281: Kosmint's Gemini.
 - [x] Pebble Surfer in flight: one pebble, with the glow and embers on it. The lead checked it in flight with the Studio dev hook `DevHooks.ShowRider` (#327 → PR #328); screenshot in the 2026-12-01 morning report on #26.
 - [x] Playtest fixes, round 2 (humans, 2026-12-01; PR #330, Studio v322):
   - Brewery, Research and Sky Map panel countdowns tick (the loop started before the panel was on screen);
