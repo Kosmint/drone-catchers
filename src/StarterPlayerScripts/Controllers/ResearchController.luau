@@ -17,7 +17,6 @@ local Base = require(Shared.Config.Base)
 local Research = require(Shared.Config.Research)
 local StationRules = require(Shared.StationRules)
 local ResearchRules = require(Shared.ResearchRules)
-local ExpansionRules = require(Shared.ExpansionRules)
 local Net = require(Shared.Net)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
@@ -311,7 +310,37 @@ local function buildTree()
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 end
 
-local function buildJobRows(jobs: { ResearchRules.Job })
+-- an empty slot card under the running jobs: free (pick a research) or locked (Lab Wing adds it)
+local function slotCard(scroll: Instance, order: number, free: boolean)
+	local row: Frame = make("Frame", {
+		Name = if free then "FreeSlot" else "LockedSlot",
+		LayoutOrder = order,
+		Size = UDim2.new(1, -6, 0, JOB_ROW_HEIGHT),
+		BackgroundColor3 = C.inset,
+		BackgroundTransparency = 0.5,
+		BorderSizePixel = 0,
+		Parent = scroll,
+	}, { corner(10) })
+	label({
+		Text = if free then "Free slot" else "Locked slot",
+		TextSize = 16,
+		TextColor3 = if free then C.cyan else C.muted,
+		Position = UDim2.fromOffset(14, 10),
+		Size = UDim2.new(1, -28, 0, 20),
+		Parent = row,
+	})
+	label({
+		Text = if free then "Pick a research below to start it." else "The Lab Wing expansion adds a second slot.",
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextColor3 = C.muted,
+		Position = UDim2.fromOffset(14, 32),
+		Size = UDim2.new(1, -28, 0, 16),
+		Parent = row,
+	})
+end
+
+local function buildJobRows(jobs: { ResearchRules.Job }, total: number)
 	local scroll = jobsScroll
 	if not scroll then
 		return
@@ -387,6 +416,9 @@ local function buildJobRows(jobs: { ResearchRules.Job })
 			seconds = if node then node.seconds else 1,
 		}
 	end
+	for i = #jobs + 1, JOB_ROWS_SHOWN do
+		slotCard(scroll, i, i <= total)
+	end
 	scroll.CanvasSize = UDim2.fromOffset(0, 0)
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 end
@@ -401,22 +433,17 @@ local function refreshJob()
 	end
 	local total = ResearchRules.slots(data)
 	if slotsLabel then
-		local text = string.format("Slots: %d / %d", #jobs, total)
-		if #jobs >= total and not ExpansionRules.owned(data, "LabWing") then
-			text ..= "  ·  All research slots busy (Lab Wing adds one)"
-		elseif #jobs == 0 then
-			text ..= "  ·  Pick a research below"
-		end
-		slotsLabel.Text = text
+		-- the empty slot cards below say what a free or locked slot is for
+		slotsLabel.Text = string.format("Slots: %d / %d", #jobs, total)
 	end
 	local ids = {}
 	for _, j in jobs do
 		table.insert(ids, `{j.id}:{j.endsAt}`)
 	end
-	local signature = table.concat(ids, ",")
+	local signature = table.concat(ids, ",") .. `|{total}`
 	if signature ~= jobSignature then
 		jobSignature = signature
-		buildJobRows(jobs)
+		buildJobRows(jobs, total)
 	end
 	for _, r in jobRows do
 		local left = math.max(0, r.endsAt - now)
