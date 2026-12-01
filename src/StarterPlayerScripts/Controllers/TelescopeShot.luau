@@ -8,7 +8,8 @@
 --               corridor (a part's inside faces don't render, so the tube is sold in screen space)
 --   3. rise   : out of the lens and up to the sky view; `onSky` fires (the panel opens)
 --   4. stars  : an own star layer for this shot (the flight star field never comes to the base):
---               a SurfaceGui far along the view over a soft night backdrop. The stars flare first
+--               a SurfaceGui card that rides 220 studs in front of the camera (no edges on any
+--               screen shape) over an opaque night backdrop. The stars flare first
 --               (big, SurfaceGui Brightness + a Lighting.ExposureCompensation kick, both chosen so
 --               the flare also reads by day), then settle in STAR_SETTLE seconds (eyes adjusting).
 --               A ColorCorrection night tint is eased in during the shot and removed on close.
@@ -26,8 +27,14 @@ local TelescopeShot = {}
 local INTRO, RUSH, RISE = 0.6, 0.55, 1.0 -- seconds
 local FOV_ENTRY, FOV_RUSH, FOV_SKY = 55, 42, 62
 local STAR_SETTLE = 1.2 -- seconds for the flare to settle
-local STAR_COUNT, BRIGHT_COUNT = 170, 14
-local STAR_DISTANCE = 220 -- studs from the sky view to the star layer
+local STAR_COUNT, BRIGHT_COUNT = 260, 20
+-- the star card rides in front of the camera (so its edges never show, whatever the screen shape);
+-- turning the view slides the star field the other way, by exactly the turned angle at that
+-- distance, so the stars read as fixed in the sky
+local STAR_DISTANCE = 220
+local CARD_W, CARD_H = 780, 310 -- studs: FOV 62 at 220 studs is 264 tall; wide enough for 2.5:1
+local FIELD_W, FIELD_H = 1.3, 1.4 -- the field is bigger than the card by the largest slide
+local RISE_DRIFT = 0.08 -- the stars sink this share of the card while the camera rises
 local LOOK_YAW, LOOK_PITCH = math.rad(22), math.rad(12) -- how far the view can turn
 local DEAD = 0.12 -- cursor dead zone (share of half the screen)
 local LOOK_EASE = 6 -- 1/s, how fast the view follows
@@ -97,9 +104,8 @@ local function buildOverlay(trove: any): (Frame, UIStroke, { Frame })
 	return iris, ring, lines
 end
 
--- the star layer: a big card far along the sky view, a soft night backdrop and dots
-local function buildStars(trove: any, skyCf: CFrame): (SurfaceGui, UIScale)
-	local pos = skyCf.Position + skyCf.LookVector * STAR_DISTANCE
+-- the star layer: a card in front of the camera, a night backdrop and a sliding field of dots
+local function buildStars(trove: any): (Part, SurfaceGui, Frame, UIScale)
 	local card: Part = trove:Add(make("Part", {
 		Name = "TelescopeStars",
 		Anchored = true,
@@ -108,8 +114,7 @@ local function buildStars(trove: any, skyCf: CFrame): (SurfaceGui, UIScale)
 		CanTouch = false,
 		CastShadow = false,
 		Transparency = 1,
-		Size = Vector3.new(900, 520, 0.05),
-		CFrame = CFrame.lookAt(pos, skyCf.Position),
+		Size = Vector3.new(CARD_W, CARD_H, 0.05),
 		Parent = workspace,
 	}))
 	local sg: SurfaceGui = make("SurfaceGui", {
@@ -117,42 +122,42 @@ local function buildStars(trove: any, skyCf: CFrame): (SurfaceGui, UIScale)
 		LightInfluence = 0,
 		Brightness = 1,
 		SizingMode = Enum.SurfaceGuiSizingMode.FixedSize,
-		CanvasSize = Vector2.new(1800, 1040),
+		CanvasSize = Vector2.new(CARD_W * 3, CARD_H * 3),
 		AlwaysOnTop = false,
 		ResetOnSpawn = false,
 	}, card)
-	-- night backdrop, fading out at the top and bottom edges
+	-- an opaque night backdrop (the same deep blue by day or night): darker overhead, a faint glow
+	-- toward the horizon
 	local back = make("Frame", {
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.fromRGB(10, 14, 42),
-		BackgroundTransparency = 0.2,
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 0,
 		BorderSizePixel = 0,
 	}, sg)
 	make("UIGradient", {
 		Rotation = 90,
-		Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(0.18, 0),
-			NumberSequenceKeypoint.new(0.82, 0),
-			NumberSequenceKeypoint.new(1, 1),
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(8, 11, 38)),
+			ColorSequenceKeypoint.new(0.55, Color3.fromRGB(18, 28, 84)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(38, 58, 128)),
 		}),
 	}, back)
 	local field = make("Frame", {
 		Name = "Field",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(1, 1),
+		Size = UDim2.fromScale(FIELD_W, FIELD_H),
 		BackgroundTransparency = 1,
 	}, sg)
 	local scale: UIScale = make("UIScale", { Scale = 1 }, field)
 	local rng = Random.new(1354)
 	for i = 1, STAR_COUNT do
 		local bright = i <= BRIGHT_COUNT
-		local px = if bright then rng:NextInteger(5, 8) else rng:NextInteger(2, 4)
+		local px = if bright then rng:NextInteger(6, 10) else rng:NextInteger(2, 4)
 		local warm = rng:NextNumber() < 0.18
 		local star = make("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(rng:NextNumber(0.04, 0.96), rng:NextNumber(0.12, 0.88)),
+			Position = UDim2.fromScale(rng:NextNumber(0.02, 0.98), rng:NextNumber(0.02, 0.98)),
 			Size = UDim2.fromOffset(px, px),
 			BackgroundColor3 = if warm then Color3.fromRGB(255, 236, 200) else Color3.fromRGB(235, 242, 255),
 			BackgroundTransparency = if bright then 0 else rng:NextNumber(0, 0.35),
@@ -174,7 +179,7 @@ local function buildStars(trove: any, skyCf: CFrame): (SurfaceGui, UIScale)
 			end
 		end
 	end
-	return sg, scale
+	return card, sg, field, scale
 end
 
 export type Options = {
@@ -196,7 +201,7 @@ function TelescopeShot.play(o: Options)
 	local skyCf = o.skyCf
 
 	local iris, ring, lines = buildOverlay(trove)
-	local stars, starScale = buildStars(trove, skyCf)
+	local starCard, stars, starField, starScale = buildStars(trove)
 	stars.Enabled = false
 
 	-- light: a night tint for the shot and the exposure kick of the flare; both put back on clean
@@ -312,7 +317,17 @@ function TelescopeShot.play(o: Options)
 			yaw += (ty - yaw) * f
 			pitch += (tp - pitch) * f
 		end
-		cam.CFrame = CFrame.new(base.Position) * CFrame.Angles(0, yaw, 0) * base.Rotation * CFrame.Angles(pitch, 0, 0)
+		-- turn in the view's own frame (the view looks steeply up, so a world-Y turn would mostly roll)
+		local view = base * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
+		cam.CFrame = view
+		-- the star card faces the camera; the field slides against the turn (and sinks as we rise)
+		starCard.CFrame = view * CFrame.new(0, 0, -STAR_DISTANCE) * CFrame.Angles(0, math.pi, 0)
+		local rise = if since < RISE then 1 - smooth(since / RISE) else 0
+		starField.Position = UDim2.fromScale(
+			-- a left turn (yaw > 0) moves the sky right on screen; looking up (pitch > 0) moves it down
+			0.5 + math.tan(yaw) * STAR_DISTANCE / CARD_W,
+			0.5 + math.tan(pitch) * STAR_DISTANCE / CARD_H - RISE_DRIFT * rise
+		)
 	end)
 end
 
