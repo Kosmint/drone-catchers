@@ -10,6 +10,10 @@
 --     alpha 1, i.e. while covered.
 --   * Deployed: the clouds part outward and fade (~0.3 s), then everything is destroyed.
 --   * A launch that never deploys (server closed the run) clears the clouds after a few seconds.
+--   * The flight exit (#357) uses the same clouds the other way round, on a clock: exitCover(s)
+--     slides them in, ExpeditionController swaps back to the base while covered, exitReveal(s)
+--     parts them on the base. The base light is not touched there (FlightController.finish
+--     already puts it back); the launch path above is unchanged.
 -- No white frames: the cards are pastel and only their position/size/alpha change smoothly.
 
 local Lighting = game:GetService("Lighting")
@@ -42,6 +46,9 @@ local cards: { Card } = {}
 local cover = 0 -- 0..1 how far the clouds are in
 local revealing = false
 local revealT = 0
+local revealSeconds = REVEAL_SECONDS
+local exitT: number? = nil -- seconds into an exit cover (nil = the launch path drives `cover`)
+local exitSeconds = 1
 local abortAt: number? = nil
 local renderConn: RBXScriptConnection? = nil
 local atmosFrom: { color: Color3, decay: Color3, density: number }? = nil
@@ -77,6 +84,7 @@ local function cleanup()
 	end
 	table.clear(cards)
 	cover, revealing, revealT, abortAt = 0, false, 0, nil
+	revealSeconds, exitT = REVEAL_SECONDS, nil
 	atmosFrom, atmosTo = nil, nil
 	lightFrom, lightTo = nil, nil
 end
@@ -86,7 +94,7 @@ local function smooth(t: number): number
 	return t * t * (3 - 2 * t)
 end
 
-local function build()
+local function build(captureLight: boolean)
 	cleanup()
 	local player = Players.LocalPlayer
 	local sg = Instance.new("ScreenGui")
@@ -125,6 +133,9 @@ local function build()
 	sg.Parent = player:WaitForChild("PlayerGui")
 	gui = sg
 
+	if not captureLight then
+		return -- the exit: the flight sets its own light, FlightController.finish restores the base's
+	end
 	-- ease the base atmosphere toward the Low Sky colours during the climb
 	local atmos = Lighting:FindFirstChildOfClass("Atmosphere")
 	if atmos then
@@ -154,9 +165,17 @@ local function render(dt: number)
 	if not gui then
 		return
 	end
+	local et = exitT
+	if et and not revealing then
+		-- the exit cover on a clock: wisps first (0 -> 0.35 over the first 40 %), then full cover
+		et += dt
+		exitT = et
+		local u = math.clamp(et / exitSeconds, 0, 1)
+		cover = if u < 0.4 then (u / 0.4) * 0.35 else 0.35 + 0.65 * ((u - 0.4) / 0.6)
+	end
 	if revealing then
 		revealT += dt
-		if revealT >= REVEAL_SECONDS then
+		if revealT >= revealSeconds then
 			cleanup()
 			return
 		end
@@ -166,7 +185,7 @@ local function render(dt: number)
 	if cover <= 0 and not revealing then
 		return -- nothing on screen yet (until WISP_FROM of the climb)
 	end
-	local out = if revealing then smooth(revealT / REVEAL_SECONDS) else 0
+	local out = if revealing then smooth(revealT / revealSeconds) else 0
 	for _, c in cards do
 		-- wisps lead (they start at WISP_FROM), the rest follow during the cover
 		local k = if c.wisp then smooth(cover * 1.6) else smooth(cover)
@@ -251,9 +270,26 @@ function CloudTransition.isCovered(): boolean
 	return gui ~= nil and cover >= 0.999 and not revealing
 end
 
+-- Flight exit (#357): the launch clouds slide in over `seconds` until the screen is covered.
+function CloudTransition.exitCover(seconds: number)
+	build(false)
+	exitSeconds = math.max(seconds, 0.1)
+	exitT = 0
+	renderConn = RunService.RenderStepped:Connect(render)
+end
+
+-- Flight exit (#357): the clouds part outward and fade over `seconds`, then everything is gone.
+function CloudTransition.exitReveal(seconds: number)
+	if gui then
+		cover = 1
+		revealSeconds = math.max(seconds, 0.1)
+		revealing, revealT = true, 0
+	end
+end
+
 function CloudTransition.init()
 	LaunchEvents.AscentStart:Connect(function()
-		build()
+		build(true)
 		renderConn = RunService.RenderStepped:Connect(render)
 	end)
 	LaunchEvents.AscentProgress:Connect(onProgress)

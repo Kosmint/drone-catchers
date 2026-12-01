@@ -115,6 +115,13 @@ local SWARM_BURST_WINDOW = 0.3
 local PREDATOR_COOLDOWN = 2 -- minimum seconds between bumps from the same Aggressive spawn
 -- re-entry (#67): catches the client finished just before Recall may arrive this late
 local RETURN_CATCH_GRACE = 1
+-- hazards end at Recall (#357): a hit still in flight may land this long after it, then none
+local RECALL_HIT_GRACE = 0.3
+
+local function recalled(run: Run, now: number): boolean
+	local recallAt = run.recallAt
+	return recallAt ~= nil and now - recallAt > RECALL_HIT_GRACE
+end
 -- sky event snapshot horizon past the battery: countdown, mini-game, ascent and catch refills
 local SKY_EVENT_HORIZON_EXTRA = 300
 -- QA (`skyevent` debug command): occurrences forced into this player's next snapshots
@@ -703,6 +710,9 @@ local function onHazardHit(player: Player, runId: unknown, hazardId: unknown): H
 	if run.hull <= 0 then
 		return { ok = false, reason = "destroyed" }
 	end
+	if recalled(run, os.clock()) then
+		return { ok = false, reason = "returning" }
+	end
 	if not Guard.int(hazardId, 1, 100000) then
 		return { ok = false, reason = "bad" }
 	end
@@ -733,6 +743,9 @@ local function onPredatorHit(player: Player, runId: unknown, spawnId: unknown): 
 	end
 	if run.hull <= 0 then
 		return { ok = false, reason = "destroyed" }
+	end
+	if recalled(run, os.clock()) then
+		return { ok = false, reason = "returning" }
 	end
 	if not Guard.int(spawnId, 1, 100000) then
 		return { ok = false, reason = "bad" }

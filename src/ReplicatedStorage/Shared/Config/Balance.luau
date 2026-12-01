@@ -85,15 +85,18 @@ return {
 	-- re-entry descent after Recall (#67, Stage 1 feedback #7): the drone glides home nose-down at a
 	-- steady speed (600 studs ≈ 25 s), the player steers left/right to dodge; no catching, no
 	-- battery drain (the server stops the battery clock at Recall, StartReturn)
+	-- Recall / battery tow exit (#357, replaces the steered descent): the camera holds still, the
+	-- drone dives down out of the frame with a re-entry glow, the launch clouds cover the screen,
+	-- the world is swapped behind them and they part on the base. Total ~3.3 s.
 	reentry = {
-		speed = 24, -- studs/s downward
-		easeIn = 1.2, -- seconds to reach full descent speed
-		steerAccel = 110, -- studs/s² sideways
-		steerMax = 32, -- studs/s sideways
-		landY = 20, -- touchdown altitude (just above the soft floor)
-		heatFrom = 230, -- re-entry glow grows above this altitude...
-		heatFull = 450, -- ...and is full here
-		maxSeconds = 45, -- safety: close the run even if touchdown never happens
+		diveSeconds = 1.4, -- the dive before the clouds come in
+		diveStartSpeed = 22, -- studs/s down at Recall...
+		diveAccel = 70, -- ...speeding up by this much per second (out of the frame in ~0.7 s)
+		heatPeak = 0.7, -- share of the dive at which the re-entry glow is full
+		coverSeconds = 0.9, -- clouds slide in until the screen is covered
+		holdSeconds = 0.25, -- at least this long fully covered (the world swap happens here)
+		revealSeconds = 0.7, -- clouds part on the base
+		maxSeconds = 10, -- safety: close the run even if something stalls
 	},
 	expedition = {
 		-- seconds between launch and battery start on an ungraded launch (the timing report never

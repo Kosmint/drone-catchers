@@ -23,7 +23,6 @@ local FlightController = {}
 FlightController.ZoneChanged = Signal.new() -- (zone, isFirst)
 FlightController.BatteryEmpty = Signal.new()
 FlightController.CeilingHit = Signal.new()
-FlightController.Landed = Signal.new() -- re-entry descent touched down (#67)
 
 export type State = {
 	active: boolean,
@@ -44,8 +43,8 @@ export type State = {
 	zoneId: string,
 	locked: boolean, -- no player control (deploy / return)
 	diving: boolean, -- return trip (the re-entry descent, or the locked tow dive); battery doesn't drain
-	reentry: boolean, -- player-steered re-entry descent after Recall (#67)
-	reentryT: number, -- seconds since the descent started
+	reentry: boolean, -- the Recall / tow exit dive (#357): straight down, camera held
+	reentryT: number, -- seconds since the exit dive started
 	landed: boolean, -- the descent touched down
 	ceilingWarned: boolean,
 	batteryFired: boolean,
@@ -501,12 +500,11 @@ local function updateModel(dt: number)
 		end
 		thrustEmitter.Rate = Quality.particleRate(6 + 54 * power)
 	end
-	-- re-entry glow: strongest high up, fades out as the drone sinks into Low Sky
+	-- re-entry glow: follows the exit dive (full at heatPeak of it), whatever the altitude (#357)
 	if heatLight and heatEmitter then
 		local target = 0
-		if state.reentry and not state.landed then
-			target = math.clamp((state.y - RE.heatFrom) / (RE.heatFull - RE.heatFrom), 0, 1)
-			target = math.max(target, 0.25) * math.clamp(state.reentryT / RE.easeIn, 0, 1)
+		if state.reentry then
+			target = math.clamp(state.reentryT / (RE.diveSeconds * RE.heatPeak), 0, 1)
 		end
 		heatLevel += (target - heatLevel) * (1 - math.exp(-4 * dt))
 		local on = heatLevel > 0.02
@@ -649,25 +647,23 @@ function FlightController.clearDrainMult(id: string)
 	drainMults[id] = nil
 end
 
--- Emergency tow (battery empty): controls off, quick dive down, then the run closes.
-function FlightController.startDive()
-	state.locked = true
-	state.diving = true
-end
+-- The exit dive (#357, Recall and battery tow): controls off, the drone dives straight down and
+-- out of the frame while the camera holds where it was; no battery drain (state.diving), no beam.
+-- ExpeditionController times the rest (clouds, world swap). MoodController and ColdHazard release
+-- their tension while state.diving is true (#134).
+local exitFocus: Vector3? = nil -- where the camera looked at Recall (held during the dive)
 
--- Re-entry descent after Recall (#67): steady glide down at Balance.reentry.speed, the player
--- steers left/right only; no battery drain (state.diving), no beam. Landed fires at landY.
--- MoodController and ColdHazard release their tension while state.diving is true (#134).
-function FlightController.startReentry()
-	state.locked = false
+function FlightController.startExit()
+	exitFocus = FlightController.cameraTarget()
+	state.locked = true
 	state.diving = true
 	state.reentry = true
 	state.reentryT = 0
 	state.landed = false
 	state.beaming = false
-	if state.pvy > 0 then
-		state.pvy = 0 -- a gust still pushing up would lift it over the ceiling (no spring while diving)
-	end
+	state.vx = 0
+	state.pvx, state.pvy = 0, 0
+	table.clear(pushes)
 end
 
 function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
@@ -679,10 +675,8 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 	if state.locked then
 		ix, iy = 0, 0
 	end
-	-- re-entry: only sideways steering (below); no normal thrust, so holding up can't stop the descent
-	local steerX = ix
 	if state.reentry then
-		ix, iy = 0, 0
+		ix, iy = 0, 0 -- the exit dive takes no input
 	end
 
 	-- thrust + exponential drag (demo feel)
@@ -696,13 +690,10 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 	state.vy += math.sin(state.t * F.bobFrequency) * F.bobAmplitude * dt
 
 	if state.reentry then
-		-- steady descent (eased in) + sideways steering; vertical input is ignored
+		-- the exit dive: straight down, speeding up (set directly, the air drag above would hold it back)
 		state.reentryT += dt
-		local k = math.clamp(state.reentryT / RE.easeIn, 0, 1)
-		-- set directly (not eased): the air drag above would otherwise hold it at ~60 % of the speed
-		state.vy = if state.landed then 0 else -RE.speed * k
-		state.vx += steerX * RE.steerAccel * dt
-		state.vx = math.clamp(state.vx, -RE.steerMax, RE.steerMax)
+		state.vy = -(RE.diveStartSpeed + RE.diveAccel * state.reentryT)
+		state.vx = 0
 	elseif state.diving then
 		state.vx += (0 - state.vx) * math.min(1, dt * 3)
 		state.vy += (-70 - state.vy) * math.min(1, dt * 2.5)
@@ -734,26 +725,6 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 	state.x += (state.vx + state.pvx) * dt
 	state.y += (state.vy + state.pvy) * dt
 
-	if state.reentry then
-		-- keep the side walls while steering home; touch down at landY
-		if math.abs(state.x) > F.halfWidth then
-			state.vx -= math.sign(state.x) * F.edgePush * dt
-			-- steering beats the soft wall over a long descent: hard stop a little past it
-			local limit = F.halfWidth + 8
-			if math.abs(state.x) > limit then
-				state.x = math.sign(state.x) * limit
-				state.vx = 0
-			end
-		end
-		if not state.landed and state.y <= RE.landY then
-			state.landed = true
-			state.y = RE.landY
-			state.vy = 0
-			FlightController.Landed:Fire()
-		elseif state.landed then
-			state.y = RE.landY
-		end
-	end
 	if not state.diving then
 		-- soft side walls, rocket ceiling, ground floor
 		if math.abs(state.x) > F.halfWidth then
@@ -833,6 +804,9 @@ end
 
 -- camera target: drone + velocity lead
 function FlightController.cameraTarget(): Vector3
+	if state.reentry and exitFocus then
+		return exitFocus -- the exit dive: the camera holds still, the drone leaves the frame
+	end
 	local p = FlightController.dronePosition()
 	if state.diving then
 		return p
