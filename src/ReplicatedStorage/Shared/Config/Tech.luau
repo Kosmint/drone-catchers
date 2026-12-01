@@ -32,7 +32,7 @@ Tech.list = {
 		cost = 2_500_000,
 		collectionChapter = 1,
 		collectionPct = 0.6,
-		-- T3 model: lead (Studio). Until Assets.Rockets.T3 exists the cinematic shows T2.
+		-- Assets.Rockets.T3 (lead, Studio v372) = Config/Rocket tier T3 (fromTech); T2 if the model is missing
 		rocketModel = "T3",
 		rocketFallback = "T2",
 	},

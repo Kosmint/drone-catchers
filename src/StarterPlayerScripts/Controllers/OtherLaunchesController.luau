@@ -3,7 +3,7 @@
 -- everyone at the base sees their rocket rise from their own pad with a grade-matched flame and
 -- fading contrail, plus a small top-centre Mission Control toast ("<DisplayName> launched!").
 -- Driven purely by plot attributes replicated by BaseService (LaunchSeq, LaunchGrade,
--- LaunchEngine, InFlight, OwnerUserId). Cleans up every instance and connection with Troves.
+-- LaunchEngine, LaunchTech, InFlight, OwnerUserId). Cleans up every instance and connection with Troves.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -111,6 +111,12 @@ end
 local function engineLevelOf(plot: Instance): number
 	local raw = plot:GetAttribute("LaunchEngine")
 	return if typeof(raw) == "number" and raw >= 1 then math.floor(raw) else 1
+end
+
+-- Propulsion Tech (#337): a tech with its own rocket tier (Orbital Booster = T3) shows that model
+local function techOf(plot: Instance): string?
+	local raw = plot:GetAttribute("LaunchTech")
+	return if typeof(raw) == "string" and raw ~= "" then raw else nil
 end
 
 local function gradeOf(plot: Instance): string
@@ -301,7 +307,7 @@ local function syncPadRocket(entry: WatchedPlot)
 	end
 
 	local level = engineLevelOf(plot)
-	local tier = Rocket.tierFor(level)
+	local tier = Rocket.tierFor(level, techOf(plot))
 	local stage = Rocket.visualStage(level)
 
 	local oldDisplays: { Instance } = {}
@@ -779,7 +785,7 @@ local function shouldShowLaunch(padPos: Vector3): boolean
 	return topOnScreen
 end
 
-local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel: number)
+local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel: number, tech: string?)
 	local plot = entry.plot
 	if not plot.Parent or not isOtherPlot(plot) or isLocalFlying() then
 		return
@@ -835,7 +841,7 @@ local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel
 	folder.Name = "OtherLaunchRocket"
 	launchTrove:Add(folder)
 
-	local tier = Rocket.tierFor(engineLevel)
+	local tier = Rocket.tierFor(engineLevel, tech)
 	local tpl = rocketTemplate(tier.model)
 	local clone = if tpl then tpl:Clone() else buildFallbackRocket()
 	clone.Name = "RocketCopy"
@@ -948,13 +954,17 @@ local function watchPlot(plot: Instance)
 
 		local grade = gradeOf(plot)
 		local engineLevel = engineLevelOf(plot)
+		local tech = techOf(plot)
 		maybeShowToast(plot, grade)
 		if not isLocalFlying() then
-			playCosmeticLaunch(entry, grade, engineLevel)
+			playCosmeticLaunch(entry, grade, engineLevel, tech)
 		end
 	end)
 
 	plotTrove:Connect(plot:GetAttributeChangedSignal("LaunchEngine"), function()
+		schedulePadSync(entry)
+	end)
+	plotTrove:Connect(plot:GetAttributeChangedSignal("LaunchTech"), function()
 		schedulePadSync(entry)
 	end)
 

@@ -5,7 +5,8 @@
 -- rocket swaps to the tech's model (Config/Tech rocketModel, else rocketFallback) with a pop, a
 -- sting (a Config/Celebrations tier sound, no new ids) and a banner "Chapter N unlocked".
 -- Any click / tap / key skips to the end. The camera and the pad rocket are always put back.
--- T3 model: lead (Studio). While Assets.Rockets.T3 is missing the swap shows T2 (rocketFallback).
+-- Assets.Rockets.T3 is in the place (lead, Studio v372); rocketFallback (T2) only guards a missing model.
+-- After the show the pad rocket stays T3: Config/Rocket gives the tech its own tier (tierFor(engine, tech)).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -175,104 +176,113 @@ function TechUnlockController.play(techId: string)
 	local saved = { type = cam.CameraType, cf = cam.CFrame, fov = cam.FieldOfView, subject = cam.CameraSubject }
 
 	local display = padDisplay()
-	local tpl = rocketTemplate(t)
-	local pivot: CFrame? = if display then display:GetPivot() else nil
-	local size = if display then display:GetExtentsSize() else Vector3.new(10, 30, 10)
-	local height = math.max(size.Y, 8)
-	local center = if pivot then pivot.Position + Vector3.new(0, height * 0.45, 0) else nil
+	-- the show runs in a pcall: whatever happens, the cleanup below restores camera + pad rocket
+	local showOk, showErr = pcall(function()
+		local tpl = rocketTemplate(t)
+		local pivot: CFrame? = if display then display:GetPivot() else nil
+		local size = if display then display:GetExtentsSize() else Vector3.new(10, 30, 10)
+		local height = math.max(size.Y, 8)
+		local center = if pivot then pivot.Position + Vector3.new(0, height * 0.45, 0) else nil
 
-	local flash, title, sub = buildGui(t, trove)
+		local flash, title, sub = buildGui(t, trove)
 
-	local swapped = false
-	local newRocket: Model? = nil
-	local function swap()
-		if swapped then
-			return
-		end
-		swapped = true
-		AudioController.play(Celebrations.forTier(cfg.stingTier).sound)
-		flash.BackgroundTransparency = 0.1
-		TweenService:Create(flash, TweenInfo.new(0.6, Enum.EasingStyle.Quad), { BackgroundTransparency = 1 }):Play()
-		for _, lbl in { title, sub } do
-			TweenService:Create(lbl, TweenInfo.new(0.4), { TextTransparency = 0, TextStrokeTransparency = 0.4 }):Play()
-		end
-		if display and tpl and pivot then
-			setHidden(display, true)
-			local m = tpl:Clone()
-			for _, d in m:GetDescendants() do
-				if d:IsA("BasePart") then
-					d.Anchored = true
-					d.CanCollide = false
-					d.CanQuery = false
-					d.CanTouch = false
+		local swapped = false
+		local newRocket: Model? = nil
+		local function swap()
+			if swapped then
+				return
+			end
+			swapped = true
+			AudioController.play(Celebrations.forTier(cfg.stingTier).sound)
+			flash.BackgroundTransparency = 0.1
+			TweenService:Create(flash, TweenInfo.new(0.6, Enum.EasingStyle.Quad), { BackgroundTransparency = 1 }):Play()
+			for _, lbl in { title, sub } do
+				TweenService:Create(lbl, TweenInfo.new(0.4), { TextTransparency = 0, TextStrokeTransparency = 0.4 })
+					:Play()
+			end
+			if display and tpl and pivot then
+				setHidden(display, true)
+				local m = tpl:Clone()
+				for _, d in m:GetDescendants() do
+					if d:IsA("BasePart") then
+						d.Anchored = true
+						d.CanCollide = false
+						d.CanQuery = false
+						d.CanTouch = false
+					end
+				end
+				m.Name = "TechUnlockRocket"
+				m:PivotTo(pivot)
+				m.Parent = workspace
+				trove:Add(m)
+				newRocket = m
+				-- pop in: small -> overshoot -> 1 (Model:ScaleTo keeps the pivot)
+				local okScale = pcall(function()
+					m:ScaleTo(0.7)
+				end)
+				if okScale then
+					local start = os.clock()
+					trove:Connect(RunService.RenderStepped, function()
+						local k = math.clamp((os.clock() - start) / 0.45, 0, 1)
+						local s = if k < 0.6
+							then 0.7 + 0.45 * smooth(k / 0.6)
+							else 1.15 - 0.15 * smooth((k - 0.6) / 0.4)
+						if newRocket and newRocket.Parent then
+							pcall(function()
+								(newRocket :: Model):ScaleTo(s)
+							end)
+						end
+					end)
 				end
 			end
-			m.Name = "TechUnlockRocket"
-			m:PivotTo(pivot)
-			m.Parent = workspace
-			trove:Add(m)
-			newRocket = m
-			-- pop in: small -> overshoot -> 1 (Model:ScaleTo keeps the pivot)
-			local okScale = pcall(function()
-				m:ScaleTo(0.7)
+		end
+
+		-- camera: slow orbit around the pad rocket while pushing in (only when the rocket is there)
+		local startedAt = os.clock()
+		if center then
+			cam.CameraType = Enum.CameraType.Scriptable
+			local radius0, radius1 = height * 2.2, height * 1.5
+			local yaw0 = math.atan2(saved.cf.Position.X - center.X, saved.cf.Position.Z - center.Z)
+			trove:Connect(RunService.RenderStepped, function()
+				local k = (os.clock() - startedAt) / cfg.seconds
+				local e = smooth(k)
+				local yaw = yaw0 + 0.9 * e
+				local r = radius0 + (radius1 - radius0) * e
+				local eye = center + Vector3.new(math.sin(yaw) * r, height * (0.15 + 0.2 * (1 - e)), math.cos(yaw) * r)
+				cam.CFrame = CFrame.lookAt(eye, center + Vector3.new(0, height * 0.1 * e, 0))
+				cam.FieldOfView = 55 - 8 * e
 			end)
-			if okScale then
-				local start = os.clock()
-				trove:Connect(RunService.RenderStepped, function()
-					local k = math.clamp((os.clock() - start) / 0.45, 0, 1)
-					local s = if k < 0.6 then 0.7 + 0.45 * smooth(k / 0.6) else 1.15 - 0.15 * smooth((k - 0.6) / 0.4)
-					if newRocket and newRocket.Parent then
-						pcall(function()
-							(newRocket :: Model):ScaleTo(s)
-						end)
-					end
-				end)
+		end
+
+		local skipped = false
+		trove:Connect(UserInputService.InputBegan, function(input: InputObject)
+			if os.clock() - startedAt < SKIP_AFTER then
+				return
 			end
-		end
-	end
-
-	-- camera: slow orbit around the pad rocket while pushing in (only when the rocket is there)
-	local startedAt = os.clock()
-	if center then
-		cam.CameraType = Enum.CameraType.Scriptable
-		local radius0, radius1 = height * 2.2, height * 1.5
-		local yaw0 = math.atan2(saved.cf.Position.X - center.X, saved.cf.Position.Z - center.Z)
-		trove:Connect(RunService.RenderStepped, function()
-			local k = (os.clock() - startedAt) / cfg.seconds
-			local e = smooth(k)
-			local yaw = yaw0 + 0.9 * e
-			local r = radius0 + (radius1 - radius0) * e
-			local eye = center + Vector3.new(math.sin(yaw) * r, height * (0.15 + 0.2 * (1 - e)), math.cos(yaw) * r)
-			cam.CFrame = CFrame.lookAt(eye, center + Vector3.new(0, height * 0.1 * e, 0))
-			cam.FieldOfView = 55 - 8 * e
+			local ty = input.UserInputType
+			if
+				ty == Enum.UserInputType.MouseButton1
+				or ty == Enum.UserInputType.Touch
+				or ty == Enum.UserInputType.Keyboard
+				or ty == Enum.UserInputType.Gamepad1
+			then
+				skipped = true
+			end
 		end)
-	end
 
-	local skipped = false
-	trove:Connect(UserInputService.InputBegan, function(input: InputObject)
-		if os.clock() - startedAt < SKIP_AFTER then
-			return
+		while not skipped and os.clock() - startedAt < cfg.seconds do
+			if not swapped and os.clock() - startedAt >= cfg.swapAt then
+				swap()
+			end
+			task.wait()
 		end
-		local ty = input.UserInputType
-		if
-			ty == Enum.UserInputType.MouseButton1
-			or ty == Enum.UserInputType.Touch
-			or ty == Enum.UserInputType.Keyboard
-			or ty == Enum.UserInputType.Gamepad1
-		then
-			skipped = true
+		if not swapped then
+			swap() -- a skip still shows the result (sting + banner) for a moment
+			task.wait(0.6)
 		end
 	end)
-
-	while not skipped and os.clock() - startedAt < cfg.seconds do
-		if not swapped and os.clock() - startedAt >= cfg.swapAt then
-			swap()
-		end
-		task.wait()
-	end
-	if not swapped then
-		swap() -- a skip still shows the result (sting + banner) for a moment
-		task.wait(0.6)
+	if not showOk then
+		warn("[TechUnlock] cinematic failed:", showErr)
 	end
 
 	-- put everything back: camera, pad rocket (PadRocketController rebuilds it from the data)

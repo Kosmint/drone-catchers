@@ -38,6 +38,7 @@ local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local PadRocketController = require(Controllers.PadRocketController)
 local PlotLocator = require(Controllers.PlotLocator)
 local TechUnlockController = require(Controllers.TechUnlockController)
 
@@ -415,13 +416,13 @@ end
 
 -- Find the next rocket visual look (next engine level that changes tier model or visualStage).
 -- Falls back to the current look once all visual milestones are unlocked.
-local function nextPreviewTarget(curLevel: number): PreviewTarget
-	local curTier = Rocket.tierFor(curLevel)
+local function nextPreviewTarget(curLevel: number, tech: string?): PreviewTarget
+	local curTier = Rocket.tierFor(curLevel, tech)
 	local curStage = Rocket.visualStage(curLevel)
 	local maxLevel = Upgrades.rocket.engine.maxLevel
 
 	for lvl = curLevel + 1, maxLevel do
-		local t = Rocket.tierFor(lvl)
+		local t = Rocket.tierFor(lvl, tech)
 		local s = Rocket.visualStage(lvl)
 		if t.model ~= curTier.model or s > curStage then
 			return { level = lvl, tier = t, stage = s, isMaxLook = false }
@@ -680,13 +681,22 @@ local function onBuyTechClicked()
 	end
 	buyingTech = true
 	refresh()
+	-- keep the old pad rocket until the cinematic swaps it (the data sync may land first)
+	PadRocketController.hold(true)
 	task.spawn(function()
 		local callOk, res = pcall(Net.invoke, "BuyTech", nextTech.id)
 		buyingTech = false
-		if callOk and typeof(res) == "table" and res.ok then
+		local bought = callOk and typeof(res) == "table" and res.ok == true
+		if bought then
 			close()
-			TechUnlockController.play(nextTech.id)
-		elseif callOk and typeof(res) == "table" then
+			pcall(TechUnlockController.play, nextTech.id)
+		end
+		PadRocketController.hold(false) -- after the show: the pad rebuilds as the new tier
+		if bought then
+			refresh() -- the cinematic was the feedback
+			return
+		end
+		if callOk and typeof(res) == "table" then
 			setStatus(techReasonText(res.reason), C.danger, 3)
 		else
 			setStatus("Install failed, try again", C.danger, 3)
@@ -711,12 +721,12 @@ function refresh()
 	-- Rocket tier, stage, next-level summary, and next-look preview
 	local engineMax = Upgrades.rocket.engine.maxLevel
 	local curEngine = engineLevelOf(data)
-	local curTier = Rocket.tierFor(curEngine)
+	local tech = if data and data.rocket and typeof(data.rocket.tech) == "string" then data.rocket.tech else "Chemical"
+	local curTier = Rocket.tierFor(curEngine, tech)
 	local curStage = Rocket.visualStage(curEngine)
 	local maxStages = #Rocket.engineVisuals
 	local curKm = altitudeKmForEngine(data, curEngine)
-	local tech = if data and data.rocket and typeof(data.rocket.tech) == "string" then data.rocket.tech else "Chemical"
-	local preview = nextPreviewTarget(curEngine)
+	local preview = nextPreviewTarget(curEngine, tech)
 
 	if tierTitleLabel then
 		tierTitleLabel.Text = string.format("ROCKET TIER %s  |  STAGE %d / %d", curTier.id, curStage, maxStages)
@@ -735,7 +745,7 @@ function refresh()
 			nextAddLabel.TextColor3 = C.success
 		else
 			local nextLvl = curEngine + 1
-			local nextTier = Rocket.tierFor(nextLvl)
+			local nextTier = Rocket.tierFor(nextLvl, tech)
 			local nextStage = Rocket.visualStage(nextLvl)
 			local nextKm = altitudeKmForEngine(data, nextLvl)
 			if nextTier.id ~= curTier.id then
@@ -907,7 +917,8 @@ local function onBuyClicked(row: RowWidgets)
 	end
 
 	local prevLevel = if row.id == "engine" then engineLevelOf(data) else 0
-	local prevTierId = if row.id == "engine" then Rocket.tierFor(prevLevel).id else ""
+	local rocketTech = if data and data.rocket and typeof(data.rocket.tech) == "string" then data.rocket.tech else nil
+	local prevTierId = if row.id == "engine" then Rocket.tierFor(prevLevel, rocketTech).id else ""
 	local prevStage = if row.id == "engine" then Rocket.visualStage(prevLevel) else 0
 
 	buying[row.id] = true
@@ -922,7 +933,7 @@ local function onBuyClicked(row: RowWidgets)
 				local newLevel = r.level or 1
 				flashRow(row)
 				if row.id == "engine" then
-					local newTier = Rocket.tierFor(newLevel)
+					local newTier = Rocket.tierFor(newLevel, rocketTech)
 					local newStage = Rocket.visualStage(newLevel)
 					if newTier.id ~= prevTierId then
 						setStatus(

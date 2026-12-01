@@ -12,6 +12,7 @@ local Chapters = mock.require(mock.Shared.Config.Chapters)
 local Upgrades = mock.require(mock.Shared.Config.Upgrades)
 local CollectionRules = mock.require(mock.Shared.CollectionRules)
 local Stats = mock.require(mock.Shared.Stats)
+local Rocket = mock.require(mock.Shared.Config.Rocket)
 
 local failures, passed = 0, 0
 local function check(cond: boolean, msg: string)
@@ -151,6 +152,21 @@ check(okNil and resNil.ok == false and resNil.reason == "engine", "nil data -> e
 check(TechRules.nextTech(save({})) == OB, "Chemical -> Orbital Booster next")
 check(TechRules.nextTech({}) == OB, "no rocket -> starter -> Orbital Booster")
 check(TechRules.nextTech(save({ tech = "OrbitalBooster" })) == nil, "nothing after Orbital Booster yet")
+
+-- rocket tiers: a tech's own tier (T3) beats the engine level; no tech = engine tiers only
+check(Rocket.tierFor(1, "OrbitalBooster").id == "T3", "Orbital Booster, engine 1 = T3")
+check(Rocket.tierFor(30, "OrbitalBooster").id == "T3", "Orbital Booster, engine 30 = T3")
+check(Rocket.tierFor(30, "Chemical").id == "T2", "Chemical, engine 30 = T2")
+check(Rocket.tierFor(30).id == "T2", "no tech, engine 30 = T2 (never T3)")
+check(Rocket.tierFor(1, "Chemical").id == "T1", "Chemical, engine 1 = T1")
+check(Rocket.tierFor(30, "NoSuchTech").id == "T2", "unknown tech falls back to the engine tier")
+for _, t in Tech.list do
+	local hasTier = false
+	for _, r in Rocket.tiers do
+		hasTier = hasTier or (r.fromTech == t.id and r.model == t.rocketModel)
+	end
+	check(hasTier, t.id .. " has a Rocket tier with its rocketModel")
+end
 
 print(string.format("TechRules.spec: %d passed, %d failed", passed, failures))
 if failures > 0 then

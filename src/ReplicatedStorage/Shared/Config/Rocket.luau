@@ -4,7 +4,8 @@
 -- attachments `Exhaust1..n` and `DroneBay`, folders `Stage1..4` shown by engine level.
 -- The launch pad is Workspace.Base.LaunchPad with a `RocketMount` attachment and a `Console` part.
 
-export type Tier = { id: string, model: string, fromEngine: number }
+-- fromTech: a tier given by Propulsion Tech (Config/Tech, data.rocket.tech), not by engine level
+export type Tier = { id: string, model: string, fromEngine: number, fromTech: string? }
 
 local Rocket = {}
 
@@ -12,6 +13,8 @@ local Rocket = {}
 Rocket.tiers = {
 	{ id = "T1", model = "T1", fromEngine = 1 }, -- scrappy
 	{ id = "T2", model = "T2", fromEngine = 10 }, -- clean
+	-- Chapter 2 look (lead, Studio v372): white/violet, cyan orbital band, four boosters (#337)
+	{ id = "T3", model = "T3", fromEngine = 1, fromTech = "OrbitalBooster" },
 } :: { Tier }
 
 -- engine levels where the model shows one more stage of engines/fins/lights (Stage1..4)
@@ -42,11 +45,19 @@ Rocket.blendSeconds = 1.2 -- ascent camera -> flight camera
 -- at most `maxHits` times per run (server-validated by AscentService).
 Rocket.debris = { fromChapter = 2, count = 5, altitudePenalty = 0.03, maxHits = 3 }
 
--- the tier for an engine level
-function Rocket.tierFor(engineLevel: number): Tier
+-- the tier for an engine level and propulsion tech (data.rocket.tech; nil = the starter tech).
+-- A tech with its own tier always shows it; otherwise the engine level picks a fromTech-less tier.
+function Rocket.tierFor(engineLevel: number, tech: string?): Tier
+	if tech then
+		for _, t in Rocket.tiers do
+			if t.fromTech == tech then
+				return t
+			end
+		end
+	end
 	local best = Rocket.tiers[1]
 	for _, t in Rocket.tiers do
-		if engineLevel >= t.fromEngine and t.fromEngine >= best.fromEngine then
+		if t.fromTech == nil and engineLevel >= t.fromEngine and t.fromEngine >= best.fromEngine then
 			best = t
 		end
 	end

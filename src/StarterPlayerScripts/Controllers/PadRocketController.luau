@@ -30,15 +30,24 @@ local PUFF_LIFETIME = 1.4
 local activeDisplay: Model? = nil
 local shownPad: Instance? = nil
 local shownTierModel: string? = nil
-local shownTierFrom: number? = nil
+local shownTierRank: number? = nil -- index in Rocket.tiers (T1 < T2 < T3; T3 comes from tech)
 local shownStage: number? = nil
 local hasSyncedData = false
 local pendingRebuild = false
+local held = false -- hold(true): keep the shown rocket (Propulsion Tech buy + unlock cinematic, #337)
+local rebuildWhileHeld = false
 
 local function engineLevel(): number
 	local data = DataController.get()
 	local lvl = data and data.rocket and data.rocket.engine
 	return if typeof(lvl) == "number" then lvl else 1
+end
+
+-- Propulsion Tech (#337): a tech with its own rocket tier (Orbital Booster = T3) shows that model
+local function rocketTech(): string?
+	local data = DataController.get()
+	local tech = data and data.rocket and data.rocket.tech
+	return if typeof(tech) == "string" then tech else nil
 end
 
 local function findPadAndMount(): (Instance?, Attachment?)
@@ -211,6 +220,10 @@ local function playUpgradeFx(model: Model, mountCF: CFrame)
 end
 
 local function rebuild(allowFx: boolean)
+	if held then
+		rebuildWhileHeld = true
+		return
+	end
 	local pad, mount = findPadAndMount()
 	if not pad or not mount then
 		return
@@ -218,7 +231,7 @@ local function rebuild(allowFx: boolean)
 
 	local dataReady = DataController.get() ~= nil
 	local level = engineLevel()
-	local tier = Rocket.tierFor(level)
+	local tier = Rocket.tierFor(level, rocketTech())
 	local stage = Rocket.visualStage(level)
 
 	local oldDisplays: { Instance } = {}
@@ -246,7 +259,7 @@ local function rebuild(allowFx: boolean)
 	end
 
 	local hidden = isDisplayHidden(oldDisplays)
-	local prevTierFrom = shownTierFrom
+	local prevTierRank = shownTierRank
 	local prevStage = shownStage
 	local wasSynced = hasSyncedData
 
@@ -265,14 +278,15 @@ local function rebuild(allowFx: boolean)
 	activeDisplay = clone
 	shownPad = pad
 	shownTierModel = tier.model
-	shownTierFrom = tier.fromEngine
+	local rank = table.find(Rocket.tiers, tier) or 1
+	shownTierRank = rank
 	shownStage = stage
 	if dataReady then
 		hasSyncedData = true
 	end
 
-	local sameTier = prevTierFrom ~= nil and tier.fromEngine == prevTierFrom
-	local tierUp = prevTierFrom ~= nil and tier.fromEngine > prevTierFrom
+	local sameTier = prevTierRank ~= nil and rank == prevTierRank
+	local tierUp = prevTierRank ~= nil and rank > prevTierRank
 	local stageUp = sameTier and prevStage ~= nil and stage > prevStage
 	if allowFx and wasSynced and (tierUp or stageUp) and not hidden and ExpeditionController.isAtBase() then
 		playUpgradeFx(clone, mount.WorldCFrame)
@@ -306,6 +320,17 @@ local function isPadRelevant(inst: Instance): boolean
 		return pad ~= nil and pad.Name == "LaunchPad" and base ~= nil and base == PlotLocator.root()
 	end
 	return false
+end
+
+-- Keep the shown pad rocket while `on` (TechUnlockController swaps it itself), then catch up.
+-- WorkshopController holds it before BuyTech, so the new tier's data sync can't win the race and
+-- the cinematic always starts from the old rocket.
+function PadRocketController.hold(on: boolean)
+	held = on
+	if not on and rebuildWhileHeld then
+		rebuildWhileHeld = false
+		rebuild(false)
+	end
 end
 
 function PadRocketController.start()

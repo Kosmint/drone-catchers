@@ -70,6 +70,13 @@ local function engineLevel(): number
 	return if typeof(lvl) == "number" then lvl else 1
 end
 
+-- Propulsion Tech (#337): a tech with its own rocket tier (Orbital Booster = T3) shows that model
+local function rocketTech(): string?
+	local data = DataController.get()
+	local tech = data and data.rocket and data.rocket.tech
+	return if typeof(tech) == "string" then tech else nil
+end
+
 local function refresh()
 	local data = DataController.get()
 	local unlocked = Stats.maxChapter(data)
@@ -86,7 +93,7 @@ local function refresh()
 		c.button.TextColor3 = if open then C.fg else C.muted
 		c.button.Text = if open then c.text else c.text .. c.lockText
 	end
-	local tier = Rocket.tierFor(engineLevel())
+	local tier = Rocket.tierFor(engineLevel(), rocketTech())
 	if tierLabel then
 		tierLabel.Text = string.format("Rocket %s  ·  Engine level %d", tier.id, engineLevel())
 	end
