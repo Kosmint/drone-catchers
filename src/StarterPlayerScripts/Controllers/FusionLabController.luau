@@ -403,7 +403,7 @@ local function buildCard(parent: Frame, i: number, input: FusionRules.Input?, ra
 		make("UIStroke", { Color = rarity.color, Transparency = 0.35, Thickness = 1.5 }),
 	}))
 	local nameText = if def then (if mod then (mod.name .. " " .. def.name) else def.name) else rarity.name
-	label({
+	local nameLbl = label({
 		Name = "Name",
 		Text = nameText,
 		Font = FONT,
@@ -416,10 +416,12 @@ local function buildCard(parent: Frame, i: number, input: FusionRules.Input?, ra
 		Size = UDim2.new(1, -8, 0.2, 0),
 		Parent = card,
 	})
+	-- scaled down on small phones, but never bigger than body text on PC
+	make("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 8, Parent = nameLbl })
 	local out: InputCard = { model = nil, centre = Vector3.zero }
 	if not def then
 		-- a job from before `inputs` was stored: a rarity placeholder
-		label({
+		local q = label({
 			Name = "Unknown",
 			Text = "?",
 			Font = FONT_HEAVY,
@@ -431,6 +433,7 @@ local function buildCard(parent: Frame, i: number, input: FusionRules.Input?, ra
 			Size = UDim2.fromScale(0.5, 0.6),
 			Parent = card,
 		})
+		make("UITextSizeConstraint", { MaxTextSize = 56, Parent = q })
 		return out
 	end
 	local vp: ViewportFrame = make("ViewportFrame", {
