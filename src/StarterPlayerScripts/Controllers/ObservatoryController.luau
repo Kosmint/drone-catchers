@@ -593,9 +593,12 @@ local function restoreCamera(animated: boolean)
 		-- would cut through the dome's shell and the telescope); the FOV comes back with it
 		local from, fromFov = cam.CFrame, cam.FieldOfView
 		local to = saved.cframe
-		local pts = { from.Position }
-		for _, p in returnVia or {} do
-			table.insert(pts, p)
+		local pts: { Vector3 } = { from.Position }
+		local via = returnVia
+		if via then
+			for _, p in via do
+				table.insert(pts, p)
+			end
 		end
 		table.insert(pts, to.Position)
 		local knots = if #pts == #RETURN_KNOTS then RETURN_KNOTS else { 0, 1 }
