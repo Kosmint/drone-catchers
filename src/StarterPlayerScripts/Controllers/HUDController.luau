@@ -17,6 +17,7 @@ local Rarities = require(Shared.Config.Rarities)
 local Modifiers = require(Shared.Config.Modifiers)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local StationRules = require(Shared.StationRules)
+local Stats = require(Shared.Stats)
 local BreweryConfig = require(Shared.Config.Brewery)
 local DataController = require(script.Parent.DataController)
 local InputController = require(script.Parent.InputController)
@@ -73,9 +74,11 @@ local refs: { [string]: any } = {}
 
 local altMax = 600
 local chapterId = 1
+local launchPick = 1 -- the chapter the LAUNCH button launches (#337 picker; 1 until Chapter 2 opens)
 
 -- flight smoothing & cached state (no per-frame Instance.new)
 local lastUpdateT = 0
+local refreshChapterPicker: () -> () -- forward (defined after the base HUD builder)
 local smoothBat = 1
 local trailBat = 1
 local smoothAltY = 0
@@ -935,6 +938,76 @@ local function buildBase()
 		Size = UDim2.fromScale(1, 1),
 		Parent = subBg,
 	})
+
+	-- Stage 9 #337: chapter picker above LAUNCH, shown only once Stats.maxChapter >= 2.
+	-- One tab per open chapter (44 px tall: a finger-sized target on phones).
+	local picker = make("Frame", {
+		Name = "ChapterPicker",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -126),
+		Size = UDim2.fromOffset(264, 44),
+		BackgroundTransparency = 1,
+		Visible = false,
+		Parent = baseFrame,
+	}, {
+		make("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			Padding = UDim.new(0, 8),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	refs.chapterPicker = picker
+	local tabs: { TextButton } = {}
+	for i = 1, #Chapters.list do
+		local tab = button({
+			Name = "Chapter" .. i,
+			LayoutOrder = i,
+			Text = "CH " .. i,
+			Font = FONT_HEAVY,
+			TextSize = 16,
+			Size = UDim2.fromOffset(84, 44),
+			TextColor3 = C.muted,
+			Parent = picker,
+		}, C.panel, C.cyan)
+		tab.Activated:Connect(function()
+			if i <= Stats.maxChapter(DataController.get()) then
+				launchPick = i
+				refreshChapterPicker()
+			end
+		end)
+		tabs[i] = tab
+	end
+	refs.chapterTabs = tabs
+end
+
+-- Syncs the picker with the save: visible only with 2+ open chapters, the pick clamped to them.
+function refreshChapterPicker()
+	local picker = refs.chapterPicker :: Frame?
+	local tabs = refs.chapterTabs :: { TextButton }?
+	if not picker or not tabs then
+		return
+	end
+	local unlocked = Stats.maxChapter(DataController.get())
+	launchPick = math.clamp(launchPick, 1, unlocked)
+	picker.Visible = unlocked >= 2
+	for i, tab in tabs do
+		local open = i <= unlocked
+		local sel = i == launchPick
+		tab.Visible = open
+		tab.BackgroundColor3 = if sel then C.cyan else C.panel
+		tab.TextColor3 = if sel then C.cyanDark else C.muted
+	end
+	local ch = Chapters.list[launchPick]
+	local sub = refs.launchSub :: TextLabel?
+	if sub and ch then
+		sub.Text = string.format("CHAPTER %d  ·  %s", launchPick, string.upper(ch.name))
+	end
+end
+
+-- The chapter the LAUNCH button should launch (the server checks it against maxChapter again).
+function HUDController.launchChapter(): number
+	return math.clamp(launchPick, 1, Stats.maxChapter(DataController.get()))
 end
 
 local function buildResults()
@@ -1923,13 +1996,19 @@ function HUDController.init()
 	InputController.bindButton("Recall", refs.recall)
 	InputController.bindButton("Beam", refs.beam)
 
-	DataController.Loaded:Connect(refreshWallet)
+	DataController.Loaded:Connect(function()
+		refreshWallet()
+		refreshChapterPicker()
+	end)
 	DataController.Changed:Connect(function(key)
 		if key == "coins" or key == "creatures" or key == "essence" or key == "stats" then
 			refreshWallet()
+		elseif key == "rocket" then
+			refreshChapterPicker()
 		end
 	end)
 	refreshWallet()
+	refreshChapterPicker()
 	HUDController.setMode("base")
 end
 

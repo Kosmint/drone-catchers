@@ -39,6 +39,7 @@ local AscentDebris = require(Controllers.AscentDebris)
 local SilhouetteController = require(Controllers.SilhouetteController)
 local SkyEventFx = require(Controllers.SkyEventFx)
 local PlotLocator = require(Controllers.PlotLocator)
+local TechUnlockController = require(Controllers.TechUnlockController)
 
 local player = Players.LocalPlayer
 local ORIGIN = Balance.flight.origin
@@ -222,8 +223,8 @@ local function runMinigame(params: { speed: number, timeout: number }): number?
 end
 
 local function launch(chapterId: number?)
-	if not phaseIs("base") then
-		return
+	if not phaseIs("base") or TechUnlockController.isPlaying() then
+		return -- not during the Propulsion Tech unlock cinematic (#337) either
 	end
 	if os.clock() < cooldownUntil then
 		HUDController.toast("The rocket is still refuelling", PEACH)
@@ -524,7 +525,7 @@ end
 
 function ExpeditionController.init()
 	InputController.action("Launch").Pressed:Connect(function()
-		task.spawn(launch, 1)
+		task.spawn(launch, HUDController.launchChapter()) -- the HUD chapter picker (#337)
 	end)
 	-- the launch console (#156) picks the chapter
 	LaunchEvents.ChapterChosen:Connect(function(chapterId: unknown)

@@ -13,6 +13,8 @@ export type Tech = {
 	cost: number, -- coins
 	collectionChapter: number, -- chapter whose Collection Book % is checked
 	collectionPct: number, -- 0..1 of that chapter's creatures caught at least once
+	rocketModel: string, -- Assets.Rockets model shown by the unlock cinematic
+	rocketFallback: string, -- used while `rocketModel` is not in the place yet
 }
 
 local Tech = {}
@@ -30,6 +32,9 @@ Tech.list = {
 		cost = 2_500_000,
 		collectionChapter = 1,
 		collectionPct = 0.6,
+		-- T3 model: lead (Studio). Until Assets.Rockets.T3 exists the cinematic shows T2.
+		rocketModel = "T3",
+		rocketFallback = "T2",
 	},
 } :: { Tech }
 
