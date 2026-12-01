@@ -70,7 +70,7 @@ Direction since 2026-11-25: the flight copies the **approved browser demo** (fla
 - [ ] Ch1 hazards at high quality: wind gusts, storm + telegraphed lightning, meteor showers (close-pass whoosh/shockwave/shake even on misses), sky predators, thin air/cold.
 - [ ] Hazard rewards: boosted rare spawns/modifiers during hazards.
 - [ ] Hull system; **drone explodes at 0 hull → emergency capsule returns half the cargo** (rarest always saved).
-- [ ] Re-entry descent; battery death → Emergency Tow + fee.
+- [ ] Re-entry descent; battery death → Emergency Tow + fee. **Changed 2026-12-01 (#357, PR #359):** Recall no longer starts the steered ~24 s glide. The camera holds still, the drone dives fast (~2.4 s), the launch cloud curtain closes over the screen, the world switches behind it and the clouds part at the base (~3.3 s in all). This replaces the Stage 2 gate decision (#54) that the descent is not skippable.
 - [ ] Remaining behaviors: Phaser, Heavy, Hidden, Conditional, Aggressive, Mimic, Burrower, Caller.
 - [ ] SoundscapeController: living-sky ambience (growls, roars, creaks, whale calls, panned), giant background silhouettes, **rare creature calls + direction hint**.
 **Gate:** a run goes calm → tense → intense → relief; hazards look and sound great; rare calls make the user want to hunt.
