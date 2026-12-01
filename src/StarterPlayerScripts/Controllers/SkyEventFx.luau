@@ -7,12 +7,14 @@
 --     attribute "SkyEventPreview" through Shared/SkyEventPreview, the same fake the chip uses). The
 --     visuals show only while the drone's zone is the occurrence's zone.
 --   * a scene fades in and out over FADE seconds (one CanvasGroup per camera-locked card, so the fade
---     is one property). A scene is built per occurrence and destroyed after it faded out, on a zone
---     change, when the event ends, and at finish().
+--     is one property; single-Frame cards and the low tier fade transparencies directly). A scene is
+--     built per occurrence and destroyed after it faded out, on a zone change, when the event ends,
+--     and at finish(). A fading-out scene of the same event is revived, not rebuilt.
 --   * layering: camera-locked SurfaceGui cards at distances just behind the mountains
 --     (CAM_DIST / 0.3), between SkyController's far sky and the creatures. Nothing is ever in front
 --     of the creatures or the HUD. Emitters sit behind the flight plane.
---   * no per-frame allocation: motion is TweenService (made when something spawns) or a CFrame write.
+--   * little per-frame work: motion is TweenService (a bounded set of tweens, replaced or reused,
+--     never one more per spawn) or a CFrame write.
 -- Quality: Quality.particleRate / particleBurst for emitters, Quality.isLow() thins the layers.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -43,6 +45,7 @@ local FADE = 1.5 -- seconds in / out
 local POLL = 1
 local STING_WINDOW = 3 -- the sting plays only when the event started this recently
 local MAX_CARD = 2040
+local MAX_PARTICLE_LIFE = 5 -- longest emitter Lifetime (s): a retired scene lives this long past its fade
 
 -- distance offsets behind the mountains (SkyController: stars +19, sun +16, moon +13, planet +10,
 -- earth +5). Smaller = nearer the camera = drawn in front.
@@ -67,9 +70,13 @@ local LOOP_FOR: { [string]: string } = {
 
 local SkyEventFx = {}
 
+type FadeEntry = { inst: Instance, prop: string, base: number }
+
 type Card = {
 	part: Part,
-	group: CanvasGroup,
+	group: GuiObject, -- content parent: a CanvasGroup, or a plain Frame when `direct`
+	direct: boolean, -- fade the registered transparencies instead of one GroupTransparency
+	fades: { FadeEntry },
 	depth: number,
 	sx: number, -- centre, demo units from the top-left
 	sy: number,
@@ -91,6 +98,7 @@ type Scene = {
 	emitters: { ParticleEmitter },
 	alpha: number,
 	target: number,
+	retiredAt: number,
 	loop: Sound?,
 	loopVolume: number,
 	step: ((self: Scene, dt: number) -> ())?,
@@ -106,6 +114,7 @@ type Scene = {
 local folder: Folder? = nil
 local scenes: { Scene } = {}
 local pollAcc = POLL
+local lastStingKey = ""
 local rng = Random.new()
 local camCF = CFrame.identity
 local aspect = 16 / 9
@@ -130,7 +139,14 @@ local function newPart(name: string, size: Vector3): Part
 end
 
 -- a camera-locked card (like SkyController's screen cards) whose content sits in one CanvasGroup
-local function newCard(s: Scene, name: string, offset: number, canvas: Vector2, spec: { [string]: number }): Card
+local function newCard(
+	s: Scene,
+	name: string,
+	offset: number,
+	canvas: Vector2,
+	spec: { [string]: number },
+	direct: boolean?
+): Card
 	local depth = BASE_DEPTH + offset
 	local p = newPart(name, Vector3.new(1, 1, 0.05))
 	local g = Instance.new("SurfaceGui")
@@ -141,14 +157,26 @@ local function newCard(s: Scene, name: string, offset: number, canvas: Vector2, 
 	g.CanvasSize = canvas
 	g.ClipsDescendants = true
 	g.Parent = p
-	local cg = Instance.new("CanvasGroup")
-	cg.BackgroundTransparency = 1
+	local isDirect = direct == true
+	local cg: GuiObject
+	if isDirect then
+		local fr = Instance.new("Frame")
+		fr.BackgroundTransparency = 1
+		fr.BorderSizePixel = 0
+		cg = fr
+	else
+		local grp = Instance.new("CanvasGroup")
+		grp.BackgroundTransparency = 1
+		grp.GroupTransparency = 1 -- faded in by the scene
+		cg = grp
+	end
 	cg.Size = UDim2.fromScale(1, 1)
-	cg.GroupTransparency = 1 -- faded in by the scene
 	cg.Parent = g
 	local card: Card = {
 		part = p,
 		group = cg,
+		direct = isDirect,
+		fades = {},
 		depth = depth,
 		sx = spec.sx or 0,
 		sy = spec.sy or 0,
@@ -164,8 +192,23 @@ local function newCard(s: Scene, name: string, offset: number, canvas: Vector2, 
 end
 
 -- a card the size of the view (canvas 1000 px high, the view's aspect)
-local function newFullCard(s: Scene, name: string, offset: number, mult: number): Card
-	return newCard(s, name, offset, Vector2.new(math.floor(1000 * aspect), 1000), { full = mult })
+local function newFullCard(s: Scene, name: string, offset: number, mult: number, direct: boolean?): Card
+	return newCard(s, name, offset, Vector2.new(math.floor(1000 * aspect), 1000), { full = mult }, direct)
+end
+
+-- low tier: moving image cards fade their images directly (no CanvasGroup render target)
+local function lowDirect(): boolean
+	return Quality.isLow()
+end
+
+-- sets an image's transparency; on a direct card the scene fades it (base = transparency at full alpha)
+local function fadeImage(card: Card, l: ImageLabel, base: number)
+	if card.direct then
+		l.ImageTransparency = 1
+		table.insert(card.fades, { inst = l :: Instance, prop = "ImageTransparency", base = base })
+	else
+		l.ImageTransparency = base
+	end
 end
 
 local function placeCard(c: Card)
@@ -251,9 +294,26 @@ local function buildStarShower(s: Scene)
 		alive = false
 	end)
 
+	-- one slot per streak: a relaunch cancels and overwrites its tweens (the trove never grows)
+	local slots: { [ImageLabel]: { Tween } } = {}
+	s.trove:Add(function()
+		for _, tws in slots do
+			for _, tw in tws do
+				tw:Cancel()
+			end
+		end
+		table.clear(slots)
+	end)
+
 	local function launch(l: ImageLabel)
 		if not alive then
 			return
+		end
+		local old = slots[l]
+		if old then
+			for _, tw in old do
+				tw:Cancel()
+			end
 		end
 		local dur = rng:NextNumber(1.2, 2)
 		local x0 = rng:NextNumber(0.3, 1.15)
@@ -267,11 +327,7 @@ local function buildStarShower(s: Scene)
 		)
 		local inTw = TweenService:Create(l, TweenInfo.new(0.25), { ImageTransparency = 0.05 })
 		local outTw = TweenService:Create(l, TweenInfo.new(math.max(0.2, dur - 0.25)), { ImageTransparency = 1 })
-		s.trove:Add(function()
-			posTw:Cancel()
-			inTw:Cancel()
-			outTw:Cancel()
-		end)
+		slots[l] = { posTw, inTw, outTw }
 		inTw.Completed:Once(function(state: Enum.PlaybackState)
 			if state == Enum.PlaybackState.Completed then
 				outTw:Play()
@@ -326,7 +382,7 @@ local function buildAurora(s: Scene)
 		sy = VIEW_UNITS * 0.125,
 		w = wUnits,
 		h = VIEW_UNITS * 0.25,
-	})
+	}, lowDirect())
 	s.step = function()
 		-- as wide as the view (the aspect can change)
 		card.w = wUnits
@@ -340,7 +396,7 @@ local function buildAurora(s: Scene)
 		local l = image(strip, art)
 		l.Size = UDim2.fromOffset(art.pxW, art.pxH)
 		l.Position = UDim2.fromOffset(art.pxW * i, 0)
-		l.ImageTransparency = 0.45
+		fadeImage(card, l, 0.45)
 	end
 	-- 20 px/s: one tile (1024 px) every 51 s, then it wraps seamlessly
 	playTween(
@@ -354,28 +410,31 @@ end
 -- CRYSTAL HAIL: ice shards fall from above the camera past the drone
 local function buildCrystalHail(s: Scene)
 	local p = newPart("HailSource", Vector3.new(60, 1, 1))
-	local e = newEmitter(p, SkyEventArt.sprites.iceShard)
-	e.EmissionDirection = Enum.NormalId.Bottom
-	e.Shape = Enum.ParticleEmitterShape.Box
-	e.Lifetime = NumberRange.new(2.2, 2.8)
-	e.Speed = NumberRange.new(26, 38)
-	e.SpreadAngle = Vector2.new(6, 6)
-	e.Size = NumberSequence.new(4.5)
-	e.Squash = NumberSequence.new(0.5) -- the shard art is 1:2, particles are square
-	e.Rotation = NumberRange.new(-12, 12)
-	e.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.6),
-		NumberSequenceKeypoint.new(0.1, 0.1),
-		NumberSequenceKeypoint.new(1, 0.1),
-	})
-	rated(s, e, 12)
+	-- two emitters with different shard sizes (about 1/3 of the first version) for some variety
+	for _, size in { 1.1, 1.9 } do
+		local e = newEmitter(p, SkyEventArt.sprites.iceShard)
+		e.EmissionDirection = Enum.NormalId.Bottom
+		e.Shape = Enum.ParticleEmitterShape.Box
+		e.Lifetime = NumberRange.new(2.2, 2.8)
+		e.Speed = NumberRange.new(26, 38)
+		e.SpreadAngle = Vector2.new(6, 6)
+		e.Size = NumberSequence.new(size)
+		e.Squash = NumberSequence.new(0.5) -- the shard art is 1:2, particles are square
+		e.Rotation = NumberRange.new(-12, 12)
+		e.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.6),
+			NumberSequenceKeypoint.new(0.1, 0.1),
+			NumberSequenceKeypoint.new(1, 0.1),
+		})
+		rated(s, e, 6)
+	end
 	table.insert(s.follows, { part = p, kind = "above", depth = 0, sx = 0, sy = 0 })
 end
 
 -- THUNDERSTORM: storm clouds across the top third, a violet tint, a bolt + flash every 4-8 s
 local function buildThunderstorm(s: Scene)
 	local cloudArt = SkyEventArt.sprites.stormCloud
-	local clouds = newFullCard(s, "StormClouds", OFFSET.storm, 1.2)
+	local clouds = newFullCard(s, "StormClouds", OFFSET.storm, 1.2, lowDirect())
 	local n = if Quality.isLow() then 3 else rng:NextInteger(4, 5)
 	for i = 1, n do
 		local l = image(clouds.group, cloudArt)
@@ -384,8 +443,8 @@ local function buildThunderstorm(s: Scene)
 		l.Position = UDim2.fromScale(x, rng:NextNumber(0.07, 0.2))
 		l.Size = UDim2.fromScale(rng:NextNumber(0.34, 0.46), 0)
 		aspectOf(l, cloudArt.pxW / cloudArt.pxH, Enum.DominantAxis.Width)
-		l.ImageTransparency = 0.08
-		l.ImageColor3 = Color3.fromRGB(150, 140, 190)
+		fadeImage(clouds, l, 0.02)
+		l.ImageColor3 = Color3.fromRGB(70, 60, 100)
 		-- a slow sideways sway (looping, reverses itself)
 		playTween(
 			s,
@@ -404,15 +463,16 @@ local function buildThunderstorm(s: Scene)
 	bolt.Visible = false
 	s.boltImg = bolt
 
-	local tintCard = newFullCard(s, "StormTint", OFFSET.tint, 1.6)
+	local tintCard = newFullCard(s, "StormTint", OFFSET.tint, 1.6, true)
 	local tint = Instance.new("Frame")
 	tint.Size = UDim2.fromScale(1, 1)
 	tint.BorderSizePixel = 0
 	tint.BackgroundColor3 = Color3.fromRGB(40, 30, 80)
-	tint.BackgroundTransparency = 0.85 -- 0.15 purple
+	tint.BackgroundTransparency = 1
 	tint.Parent = tintCard.group
+	table.insert(tintCard.fades, { inst = tint :: Instance, prop = "BackgroundTransparency", base = 0.7 }) -- 0.3 purple
 
-	local flashCard = newFullCard(s, "StormFlash", OFFSET.flash, 1.6)
+	local flashCard = newFullCard(s, "StormFlash", OFFSET.flash, 1.6, true) -- clear at rest: no fade
 	local flash = Instance.new("Frame")
 	flash.Size = UDim2.fromScale(1, 1)
 	flash.BorderSizePixel = 0
@@ -420,6 +480,14 @@ local function buildThunderstorm(s: Scene)
 	flash.BackgroundTransparency = 1
 	flash.Parent = flashCard.group
 	s.flash = flash
+	-- one flash tween, replayed for every bolt (created stopped: Cancel resets nothing we need)
+	local flashTw = playTween(
+		s,
+		flash,
+		TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ BackgroundTransparency = 1 }
+	)
+	flashTw:Cancel()
 	s.boltLeft = 0
 	s.nextBolt = rng:NextNumber(2.5, 5) -- the first one comes soon after the fade-in
 
@@ -445,12 +513,7 @@ local function buildThunderstorm(s: Scene)
 				b.Visible = true
 				self.boltLeft = 0.25
 				f.BackgroundTransparency = 0.85
-				playTween(
-					self,
-					f,
-					TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-					{ BackgroundTransparency = 1 }
-				)
+				flashTw:Play()
 			end
 		end
 	end
@@ -459,14 +522,14 @@ end
 -- WHALE MIGRATION: 1-2 whales (22 % of the view width), left to right in about 40 s
 local function buildWhales(s: Scene)
 	local art = SkyEventArt.sprites.whale
-	local card = newFullCard(s, "Whales", OFFSET.whale, 1.2)
+	local card = newFullCard(s, "Whales", OFFSET.whale, 1.2, lowDirect())
 	local ys = { 0.27, 0.5 }
 	for i = 1, 2 do
 		local l = image(card.group, art)
 		l.AnchorPoint = Vector2.new(0.5, 0.5)
 		l.Size = UDim2.fromScale(0.22, 0)
 		aspectOf(l, art.pxW / art.pxH, Enum.DominantAxis.Width)
-		l.ImageTransparency = 0.3
+		fadeImage(card, l, 0.3)
 		l.Position = UDim2.fromScale(-0.2, ys[i])
 		-- the second whale joins 20 s later
 		playTween(
@@ -487,10 +550,10 @@ local function buildRift(s: Scene)
 		sy = VIEW_UNITS * 0.34,
 		w = size,
 		h = size,
-	})
+	}, lowDirect())
 	local l = image(card.group, art)
 	l.Size = UDim2.fromScale(1, 1)
-	l.ImageTransparency = 0.12
+	fadeImage(card, l, 0.12)
 	s.rift = card
 	if not Quality.isLow() then
 		local p = newPart("RiftSparks", Vector3.new(12, 12, 1))
@@ -549,7 +612,7 @@ local function startLoop(s: Scene)
 	if group and group:IsA("SoundGroup") then
 		snd.SoundGroup = group
 	end
-	snd.Parent = SoundService
+	snd.Parent = folder
 	snd:Play()
 	s.loop = snd
 	s.loopVolume = def.volume
@@ -569,6 +632,7 @@ local function newScene(id: string, sting: boolean): Scene?
 		emitters = {},
 		alpha = 0,
 		target = 1,
+		retiredAt = 0,
 		loop = nil,
 		loopVolume = 0,
 		step = nil,
@@ -606,7 +670,13 @@ local function setScene(s: Scene, alpha: number)
 	s.alpha = alpha
 	local g = 1 - alpha
 	for _, c in s.cards do
-		c.group.GroupTransparency = g
+		if c.direct then
+			for _, f in c.fades do
+				(f.inst :: any)[f.prop] = 1 - (1 - f.base) * alpha
+			end
+		else
+			(c.group :: CanvasGroup).GroupTransparency = g
+		end
 	end
 	local loop = s.loop
 	if loop then
@@ -616,8 +686,17 @@ end
 
 local function retire(s: Scene)
 	s.target = 0
+	s.retiredAt = s.t
 	for _, e in s.emitters do
 		e.Enabled = false -- already flying particles live out their lifetime
+	end
+end
+
+-- a fading-out scene of the same event is wanted again (zone-border flicker): bring it back
+local function revive(s: Scene)
+	s.target = 1
+	for _, e in s.emitters do
+		e.Enabled = true
 	end
 end
 
@@ -650,9 +729,12 @@ end
 local function poll()
 	local want, o = wantedId()
 	local live: Scene? = nil
+	local fading: Scene? = nil
 	for _, s in scenes do
 		if s.target > 0 then
 			live = s
+		elseif s.id == want then
+			fading = s
 		end
 	end
 	if live and live.id == want then
@@ -662,9 +744,19 @@ local function poll()
 		retire(live)
 	end
 	if want and o then
+		if fading then
+			revive(fading)
+			return
+		end
 		local now = workspace:GetServerTimeNow()
-		local s = newScene(want, now - o.startsAt <= STING_WINDOW)
+		-- the sting plays once per occurrence, however often its scene is rebuilt
+		local key = o.id .. "@" .. tostring(o.startsAt)
+		local sting = now - o.startsAt <= STING_WINDOW and key ~= lastStingKey
+		local s = newScene(want, sting)
 		if s then
+			if sting then
+				lastStingKey = key
+			end
 			table.insert(scenes, s)
 		end
 	end
@@ -700,6 +792,7 @@ function SkyEventFx.begin()
 	folder = f
 	pollAcc = POLL
 	lastAspect = -1
+	lastStingKey = ""
 end
 
 function SkyEventFx.finish()
@@ -713,11 +806,7 @@ function SkyEventFx.finish()
 	folder = nil
 end
 
--- call after SkyController.update (the camera moved this frame)
-function SkyEventFx.update(dt: number)
-	if not folder then
-		return
-	end
+local function frame(dt: number)
 	pollAcc += dt
 	if pollAcc >= POLL then
 		pollAcc = 0
@@ -747,7 +836,7 @@ function SkyEventFx.update(dt: number)
 			local a = if s.target > s.alpha then math.min(s.target, s.alpha + d) else math.max(s.target, s.alpha - d)
 			setScene(s, a)
 		end
-		if s.target == 0 and s.alpha == 0 and s.t > FADE + 4 then
+		if s.target == 0 and s.alpha == 0 and s.t - s.retiredAt > FADE + MAX_PARTICLE_LIFE then
 			-- gone from view, and the last particles had time to die
 			destroyScene(s)
 			table.remove(scenes, i)
@@ -767,6 +856,18 @@ function SkyEventFx.update(dt: number)
 			i += 1
 		end
 	end
+end
+
+local function onFrameError(err: unknown)
+	warn("[SkyEventFx] update failed: " .. tostring(err))
+end
+
+-- call after SkyController.update (the camera moved this frame); an error here never breaks the flight loop
+function SkyEventFx.update(dt: number)
+	if not folder then
+		return
+	end
+	xpcall(frame, onFrameError, dt)
 end
 
 return SkyEventFx
