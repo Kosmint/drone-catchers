@@ -13,6 +13,9 @@
 --   * 3D Chamber: displays the evolving creature inside `Chamber` with gentle hover/spin, energy
 --     particles, light, and overhead timer billboard. On Claim, plays a glow burst + sparkle
 --     explosion and pops the evolved creature to its new stage look & size.
+--   * Fusion in the same Chamber (when no evolution runs): one orb per input creature, in the input
+--     rarity's colour, orbits the centre and closes in as the job runs (the result stays hidden).
+--     On a Fusion claim the orbs merge into the centre, then the same glow burst pops the new creature.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -28,6 +31,7 @@ local Creatures = require(Shared.Config.Creatures)
 local EconomyRules = require(Shared.EconomyRules)
 local Evolution = require(Shared.Config.Evolution)
 local EvolutionRules = require(Shared.EvolutionRules)
+local FusionRules = require(Shared.FusionRules)
 local Modifiers = require(Shared.Config.Modifiers)
 local Net = require(Shared.Net)
 local NumberFormat = require(Shared.Util.NumberFormat)
@@ -80,6 +84,8 @@ local FONT_BODY = Enum.Font.GothamMedium
 
 local POP = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local REVEAL_HOLD = 3.0
+local FUSION_MERGE_TIME = 0.5
+local FUSION_MAX_ORBS = 10
 local CHAMBER_ANIM_RANGE = 65
 local SPIN_SPEED = 0.72
 local FILL_HEIGHT = 0.74
@@ -216,6 +222,7 @@ local chamberTimerText: TextLabel? = nil
 local chamberLight: PointLight? = nil
 local chamberParticles: ParticleEmitter? = nil
 local revealUntil = 0
+local fusionOrbs: { BasePart } = {}
 
 ----------------------------------------------------------------------------
 -- UI & formatting helpers
@@ -340,6 +347,24 @@ local function activeJobOf(data: any): Types.EvolutionJob?
 	local evos = if typeof(lab) == "table" then lab.evolutions else nil
 	if typeof(evos) == "table" and typeof(evos[1]) == "table" and typeof(evos[1].uid) == "string" then
 		return evos[1] :: Types.EvolutionJob
+	end
+	return nil
+end
+
+-- The running Fusion job (lab.fusions[1]) with the fields the Chamber needs, or nil.
+local function activeFusionOf(data: any): any
+	local lab = if typeof(data) == "table" then data.lab else nil
+	local f = if typeof(lab) == "table" then lab.fusions else nil
+	local job = if typeof(f) == "table" then f[1] else nil
+	if
+		typeof(job) == "table"
+		and typeof(job.id) == "string"
+		and typeof(job.inputRarity) == "string"
+		and typeof(job.count) == "number"
+		and typeof(job.startedAt) == "number"
+		and typeof(job.endsAt) == "number"
+	then
+		return job
 	end
 	return nil
 end
@@ -674,6 +699,7 @@ local function clearChamber()
 	chamberTimerText = nil
 	chamberLight = nil
 	chamberParticles = nil
+	fusionOrbs = {}
 end
 
 local function fitScaleForChamber(model: Model, chamber: BasePart, stage: number): number
@@ -736,8 +762,8 @@ local function buildChamberTimerBillboard(anchor: BasePart, title: string, paren
 	return timerLbl
 end
 
-local function updateChamberTimerVisual(job: Types.EvolutionJob)
-	local remaining = math.max(0, math.ceil(job.endsAt - serverNow()))
+local function updateChamberTimerVisual(endsAt: number)
+	local remaining = math.max(0, math.ceil(endsAt - serverNow()))
 	local ready = remaining <= 0
 	if chamberTimerText then
 		chamberTimerText.Text = if ready then "READY TO CLAIM!" else NumberFormat.duration(remaining)
@@ -751,6 +777,116 @@ local function updateChamberTimerVisual(job: Types.EvolutionJob)
 			then ColorSequence.new(C.success, C.amber)
 			else ColorSequence.new(C.cyan, C.violet)
 	end
+end
+
+-- Fusion job in the Chamber: orbs of the input rarity orbit the centre and close in with progress.
+local function syncFusionChamber(chamber: BasePart, job: any)
+	local key = string.format("fusion|%s|%s", chamber:GetFullName(), job.id)
+	if chamberJobKey == key and chamberTrove ~= nil then
+		updateChamberTimerVisual(job.endsAt)
+		return
+	end
+	clearChamber()
+
+	local inRarity = Rarities.get(job.inputRarity)
+	local outId = FusionRules.outputRarity(job.inputRarity)
+	local outName = if outId then Rarities.get(outId).name else "?"
+
+	local trove = Trove.new()
+	chamberTrove = trove
+	chamberJobKey = key
+	local parentTarget = chamber.Parent or workspace
+
+	local anchor: Part = trove:Add(make("Part", {
+		Name = "ChamberFxAnchor",
+		Size = Vector3.new(0.4, 0.4, 0.4),
+		CFrame = CFrame.new(chamber.Position),
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		Transparency = 1,
+		Parent = parentTarget,
+	}))
+	chamberLight = trove:Add(make("PointLight", {
+		Color = C.cyan,
+		Brightness = 1.4,
+		Range = math.max(12, chamber.Size.Magnitude * 1.4),
+		Parent = anchor,
+	}))
+	chamberParticles = trove:Add(make("ParticleEmitter", {
+		Name = "FusionEnergy",
+		Texture = SPARKLE_TEX,
+		Rate = 8,
+		Lifetime = NumberRange.new(0.8, 1.3),
+		Speed = NumberRange.new(0.6, 1.6),
+		SpreadAngle = Vector2.new(180, 180),
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.1),
+			NumberSequenceKeypoint.new(0.5, 0.28),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.2),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		LightEmission = 1,
+		Color = ColorSequence.new(C.cyan, C.violet),
+		Parent = anchor,
+	}))
+	chamberTimerText = buildChamberTimerBillboard(
+		anchor,
+		string.format("Fusing %d %s -> %s", job.count, inRarity.name, outName),
+		anchor
+	)
+	updateChamberTimerVisual(job.endsAt)
+
+	local span = math.min(chamber.Size.X, chamber.Size.Y, chamber.Size.Z)
+	local rMax = math.clamp(span * 0.36, 1.0, 3.2)
+	local rMin = math.clamp(span * 0.12, 0.35, 1.0)
+	local orbSize = math.clamp(span * 0.09, 0.3, 0.7)
+	local n = math.clamp(math.floor(job.count), 1, FUSION_MAX_ORBS)
+	local orbs: { BasePart } = {}
+	for i = 1, n do
+		orbs[i] = trove:Add(make("Part", {
+			Name = "FusionOrb",
+			Shape = Enum.PartType.Ball,
+			Material = Enum.Material.Neon,
+			Color = inRarity.color,
+			Size = Vector3.one * orbSize,
+			CFrame = CFrame.new(chamber.Position),
+			Anchored = true,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+			CastShadow = false,
+			Parent = parentTarget,
+		}))
+	end
+	fusionOrbs = orbs
+
+	local t0 = os.clock()
+	local startedAt: number = job.startedAt
+	local length = math.max(1, (job.endsAt :: number) - startedAt)
+	trove:Connect(RunService.Heartbeat, function()
+		if not chamber.Parent or not isInChamberRange(chamber) then
+			return
+		end
+		local t = os.clock() - t0
+		local progress = math.clamp((serverNow() - startedAt) / length, 0, 1)
+		local ready = progress >= 1
+		local r = rMax + (rMin - rMax) * progress
+		local speed = if ready then 2.6 else 0.9 + progress * 1.1
+		local centre = chamber.Position
+		for i, orb in orbs do
+			local a = t * speed + (i - 1) * (2 * math.pi / n)
+			local y = math.sin(t * 1.7 + i * 1.3) * r * 0.35
+			orb.CFrame = CFrame.new(centre + Vector3.new(math.cos(a) * r, y, math.sin(a) * r))
+			if ready then
+				orb.Size = Vector3.one * orbSize * (1 + 0.18 * math.sin(t * 6 + i))
+			end
+		end
+	end)
 end
 
 local function syncChamber()
@@ -768,6 +904,13 @@ local function syncChamber()
 	local data = DataController.get()
 	local job = activeJobOf(data)
 
+	if chamber and not job then
+		local fusion = activeFusionOf(data)
+		if fusion then
+			syncFusionChamber(chamber, fusion)
+			return
+		end
+	end
 	if not chamber or not job then
 		clearChamber()
 		return
@@ -782,7 +925,7 @@ local function syncChamber()
 	local topMod = if job.keepModifiers and #job.keepModifiers > 0 then job.keepModifiers[1] else ""
 	local key = string.format("%s|%s|%d|%s", chamber:GetFullName(), job.uid, job.fromStage, topMod)
 	if chamberJobKey == key and chamberTrove ~= nil then
-		updateChamberTimerVisual(job)
+		updateChamberTimerVisual(job.endsAt)
 		syncChamberAnim()
 		return
 	end
@@ -858,7 +1001,7 @@ local function syncChamber()
 		string.format("%s  S%d -> S%d", def.name, job.fromStage, job.toStage),
 		anchor
 	)
-	updateChamberTimerVisual(job)
+	updateChamberTimerVisual(job.endsAt)
 
 	model:PivotTo(CFrame.new(chamber.Position) * CFrame.new(-centerOffset))
 	model.Parent = chamber.Parent or workspace
@@ -869,8 +1012,10 @@ local function syncChamber()
 end
 
 -- Plays a glow burst + sparkle explosion inside `Chamber` and pops the evolved creature to its new size.
-local function playClaimReveal(creatureId: string, newStage: number, modifiers: { string }?)
-	AudioController.play("EvolutionClaim")
+local function playClaimReveal(creatureId: string, newStage: number, modifiers: { string }?, soundKey: string?)
+	if soundKey then
+		AudioController.play(soundKey)
+	end
 	local chamber = findChamberPart() or activeChamberPart
 	if not chamber or not chamber.Parent or not isAtBase() then
 		return
@@ -1019,6 +1164,66 @@ local function playClaimReveal(creatureId: string, newStage: number, modifiers: 
 		if chamberTrove == trove then
 			revealUntil = 0
 			syncChamber()
+		end
+	end)
+end
+
+-- Fusion claim: the orbs merge into the Chamber's centre, then the glow burst pops the new creature.
+-- FusionLabController already played the FusionClaim sound. The orbs are rebuilt from the current ones
+-- (or a fresh small ring), because the lab data change may clear the job's Chamber first.
+local function playFusionReveal(reply: FusionLabController.ClaimReply)
+	local chamber = findChamberPart() or activeChamberPart
+	if not chamber or not chamber.Parent or not isAtBase() or not Creatures.byId[reply.creatureId] then
+		return
+	end
+	local starts: { Vector3 } = {}
+	local orbSize = 0.45
+	local orbColor = C.cyan
+	for _, orb in fusionOrbs do
+		if orb.Parent then
+			table.insert(starts, orb.Position)
+			orbSize = orb.Size.X
+			orbColor = orb.Color
+		end
+	end
+	if #starts == 0 then
+		local r = math.clamp(math.min(chamber.Size.X, chamber.Size.Y, chamber.Size.Z) * 0.2, 0.5, 1.4)
+		for i = 1, 5 do
+			local a = (i - 1) * (2 * math.pi / 5)
+			table.insert(starts, chamber.Position + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r))
+		end
+	end
+
+	clearChamber()
+	revealUntil = os.clock() + FUSION_MERGE_TIME + REVEAL_HOLD
+	local trove = Trove.new()
+	chamberTrove = trove
+	chamberJobKey = "reveal"
+	local merge = TweenInfo.new(FUSION_MERGE_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	for _, pos in starts do
+		local orb: Part = trove:Add(make("Part", {
+			Name = "FusionOrb",
+			Shape = Enum.PartType.Ball,
+			Material = Enum.Material.Neon,
+			Color = orbColor,
+			Size = Vector3.one * orbSize,
+			CFrame = CFrame.new(pos),
+			Anchored = true,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+			CastShadow = false,
+			Parent = chamber.Parent or workspace,
+		}))
+		TweenService:Create(orb, merge, {
+			CFrame = CFrame.new(chamber.Position),
+			Size = Vector3.one * (orbSize * 0.4),
+			Color = Color3.new(1, 1, 1),
+		}):Play()
+	end
+	task.delay(FUSION_MERGE_TIME, function()
+		if chamberTrove == trove then
+			playClaimReveal(reply.creatureId, 1, reply.modifiers, nil)
 		end
 	end)
 end
@@ -1737,7 +1942,7 @@ local function onClaimClicked()
 			local name = if def then def.name else reply.creatureId
 			selectedUid = reply.uid
 			setStatus(string.format("%s evolved to Stage %d!", name, reply.stage), C.success, 4)
-			playClaimReveal(reply.creatureId, reply.stage, reply.modifiers)
+			playClaimReveal(reply.creatureId, reply.stage, reply.modifiers, "EvolutionClaim")
 		else
 			setStatus(friendlyReason(if reply then reply.reason else nil), C.danger, 3)
 		end
@@ -2689,6 +2894,7 @@ end
 
 function EvolutionLabController.start()
 	scanStation()
+	FusionLabController.setClaimHandler(playFusionReveal)
 
 	workspace.DescendantAdded:Connect(function(d: Instance)
 		if isLabPromptPart(d) then
@@ -2712,7 +2918,7 @@ function EvolutionLabController.start()
 					refreshActiveJobTimer(job)
 				end
 				syncChamber()
-			elseif chamberJobKey ~= nil and os.clock() >= revealUntil then
+			elseif activeFusionOf(data) or (chamberJobKey ~= nil and os.clock() >= revealUntil) then
 				syncChamber()
 			end
 		end
