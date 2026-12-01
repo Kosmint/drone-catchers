@@ -409,6 +409,11 @@ local function closeRun(reason: string, covered: boolean?)
 		CloudTransition.exitReveal(Balance.reentry.revealSeconds)
 		task.wait(Balance.reentry.revealSeconds) -- the results card comes once the base is in view
 	else
+		-- an explosion (or the maxSeconds fallback) can land while the exit clouds were already
+		-- coming in: part them behind the black, or they would stay on the base until the next launch
+		if CloudTransition.isActive() then
+			CloudTransition.exitReveal(0.3)
+		end
 		HUDController.fade(0, 0.5)
 	end
 	HUDController.showResults(results, function()

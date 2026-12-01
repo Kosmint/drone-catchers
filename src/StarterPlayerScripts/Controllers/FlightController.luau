@@ -42,10 +42,9 @@ export type State = {
 	speedMult: number,
 	zoneId: string,
 	locked: boolean, -- no player control (deploy / return)
-	diving: boolean, -- return trip (the re-entry descent, or the locked tow dive); battery doesn't drain
+	diving: boolean, -- on the way out (the exit dive): no battery drain, no player thrust
 	reentry: boolean, -- the Recall / tow exit dive (#357): straight down, camera held
 	reentryT: number, -- seconds since the exit dive started
-	landed: boolean, -- the descent touched down
 	ceilingWarned: boolean,
 	batteryFired: boolean,
 	bounce: number,
@@ -76,7 +75,6 @@ local state: State = {
 	diving = false,
 	reentry = false,
 	reentryT = 0,
-	landed = false,
 	ceilingWarned = false,
 	batteryFired = false,
 	bounce = 0,
@@ -468,7 +466,7 @@ local function updateModel(dt: number)
 		bounceY = dip + hop
 		bounceTilt = math.sin(e * math.pi * 2) * 0.16 * state.bounce
 	end
-	-- re-entry: a light rattle while it's hot (the lean comes from steering, like normal flight)
+	-- the exit dive: a light rattle while it's hot (no steering, so no lean)
 	local shake = if state.reentry then math.sin(state.t * 31) * 0.05 * heatLevel else 0
 	local cf = CFrame.new(FlightController.dronePosition() + Vector3.new(0, bounceY, 0))
 		* CFrame.Angles(0, 0, -state.tilt + bounceTilt + shake)
@@ -551,7 +549,7 @@ function FlightController.begin(run: any)
 	state.vx, state.vy = 0, F.deploySpeed
 	state.tilt, state.t, state.peak = 0, 0, state.y
 	state.beaming, state.locked, state.diving = false, false, false
-	state.reentry, state.reentryT, state.landed = false, 0, false
+	state.reentry, state.reentryT = false, 0
 	state.ceilingWarned, state.batteryFired = false, false
 	state.zoneId = ""
 	state.bounce = 0
@@ -588,7 +586,7 @@ function FlightController.finish()
 	table.clear(navLights)
 	thrustLight, thrustEmitter = nil, nil
 	heatLight, heatEmitter, heatLevel = nil, nil, 0
-	state.reentry, state.landed = false, false
+	state.reentry = false
 	for _, fx in fxEmitters do
 		fx.emitter.Rate = 0
 		fx.emitter:Clear()
@@ -659,7 +657,6 @@ function FlightController.startExit()
 	state.diving = true
 	state.reentry = true
 	state.reentryT = 0
-	state.landed = false
 	state.beaming = false
 	state.vx = 0
 	state.pvx, state.pvy = 0, 0
@@ -694,9 +691,6 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 		state.reentryT += dt
 		state.vy = -(RE.diveStartSpeed + RE.diveAccel * state.reentryT)
 		state.vx = 0
-	elseif state.diving then
-		state.vx += (0 - state.vx) * math.min(1, dt * 3)
-		state.vy += (-70 - state.vy) * math.min(1, dt * 2.5)
 	else
 		local maxSpeed = F.maxSpeed * state.speedMult
 		local sp = math.sqrt(state.vx * state.vx + state.vy * state.vy)
@@ -765,9 +759,10 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 
 	state.peak = math.max(state.peak, state.y)
 
-	-- zone detection
+	-- zone detection (not during the exit dive: the falling drone would pop zone banners and shift
+	-- the light while the camera is held for the cloud cover)
 	local zone = Chapters.zoneAt(state.chapter, math.max(0, state.y))
-	if zone.id ~= state.zoneId then
+	if zone.id ~= state.zoneId and not state.reentry then
 		local first = state.zoneId == ""
 		state.zoneId = zone.id
 		FlightController.ZoneChanged:Fire(zone, first)
@@ -775,7 +770,7 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 
 	-- lighting at 10 Hz (property writes are not free)
 	lightingTimer -= dt
-	if lightingTimer <= 0 then
+	if lightingTimer <= 0 and not state.reentry then
 		lightingTimer = 0.1
 		applyLighting(presetAt(state.chapter, math.max(0, state.y)))
 	end

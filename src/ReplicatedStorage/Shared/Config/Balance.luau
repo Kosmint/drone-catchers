@@ -82,9 +82,6 @@ return {
 			[2] = { min = 260, max = 600 },
 		},
 	},
-	-- re-entry descent after Recall (#67, Stage 1 feedback #7): the drone glides home nose-down at a
-	-- steady speed (600 studs ≈ 25 s), the player steers left/right to dodge; no catching, no
-	-- battery drain (the server stops the battery clock at Recall, StartReturn)
 	-- Recall / battery tow exit (#357, replaces the steered descent): the camera holds still, the
 	-- drone dives down out of the frame with a re-entry glow, the launch clouds cover the screen,
 	-- the world is swapped behind them and they part on the base. Total ~3.05 s, then the results card.
