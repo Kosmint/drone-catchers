@@ -227,7 +227,6 @@ function TelescopeShot.play(o: Options): (number) -> ()
 	local iris, ring, lines = buildOverlay(trove)
 	local starCard, stars, starField, starScale = buildStars(trove)
 	stars.Enabled = false
-	local backdrop = stars:FindFirstChild("Backdrop") :: Frame
 
 	-- light: a night tint for the shot and the exposure kick of the flare; both put back on clean
 	local cc: ColorCorrectionEffect = trove:Add(make("ColorCorrectionEffect", {
@@ -395,20 +394,42 @@ function TelescopeShot.play(o: Options): (number) -> ()
 			l.frame.BackgroundTransparency = 1
 		end
 		local fromExposure = Lighting.ExposureCompensation
-		local fromCc, fromStars = cc.Brightness, stars.Brightness
+		local fromCc = cc.Brightness
 		local tintFrom = cc.TintColor
-		-- the night card draws over the world while the camera comes back through the lens and the
-		-- tube (ObservatoryController), then dissolves onto the room on the last, clear stretch
-		stars.AlwaysOnTop = true
+		-- a night veil over the screen (under the HUD) while the camera comes back through the lens and
+		-- the tube (ObservatoryController): no day-sky flash, no clipping frames; it dissolves onto the
+		-- room on the last, clear stretch. Only if the sky was reached (else we are still indoors).
+		local veil: Frame? = nil
+		if stars.Enabled then
+			local sg = trove:Add(make("ScreenGui", {
+				Name = "TelescopeVeil",
+				IgnoreGuiInset = true,
+				ResetOnSpawn = false,
+				DisplayOrder = 1,
+				Parent = Players.LocalPlayer:WaitForChild("PlayerGui"),
+			}))
+			local v: Frame = make("Frame", {
+				Size = UDim2.fromScale(1, 1),
+				BackgroundColor3 = Color3.new(1, 1, 1),
+				BorderSizePixel = 0,
+			}, sg)
+			make("UIGradient", {
+				Rotation = 90,
+				Color = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(6, 8, 28)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(26, 40, 96)),
+				}),
+			}, v)
+			veil = v
+		end
+		stars.Enabled = false
 		local r = 0
 		trove:Connect(RunService.RenderStepped, function(dt: number)
 			r = math.min(1, r + dt / math.max(seconds, 0.05))
 			local k = smooth(r)
-			view = cam.CFrame
-			starCard.CFrame = view * CFrame.new(0, 0, -STAR_DISTANCE) * CFrame.Angles(0, math.pi, 0)
-			backdrop.BackgroundTransparency = smooth((r - 0.72) / 0.28)
-			starField.Visible = r < 0.4
-			stars.Brightness = fromStars * (1 - k)
+			if veil then
+				veil.BackgroundTransparency = smooth((r - 0.72) / 0.28)
+			end
 			cc.Brightness = fromCc * (1 - k)
 			cc.TintColor = tintFrom:Lerp(Color3.new(1, 1, 1), k)
 			Lighting.ExposureCompensation = fromExposure + (baseExposure - fromExposure) * k
