@@ -50,6 +50,7 @@ local HazardRewards = require(Shared.HazardRewards)
 local CatchRules = require(Shared.CatchRules)
 local CapsuleRules = require(Shared.CapsuleRules)
 local BoostRules = require(Shared.BoostRules)
+local PackRules = require(Shared.PackRules)
 local PotionRules = require(Shared.PotionRules)
 local ResearchRules = require(Shared.ResearchRules)
 local SkyEventRules = require(Shared.SkyEventRules)
@@ -540,6 +541,7 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	local nextIndex: number? = nil
 	local reachFrom: number
 	local appearAt: number? = nil -- event spawns: when it entered the sky (run clock)
+	local packMult = 1 -- pack role bonus on the modifier chance (#285), from the server's own plan
 	if EventSpawns.isEventId(id) then
 		-- conditional spawn (#142): it must exist in this run's event list, be in the sky by
 		-- the server clock (its window + slack) and not be caught yet; no zone queue
@@ -558,6 +560,13 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 			return { ok = false, reason = "gone" }
 		end
 		spawn = s
+		-- pack kind and role come from the server's plan entry, never from the client
+		local kind, role = s.packKind, s.role
+		if kind and role then
+			packMult = PackRules.modifierChanceMult(kind, role)
+		end
+		-- TODO(#285, design line 331): "catch a Guarded Giant" achievement hook (kind GuardedGiant,
+		-- role giant) once achievements exist
 		-- could this creature really be in the sky yet? (the client activates whole groups,
 		-- one group per catch in the zone; swarmMax = slack for timing)
 		zp = zonePlan(run, s.zone)
@@ -589,8 +598,10 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	-- Heavy creatures resist longer (Config/Creatures resistMult, #68); same rule as the beam
 	local gap = RunBounds.minCatchGap(CatchRules.resistFor(creature, rarity), run.stats.beamStrength)
 	-- swarm multi-pull: up to swarmMultiPull members of one group, pulled by the same beam,
-	-- finish together; they need no gap within SWARM_BURST_WINDOW of the burst's first catch
+	-- finish together; they need no gap within SWARM_BURST_WINDOW of the burst's first catch.
+	-- Pack groups (#285) mix roles and rarities: no burst, every member needs its own pull.
 	local inBurst = spawn.group == run.lastGroup
+		and spawn.pack == nil
 		and run.burstCount < Balance.beam.swarmMultiPull
 		and now - run.burstStart <= SWARM_BURST_WINDOW
 	if inBurst then
@@ -638,7 +649,7 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 		mults,
 		SkyEventRules.modifierMults(SkyEventRules.snapshot(run.chapter, os.time(), 0), spawn.zone, os.time())
 	)
-	local modifiers = rollModifiers(run.chapter, run.modifierChance, mults)
+	local modifiers = rollModifiers(run.chapter, run.modifierChance * packMult, mults)
 	local size = rollSize()
 	local value = Stats.creatureValue(spawn.creature, modifiers, size, 1)
 	table.insert(

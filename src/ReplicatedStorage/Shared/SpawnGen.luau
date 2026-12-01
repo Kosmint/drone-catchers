@@ -14,12 +14,21 @@
 -- sky at deploy; every catch in a zone activates the next queued entry, so the
 -- sky never empties. The server uses the queue index to check that a reported
 -- catch could really have been in the sky (index <= active + caughtInZone + slack).
+--
+-- Packs (Stage 8 #285, Config/Packs + Shared/PackRules): while filling a zone queue, a group
+-- draw becomes a pack with probability Packs.perZone[zone].chance (at most `max` per zone).
+-- A pack is one group: the core member first (slot 1), then the others. Every member carries
+-- `pack` (pack number in this plan, 1-based), `packKind` (Config/Packs id) and `role`. Members
+-- share the group's spawn point; the client places them in formation. Only creatures that can
+-- spawn in the zone without a sky event fill packs.
 local Shared = script.Parent
 local Balance = require(Shared.Config.Balance)
 local Chapters = require(Shared.Config.Chapters)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
 local BoostRules = require(Shared.BoostRules)
+local Packs = require(Shared.Config.Packs)
+local PackRules = require(Shared.PackRules)
 local WeightedRandom = require(Shared.Util.WeightedRandom)
 
 export type Spawn = {
@@ -32,6 +41,9 @@ export type Spawn = {
 	x: number, -- spawn position (studs on the flight plane, relative to origin)
 	y: number,
 	phase: number,
+	pack: number?, -- pack number in the plan (nil = not in a pack)
+	packKind: string?, -- Config/Packs id
+	role: string?, -- role inside the pack (Config/Packs core/members role)
 }
 
 export type ZonePlan = {
@@ -74,6 +86,7 @@ function SpawnGen.build(
 	zoneEvents: ZoneInputs?
 ): Plan
 	local rng = Random.new(seed)
+	local packRng: any = rng -- PackRules takes any NextNumber/NextInteger object (same Random)
 	local runLuck = cleanLuck(luck)
 	local runWeights = BoostRules.rarityWeights(Rarities.spawnWeights, runLuck)
 	local inputs: any = if type(zoneEvents) == "table" then zoneEvents else nil
@@ -82,6 +95,7 @@ function SpawnGen.build(
 	local plan: Plan = { seed = seed, zones = {}, byId = {} }
 	local nextId = 1
 	local group = 0
+	local packCount = 0
 
 	for _, z in Chapters.get(chapterId).zones do
 		if z.from >= maxAltitude then
@@ -126,10 +140,56 @@ function SpawnGen.build(
 			continue
 		end
 
+		-- creatures that may fill a pack here: they spawn in this zone without a sky event
+		local packPool: { Creatures.Creature } = {}
+		for _, e in entries do
+			if e.item.condition == nil then
+				table.insert(packPool, e.item)
+			end
+		end
+		local packCfg = Packs.perZone[z.id]
+		local packsHere = 0
+
 		local active = math.max(4, math.floor((hi - lo) / 100 * cfg.perHundredStuds + 0.5))
 		local zp: ZonePlan = { zone = z.id, from = lo, to = hi, active = active, queue = {} }
 		local total = active * cfg.queueFactor
 		while #zp.queue < total do
+			-- a pack instead of a single creature or swarm?
+			if packCfg and packsHere < packCfg.max and rng:NextNumber() < packCfg.chance then
+				local def = PackRules.pickKind(packRng, z.id)
+				local comp = if def then PackRules.compose(packRng, def, packPool) else nil
+				if comp then
+					packsHere += 1
+					packCount += 1
+					group += 1
+					local gx = rng:NextNumber(-halfWidth, halfWidth)
+					local gy = rng:NextNumber(lo, hi)
+					local members = { comp.core }
+					for _, m in comp.members do
+						table.insert(members, m)
+					end
+					for slot, m in members do
+						local s: Spawn = {
+							id = nextId,
+							creature = m.creature,
+							zone = z.id,
+							index = #zp.queue + 1,
+							group = group,
+							slot = slot,
+							x = gx,
+							y = gy,
+							phase = rng:NextNumber(0, math.pi * 2),
+							pack = packCount,
+							packKind = comp.kind,
+							role = m.role,
+						}
+						nextId += 1
+						table.insert(zp.queue, s)
+						plan.byId[s.id] = s
+					end
+					continue
+				end
+			end
 			local c = WeightedRandom.pick(rng, entries)
 			if not c then
 				break
