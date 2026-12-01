@@ -113,7 +113,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 - [ ] #285 packs in SpawnGen + sim: starts after #320 merges (both change `SpawnGen`).
 - [ ] #284 event visuals/audio/HUD: code, Çağan's helper after #301.
 - [x] Preload creature assets so the Collection Book opens without pop-in (#312 → PR #313, Studio-tested).
-- [ ] DeepSeek trial #310 (SkyEventFormat): the first run did the work, but the copy-back skipped it. The fix (PR #311) is merged; the run was restarted on 2026-12-01.
+- [ ] DeepSeek trial #310 (SkyEventFormat): the first run did the work, but the copy-back skipped it. The fix (PR #311) merged on 2026-11-30; the lead asked for a re-run on #310 on 2026-12-01.
 - [x] Playtest fixes (humans, 2026-12-01):
   - **Base layout** replanned (plan/03 §7, PR #318). Every station is visible from the spawn and the ramp, with ≥ 8 studs between stations; the scene check enforces both.
   - **Audio** (PR #317):
@@ -125,7 +125,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - **Island rims** (Observatory, expansions, plaza): even, same-size stones.
   - **Standing rules** written for lead-loop (PR #316, still open: human merge).
 - [ ] Hardening #278: plot check on station remotes, best altitude bounded by server evidence (PR #323, lead-approved, **human merge**). The panel text for the new reason is merged (PR #325).
-- [x] Pebble Surfer in flight: one pebble, with the glow and embers on it. Checked in flight with the Studio dev hook `DevHooks.ShowRider` (#327 → PR #328).
+- [x] Pebble Surfer in flight: one pebble, with the glow and embers on it. The lead checked it in flight with the Studio dev hook `DevHooks.ShowRider` (#327 → PR #328); screenshot in the 2026-12-01 morning report on #26.
 - [x] Playtest fixes, round 2 (humans, 2026-12-01; PR #330, Studio v322):
   - Brewery, Research and Sky Map panel countdowns tick (the loop started before the panel was on screen);
   - Sky Map can only be used inside the Observatory (outer console removed; the prompt needs line of sight, 6 studs, ≥ 6.65 studs from the outer wall);
