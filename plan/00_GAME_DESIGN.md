@@ -16,7 +16,7 @@ LAUNCH: walk to launch pad → press Launch → timing mini-game → ascent (dod
   ↓
 FLIGHT (2.5D): drone deploys at max altitude → explore zones → scan → beam creatures → manage battery/cargo/hazards
   ↓
-RETURN: press Recall (or battery dies) → re-entry descent with hazards → land
+RETURN: press Recall (or battery dies) → the drone dives out of frame, clouds cover, back at the base (3–4 s)
   ↓
 BASE: catch reveal → creatures to Galaxy Aquarium/storage → money (online + offline) → evolve/fuse → repeat
 ```
@@ -114,7 +114,7 @@ Every hazard must look and sound **great**: big VFX, loud layered sound, camera 
 - Rule: **every danger is telegraphed and readable** (warning icon, outline, sound). Pressure yes, confusion no.
 
 ### Return trip (Re-entry)
-- Press **Recall** anytime → drone heads down; player steers to dodge hazards (lightning, debris, predators chasing). Descent 20–40 s; music intense if hazards present, calm if not.
+- Press **Recall** anytime → the camera holds still, the drone dives down out of the frame, the launch clouds cover the screen and part again on the base, where the player stood before launch (3–4 s, `Balance.reentry`). Hazards end at Recall; the re-entry glow follows the dive. (Decided 2026-12-01 by muhammet842, #357; it replaces the steered 20–40 s descent and #54's "Recall can't be skipped".)
 - **Hull (armor) system:** hits remove hull points. At 0 hull, the **drone explodes** (big VFX) and the **emergency capsule** brings back **half the cargo** (server picks; the single rarest catch is always saved). Upgrading Armor = more hits before exploding.
 - **Battery dies:** "Emergency Tow" — towed home, **tow fee** (15% of cargo value), creatures kept.
 - Never lose everything.
