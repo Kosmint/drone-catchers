@@ -222,7 +222,9 @@ local function statTexts(def: StationDef, data: any): (string, string)
 end
 
 local function friendlyReason(def: StationDef, reason: string?): string
-	if reason == "coins" then
+	if reason == "not_on_plot" then
+		return "Go back to your base to do this!"
+	elseif reason == "coins" then
 		return "Not enough coins"
 	elseif reason == "max" then
 		return "MAX"

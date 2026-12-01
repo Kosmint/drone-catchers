@@ -59,6 +59,7 @@ local REASONS: { [string]: string } = {
 	requires = "Buy the previous expansion first",
 	busy = "Land first",
 	owned = "Already yours",
+	not_on_plot = "Go back to your base to do this!",
 }
 
 local function make(className: string, props: { [string]: any }, parent: Instance?): any
