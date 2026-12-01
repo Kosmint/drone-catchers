@@ -1390,7 +1390,7 @@ local function buildGui(): ScreenGui
 		ZIndex = 2,
 		Parent = sg,
 	}, {
-		make("UISizeConstraint", { MinSize = PANEL_MIN, MaxSize = PANEL_MAX }),
+		make("UISizeConstraint", { Name = "SizeLimit", MinSize = PANEL_MIN, MaxSize = PANEL_MAX }),
 		corner(12),
 		make("UIGradient", {
 			Rotation = 90,
@@ -1788,20 +1788,20 @@ local function buildGui(): ScreenGui
 		Parent = gridWrap,
 	})
 
-	-- Section layout for the panel's width (#363). Narrow: everything stacked (the old layout).
-	-- Wide: capacity and upgrade side by side, so the grid gets one card row more.
-	local lastWide: boolean? = nil
+	-- Section layout for the screen (#363), from the ScreenGui's size (not the panel's, which this
+	-- sets). Narrow: everything stacked (the old layout). Wide: capacity and upgrade side by side,
+	-- so the grid gets one card row more. The panel's height is then trimmed to whole card rows, so
+	-- no row sits cut off at the bottom while the grid is at rest.
+	local sizeLimit = panel:FindFirstChild("SizeLimit") :: UISizeConstraint
 	local function layoutPanel()
-		local scale = (if guiScale then guiScale.Scale else 1) * (if cardScale then cardScale.Scale else 1)
-		if panel.AbsoluteSize.X <= 0 or scale <= 0 then
+		local scale = if guiScale then guiScale.Scale else 1
+		local screen = sg.AbsoluteSize
+		if screen.X <= 0 or screen.Y <= 0 or scale <= 0 then
 			return
 		end
-		local inner = panel.AbsoluteSize.X / scale - PANEL_PAD_X
-		local wide = inner >= WIDE_PANEL
-		if wide == lastWide then
-			return
-		end
-		lastWide = wide
+		local panelW = math.clamp(screen.X / scale * 0.92, PANEL_MIN.X, PANEL_MAX.X)
+		local panelH = math.clamp(screen.Y / scale * 0.92, PANEL_MIN.Y, PANEL_MAX.Y)
+		local wide = panelW - PANEL_PAD_X >= WIDE_PANEL
 		local y: number
 		if wide then
 			capCard.Position = UDim2.fromOffset(0, 72)
@@ -1822,8 +1822,16 @@ local function buildGui(): ScreenGui
 		y += 24
 		gridWrap.Position = UDim2.fromOffset(0, y)
 		gridWrap.Size = UDim2.new(1, 0, 1, -y)
+		-- whole rows: panel padding (28) + sections (y) + grid padding (16) + rows of CARD_H + 8 gap
+		local stride = CARD_H + 8
+		local rows = math.max(1, math.floor((panelH - 28 - y - 16 + 8) / stride))
+		local fitH = math.max(PANEL_MIN.Y, 28 + y + 16 + rows * stride - 8)
+		sizeLimit.MaxSize = Vector2.new(PANEL_MAX.X, math.min(PANEL_MAX.Y, fitH))
 	end
-	trove:Connect(panel:GetPropertyChangedSignal("AbsoluteSize"), layoutPanel)
+	trove:Connect(sg:GetPropertyChangedSignal("AbsoluteSize"), layoutPanel)
+	if guiScale then
+		trove:Connect(guiScale:GetPropertyChangedSignal("Scale"), layoutPanel)
+	end
 	layoutPanel()
 
 	-- a tier change swaps viewports and tokens on the cards in view
