@@ -570,7 +570,9 @@ local function buildGui(): ScreenGui
 		Parent = panel,
 	})
 
-	-- the job bar and timer tick while the panel is open
+	sg.Parent = player:WaitForChild("PlayerGui")
+
+	-- the job bar and timer tick while the panel is open (started after parenting: the loop ends once sg has no parent)
 	task.spawn(function()
 		while sg.Parent and guiTrove == trove do
 			task.wait(0.5)
@@ -579,8 +581,6 @@ local function buildGui(): ScreenGui
 			end
 		end
 	end)
-
-	sg.Parent = player:WaitForChild("PlayerGui")
 	return sg
 end
 
