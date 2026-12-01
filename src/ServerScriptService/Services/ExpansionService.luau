@@ -5,7 +5,7 @@
 -- Remote:
 --   BuyExpansion(id: string) -> { ok, reason?, id? }
 --   Reasons: "bad" (types), "no_data", "unknown", "owned", "requires", "locked" (best altitude has
---   not reached the Edge of Space), "coins", "busy" (mid-run).
+--   not reached the Edge of Space), "coins", "busy" (mid-run), "not_on_plot" (#278).
 --   Coins are spent first, then data.base.expansions[id] = true. Buying an owned id costs nothing.
 --
 -- Bonuses are derived from the owned flags (Shared/ExpansionRules): boost slots
@@ -155,6 +155,9 @@ local function onBuy(player: Player, id: unknown): BuyResult
 	end
 	if ExpeditionService.hasRun(player) then
 		return { ok = false, reason = "busy" }
+	end
+	if not BaseService.onOwnPlot(player) then
+		return { ok = false, reason = "not_on_plot" } -- #278: stations work at home only
 	end
 	local reached = StationRules.edgeOfSpaceKm
 	local stats = (data :: any).stats

@@ -12,6 +12,8 @@ local Balance = mock.require(Shared.Config.Balance)
 local Upgrades = mock.require(Shared.Config.Upgrades)
 local Rarities = mock.require(Shared.Config.Rarities)
 local RunBounds = mock.require(Shared.RunBounds)
+local Chapters = mock.require(Shared.Config.Chapters)
+local StationRules = mock.require(Shared.StationRules)
 local F = Balance.flight
 local E = Balance.expedition
 
@@ -150,6 +152,40 @@ do
 	-- a script pulling twice as fast is rejected (Rare at base strength: pull 2 s)
 	check(1.0 < RunBounds.minCatchGap(2, 1), "Rare in half the pull time rejected")
 	check(RunBounds.minCatchGap(0.01, 3) == E.minCatchGap, "floor at minCatchGap")
+end
+
+-- evidence ceiling (#278): the reported peak is capped by the highest zone with an accepted
+-- catch or hazard hit; evidence in one zone never reaches the next zone's km
+do
+	local zones = Chapters.get(1).zones
+	local function km(y: number): number
+		return math.floor(Chapters.toKm(1, y) * 10) / 10 -- same rounding as ExpeditionService.finalize
+	end
+	local low, sunset, edge = zones[1], zones[2], zones[3]
+	-- no evidence: Low Sky only
+	local none = RunBounds.evidenceCeiling(zones, nil)
+	check(none < low.to and none > low.to - 5, ("no evidence ceiling %.1f just under Low Sky top"):format(none))
+	check(km(none) < sunset.kmFrom, "no evidence stays below Sunset Heights km")
+	-- evidence in each zone caps the peak just below that zone's top
+	check(RunBounds.evidenceCeiling(zones, low.from + 50) == none, "Low Sky evidence = Low Sky ceiling")
+	local sun = RunBounds.evidenceCeiling(zones, sunset.from + 6)
+	check(sun < sunset.to and sun > sunset.to - 5, "Sunset evidence: ceiling just under Sunset top")
+	check(
+		km(sun) < StationRules.edgeOfSpaceKm,
+		("Sunset evidence must not unlock Edge of Space (%.1f km)"):format(km(sun))
+	)
+	check(km(sun) >= sunset.kmTo - 0.5, "Sunset evidence still records almost the full zone")
+	-- the last zone has no next zone: its full top counts
+	local top = RunBounds.evidenceCeiling(zones, edge.from + 10)
+	check(top == edge.to, "Edge of Space evidence: full top")
+	check(km(top) >= StationRules.edgeOfSpaceKm, "Edge of Space evidence unlocks the late stations")
+	check(RunBounds.evidenceCeiling(zones, edge.to + 100) == edge.to, "evidence above the last zone = last top")
+	-- a zone boundary belongs to the upper zone (same as Chapters.zoneAt)
+	check(RunBounds.evidenceCeiling(zones, sunset.from) == sun, "boundary y counts as the upper zone")
+	check(RunBounds.evidenceCeiling({}, 300) == 0, "no zones: 0")
+	-- combined with clampPeak (finalize): a client claiming the rocket max without evidence
+	local claimed = math.min(RunBounds.clampPeak(edge.to, 1e4, 3, edge.to), RunBounds.evidenceCeiling(zones, nil))
+	check(km(claimed) < sunset.kmFrom, "max-altitude claim without evidence stays in Low Sky")
 end
 
 if failures > 0 then

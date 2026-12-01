@@ -6,7 +6,7 @@
 --   BuyUpgrade(category: "drone" | "rocket" | "base", id: string)
 --     -> { ok, level?, cost?, reason? }   level = the new level after buying
 --   Reasons: "bad" (types), "no_data", "unknown" (not in Config/Base.forSale), "max", "coins",
---   "locked" (station not unlocked yet), "busy" (mid-run).
+--   "locked" (station not unlocked yet), "busy" (mid-run), "not_on_plot" (#278).
 --   One level per call. Upgrades are refused during a run (stats are snapshotted at launch).
 --   The Workshop's rocket upgrades need its station unlocked (Config/Base: unlock "firstRun");
 --   luckReactor / modifierInfuser need the Luck Reactor / Modifier Infuser (unlock "edgeOfSpace").
@@ -43,6 +43,9 @@ local function onBuyUpgrade(player: Player, category: unknown, id: unknown): Buy
 	end
 	if ExpeditionService.hasRun(player) then
 		return { ok = false, reason = "busy" }
+	end
+	if not BaseService.onOwnPlot(player) then
+		return { ok = false, reason = "not_on_plot" } -- #278: stations work at home only
 	end
 	local forSale = Base.forSale[cat]
 	if not (forSale and forSale[upgradeId]) then
