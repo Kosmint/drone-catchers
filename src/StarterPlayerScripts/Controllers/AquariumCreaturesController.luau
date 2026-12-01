@@ -425,19 +425,19 @@ local function applyQualityAndBudgets(refPos: Vector3?, near: boolean)
 		else
 			entry.distSq = math.huge
 		end
-		if allowHighlights and entry.highlight and entry.distSq < math.huge then
+		if allowHighlights and entry.highlight and entry.distSq < math.huge and entry.uid ~= selectedUid then
 			table.insert(hlDists, entry.distSq)
 		end
 	end
 
 	-- Highlight budget shared with companions and flight (Quality.highlightCutoff: nearest 24 on
 	-- high, 8 on mid, none on low). The creature whose card is open keeps its cyan selection outline.
-	Quality.reportHighlights("aquarium", hlDists)
-	local cutoff = Quality.highlightCutoff()
 	local sel = if near and selectedUid then activeEntries[selectedUid] else nil
+	Quality.reportHighlights("aquarium", hlDists, if sel and sel.highlight then 1 else 0)
+	local cutoff = Quality.highlightCutoff()
 	for _, entry in entryList do
 		if entry.highlight then
-			local want = entry == sel or (allowHighlights and entry.distSq < math.huge and entry.distSq <= cutoff)
+			local want = entry == sel or (allowHighlights and entry.distSq < math.huge and entry.distSq < cutoff)
 			if entry.highlight.Enabled ~= want then
 				entry.highlight.Enabled = want
 			end

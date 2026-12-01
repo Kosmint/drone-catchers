@@ -1284,6 +1284,8 @@ function CreatureSimClient.finish()
 		release(l)
 	end
 	table.clear(live)
+	-- flight's outlines are gone: free the shared budget now instead of after the 1 s stale timeout
+	Quality.reportHighlights("flight", {}, 0)
 	ghostCount = 0
 	table.clear(groups)
 	table.clear(zoneQueues)
@@ -2404,6 +2406,7 @@ function CreatureSimClient.update(
 	local allowAmbientHl = Quality.allowAmbientHighlights()
 	table.clear(hlDists)
 	table.clear(liveHlDist)
+	local hlAlwaysOn = 0
 	local callUsed = 0
 	local bankUsed = 0
 	local anyChasing = false
@@ -2780,6 +2783,7 @@ function CreatureSimClient.update(
 				local dSq = dx * dx + dy * dy
 				if l.beamed or l.pending or l.caught then
 					liveHlDist[l] = -1 -- catch target / intake: always outlined, outside the budget
+					hlAlwaysOn += 1
 				elseif allowAmbientHl then
 					liveHlDist[l] = dSq
 					table.insert(hlDists, dSq)
@@ -2789,8 +2793,9 @@ function CreatureSimClient.update(
 		i += 1
 	end
 	-- Highlight budget shared with the aquarium and companions (nearest 24 on high, 8 on mid, none on
-	-- low); every catch target / intake creature keeps its outline on every tier.
-	Quality.reportHighlights("flight", hlDists)
+	-- low); every catch target / intake creature keeps its outline on every tier. The always-on count
+	-- (those plus the drone's own Outline) shrinks the ambient budget under Roblox's 31 cap.
+	Quality.reportHighlights("flight", hlDists, hlAlwaysOn + 1)
 	local hlCutoff = Quality.highlightCutoff()
 	for _, l in live do
 		local m = l.model
@@ -2798,7 +2803,7 @@ function CreatureSimClient.update(
 			local meta = modelMeta[m]
 			if meta and meta.highlight then
 				local dSq = liveHlDist[l]
-				local want = dSq ~= nil and (dSq < 0 or dSq <= hlCutoff)
+				local want = dSq ~= nil and (dSq < 0 or dSq < hlCutoff)
 				if meta.highlight.Enabled ~= want then
 					meta.highlight.Enabled = want
 				end

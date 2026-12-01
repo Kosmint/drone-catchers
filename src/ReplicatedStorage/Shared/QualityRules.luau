@@ -3,7 +3,9 @@
 -- and tracks rolling average frame time when SavedQualityLevel is Automatic.
 -- - A manual level (1..10) sets the tier directly, up or down.
 -- - Automatic: desktop stays "high". A touch-only device starts "mid" and drops one tier if the
---   rolling average stays under 40 fps for 10 s. An automatic drop never steps back up within a
+--   rolling average stays under 28 fps for 10 s (a steady 30 fps cap stays "mid"). Counting starts
+--   only once the tracker is armed (game loaded + first data snapshot) and GRACE_SECONDS have
+--   passed, so a slow join or streaming burst can't drop the tier. An automatic drop never steps back up within a
 --   session (no flicker), also after a detour through a manual level.
 
 local QualityRules = {}
@@ -17,18 +19,24 @@ export type Tracker = {
 	autoTier: Tier, -- tier used while Automatic; only ever goes down within a session
 	avgDt: number,
 	slowSeconds: number,
+	armed: boolean, -- game loaded + data arrived; nothing is counted before this
+	graceLeft: number, -- seconds after arming before slow frames count
 }
 
-QualityRules.DROP_FPS = 40
-QualityRules.DROP_DT = 1 / 40
+QualityRules.DROP_FPS = 28
+QualityRules.DROP_DT = 1 / 28
+QualityRules.GRACE_SECONDS = 15
 QualityRules.DROP_SECONDS = 10
 QualityRules.SMOOTH_SECONDS = 1.0
 QualityRules.MAX_DT = 0.25
 QualityRules.LOW_AQUARIUM_IDLE_MAX = 4
 QualityRules.MID_AQUARIUM_IDLE_MAX = 8
 
--- Highlights (outlines) outside the catch target / intake / own companions in flight.
--- Roblox draws at most 31 Highlights at once; each one is a screen pass.
+-- Ambient Highlights (outlines): all except the always-on ones (drone, catch targets / intake,
+-- own companions in flight on mid/high, the selected aquarium creature). Roblox draws at most 31
+-- Highlights at once and silently drops the rest; each one is a screen pass.
+QualityRules.MAX_HIGHLIGHTS = 31
+QualityRules.HIGHLIGHT_RESERVE = 2 -- base lock shades / flash Highlights, outside the budget
 QualityRules.HIGHLIGHT_BUDGET = {
 	high = 24,
 	mid = 8,
@@ -82,7 +90,19 @@ function QualityRules.newTracker(levelValue: number, touchOnly: boolean): Tracke
 		autoTier = autoTier,
 		avgDt = 1 / 60,
 		slowSeconds = 0,
+		armed = false,
+		graceLeft = QualityRules.GRACE_SECONDS,
 	}
+end
+
+-- Called once the game has loaded and the first data snapshot arrived; GRACE_SECONDS later the
+-- stepper starts counting slow frames.
+function QualityRules.arm(tracker: Tracker)
+	if not tracker.armed then
+		tracker.armed = true
+		tracker.graceLeft = QualityRules.GRACE_SECONDS
+		tracker.slowSeconds = 0
+	end
 end
 
 -- Does the frame-time stepper need to run? (Automatic, touch-only, not already low.)
@@ -110,7 +130,8 @@ function QualityRules.onSavedLevel(tracker: Tracker, levelValue: number, touchOn
 end
 
 -- Feeds one frame delta (seconds) into the rolling average. Only drops when Automatic on a
--- touch-only device and above "low". Returns true if the tier stepped down on this frame.
+-- touch-only device, above "low", armed and past the grace period. Returns true if the tier
+-- stepped down on this frame.
 function QualityRules.step(tracker: Tracker, dt: number): boolean
 	if not QualityRules.needsStepper(tracker) then
 		return false
@@ -118,9 +139,17 @@ function QualityRules.step(tracker: Tracker, dt: number): boolean
 	if type(dt) ~= "number" or dt ~= dt or dt <= 0 then
 		return false
 	end
+	if not tracker.armed then
+		return false
+	end
 	local clamped = math.min(dt, QualityRules.MAX_DT)
 	local alpha = 1 - math.exp(-clamped / QualityRules.SMOOTH_SECONDS)
 	tracker.avgDt += (clamped - tracker.avgDt) * alpha
+	if tracker.graceLeft > 0 then
+		-- the average keeps settling during the grace period, but nothing counts yet
+		tracker.graceLeft = math.max(0, tracker.graceLeft - clamped)
+		return false
+	end
 
 	if tracker.avgDt > QualityRules.DROP_DT then
 		tracker.slowSeconds += clamped
@@ -185,9 +214,18 @@ end
 function QualityRules.highlightBudget(tier: Tier): number
 	return QualityRules.HIGHLIGHT_BUDGET[tier] or 0
 end
+
+-- Ambient outlines that fit next to `alwaysOn` always-on Highlights without passing Roblox's cap:
+-- min(tierBudget, 31 - reserve - alwaysOn), never below 0.
+function QualityRules.ambientBudget(tierBudget: number, alwaysOn: number): number
+	local room = QualityRules.MAX_HIGHLIGHTS - QualityRules.HIGHLIGHT_RESERVE - math.max(0, alwaysOn)
+	return math.max(0, math.min(tierBudget, room))
+end
+
 -- Shared outline budget across sources (aquarium, companions, flight). Each source lists the
--- squared distances of its candidates; returns the largest squared distance that still fits in
--- the nearest `budget` of all of them (-1 = none fit, math.huge = all fit). `scratch` is reused.
+-- squared distances of its candidates; returns a cutoff such that the candidates with
+-- `d < cutoff` are the nearest ones and never more than `budget` (a tie at the edge drops out).
+-- -1 = none fit, math.huge = all fit. `scratch` is reused.
 function QualityRules.highlightCutoff(sources: { [string]: { number } }, budget: number, scratch: { number }): number
 	if budget <= 0 then
 		return -1
@@ -202,7 +240,7 @@ function QualityRules.highlightCutoff(sources: { [string]: { number } }, budget:
 		return math.huge
 	end
 	table.sort(scratch)
-	return scratch[budget]
+	return scratch[budget + 1]
 end
 
 return QualityRules

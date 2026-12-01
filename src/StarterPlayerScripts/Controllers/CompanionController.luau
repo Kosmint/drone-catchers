@@ -548,13 +548,20 @@ local function step(dt: number)
 		end
 	end
 
-	-- Highlight budget shared with the aquarium and flight (nearest 24 on high, 8 on mid, none on low).
-	Quality.reportHighlights("companions", hlDists)
+	-- Highlight budget shared with the aquarium and flight (nearest 24 on high, 8 on mid, none on low;
+	-- less when the always-on outlines would pass Roblox's 31 cap).
+	local alwaysOn = 0
+	for _, dSq in petDistSq do
+		if dSq < 0 then
+			alwaysOn += 1
+		end
+	end
+	Quality.reportHighlights("companions", hlDists, alwaysOn)
 	local cutoff = Quality.highlightCutoff()
 	for _, rec in records do
 		for _, pet in rec.pets do
 			local dSq = petDistSq[pet]
-			local want = dSq ~= nil and (dSq < 0 or dSq <= cutoff)
+			local want = dSq ~= nil and (dSq < 0 or dSq < cutoff)
 			if pet.outline.Enabled ~= want then
 				pet.outline.Enabled = want
 			end
@@ -699,8 +706,12 @@ function CompanionController.init()
 		end
 	end)
 	DataController.Loaded:Connect(function()
+		Quality.markDataLoaded()
 		CompanionController.Changed:Fire()
 	end)
+	if DataController.get() ~= nil then
+		Quality.markDataLoaded()
+	end
 	CompanionController.Changed:Connect(refreshChip)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
 	Quality.Changed:Connect(function()

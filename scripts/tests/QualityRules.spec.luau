@@ -46,11 +46,65 @@ check(QualityRules.stepDown("low") == "low", "low stays low")
 check(QualityRules.minTier("high", "mid") == "mid", "minTier(high, mid) = mid")
 check(QualityRules.minTier("low", "high") == "low", "minTier(low, high) = low")
 
--- 3. Automatic frame-time drop (touch-only): under 40 fps (dt > 0.025) for 10 s drops one tier
+-- Arms a tracker and runs it through the grace period at 60 fps.
+local function armPastGrace(tr: any)
+	QualityRules.arm(tr)
+	for _ = 1, math.ceil(QualityRules.GRACE_SECONDS * 60) + 1 do
+		QualityRules.step(tr, 1 / 60)
+	end
+end
+
+-- 3a. Nothing counts before the tracker is armed (loading) or during the grace period
+do
+	local tr = QualityRules.newTracker(0, true)
+	local dropped = false
+	for _ = 1, 20 * 60 do -- 60 s at 5 fps while loading
+		if QualityRules.step(tr, 1 / 5) then
+			dropped = true
+		end
+	end
+	check(not dropped and tr.tier == "mid", "slow frames before arming never drop")
+	QualityRules.arm(tr)
+	for _ = 1, 14 * 10 do -- 14 s at 10 fps inside the 15 s grace
+		if QualityRules.step(tr, 1 / 10) then
+			dropped = true
+		end
+	end
+	check(not dropped and tr.tier == "mid" and tr.slowSeconds == 0, "grace period never drops")
+end
+
+-- 3b. A phone held at a steady 30 fps cap for 60 s after the grace stays mid
+do
+	local tr = QualityRules.newTracker(0, true)
+	armPastGrace(tr)
+	local dropped = false
+	for _ = 1, 60 * 30 do
+		if QualityRules.step(tr, 1 / 30) then
+			dropped = true
+		end
+	end
+	check(not dropped and tr.tier == "mid", "steady 30 fps for 60 s stays mid")
+end
+
+-- 3c. 20 fps for 10 s after the grace drops to low
+do
+	local tr = QualityRules.newTracker(0, true)
+	armPastGrace(tr)
+	local drops = 0
+	for _ = 1, 12 * 20 do -- 12 s: ~1 s for the average to settle + 10 s counting
+		if QualityRules.step(tr, 1 / 20) then
+			drops += 1
+		end
+	end
+	check(drops == 1 and tr.tier == "low", "20 fps for ~10 s after the grace drops mid -> low")
+end
+
+-- 3. Automatic frame-time drop (touch-only): under 28 fps for 10 s drops one tier
 do
 	local tr = QualityRules.newTracker(0, true) -- touch-only Automatic -> starts mid
 	check(tr.tier == "mid", "touch auto starts mid")
 	check(QualityRules.needsStepper(tr), "touch auto needs the stepper")
+	armPastGrace(tr)
 
 	-- Steady 60 fps for 20 s: never drops
 	local dropped = false
@@ -75,14 +129,14 @@ do
 	end
 	check(not dropped and tr.tier == "mid" and tr.slowSeconds == 0, "recovery resets slowSeconds")
 
-	-- Sustained 30 fps for 12 s: drops once mid -> low
+	-- Sustained 20 fps for 12 s: drops once mid -> low
 	local drops = 0
-	for _ = 1, 360 do
-		if QualityRules.step(tr, 1 / 30) then
+	for _ = 1, 240 do
+		if QualityRules.step(tr, 1 / 20) then
 			drops += 1
 		end
 	end
-	check(drops == 1 and tr.tier == "low", "sustained 30 fps for ~10 s drops mid -> low once")
+	check(drops == 1 and tr.tier == "low", "sustained 20 fps for ~10 s drops mid -> low once")
 	check(not QualityRules.needsStepper(tr), "stepper stops at low")
 
 	-- Recover to 60 fps for 30 s: never goes back up within the session
@@ -136,8 +190,9 @@ do
 
 	-- touch Automatic drops to low, then a manual 10 gives high, then Automatic is low again
 	local tt = QualityRules.newTracker(0, true)
-	for _ = 1, 360 do
-		QualityRules.step(tt, 1 / 30)
+	armPastGrace(tt)
+	for _ = 1, 240 do
+		QualityRules.step(tt, 1 / 20)
 	end
 	check(tt.tier == "low", "touch auto dropped to low")
 	check(QualityRules.onSavedLevel(tt, 10, true) and tt.tier == "high", "manual 10 after auto drop gives high")
@@ -148,6 +203,7 @@ end
 -- 6. Bad dt inputs (NaN, 0, negative, huge spike) are handled safely
 do
 	local tr = QualityRules.newTracker(0, true)
+	armPastGrace(tr)
 	check(not QualityRules.step(tr, 0), "dt=0 ignored")
 	check(not QualityRules.step(tr, -0.5), "negative dt ignored")
 	check(not QualityRules.step(tr, 0 / 0), "NaN dt ignored")
@@ -189,7 +245,7 @@ local function countWithin(sources: { [string]: { number } }, cutoff: number): n
 	local n = 0
 	for _, list in sources do
 		for _, d in list do
-			if d <= cutoff then
+			if d < cutoff then
 				n += 1
 			end
 		end
@@ -215,12 +271,30 @@ do
 	check(countWithin(sources, cHigh) == 24, "high outlines the nearest 24 in total")
 	local cMid = QualityRules.highlightCutoff(sources, QualityRules.highlightBudget("mid"), scratch)
 	check(countWithin(sources, cMid) == 8, "mid outlines the nearest 8 in total")
-	check(cMid == 10, "mid cutoff is the 8th nearest")
+	check(cMid == 11, "mid cutoff is the 9th nearest (strict <)")
 	local cLow = QualityRules.highlightCutoff(sources, QualityRules.highlightBudget("low"), scratch)
 	check(countWithin(sources, cLow) == 0, "low outlines none")
 	local few = { aquarium = { 5, 9 }, flight = {} }
 	check(QualityRules.highlightCutoff(few, 8, scratch) == math.huge, "fewer candidates than budget: all fit")
 	check(countWithin(few, QualityRules.highlightCutoff(few, 8, scratch)) == 2, "both outlined")
+
+	-- a tie at the edge never passes the budget
+	local ties = { aquarium = { 1, 2, 5, 5, 5, 9 } }
+	check(countWithin(ties, QualityRules.highlightCutoff(ties, 3, scratch)) <= 3, "tie at the cutoff stays in budget")
+
+	-- the 31 cap: 3 own buddies + 6 catch targets/intake + the drone = 10 always on
+	local alwaysOn = 3 + 6 + 1
+	local amb = QualityRules.ambientBudget(QualityRules.highlightBudget("high"), alwaysOn)
+	check(amb <= 19, "high with 10 always-on outlines: ambient <= 19")
+	check(
+		amb + alwaysOn + QualityRules.HIGHLIGHT_RESERVE <= QualityRules.MAX_HIGHLIGHTS,
+		"ambient + always-on + reserve stays within Roblox's 31"
+	)
+	local cCap = QualityRules.highlightCutoff(sources, amb, scratch)
+	check(countWithin(sources, cCap) == amb, "high with the cap outlines exactly the capped count")
+	check(QualityRules.ambientBudget(24, 0) == 24, "no always-on outlines: full high budget")
+	check(QualityRules.ambientBudget(8, 10) == 8, "mid budget is under the cap")
+	check(QualityRules.ambientBudget(24, 40) == 0, "budget never goes negative")
 end
 
 -- 9. Studio override parsing
