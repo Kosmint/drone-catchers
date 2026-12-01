@@ -1,0 +1,451 @@
+--!strict
+-- SkyEventChip (Stage 8 #334): the "EVENT ACTIVE" HUD chip + "event started" toast.
+-- No remotes: the timetable is pure (SkyEventSchedule over workspace:GetServerTimeNow()), polled
+-- once per second (no per-frame work).
+--   * chip: an event is on in the player's chapter -> icon + "Star Shower · Edge of Space · 3:12",
+--     border in the event colour. At the base with nothing on -> "Next: Star Shower in 1:30" if it is
+--     under 60 min away. In flight with nothing on -> hidden.
+--   * tap / click the chip -> a small card (icon, name, zone, blurb, time). Closes via X / Esc / B.
+--   * toast when a NEW occurrence starts in the player's chapter (not for one already running on join).
+--   * Studio only: workspace attribute "SkyEventPreview" = "<EventId>" fakes that event (first zone,
+--     minimum length, starting now); clear it to end it. #284 reuses the attribute for the visuals.
+-- Chapter: in flight FlightController.state.chapter; at the base the chapter the LAUNCH button shows,
+-- i.e. the last LaunchEvents.ChapterChosen (Chapter 1 until the player launches another).
+-- Placement (logical px, the HUD's UIScale rule): base = top centre, y 12 (clear of Wallet / Storage /
+-- Buddy chips on the right, left buttons, LAUNCH and the toasts at the bottom); flight = top right,
+-- y 12 (status + altimeter are top left, warnings + zone banner top centre, cargo / RECALL / BEAM bottom).
+-- Pure logic: Shared/SkyEventWatch (spec: scripts/tests/SkyEventWatch.spec.luau).
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage.Shared
+local Chapters = require(Shared.Config.Chapters)
+local PanelClose = require(Shared.Util.PanelClose)
+local SkyEventArt = require(Shared.Config.SkyEventArt)
+local SkyEventFormat = require(Shared.SkyEventFormat)
+local SkyEventSchedule = require(Shared.SkyEventSchedule)
+local SkyEventWatch = require(Shared.SkyEventWatch)
+local SkyEvents = require(Shared.Config.SkyEvents)
+local Trove = require(Shared.Util.Trove)
+
+local Controllers = script.Parent
+local ExpeditionController = require(Controllers.ExpeditionController)
+local FlightController = require(Controllers.FlightController)
+local HUDController = require(Controllers.HUDController)
+local LaunchEvents = require(Controllers.LaunchEvents)
+
+local player = Players.LocalPlayer
+
+local SkyEventChip = {}
+
+local C = {
+	panel = Color3.fromRGB(11, 18, 32),
+	inset = Color3.fromRGB(16, 26, 46),
+	fg = Color3.fromRGB(237, 244, 255),
+	muted = Color3.fromRGB(142, 164, 200),
+	cyan = Color3.fromRGB(57, 213, 255),
+}
+
+local PREVIEW_ATTRIBUTE = "SkyEventPreview"
+local CHIP_SIZE = Vector2.new(360, 44)
+
+local trove: any = nil
+local cardTrove: any = nil
+local gui: ScreenGui? = nil
+local chip: TextButton? = nil
+local chipStroke: UIStroke? = nil
+local chipIcon: ImageLabel? = nil
+local chipText: TextLabel? = nil
+local card: Frame? = nil
+local cardRefs: { [string]: any } = {}
+
+local baseChapter = 1
+local shown: SkyEventSchedule.Occurrence? = nil -- what the chip shows right now (nil = hidden)
+local shownIsNext = false
+
+-- toast baseline
+local lastActive: SkyEventSchedule.Occurrence? = nil
+local lastChapter = -1
+
+-- Studio preview
+local preview: SkyEventSchedule.Occurrence? = nil
+
+local function make(class: string, props: { [string]: any }, children: { Instance }?): any
+	local inst = Instance.new(class)
+	for k, v in props do
+		(inst :: any)[k] = v
+	end
+	if children then
+		for _, c in children do
+			c.Parent = inst
+		end
+	end
+	return inst
+end
+
+local function corner(r: number): Instance
+	return make("UICorner", { CornerRadius = UDim.new(0, r) })
+end
+
+local function label(props: { [string]: any }): TextLabel
+	props.BackgroundTransparency = 1
+	props.Font = props.Font or Enum.Font.GothamBold
+	props.TextColor3 = props.TextColor3 or C.fg
+	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
+	return make("TextLabel", props)
+end
+
+local function eventColor(id: string): Color3
+	return SkyEventArt.colors[id] or C.cyan
+end
+
+----------------------------------------------------------------------------
+-- context
+----------------------------------------------------------------------------
+local function inFlight(): boolean
+	return FlightController.state.active
+end
+
+local function atBase(): boolean
+	return ExpeditionController.isAtBase() and not FlightController.state.active
+end
+
+local function currentChapter(): number
+	if inFlight() then
+		return FlightController.state.chapter
+	end
+	return baseChapter
+end
+
+-- Studio only: the attribute fakes an occurrence of that event, starting when first seen
+local function previewOccurrence(now: number): SkyEventSchedule.Occurrence?
+	if not RunService:IsStudio() then
+		return nil
+	end
+	local id = workspace:GetAttribute(PREVIEW_ATTRIBUTE)
+	local event = if type(id) == "string" then SkyEvents.byId[id] else nil
+	if not event then
+		preview = nil
+		return nil
+	end
+	local p = preview
+	if not p or p.id ~= event.id or now >= p.endsAt then
+		local chapter = Chapters.get(event.chapter)
+		local zone = event.zones[1] or chapter.zones[1].id
+		p = {
+			id = event.id,
+			chapter = event.chapter,
+			zone = zone,
+			startsAt = now,
+			endsAt = now + event.minutes.min * 60,
+			window = -1,
+		}
+		preview = p
+	end
+	return p
+end
+
+----------------------------------------------------------------------------
+-- UI
+----------------------------------------------------------------------------
+local function closeCard()
+	if cardTrove then
+		cardTrove:Clean()
+		cardTrove = nil
+	end
+	if card then
+		card.Visible = false
+	end
+end
+
+local function openCard()
+	local o = shown
+	if not o or not card then
+		return
+	end
+	closeCard()
+	cardTrove = Trove.new()
+	card.Visible = true
+	PanelClose.bind(cardTrove, closeCard)
+	cardTrove:Connect(cardRefs.close.Activated, closeCard)
+end
+
+local function refreshCard(now: number)
+	local c = card
+	local o = shown
+	if not c or not c.Visible or not o then
+		return
+	end
+	local event = SkyEvents.byId[o.id]
+	if not event then
+		return
+	end
+	local color = eventColor(o.id)
+	cardRefs.icon.Image = SkyEventArt.icons[o.id] or ""
+	cardRefs.stroke.Color = color
+	cardRefs.name.Text = event.name
+	cardRefs.name.TextColor3 = color:Lerp(C.fg, 0.3)
+	cardRefs.zone.Text = "Where: " .. SkyEventFormat.zoneName(o.chapter, o.zone)
+	cardRefs.blurb.Text = event.blurb
+	if now < o.startsAt then
+		cardRefs.time.Text = "Starts in " .. SkyEventFormat.clock(o.startsAt - now)
+	else
+		cardRefs.time.Text = "Time left " .. SkyEventFormat.clock(o.endsAt - now)
+	end
+end
+
+local function buildCard(parent: ScreenGui)
+	local c = make("Frame", {
+		Name = "SkyEventCard",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(380, 250),
+		BackgroundColor3 = C.panel,
+		BackgroundTransparency = 0.06,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 5,
+		Parent = parent,
+	}, { corner(12) })
+	cardRefs.stroke = make("UIStroke", {
+		Color = C.cyan,
+		Thickness = 2,
+		Transparency = 0.2,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = c,
+	})
+	cardRefs.icon = make("ImageLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(16, 16),
+		Size = UDim2.fromOffset(84, 84),
+		ZIndex = 6,
+		Parent = c,
+	})
+	cardRefs.name = label({
+		Font = Enum.Font.GothamBlack,
+		TextSize = 24,
+		Position = UDim2.fromOffset(112, 22),
+		Size = UDim2.new(1, -170, 0, 30),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 6,
+		Parent = c,
+	})
+	cardRefs.zone = label({
+		TextSize = 16,
+		TextColor3 = C.muted,
+		Position = UDim2.fromOffset(112, 54),
+		Size = UDim2.new(1, -128, 0, 20),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 6,
+		Parent = c,
+	})
+	cardRefs.time = label({
+		Font = Enum.Font.GothamBlack,
+		TextSize = 18,
+		TextColor3 = C.cyan,
+		Position = UDim2.fromOffset(112, 76),
+		Size = UDim2.new(1, -128, 0, 24),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 6,
+		Parent = c,
+	})
+	cardRefs.blurb = label({
+		Font = Enum.Font.GothamMedium,
+		TextSize = 17,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Position = UDim2.fromOffset(16, 116),
+		Size = UDim2.new(1, -32, 0, 70),
+		ZIndex = 6,
+		Parent = c,
+	})
+	label({
+		Text = "Esc or B to close",
+		Font = Enum.Font.GothamMedium,
+		TextSize = 14,
+		TextColor3 = C.muted,
+		Position = UDim2.fromOffset(16, 214),
+		Size = UDim2.new(1, -32, 0, 20),
+		ZIndex = 6,
+		Parent = c,
+	})
+	-- X button: the card scales like the HUD (UIScale), 44 logical px
+	cardRefs.close = make("TextButton", {
+		Name = "Close",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -10, 0, 10),
+		Size = UDim2.fromOffset(44, 44),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Text = "X",
+		Font = Enum.Font.GothamBlack,
+		TextSize = 20,
+		TextColor3 = C.fg,
+		ZIndex = 7,
+		Parent = c,
+	}, { corner(8) })
+	card = c
+end
+
+local function buildChip(): ScreenGui
+	local sg = make("ScreenGui", {
+		Name = "SkyEventChipUI",
+		ResetOnSpawn = false,
+		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = 5,
+		Enabled = true,
+	})
+	-- same global scale rule as the HUD (UIScale 0.65 .. 1.25), so layout matches on PC and phone
+	local scale = make("UIScale", { Parent = sg })
+	local function rescale()
+		local cam = workspace.CurrentCamera
+		if cam then
+			local vp = cam.ViewportSize
+			scale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
+		end
+	end
+	rescale()
+	local cam = workspace.CurrentCamera
+	if cam then
+		trove:Connect(cam:GetPropertyChangedSignal("ViewportSize"), rescale)
+	end
+
+	local b = make("TextButton", {
+		Name = "SkyEventChip",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 12),
+		Size = UDim2.fromOffset(CHIP_SIZE.X, CHIP_SIZE.Y),
+		BackgroundColor3 = C.panel,
+		BackgroundTransparency = 0.14,
+		BorderSizePixel = 0,
+		AutoButtonColor = true,
+		Text = "",
+		Visible = false,
+		Parent = sg,
+	}, { corner(10) })
+	chipStroke = make("UIStroke", {
+		Color = C.cyan,
+		Thickness = 2,
+		Transparency = 0.15,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = b,
+	})
+	chipIcon = make("ImageLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(6, 4),
+		Size = UDim2.fromOffset(36, 36),
+		Parent = b,
+	})
+	chipText = label({
+		TextSize = 16,
+		Position = UDim2.fromOffset(48, 0),
+		Size = UDim2.new(1, -56, 1, 0),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Parent = b,
+	})
+	buildCard(sg)
+	chip = b
+	trove:Connect(b.Activated, function()
+		if card and card.Visible then
+			closeCard()
+		else
+			openCard()
+		end
+	end)
+	sg.Parent = player:WaitForChild("PlayerGui")
+	return sg
+end
+
+local function placeChip()
+	local b = chip
+	if not b then
+		return
+	end
+	if inFlight() then
+		b.AnchorPoint = Vector2.new(1, 0)
+		b.Position = UDim2.new(1, -16, 0, 12)
+	else
+		b.AnchorPoint = Vector2.new(0.5, 0)
+		b.Position = UDim2.new(0.5, 0, 0, 12)
+	end
+end
+
+----------------------------------------------------------------------------
+-- poll (once per second)
+----------------------------------------------------------------------------
+local function poll()
+	local b = chip
+	if not b or not chipText or not chipIcon or not chipStroke then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	local chapter = currentChapter()
+	local active = previewOccurrence(now) or SkyEventSchedule.active(chapter, now)
+
+	-- toast: a NEW occurrence in this chapter (the first poll / a chapter change only sets the baseline)
+	local firstPoll = chapter ~= lastChapter
+	if SkyEventWatch.newStart(lastActive, active, firstPoll) then
+		local text = SkyEventWatch.toastText(active)
+		if text and active then
+			HUDController.toast(text, eventColor(active.id))
+		end
+	end
+	lastChapter = chapter
+	lastActive = active
+
+	local visibleContext = atBase() or inFlight()
+	local nextO: SkyEventSchedule.Occurrence? = nil
+	if visibleContext and not active and atBase() then
+		nextO = SkyEventSchedule.upcoming(chapter, now, 1)[1]
+	end
+	local mode = if visibleContext then SkyEventWatch.chipMode(active, nextO, now, atBase()) else "hidden"
+
+	if mode == "active" and active then
+		shown = active
+		shownIsNext = false
+		chipText.Text = SkyEventFormat.activeText(active, now) or ""
+	elseif mode == "next" and nextO then
+		shown = nextO
+		shownIsNext = true
+		chipText.Text = SkyEventFormat.nextText(nextO, now) or ""
+	else
+		shown = nil
+		closeCard()
+	end
+
+	if shown then
+		local o = shown :: SkyEventSchedule.Occurrence
+		chipIcon.Image = SkyEventArt.icons[o.id] or ""
+		chipStroke.Color = eventColor(o.id)
+		chipStroke.Transparency = if shownIsNext then 0.55 else 0.15
+		placeChip()
+	end
+	b.Visible = shown ~= nil
+	refreshCard(now)
+end
+
+function SkyEventChip.start()
+	trove = Trove.new()
+	gui = buildChip()
+	trove:Add(gui)
+	trove:Connect(LaunchEvents.ChapterChosen, function(chapterId: unknown)
+		if typeof(chapterId) == "number" then
+			baseChapter = chapterId
+		end
+	end)
+	local alive = true
+	trove:Add(function()
+		alive = false
+	end)
+	while alive do
+		xpcall(poll, function(err: unknown)
+			warn("[SkyEventChip] poll failed: " .. tostring(err))
+		end)
+		task.wait(1)
+	end
+end
+
+return SkyEventChip
