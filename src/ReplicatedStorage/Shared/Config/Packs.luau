@@ -125,7 +125,7 @@ Packs.perZone = {
 	SunsetHeights = { chance = 0.06, max = 2 },
 	EdgeOfSpace = { chance = 0.08, max = 2 },
 	-- Chapter 2 (#336). Ch2 pack kinds (their `zones`) come with #340; until then no pack can form
-	-- there, so these chances do nothing yet.
+	-- there (the chance roll still draws from the run RNG, so #340 reshuffles Ch2 spawn plans).
 	LowOrbit = { chance = 0.05, max = 1 },
 	MoonApproach = { chance = 0.07, max = 2 },
 	AsteroidBelt = { chance = 0.09, max = 2 },

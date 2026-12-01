@@ -395,6 +395,7 @@ end
 -- creatures of exactly this chapter, config order; cached per chapter
 local inChapterCache: { [number]: { Creature } } = {}
 local function inChapter(chapter: number): { Creature }
+	chapter = if type(chapter) == "number" and chapter == chapter then math.floor(chapter) else 1
 	local cached = inChapterCache[chapter]
 	if cached then
 		return cached
@@ -406,9 +407,7 @@ local function inChapter(chapter: number): { Creature }
 		end
 	end
 	table.freeze(out)
-	if type(chapter) == "number" and chapter == chapter then
-		inChapterCache[chapter] = out
-	end
+	inChapterCache[chapter] = out
 	return out
 end
 

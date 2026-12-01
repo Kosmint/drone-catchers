@@ -20,7 +20,9 @@
 --   spectacle  : purely visual (Whale Migration); still shows on the Observatory
 --   packs      : Config/Packs weight multipliers in the event's zone (Blood Moon; optional hook)
 --
--- Chapter 2 list (Stage 9 contract #336; effects and art come with #341): Nebula Bloom, Solar
+-- Chapter 2 list (Stage 9 contract #336). Luck and modifier multipliers are live through
+-- SkyEventRules as soon as a Chapter 2 run exists; the visuals, art and the zone-specific effects
+-- (visibility, darkening, pack weights) come with #341: Nebula Bloom, Solar
 -- Flare, Comet Pass, Eclipse, Blood Moon. Each chapter has its own schedule
 -- (SkyEventSchedule picks by `chapter`), so these never change the Chapter 1 timetable.
 --   * Comet Pass "Rare+ spawn x2" = luck 2 (luck multiplies Rare and rarer, Config/Boosts).

@@ -3,6 +3,8 @@
 -- Two copies of Shared are loaded: `full` (the real config) and `ch1` (the same config with every
 -- Chapter 2 creature, hazard, sky event and pack chance removed before any rule module loads).
 -- Every Chapter 1 answer of the rule modules must be identical in both.
+-- Rarities, Modifiers and Boosts are not stripped (both copies share them): changes there are
+-- not covered by this spec.
 -- Run from the repo root:  lune run scripts/tests/ChapterGate.spec.luau
 -- Exits with code 1 if a test fails.
 

@@ -39,7 +39,7 @@ end
 function HazardSchedule.build(seed: number, maxAltitude: number, chapter: number?): { Event }
 	local events: { Event } = {}
 	local halfWidth = Balance.flight.halfWidth
-	local runChapter = if type(chapter) == "number" then chapter else 1
+	local runChapter = if type(chapter) == "number" and chapter == chapter then math.floor(chapter) else 1
 	for _, h in Hazards.list do
 		local every = h.every
 		if (h.chapter or 1) ~= runChapter or h.continuous or not every or h.bandFrom >= maxAltitude then
