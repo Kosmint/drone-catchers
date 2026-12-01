@@ -1,7 +1,7 @@
 --!strict
 -- ExpeditionService: server authority over a run (plan/01_ARCHITECTURE.md §3).
 --  RequestLaunch(chapterId)        -> run { runId, seed, chapter, maxAltitude, stats, minigame,
---                                           luck, cooldown, batteryOnCatch }
+--                                           luck, cooldown, batteryOnCatch, skyEvents, zoneEvents }
 --  ReportLaunchTiming(runId, pressAt?) -> { grade, maxAltitude, battery } (once; Stage 4 #150)
 --  ReportCatch(runId, spawnId)     -> { modifiers, size, value, batteryAllowance } (server rolls
 --                                     both; batteryAllowance = run's total flight seconds)
@@ -16,6 +16,12 @@
 -- build the same plan), modifier chance (Modifier Infuser), battery back per catch and the
 -- launch cooldown before the next launch. Placing/removing creatures mid-run changes nothing
 -- until the next launch.
+--
+-- Sky Events (Stage 8 #283, Shared/SkyEventRules): the server snapshots the world schedule at
+-- launch (plus any QA `skyevent` forced for this player) and keeps it in the run; the client
+-- never sends one. At launch it becomes SpawnGen per-zone inputs (conditional creatures + luck
+-- per zone, sent as `zoneEvents` so the client builds the same plan); each catch boosts modifier
+-- rolls with the events on in the spawn's zone at that moment.
 
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
@@ -46,6 +52,9 @@ local CapsuleRules = require(Shared.CapsuleRules)
 local BoostRules = require(Shared.BoostRules)
 local PotionRules = require(Shared.PotionRules)
 local ResearchRules = require(Shared.ResearchRules)
+local SkyEventRules = require(Shared.SkyEventRules)
+local SkyEventSchedule = require(Shared.SkyEventSchedule)
+local SkyEvents = require(Shared.Config.SkyEvents)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local CreatureService = require(script.Parent.CreatureService)
@@ -85,6 +94,9 @@ type Run = {
 	modifierChance: number, -- chance a catch rolls a modifier (BoostRules.modifierChance)
 	batteryOnCatch: number, -- fraction of the max battery given back per accepted catch
 	batteryMax: number, -- the max battery that fraction is taken from (after the launch grade)
+	-- sky events (Stage 8 #283), snapshotted at launch
+	skyEvents: { SkyEventSchedule.Occurrence }, -- occurrences that can be on during this run
+	zoneEvents: SpawnGen.ZoneInputs, -- SpawnGen per-zone inputs at launch (also sent to the client)
 }
 
 local ExpeditionService = {}
@@ -99,6 +111,37 @@ local SWARM_BURST_WINDOW = 0.3
 local PREDATOR_COOLDOWN = 2 -- minimum seconds between bumps from the same Aggressive spawn
 -- re-entry (#67): catches the client finished just before Recall may arrive this late
 local RETURN_CATCH_GRACE = 1
+-- sky event snapshot horizon past the battery: countdown, mini-game, ascent and catch refills
+local SKY_EVENT_HORIZON_EXTRA = 300
+-- QA (`skyevent` debug command): occurrences forced into this player's next snapshots
+local forcedSkyEvents: { [Player]: { SkyEventSchedule.Occurrence } } = {}
+
+-- The run's sky event snapshot (#283): forced QA occurrences first (they win conditionAt), then
+-- the world schedule. Built only here, never from client data.
+local function skyEventSnapshot(player: Player, chapter: number, now: number, horizon: number)
+	local out: { SkyEventSchedule.Occurrence } = {}
+	local forced = forcedSkyEvents[player]
+	if forced then
+		local keep: { SkyEventSchedule.Occurrence } = {}
+		for _, o in forced do
+			if o.endsAt > now then
+				table.insert(keep, o)
+				if o.chapter == chapter and o.startsAt <= now + horizon then
+					table.insert(out, table.clone(o))
+				end
+			end
+		end
+		if #keep > 0 then
+			forcedSkyEvents[player] = keep
+		else
+			forcedSkyEvents[player] = nil
+		end
+	end
+	for _, o in SkyEventRules.snapshot(chapter, now, horizon) do
+		table.insert(out, o)
+	end
+	return out
+end
 
 ----------------------------------------------------------------------------
 -- rolls (server RNG only)
@@ -277,6 +320,8 @@ type LaunchReply =
 		luck: number,
 		cooldown: number,
 		batteryOnCatch: number,
+		skyEvents: { SkyEventSchedule.Occurrence },
+		zoneEvents: SpawnGen.ZoneInputs,
 	}
 	| { ok: boolean, reason: string, wait: number? }
 
@@ -339,7 +384,16 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 	stats.beamRange *= PotionRules.mult(fx, "beamRange")
 	stats.battery *= PotionRules.mult(fx, "battery")
 	local maxAltitude = Stats.maxAltitude(data, chapter)
-	local plan = SpawnGen.build(seed, chapter, maxAltitude, nil, luck)
+	-- sky events (#283): snapshot now, per-zone spawn inputs from the events on at launch
+	local nowUnix = os.time()
+	local skyEvents = skyEventSnapshot(
+		player,
+		chapter,
+		nowUnix,
+		stats.battery + Balance.expedition.deployGrace + Balance.expedition.timeoutExtra + SKY_EVENT_HORIZON_EXTRA
+	)
+	local zoneEvents: SpawnGen.ZoneInputs = SkyEventRules.zoneInputs(skyEvents, chapter, nowUnix, luck)
+	local plan = SpawnGen.build(seed, chapter, maxAltitude, nil, luck, zoneEvents)
 	local nextIndex: { [string]: number } = {}
 	for _, zp in plan.zones do
 		-- same deploy activation as CreatureSimClient.begin
@@ -375,6 +429,8 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		modifierChance = BoostRules.modifierChance(level("modifierInfuser"), PotionRules.mult(fx, "modifierChance")),
 		batteryOnCatch = BoostRules.batteryOnCatch(totals),
 		batteryMax = stats.battery,
+		skyEvents = skyEvents,
+		zoneEvents = zoneEvents,
 	}
 	runs[player] = run
 	if PotionRules.consumeRun(potions) then
@@ -393,13 +449,15 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		luck = luck,
 		cooldown = nextCooldown,
 		batteryOnCatch = run.batteryOnCatch,
+		skyEvents = table.clone(skyEvents),
+		zoneEvents = table.clone(zoneEvents),
 	}
 end
 
 -- (Re)build the run's deterministic world for its max altitude: spawn plan, zone windows and
 -- hazard schedule. Called again when the launch grade changes the max altitude, before deploy.
 local function rebuildWorld(run: Run)
-	run.plan = SpawnGen.build(run.seed, run.chapter, run.maxAltitude, nil, run.luck)
+	run.plan = SpawnGen.build(run.seed, run.chapter, run.maxAltitude, nil, run.luck, run.zoneEvents)
 	table.clear(run.nextIndex)
 	for _, zp in run.plan.zones do
 		run.nextIndex[zp.zone] = SpawnWindow.initial(zp.queue, zp.active)
@@ -569,7 +627,17 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 		run.burstStart, run.burstCount = now, 1
 	end
 
-	local mults = HazardRewards.modifierMults(run.hazards, now - run.startedAt, spawn.y)
+	-- hazards on now + sky events on in this spawn's zone now (#283; overlaps take the max)
+	local mults = SkyEventRules.mergeMults(
+		HazardRewards.modifierMults(run.hazards, now - run.startedAt, spawn.y),
+		SkyEventRules.modifierMults(run.skyEvents, spawn.zone, os.time())
+	)
+	-- a long run (battery refills) can outlast the launch snapshot: the world event on right now
+	-- counts too (server clock and timetable only; duplicates merge by max)
+	mults = SkyEventRules.mergeMults(
+		mults,
+		SkyEventRules.modifierMults(SkyEventRules.snapshot(run.chapter, os.time(), 0), spawn.zone, os.time())
+	)
 	local modifiers = rollModifiers(run.chapter, run.modifierChance, mults)
 	local size = rollSize()
 	local value = Stats.creatureValue(spawn.creature, modifiers, size, 1)
@@ -724,6 +792,48 @@ local function registerDebug()
 		launchCooldown[player] = nil
 		return "launch cooldown cleared"
 	end
+	-- skyevent "<id> <zone> <minutes>": an occurrence from now on, put into this player's next
+	-- launch snapshots until it ends (QA for #283). skyevent "clear" removes them.
+	cmds.skyevent = function(player, arg)
+		if arg == "clear" then
+			forcedSkyEvents[player] = nil
+			return "forced sky events cleared"
+		end
+		local usage = "usage: skyevent '<id> <zone> <minutes 1-60>' or 'clear'"
+		if not Guard.string(arg, 64) then
+			return usage
+		end
+		local id, zone, minutes = string.match(arg :: string, "^(%w+)%s+(%w+)%s+(%d+)$")
+		local mins = tonumber(minutes)
+		if not id or not zone or not mins or mins < 1 or mins > 60 then
+			return usage
+		end
+		local e = SkyEvents.byId[id]
+		if not e then
+			return "unknown sky event " .. id
+		end
+		local inChapter = false
+		for _, z in Chapters.get(e.chapter).zones do
+			if z.id == zone then
+				inChapter = true
+			end
+		end
+		if not inChapter then
+			return `zone {zone} is not in chapter {e.chapter}`
+		end
+		local now = os.time()
+		local list = forcedSkyEvents[player] or {}
+		table.insert(list, {
+			id = id,
+			chapter = e.chapter,
+			zone = zone,
+			startsAt = now,
+			endsAt = now + mins * 60,
+			window = -1, -- not from the timetable
+		})
+		forcedSkyEvents[player] = list
+		return `{id} in {zone} for {mins} min (next launches)`
+	end
 end
 
 ----------------------------------------------------------------------------
@@ -754,6 +864,7 @@ function ExpeditionService.init()
 		end
 		lastLaunch[player] = nil
 		launchCooldown[player] = nil
+		forcedSkyEvents[player] = nil
 	end)
 end
 
