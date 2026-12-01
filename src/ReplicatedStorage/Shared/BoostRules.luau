@@ -251,14 +251,15 @@ function BoostRules.describe(t: Totals): { string }
 	for _, stat in keys do
 		local def = Boosts.stats[stat]
 		local v = t[stat]
+		local soon = if def.live == false then " (soon)" else "" -- no system reads it yet
 		if def.mode == "hits" then
 			local hits = math.floor(v / 0.1 + 1e-9)
 			if hits > 0 then
-				table.insert(out, ("+%d %s"):format(hits, def.label))
+				table.insert(out, ("+%d %s%s"):format(hits, def.label, soon))
 			end
 		else
 			local sign = if def.mode == "less" then "-" else "+"
-			table.insert(out, ("%s%d%% %s"):format(sign, math.floor(v * 100 + 0.5), def.label))
+			table.insert(out, ("%s%d%% %s%s"):format(sign, math.floor(v * 100 + 0.5), def.label, soon))
 		end
 	end
 	return out

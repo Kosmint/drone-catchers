@@ -49,14 +49,17 @@ end
 -- config sanity
 do
 	local zones = {}
-	for _, z in Chapters.get(1).zones do
-		zones[z.id] = true
+	for _, ch in Chapters.list do
+		for _, z in ch.zones do
+			zones[z.id] = true
+		end
 	end
 	for _, p in Packs.list do
 		check(Packs.byId[p.id] == p, p.id .. ": byId")
 		check(#p.zones > 0, p.id .. ": has zones")
 		for _, z in p.zones do
 			check(zones[z] == true, p.id .. ": zone " .. z .. " exists")
+			check(Chapters.zoneChapter[z] == p.chapter, p.id .. ": zone " .. z .. " is in its chapter")
 		end
 		for _, spec in { p.core, p.members } do
 			check(spec.count.min >= 1 and spec.count.max >= spec.count.min, p.id .. ": count range")

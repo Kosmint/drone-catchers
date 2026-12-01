@@ -18,6 +18,16 @@
 --   luck       : rarity luck multiplier in the event's zone (1 = none); capped by Balance.luck.cap
 --   hazard     : Config/Hazards id the event makes more intense (hook for SkyEventService; optional)
 --   spectacle  : purely visual (Whale Migration); still shows on the Observatory
+--   packs      : Config/Packs weight multipliers in the event's zone (Blood Moon; optional hook)
+--
+-- Chapter 2 list (Stage 9 contract #336). Luck and modifier multipliers are live through
+-- SkyEventRules as soon as a Chapter 2 run exists; the visuals, art and the zone-specific effects
+-- (visibility, darkening, pack weights) come with #341: Nebula Bloom, Solar
+-- Flare, Comet Pass, Eclipse, Blood Moon. Each chapter has its own schedule
+-- (SkyEventSchedule picks by `chapter`), so these never change the Chapter 1 timetable.
+--   * Comet Pass "Rare+ spawn x2" = luck 2 (luck multiplies Rare and rarer, Config/Boosts).
+--   * Solar Flare's flare-wave hazard has no Config/Hazards entry yet (#341 adds it if needed).
+--   * Whale Migration / Rift Storm stay Chapter 1 only for now.
 export type SkyEvent = {
 	id: string,
 	name: string,
@@ -29,6 +39,7 @@ export type SkyEvent = {
 	luck: number?,
 	hazard: string?,
 	spectacle: boolean?,
+	packs: { [string]: number }?,
 	blurb: string, -- one line for the HUD / Observatory
 }
 
@@ -97,6 +108,59 @@ local list: { SkyEvent } = {
 		modifiers = {},
 		luck = 2,
 		blurb = "A rare rift! Luck x2",
+	},
+	-- Chapter 2: Near Space
+	{
+		id = "NebulaBloom",
+		name = "Nebula Bloom",
+		chapter = 2,
+		zones = {},
+		weight = 3,
+		minutes = { min = 4, max = 8 },
+		modifiers = { Nebula = 4 },
+		blurb = "Colourful gas clouds! Nebula creatures x4",
+	},
+	{
+		id = "SolarFlare",
+		name = "Solar Flare",
+		chapter = 2,
+		zones = {},
+		weight = 3,
+		minutes = { min = 3, max = 6 },
+		modifiers = { Golden = 4 },
+		blurb = "The Sun flares up! Golden creatures x4",
+	},
+	{
+		id = "CometPass",
+		name = "Comet Pass",
+		chapter = 2,
+		zones = {},
+		weight = 2,
+		minutes = { min = 4, max = 8 },
+		modifiers = {},
+		luck = 2,
+		blurb = "A giant comet passes! Rare and better x2",
+	},
+	{
+		id = "Eclipse",
+		name = "Eclipse",
+		chapter = 2,
+		zones = { "LowOrbit", "MoonApproach" },
+		weight = 2,
+		minutes = { min = 3, max = 7 },
+		modifiers = { Shadow = 5 },
+		blurb = "The world goes dark. Shadow creatures x5",
+	},
+	{
+		id = "BloodMoon",
+		name = "Blood Moon",
+		chapter = 2,
+		zones = { "MoonApproach" },
+		weight = 1.5,
+		minutes = { min = 5, max = 10 },
+		modifiers = { Crimson = 5 },
+		packs = {}, -- #340: name the Chapter 2 pack kinds that form in MoonApproach
+		blurb = "A red Moon rises! Crimson x5, fierce packs",
 	},
 }
 

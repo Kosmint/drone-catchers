@@ -12,7 +12,6 @@
 local Shared = script.Parent
 local Balance = require(Shared.Config.Balance)
 local BreweryRules = require(Shared.BreweryRules)
-local Chapters = require(Shared.Config.Chapters)
 local Creatures = require(Shared.Config.Creatures)
 local EvolutionRules = require(Shared.EvolutionRules)
 local Fusion = require(Shared.Config.Fusion)
@@ -46,13 +45,6 @@ export type StartValidation = {
 }
 
 local FusionRules = {}
-
-local ZONE_CHAPTER: { [string]: number } = {}
-for _, ch in Chapters.list do
-	for _, z in ch.zones do
-		ZONE_CHAPTER[z.id] = ch.id
-	end
-end
 
 local function finiteNumber(v: unknown): number?
 	if typeof(v) ~= "number" then
@@ -88,9 +80,8 @@ end
 -- Creatures of `rarityId` from chapters up to `maxChapter` (list order, deterministic).
 function FusionRules.speciesPool(rarityId: string, maxChapter: number): { string }
 	local out: { string } = {}
-	for _, c in Creatures.list do
-		local ch = ZONE_CHAPTER[c.zone] or 1
-		if c.rarity == rarityId and ch <= maxChapter then
+	for _, c in Creatures.upTo(maxChapter) do -- the chapter gate (#336)
+		if c.rarity == rarityId then
 			table.insert(out, c.id)
 		end
 	end

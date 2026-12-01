@@ -59,7 +59,9 @@ end
 local function candidates(kind: string): { string }
 	local out = {}
 	if kind == "creature" then
-		for _, c in Creatures.list do
+		-- the board is server-wide and the same for every player, so it stays on Chapter 1
+		-- (like the modifiers below); adding later chapters must not reshuffle it (#336)
+		for _, c in Creatures.upTo(1) do
 			if not c.condition then -- no sky-event-only creatures (they may not spawn this rotation)
 				table.insert(out, c.id)
 			end

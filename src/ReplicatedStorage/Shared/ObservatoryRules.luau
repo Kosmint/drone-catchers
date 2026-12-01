@@ -77,13 +77,14 @@ function ObservatoryRules.rareHint(chapter: number, now: number, horizon: number
 	local window = horizon or ObservatoryRules.hintHorizon
 	local best: RareHint? = nil
 	local bestRank = -1
+	local roster = Creatures.inChapter(chapter) -- only this chapter's creatures (#336)
 	for _, o in SkyEventSchedule.upcoming(chapter, now, 20) do
 		if o.startsAt > now + window then
 			break
 		end
 		local def = SkyEvents.byId[o.id]
 		local luckBoost = def ~= nil and (def.luck or 1) > 1
-		for _, c in Creatures.list do
+		for _, c in roster do
 			-- boosted = only spawns during this event, or its zone has better luck during it
 			if c.condition == o.id or (luckBoost and c.zone == o.zone and c.condition == nil) then
 				local r = Rarities.byId[c.rarity]

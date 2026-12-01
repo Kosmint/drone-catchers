@@ -34,10 +34,13 @@ local function saltFor(kind: string): number
 end
 
 -- All timed events of a run, sorted by t0. maxAltitude cuts bands above the rocket limit.
-function HazardSchedule.build(seed: number, maxAltitude: number): { Event }
+-- `chapter` = the run's chapter (nil = 1): only that chapter's hazards are scheduled, because
+-- every chapter's flight column uses the same altitudes (Config/Hazards `chapter`).
+function HazardSchedule.build(seed: number, maxAltitude: number, chapter: number?): { Event }
 	local events: { Event } = {}
 	local halfWidth = Balance.flight.halfWidth
-	for _, h in Hazards.list do
+	local runChapter = if type(chapter) == "number" and chapter == chapter then math.floor(chapter) else 1
+	for _, h in Hazards.inChapter(runChapter) do
 		local every = h.every
 		if h.continuous or not every or h.bandFrom >= maxAltitude then
 			continue

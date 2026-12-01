@@ -48,7 +48,7 @@ local ObservatoryController = {}
 
 local STATION_ID = "Observatory"
 local STATION = Base.stationById[STATION_ID]
-local CHAPTER = 1 -- Chapter 1 is the only one with Sky Events so far
+local CHAPTER = 1 -- the base shows Chapter 1 events until the player's chapter is wired in (Stage 9)
 
 local C = {
 	panel = Color3.fromRGB(11, 18, 32),
@@ -974,8 +974,13 @@ local function fillRareWall(sgui: SurfaceGui)
 	local nameSize = 24
 	local first = slots:FindFirstChild("Slot1")
 	if first and first:IsA("GuiObject") and first.AbsoluteSize.Y > 0 then
+		-- sized for this chapter's roster plus whatever is shown, so a later chapter's long name
+		-- never shrinks the text for a Chapter 1 player (#336)
 		local longest = 8
-		for _, c in Creatures.list do
+		for _, c in Creatures.upTo(CHAPTER) do
+			longest = math.max(longest, #c.name)
+		end
+		for _, c in species do
 			longest = math.max(longest, #c.name)
 		end
 		local byHeight = first.AbsoluteSize.Y * 0.17
