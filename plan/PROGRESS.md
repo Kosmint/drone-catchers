@@ -102,7 +102,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 
 ## Stage 8 — Packs, Sky Events, Observatory (started 2026-11-30)
 - [x] Pure modules + specs: Sky Events schedule/rules (PR #275), creature packs (PR #282).
-- [x] Studio: Sky Event art + `Config/SkyEventArt` (PR #308). Observatory island and station (v283), plus an interior (v292) that players walk into: telescope with `TelescopeCam`, a sky-map wall, seats, lights and a starry ceiling. Names are on #286.
+- [x] Studio: Sky Event art + `Config/SkyEventArt` (PR #308). Observatory island and station (v283), plus an interior that players walk into: seats, lights, a starry ceiling, the sky-map wall (live calendar) and the Rare Sightings wall. The indoor telescope was removed on 2026-12-01; the camera shot uses the outer lens. Names are on #286.
 - [x] #286 Observatory code (PR #315, +#322):
   - telescope camera shot;
   - Sky Map panel with tappable zones;
@@ -123,7 +123,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
     - no footsteps in zero-g.
   - **Collection Book and Catch Card** use the flight pose, closer framing and brighter light (PR #319).
   - **Island rims** (Observatory, expansions, plaza): even, same-size stones.
-  - **Standing rules** in lead-loop (PR #316, human merge).
+  - **Standing rules** written for lead-loop (PR #316, still open: human merge).
 - [ ] Hardening #278: plot check on station remotes, best altitude bounded by server evidence (PR #323, lead-approved, **human merge**). The panel text for the new reason is merged (PR #325).
 - [ ] Pebble Surfer in flight: the model has one pebble, and the glow + embers sit on it (checked on the template with the rider code). A live rider wasn't caught on camera in two flights (they spawn at random x). A Studio dev hook that shows a rider by the drone would make this quick.
 
@@ -302,7 +302,7 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 
 ## Placeholders to replace (track greybox here)
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
-- `Config/Audio`: placeholder sound ids (empty keys filled by PR #144; launch keys PR #170, `LaunchRumble` empty); music slots hold temporary calm picks (PR #253) → the humans pick by ear in #118.
+- `Config/Audio`: placeholder sound ids (empty keys filled by PR #144; launch keys PR #170, `LaunchRumble` empty); music: see the **Music** line below.
 - `Config/Soundscape`: all zone call ids and `rareCall.id` are `""` → #118.
 - Station kiosks got a first polish pass (awnings, portholes, posters); a richer model can come with expansions (Stage 7).
 - `Config/Audio.ExpansionBuilt` reuses a lightning clip (PR #271) → the humans pick by ear (#118).
