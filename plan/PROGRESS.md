@@ -111,9 +111,12 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   Studio: the indoor telescope and the outside planet are removed; the wall prompt is "Sky Map" (v304).
 - [ ] #283 sky events in runs: PR #320, lead-approved, **human merge** (`ExpeditionService`).
 - [ ] #285 packs in SpawnGen + sim: starts after #320 merges (both change `SpawnGen`).
-- [ ] #284 event visuals/audio/HUD: code, Çağan's helper after #301.
+- [ ] #284 event visuals and audio in flight: code, Çağan's helper after #301.
+- [ ] #334 EVENT ACTIVE HUD chip + event toast (split from #284, Kosmint's Claude).
+- [x] Fusion in the Evolution Lab Chamber: input orbs close in while it runs; on claim the panels close, the orbs merge and the new creature pops with a name card (PR #333).
+- [x] Fable creature kit source in `art/creatures-fable/` (PR #329).
 - [x] Preload creature assets so the Collection Book opens without pop-in (#312 → PR #313, Studio-tested).
-- [ ] DeepSeek trial #310 (SkyEventFormat): the first run did the work, but the copy-back skipped it. The fix (PR #311) merged on 2026-11-30; the lead asked for a re-run on #310 on 2026-12-01.
+- [x] DeepSeek trial #310: `Shared/SkyEventFormat` + spec (PR #332, merged after the copy-back fix #311).
 - [x] Playtest fixes (humans, 2026-12-01):
   - **Base layout** replanned (plan/03 §7, PR #318). Every station is visible from the spawn and the ramp, with ≥ 8 studs between stations; the scene check enforces both.
   - **Audio** (PR #317):
@@ -134,6 +137,9 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - Research shows both job slots, with "Free slot" / "Locked slot" cards;
   - scene check: new checks g (path axis ≤ 0.1 stud, path reaches the entrance) and h (every path starts ≥ 0.3 stud inside the plaza), obstacles measured by their real shape. 0 errors.
   - Evolution and Fusion countdowns were checked in the code only; the live "open, wait, changed?" test needs a running job.
+
+## Stage 9 — Chapter 2: Near Space (drafts, 2026-12-01)
+- Draft Issues #336–#342: contract (Ch2 data behind the chapter gate), Orbital Booster + Rocket T3, Ch2 sky + 3D Earth/Moon, Ch2 hazards, Ch2 creatures, Ch2 events, space music + Drone T2. They start after the Stage 8 gate.
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
 User: scrap the painted sky, the 3D clouds and the whole Storm Layer; copy the approved Stage 0.5 browser demo style (flat low-poly 2D) into the game. Keep the drone + creature models. Zones = **Low Sky / Sunset Heights / Edge of Space** (no storm: "not realistic, clouds end in Low Sky"). Later chapters will be much longer (Low Sky ~300 km+).
@@ -314,7 +320,6 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - `Config/Soundscape`: all zone call ids and `rareCall.id` are `""` → #118.
 - Station kiosks got a first polish pass (awnings, portholes, posters); a richer model can come with expansions (Stage 7).
 - `Config/Audio.ExpansionBuilt` reuses a lightning clip (PR #271) → the humans pick by ear (#118).
-- Fusion reveal is a status line in the panel, not an animation in the Evolution Lab `Chamber` (PR #287).
 - Research potion and Evolution potion stay `available = false` until their speed-up hooks are wired (Brewery has no recipes for them yet).
 - **Music:** two temporary picks in `Config/Audio`: `base` and the one continuous `flight` track (PR #317 retired the per-mood tracks). The humans choose by ear on #118.
 - **Sounds still to pick by ear (#118):**
