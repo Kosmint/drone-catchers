@@ -37,6 +37,7 @@ local EventSpawns = require(Shared.EventSpawns)
 local EpicBlink = require(Shared.EpicBlink)
 local PhaserRhythm = require(Shared.PhaserRhythm)
 local Mood = require(Shared.Mood)
+local Quality = require(Shared.Quality)
 local CatchEvents = require(script.Parent.CatchEvents)
 local HazardClient = require(script.Parent.HazardClient)
 local AudioController = require(script.Parent.AudioController)
@@ -506,7 +507,7 @@ local function applyDisguise(l: Live, disguised: boolean)
 			l.light.Enabled = false
 			l.lightBrightness = 0
 		else
-			l.light.Enabled = true
+			l.light.Enabled = Quality.allowOptionalLights()
 			l.lightBrightness = -1
 		end
 	end
@@ -589,8 +590,18 @@ local function acquire(l: Live)
 	l.root = m.PrimaryPart
 	l.light = (m.PrimaryPart :: BasePart):FindFirstChild("RarityGlow") :: PointLight?
 	local pebble = m:FindFirstChild("Pebble")
+	local meta = modelMeta[m]
+	if meta and meta.highlight then
+		meta.highlight.Enabled = false -- enabled by the per-frame Highlight budget in update()
+	end
 	l.embers = if pebble then pebble:FindFirstChild("Embers") :: ParticleEmitter? else nil
+	if l.embers then
+		l.embers.Rate = Quality.particleRate(22)
+	end
 	l.emberLight = if pebble then pebble:FindFirstChild("EmberGlow") :: PointLight? else nil
+	if l.emberLight then
+		l.emberLight.Enabled = Quality.allowOptionalLights()
+	end
 	l.emberBrightness = -1
 	l.appliedScale = l.scale
 	l.appliedAlpha = 1
@@ -601,7 +612,7 @@ local function acquire(l: Live)
 	if l.mimicState == "disguised" then
 		applyDisguise(l, true)
 	elseif l.light then
-		l.light.Enabled = initAlpha > 0.02
+		l.light.Enabled = Quality.allowOptionalLights() and initAlpha > 0.02
 	end
 	if l.aggroGlow > 0 then
 		applyAggroGlow(l, l.aggroGlow)
@@ -639,8 +650,12 @@ local function release(l: Live)
 	if l.appliedAlpha < 1 then
 		applyAlpha(l, 1)
 	end
+	local meta = modelMeta[m]
+	if meta and meta.highlight then
+		meta.highlight.Enabled = false
+	end
 	if l.light then
-		l.light.Enabled = true
+		l.light.Enabled = false
 	end
 	if l.embers then
 		l.embers.Enabled = true
@@ -1269,6 +1284,8 @@ function CreatureSimClient.finish()
 		release(l)
 	end
 	table.clear(live)
+	-- flight's outlines are gone: free the shared budget now instead of after the 1 s stale timeout
+	Quality.reportHighlights("flight", {}, 0)
 	ghostCount = 0
 	table.clear(groups)
 	table.clear(zoneQueues)
@@ -2320,6 +2337,9 @@ if RunService:IsStudio() then
 	packEv.Parent = devHooks
 end
 
+local hlDists: { number } = {} -- reused: wild creatures' squared distances for Quality's outline budget
+local liveHlDist: { [Live]: number } = {} -- reused: outline candidates this frame (-1 = always on)
+
 function CreatureSimClient.update(
 	dt: number,
 	droneX: number,
@@ -2382,6 +2402,11 @@ function CreatureSimClient.update(
 		end
 	end
 	local ringUsed = 0
+	local allowLights = Quality.allowOptionalLights()
+	local allowAmbientHl = Quality.allowAmbientHighlights()
+	table.clear(hlDists)
+	table.clear(liveHlDist)
+	local hlAlwaysOn = 0
 	local callUsed = 0
 	local bankUsed = 0
 	local anyChasing = false
@@ -2714,21 +2739,30 @@ function CreatureSimClient.update(
 				if l.embers.Enabled ~= trailOn then
 					l.embers.Enabled = trailOn
 				end
+				local emberRate = Quality.particleRate(22)
+				if l.embers.Rate ~= emberRate then
+					l.embers.Rate = emberRate
+				end
 				local emberLight = l.emberLight
 				if emberLight then
-					local k = if l.caught
-						then 1 - l.intake
-						elseif l.leaving > 0 then l.leaving / LEAVE_TIME
-						else l.appear
-					local b = EMBER_LIGHT * math.clamp(k, 0, 1) * renderAlpha
-					if math.abs(b - l.emberBrightness) >= LIGHT_EPS then
-						emberLight.Brightness = b
-						l.emberBrightness = b
+					if emberLight.Enabled ~= allowLights then
+						emberLight.Enabled = allowLights
+					end
+					if allowLights then
+						local k = if l.caught
+							then 1 - l.intake
+							elseif l.leaving > 0 then l.leaving / LEAVE_TIME
+							else l.appear
+						local b = EMBER_LIGHT * math.clamp(k, 0, 1) * renderAlpha
+						if math.abs(b - l.emberBrightness) >= LIGHT_EPS then
+							emberLight.Brightness = b
+							l.emberBrightness = b
+						end
 					end
 				end
 			end
 			if l.light and l.mimicState ~= "disguised" then
-				local on = renderAlpha > 0.02
+				local on = allowLights and renderAlpha > 0.02
 				if l.light.Enabled ~= on then
 					l.light.Enabled = on
 				end
@@ -2741,8 +2775,40 @@ function CreatureSimClient.update(
 					end
 				end
 			end
+			local m = l.model
+			local meta = if m then modelMeta[m] else nil
+			if meta and meta.highlight then
+				local dx = l.x - droneX
+				local dy = l.y - droneY
+				local dSq = dx * dx + dy * dy
+				if l.beamed or l.pending or l.caught then
+					liveHlDist[l] = -1 -- catch target / intake: always outlined, outside the budget
+					hlAlwaysOn += 1
+				elseif allowAmbientHl then
+					liveHlDist[l] = dSq
+					table.insert(hlDists, dSq)
+				end
+			end
 		end
 		i += 1
+	end
+	-- Highlight budget shared with the aquarium and companions (nearest 24 on high, 8 on mid, none on
+	-- low); every catch target / intake creature keeps its outline on every tier. The always-on count
+	-- (those plus the drone's own Outline) shrinks the ambient budget under Roblox's 31 cap.
+	Quality.reportHighlights("flight", hlDists, hlAlwaysOn + 1)
+	local hlCutoff = Quality.highlightCutoff()
+	for _, l in live do
+		local m = l.model
+		if m then
+			local meta = modelMeta[m]
+			if meta and meta.highlight then
+				local dSq = liveHlDist[l]
+				local want = dSq ~= nil and (dSq < 0 or dSq < hlCutoff)
+				if meta.highlight.Enabled ~= want then
+					meta.highlight.Enabled = want
+				end
+			end
+		end
 	end
 	for rIdx = ringUsed + 1, #phaseRings do
 		local ring = phaseRings[rIdx]

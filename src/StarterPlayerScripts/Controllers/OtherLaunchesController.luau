@@ -13,6 +13,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
 local Audio = require(Shared.Config.Audio)
+local Quality = require(Shared.Quality)
 local Rocket = require(Shared.Config.Rocket)
 local Trove = require(Shared.Util.Trove)
 
@@ -34,6 +35,8 @@ local BASE_CLIMB = 260 -- studs climbed (matches AscentController; 221..299 acro
 local TOAST_COOLDOWN = 60 -- seconds per player between launch alerts
 local TOAST_DURATION = 2.8
 local MAX_TOASTS = 3
+local LOW_MAX_LAUNCH_DIST = 250 -- studs, horizontal camera -> pad; low tier only (plots are 400 apart)
+local MAX_CONCURRENT_LAUNCHES = 2 -- at most 2 other-player launches animating at once
 
 local SMOKE_TEX = "rbxasset://textures/particles/smoke_main.dds"
 local SPARK_TEX = "rbxasset://textures/particles/sparkles_main.dds"
@@ -88,6 +91,7 @@ local ownerConns: { [Instance]: RBXScriptConnection } = {}
 local watchedPlots: { [Instance]: WatchedPlot } = {}
 local lastToastAt: { [number]: number } = {}
 local toastHolder: Frame? = nil
+local activeLaunches = 0
 
 ----------------------------------------------------------------------------
 -- Helpers
@@ -596,7 +600,7 @@ local function attachExhaustAndContrail(m: Model, grade: string, look: GradeLook
 		fire.Lifetime = NumberRange.new(0.28, 0.48)
 		fire.Size = NumberSequence.new({ kp(0, 3.0 * flameScale), kp(1, 0.6 * flameScale) })
 		fire.Transparency = NumberSequence.new({ kp(0, 0.1), kp(1, 1) })
-		fire.Rate = 85 * flameScale
+		fire.Rate = Quality.particleRate(85 * flameScale)
 		fire.Parent = ex
 	end
 
@@ -615,7 +619,7 @@ local function attachExhaustAndContrail(m: Model, grade: string, look: GradeLook
 	contrailSmoke.Transparency = NumberSequence.new({ kp(0, 0.25), kp(0.55, 0.52), kp(1, 1) })
 	contrailSmoke.Rotation = NumberRange.new(0, 360)
 	contrailSmoke.RotSpeed = NumberRange.new(-24, 24)
-	contrailSmoke.Rate = 30
+	contrailSmoke.Rate = Quality.particleRate(30)
 	contrailSmoke.Parent = main
 
 	-- Thick, long ribbon Trail behind the main nozzle
@@ -645,13 +649,16 @@ local function attachExhaustAndContrail(m: Model, grade: string, look: GradeLook
 	trail.WidthScale = NumberSequence.new({ kp(0, 1.0), kp(0.45, 2.0), kp(1, 3.4) })
 	trail.Parent = primary
 
-	local baseLight = Instance.new("PointLight")
-	baseLight.Name = "OtherLaunchLight"
-	baseLight.Color = if grade == "Perfect" then C.gold else FLAME_COLOR
-	baseLight.Range = 20
-	baseLight.Brightness = 1.6
-	baseLight.Shadows = false
-	baseLight.Parent = main
+	local allowLights = Quality.allowOptionalLights()
+	if allowLights then
+		local baseLight = Instance.new("PointLight")
+		baseLight.Name = "OtherLaunchLight"
+		baseLight.Color = if grade == "Perfect" then C.gold else FLAME_COLOR
+		baseLight.Range = 20
+		baseLight.Brightness = 1.6
+		baseLight.Shadows = false
+		baseLight.Parent = main
+	end
 
 	local coughEmitter: ParticleEmitter? = nil
 	local glowLight: PointLight? = nil
@@ -668,17 +675,19 @@ local function attachExhaustAndContrail(m: Model, grade: string, look: GradeLook
 		sparks.SpreadAngle = Vector2.new(18, 18)
 		sparks.Lifetime = NumberRange.new(0.55, 0.95)
 		sparks.Size = NumberSequence.new({ kp(0, 1.8), kp(1, 0) })
-		sparks.Rate = 55
+		sparks.Rate = Quality.particleRate(55)
 		sparks.Parent = main
 
-		local glow = Instance.new("PointLight")
-		glow.Name = "OtherPerfectGlow"
-		glow.Color = C.gold
-		glow.Range = 26
-		glow.Brightness = 0
-		glow.Shadows = false
-		glow.Parent = main
-		glowLight = glow
+		if allowLights then
+			local glow = Instance.new("PointLight")
+			glow.Name = "OtherPerfectGlow"
+			glow.Color = C.gold
+			glow.Range = 26
+			glow.Brightness = 0
+			glow.Shadows = false
+			glow.Parent = main
+			glowLight = glow
+		end
 	elseif grade == "Bad" then
 		local cough = Instance.new("ParticleEmitter")
 		cough.Name = "OtherBadCough"
@@ -748,6 +757,28 @@ local function rocketCFrame(startCF: CFrame, a: number, grade: string, look: Gra
 	return pose
 end
 
+-- Should this launch animate? Low tier: pad within LOW_MAX_LAUNCH_DIST horizontally of the camera.
+-- Every tier: the pad or the top of the climb is on screen.
+local function shouldShowLaunch(padPos: Vector3): boolean
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return false
+	end
+	local camPos = cam.CFrame.Position
+	if Quality.isLow() then
+		local dx, dz = padPos.X - camPos.X, padPos.Z - camPos.Z
+		if dx * dx + dz * dz > LOW_MAX_LAUNCH_DIST * LOW_MAX_LAUNCH_DIST then
+			return false
+		end
+	end
+	local _, padOnScreen = cam:WorldToViewportPoint(padPos)
+	if padOnScreen then
+		return true
+	end
+	local _, topOnScreen = cam:WorldToViewportPoint(padPos + Vector3.new(0, BASE_CLIMB, 0))
+	return topOnScreen
+end
+
 local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel: number)
 	local plot = entry.plot
 	if not plot.Parent or not isOtherPlot(plot) or isLocalFlying() then
@@ -765,18 +796,40 @@ local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel
 		prevLaunch:Clean()
 	end
 
+	local show = activeLaunches < MAX_CONCURRENT_LAUNCHES and shouldShowLaunch(startCF.Position)
+
+	-- The pad rocket hides for the launch's length whether or not the launch animates,
+	-- so a skipped launch doesn't leave a rocket sitting on the pad that then vanishes.
 	local launchTrove = Trove.new()
 	entry.launchTrove = launchTrove
 	entry.hiddenByLaunch = true
+	if show then
+		activeLaunches += 1
+	end
 	updatePadVisibility(entry)
 
 	launchTrove:Add(function()
+		if show then
+			activeLaunches = math.max(0, activeLaunches - 1)
+		end
 		if entry.launchTrove == launchTrove then
 			entry.launchTrove = nil
 			entry.hiddenByLaunch = false
 			updatePadVisibility(entry)
 		end
 	end)
+
+	local t0 = os.clock()
+	local totalSeconds = ASCENT_SECONDS + TRAIL_FADE_SECONDS
+
+	if not show then
+		launchTrove:Connect(RunService.Heartbeat, function()
+			if isLocalFlying() or os.clock() - t0 >= totalSeconds then
+				launchTrove:Clean()
+			end
+		end)
+		return
+	end
 
 	local folder = Instance.new("Folder")
 	folder.Name = "OtherLaunchRocket"
@@ -800,8 +853,6 @@ local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel
 		attachDistantRumble(clone.PrimaryPart)
 	end
 
-	local t0 = os.clock()
-	local totalSeconds = ASCENT_SECONDS + TRAIL_FADE_SECONDS
 	local fading = false
 	local coughsDone = 0
 
@@ -820,7 +871,7 @@ local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel
 			clone:PivotTo(rocketCFrame(startCF, a, grade, look))
 			if coughEmitter and coughsDone < #BAD_COUGHS and elapsed >= BAD_COUGHS[coughsDone + 1] then
 				coughsDone += 1
-				coughEmitter:Emit(14)
+				coughEmitter:Emit(Quality.particleBurst(14))
 			end
 			if glowLight then
 				local g = math.clamp(elapsed / GLOW_SECONDS, 0, 1)

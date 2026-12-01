@@ -23,6 +23,7 @@ local Companions = require(Shared.Config.Companions)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
 local Net = require(Shared.Net)
+local Quality = require(Shared.Quality)
 local Signal = require(Shared.Util.Signal)
 local Spring = require(Shared.Util.Spring)
 
@@ -85,6 +86,7 @@ type Pet = {
 	outline: Highlight, -- pink in flight, the model's own look at the base
 	baseOutline: Color3,
 	baseOutlineOn: boolean,
+	light: PointLight?,
 	badge: BillboardGui, -- ★ above it, flight only
 }
 
@@ -247,10 +249,12 @@ local function buildModel(def: Creatures.Creature, stage: number): Model?
 	local rarity = Rarities.byId[def.rarity]
 	if rarity and rarity.rank >= 3 then
 		local light = Instance.new("PointLight")
+		light.Name = "CompanionGlow"
 		light.Color = rarity.color
 		light.Range = 6
 		light.Brightness = 0.6
 		light.Shadows = false
+		light.Enabled = Quality.allowOptionalLights()
 		light.Parent = m.PrimaryPart
 	end
 	return m
@@ -262,7 +266,13 @@ local function acquire(entry: Entry): Pet?
 	local key = entry.id .. ":" .. entry.stage
 	local pool = pools[key]
 	if pool and #pool > 0 then
-		return table.remove(pool)
+		local pet = table.remove(pool) :: Pet
+		pet.outline.Enabled = false
+		if pet.light then
+			pet.light.Enabled = Quality.allowOptionalLights()
+		end
+		pet.model.Parent = ensureFolder()
+		return pet
 	end
 	local def = Creatures.byId[entry.id]
 	if not def then
@@ -289,6 +299,14 @@ local function acquire(entry: Entry): Pet?
 	end
 	local outline = hl :: Highlight
 	local baseOutline = outline.OutlineColor
+	outline.Enabled = false -- enabled by the nearest-pet Highlight budget in step()
+
+	local primary = m.PrimaryPart :: BasePart
+	local glowLight = primary:FindFirstChild("CompanionGlow")
+	local light: PointLight? = if glowLight and glowLight:IsA("PointLight") then glowLight else nil
+	if light then
+		light.Enabled = Quality.allowOptionalLights()
+	end
 
 	local badge = Instance.new("BillboardGui")
 	badge.Name = "BuddyBadge"
@@ -297,7 +315,7 @@ local function acquire(entry: Entry): Pet?
 	badge.AlwaysOnTop = true
 	badge.LightInfluence = 0
 	badge.Enabled = false
-	badge.Adornee = m.PrimaryPart :: BasePart -- checked above
+	badge.Adornee = primary -- checked above
 	local star = Instance.new("TextLabel")
 	star.BackgroundTransparency = 1
 	star.Size = UDim2.fromScale(1, 1)
@@ -324,6 +342,7 @@ local function acquire(entry: Entry): Pet?
 		outline = outline,
 		baseOutline = baseOutline,
 		baseOutlineOn = baseOutlineOn,
+		light = light,
 		badge = badge,
 	}
 end
@@ -339,10 +358,11 @@ local function release(pet: Pet)
 		return
 	end
 	pet.model:PivotTo(HIDDEN)
+	pet.model.Parent = nil
 	pet.mode = ""
 	pet.badge.Enabled = false
 	pet.outline.OutlineColor = pet.baseOutline
-	pet.outline.Enabled = pet.baseOutlineOn
+	pet.outline.Enabled = false
 	table.insert(pool, pet)
 end
 
@@ -398,9 +418,9 @@ local function setMode(pet: Pet, mode: string, target: Vector3)
 	local size = if flight then V.flightScale else V.scale
 	pet.model:ScaleTo(math.max(0.05, pet.unitScale * size))
 	-- flight: pink outline + ★ so it never reads as a wild creature; base: the model's own look
+	-- Highlight.Enabled is controlled per-frame by the nearest-pet Highlight budget in step().
 	pet.badge.Enabled = flight
 	pet.outline.OutlineColor = if flight then V.flightOutline else pet.baseOutline
-	pet.outline.Enabled = flight or pet.baseOutlineOn
 end
 
 ----------------------------------------------------------------------------
@@ -456,16 +476,31 @@ local function rootOf(p: Player): BasePart?
 	return if r and r:IsA("BasePart") then r else nil
 end
 
+local hlDists: { number } = {} -- reused: base pets' squared distances for Quality's outline budget
+local petDistSq: { [Pet]: number } = {} -- reused: outline candidates this frame (-1 = always on)
+
 local function step(dt: number)
 	local t = os.clock()
 	local flying = FlightController.state.active == true
 	local myRoot = rootOf(player)
+	local cam = workspace.CurrentCamera
+	local refPos: Vector3? = nil
 	if flying then
+		refPos = FlightController.dronePosition()
 		local vx = FlightController.state.vx
 		if type(vx) == "number" and math.abs(vx) > 1 then
 			heading = if vx > 0 then 1 else -1
 		end
+	elseif myRoot then
+		refPos = myRoot.Position
+	elseif cam then
+		refPos = cam.CFrame.Position
 	end
+
+	local allowHighlights = Quality.allowAmbientHighlights()
+	table.clear(hlDists)
+	table.clear(petDistSq)
+
 	for _, p in Players:GetPlayers() do
 		local rec = records[p]
 		if not rec then
@@ -495,10 +530,40 @@ local function step(dt: number)
 			local drone = FlightController.dronePosition()
 			for i, pet in rec.pets do
 				placeInFlight(pet, i, drone, t, dt)
+				-- own buddies in flight: always outlined on mid/high ("this is mine"), outside the budget
+				if allowHighlights then
+					petDistSq[pet] = -1
+				end
 			end
 		elseif root then
 			for i, pet in rec.pets do
 				placeAtBase(pet, i, root, t, dt)
+				if allowHighlights and pet.baseOutlineOn and refPos then
+					local d = pet.pos - refPos
+					local dSq = d.X * d.X + d.Y * d.Y + d.Z * d.Z
+					petDistSq[pet] = dSq
+					table.insert(hlDists, dSq)
+				end
+			end
+		end
+	end
+
+	-- Highlight budget shared with the aquarium and flight (nearest 24 on high, 8 on mid, none on low;
+	-- less when the always-on outlines would pass Roblox's 31 cap).
+	local alwaysOn = 0
+	for _, dSq in petDistSq do
+		if dSq < 0 then
+			alwaysOn += 1
+		end
+	end
+	Quality.reportHighlights("companions", hlDists, alwaysOn)
+	local cutoff = Quality.highlightCutoff()
+	for _, rec in records do
+		for _, pet in rec.pets do
+			local dSq = petDistSq[pet]
+			local want = dSq ~= nil and (dSq < 0 or dSq < cutoff)
+			if pet.outline.Enabled ~= want then
+				pet.outline.Enabled = want
 			end
 		end
 	end
@@ -641,10 +706,28 @@ function CompanionController.init()
 		end
 	end)
 	DataController.Loaded:Connect(function()
+		Quality.markDataLoaded()
 		CompanionController.Changed:Fire()
 	end)
+	if DataController.get() ~= nil then
+		Quality.markDataLoaded()
+	end
 	CompanionController.Changed:Connect(refreshChip)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	Quality.Changed:Connect(function()
+		local allowLights = Quality.allowOptionalLights()
+		local allowHl = Quality.allowAmbientHighlights()
+		for _, rec in records do
+			for _, pet in rec.pets do
+				if pet.light and pet.light.Enabled ~= allowLights then
+					pet.light.Enabled = allowLights
+				end
+				if not allowHl and pet.outline.Enabled then
+					pet.outline.Enabled = false
+				end
+			end
+		end
+	end)
 end
 
 function CompanionController.start()
