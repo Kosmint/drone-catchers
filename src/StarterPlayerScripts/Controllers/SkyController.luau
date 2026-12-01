@@ -8,14 +8,21 @@
 --     of the drone at half opacity) and the far blue mountain range (depth 0.3). These sit at
 --     real 3D depths chosen so perspective gives exactly the demo's parallax.
 -- Everything here is client-only and rebuilt per flight.
+-- Chapter 2 (Near Space, #338; the run's chapter from FlightController): the same flat style in
+-- space. A black-navy gradient, stars throughout, no clouds or mountains. Low Orbit: the Earth
+-- fills the bottom and sinks away, satellites and a station drift past. Moon Approach: the big
+-- Moon grows on the right. Asteroid Belt: a warm dust band with faceted rocks at three depths.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
 local Quality = require(Shared.Quality)
 local SkyArt = require(Shared.Config.SkyArt)
+
+local FlightController = require(script.Parent.FlightController)
 
 local F = Balance.flight
 local ORIGIN = F.origin
@@ -29,6 +36,8 @@ local SkyController = {}
 local folder: Folder? = nil
 local rng = Random.new(7)
 local clock = 0
+local chapter = 1 -- the run's chapter (set in begin)
+local skyKeys = SkyArt.sky
 
 local STAR_TWINKLE_INTERVAL = 0.1 -- ~10 Hz
 
@@ -52,6 +61,12 @@ local moonLabel: ImageLabel? = nil
 local earthCard: ScreenCard? = nil
 local earthLabels: { ImageLabel } = {} -- left + right tile
 local nearCloudGuis: { SurfaceGui } = {} -- depth > 1.1 pass, dropped on low tier
+-- Chapter 2 screen layers (#338)
+type Sprite = { card: ScreenCard, label: ImageLabel, art: { pxW: number, pxH: number } }
+local ch2Station: Sprite? = nil
+local ch2Satellites: { Sprite } = {}
+local ch2Moon: Sprite? = nil
+local ch2Dust: Sprite? = nil
 -- Roblox's own sun/moon are hidden during a flight (the demo sky has its own); restored after.
 local savedCelestial: boolean? = nil
 
@@ -60,7 +75,7 @@ local function clamp01(v: number): number
 end
 
 local function sky(a: number): (Color3, Color3)
-	local keys = SkyArt.sky
+	local keys = skyKeys
 	a = math.clamp(a, 0, 6000)
 	for i = 1, #keys - 1 do
 		local k, n = keys[i], keys[i + 1]
@@ -188,6 +203,27 @@ local function buildMountains()
 	end
 end
 
+-- Chapter 2, Asteroid Belt: faceted rocks at three parallax depths (behind the drone, like the
+-- far clouds), tinted darker the farther they are. Decoration only: the asteroid hazards are #339.
+local function buildRocks()
+	local art = SkyArt.ch2
+	local depths = { 0.35, 0.55, 0.8 }
+	local count = if Quality.isLow() then 36 else 70
+	for i = 0, count - 1 do
+		local d = depths[i % 3 + 1]
+		local alt = rng:NextNumber(3900, 6300) -- demo units
+		local x = rng:NextNumber(-2800, 2800)
+		local units = rng:NextNumber(40, 120) * (0.5 + 0.5 * d)
+		local size = units / d * UNIT
+		local p = newPart("Rock", Vector3.new(size, size, 0.05))
+		p.CFrame = CFrame.new(ORIGIN.X + x * UNIT, ORIGIN.Y + alt * UNIT, ORIGIN.Z + planeZ(d))
+			* CFrame.Angles(0, 0, rng:NextNumber(0, math.pi * 2))
+		local img = newImage(newGui(p, Vector2.new(256, 256)), art.rocks[rng:NextInteger(1, #art.rocks)])
+		local k = 0.5 + 0.5 * d
+		img.ImageColor3 = Color3.new(k, k * 0.97, k * 0.95)
+	end
+end
+
 -- Screen-card distances from the camera (studs). Kept JUST behind the farthest world layer
 -- (mountains, depth 0.3 = CAM_DIST / 0.3 ≈ 327) and as close as possible: at low graphics
 -- quality Roblox stops drawing far geometry (it was cut between 337 and 500 studs in a test),
@@ -200,6 +236,12 @@ local DEPTH = {
 	moon = CAM_DIST / 0.3 + 13,
 	planet = CAM_DIST / 0.3 + 10,
 	earth = CAM_DIST / 0.3 + 5, -- nearest sky card, still behind the mountains
+	-- Chapter 2 (no mountains): the dust band and the big Moon far back, the station and
+	-- satellites just in front of the Earth
+	dust = CAM_DIST / 0.3 + 15,
+	bigMoon = CAM_DIST / 0.3 + 12,
+	station = CAM_DIST / 0.3 + 3,
+	satellite = CAM_DIST / 0.3 + 2,
 }
 
 local function buildScreenLayers()
@@ -253,6 +295,22 @@ local function buildScreenLayers()
 		l.Position = UDim2.fromScale((i - 1) / #art.images, 0)
 		table.insert(earthLabels, l)
 	end
+
+	if chapter == 2 then
+		local a = SkyArt.ch2
+		local function sprite(name: string, depth: number, img: { image: string, pxW: number, pxH: number }): Sprite
+			local c = screenCard(name, depth, Vector2.new(img.pxW, img.pxH))
+			c.gui.Enabled = false
+			return { card = c, label = newImage(c.gui, img.image), art = img }
+		end
+		ch2Station = sprite("Station", DEPTH.station, a.station)
+		ch2Satellites = {}
+		for i, sat in a.satellites do
+			table.insert(ch2Satellites, sprite("Satellite" .. i, DEPTH.satellite, sat))
+		end
+		ch2Moon = sprite("BigMoon", DEPTH.bigMoon, a.moon)
+		ch2Dust = sprite("DustBand", DEPTH.dust, a.dustGlow)
+	end
 end
 
 ----------------------------------------------------------------------------
@@ -266,9 +324,21 @@ function SkyController.begin()
 	folder = f
 	rng = Random.new(7)
 	clock = 0
+	chapter = FlightController.state.chapter or 1
+	-- Studio only: workspace attribute "SkyChapterPreview" = 2 shows the Chapter 2 sky on any run
+	-- (the look only; spawns and zones stay the run's own)
+	local preview = workspace:GetAttribute("SkyChapterPreview")
+	if RunService:IsStudio() and typeof(preview) == "number" and (preview == 1 or preview == 2) then
+		chapter = preview
+	end
+	skyKeys = if chapter == 2 then SkyArt.ch2.sky else SkyArt.sky
 	buildScreenLayers()
-	buildClouds()
-	buildMountains()
+	if chapter == 2 then
+		buildRocks()
+	else
+		buildClouds()
+		buildMountains()
+	end
 	f.Parent = space
 	local skyObj = Lighting:FindFirstChildOfClass("Sky")
 	if skyObj then
@@ -296,6 +366,47 @@ function SkyController.finish()
 	sunCard, sunLabel, planetCard, planetLabel = nil, nil, nil, nil
 	moonCard, moonLabel, earthCard = nil, nil, nil
 	earthLabels = {}
+	ch2Station, ch2Moon, ch2Dust = nil, nil, nil
+	ch2Satellites = {}
+	chapter = 1
+	skyKeys = SkyArt.sky
+end
+
+-- show a Chapter 2 sprite at alpha `a` (0 hides it), centred at (sx, sy), `w` units wide
+local function showSprite(sp: Sprite?, a: number, sx: number, sy: number, w: number)
+	if not sp then
+		return
+	end
+	local on = a > 0.001
+	if sp.card.gui.Enabled ~= on then
+		sp.card.gui.Enabled = on
+	end
+	if on then
+		sp.label.ImageTransparency = 1 - a
+		placeScreen(sp.card, sx, sy, w, w * sp.art.pxH / sp.art.pxW)
+	end
+end
+
+-- Chapter 2 layers per frame (alt / cx in demo units; zones: Low Orbit 0-2000, Moon Approach
+-- 2000-4000, Asteroid Belt 4000-6000)
+local function updateCh2(alt: number, cx: number)
+	-- Low Orbit: the station and satellites drift past and fade out toward Moon Approach
+	local lo = clamp01((2100 - alt) / 600)
+	showSprite(ch2Station, lo, wUnits * 0.72 - cx * 0.04, VIEW_UNITS * 0.22 + alt * 0.04, 300)
+	local sats = ch2Satellites
+	if sats[1] then
+		showSprite(sats[1], lo, wUnits * 0.2 - cx * 0.06, VIEW_UNITS * 0.3 + alt * 0.06, 130)
+	end
+	if sats[2] then
+		showSprite(sats[2], lo * 0.9, wUnits * 0.45 - cx * 0.03, VIEW_UNITS * 0.12 + alt * 0.03, 80)
+	end
+	-- Moon Approach: the Moon rises into view and grows; it sinks out at the Asteroid Belt
+	local mo = clamp01((alt - 1500) / 700) * clamp01((4700 - alt) / 700)
+	local mt = clamp01((alt - 1500) / 2500)
+	showSprite(ch2Moon, mo, wUnits * 0.8 - cx * 0.03, VIEW_UNITS * 0.55 + (alt - 3000) * 0.08, 480 + 500 * mt)
+	-- Asteroid Belt: the warm dust band
+	local da = clamp01((alt - 3700) / 600) * 0.9
+	showSprite(ch2Dust, da, wUnits / 2 - cx * 0.02, VIEW_UNITS * 0.55, wUnits * 1.4)
 end
 
 -- call after the camera moved this frame
@@ -324,7 +435,7 @@ function SkyController.update(dt: number)
 	end
 
 	-- stars
-	local sa = clamp01((alt - 2900) / 1600)
+	local sa = if chapter == 2 then 1 else clamp01((alt - 2900) / 1600)
 	if starCard then
 		local starsOn = sa > 0
 		if starCard.gui.Enabled ~= starsOn then
@@ -373,7 +484,7 @@ function SkyController.update(dt: number)
 	end
 
 	-- sun glow (upper right, gone by ~35 km)
-	local sunA = clamp01(1 - alt / 3500)
+	local sunA = if chapter == 2 then 0 else clamp01(1 - alt / 3500)
 	if sunCard and sunLabel then
 		local sunOn = sunA > 0
 		if sunCard.gui.Enabled ~= sunOn then
@@ -386,7 +497,7 @@ function SkyController.update(dt: number)
 	end
 
 	-- moon (upper left)
-	local ma = clamp01((alt - 3000) / 1200)
+	local ma = if chapter == 2 then 0 else clamp01((alt - 3000) / 1200)
 	if moonCard and moonLabel then
 		local moonOn = ma > 0
 		if moonCard.gui.Enabled ~= moonOn then
@@ -407,7 +518,7 @@ function SkyController.update(dt: number)
 	end
 
 	-- ringed planet
-	local pa = clamp01((alt - 2600) / 1400)
+	local pa = if chapter == 2 then 0 else clamp01((alt - 2600) / 1400)
 	if planetCard and planetLabel then
 		local planetOn = pa > 0
 		if planetCard.gui.Enabled ~= planetOn then
@@ -428,7 +539,7 @@ function SkyController.update(dt: number)
 	end
 
 	-- Earth curve with its blue rim: sinks and shrinks slightly as the drone climbs
-	local ea = clamp01((alt - 3700) / 900)
+	local ea = if chapter == 2 then clamp01((2600 - alt) / 500) else clamp01((alt - 3700) / 900)
 	if earthCard and #earthLabels > 0 then
 		local earthOn = ea > 0
 		if earthCard.gui.Enabled ~= earthOn then
@@ -439,15 +550,26 @@ function SkyController.update(dt: number)
 				l.ImageTransparency = 1 - ea
 			end
 			local e = SkyArt.earth
-			local t = clamp01((alt - e.altStart) / (e.altEnd - e.altStart))
-			local scale = e.scaleStart + (e.scaleEnd - e.scaleStart) * t
-			local fill = e.fillStart + (e.fillEnd - e.fillStart) * t
+			local scale: number, fill: number
+			if chapter == 2 then
+				-- Low Orbit: the Earth fills the lower half and sinks away as the drone climbs
+				scale = 1.5
+				fill = 0.45 - 0.55 * clamp01(alt / 2300)
+			else
+				local t = clamp01((alt - e.altStart) / (e.altEnd - e.altStart))
+				scale = e.scaleStart + (e.scaleEnd - e.scaleStart) * t
+				fill = e.fillStart + (e.fillEnd - e.fillStart) * t
+			end
 			local curveTop = VIEW_UNITS * (1 - fill)
 			local ecx = wUnits / 2 - cx * 0.05
 			local top = curveTop - e.topU * scale
 			local h = e.unitsH * scale
 			placeScreen(earthCard, ecx, top + h / 2, e.unitsW * scale, h)
 		end
+	end
+
+	if chapter == 2 then
+		updateCh2(alt, cx)
 	end
 end
 
