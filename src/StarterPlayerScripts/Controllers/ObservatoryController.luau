@@ -997,10 +997,12 @@ end
 
 -- The prompt hangs on a point in the room in front of the wall, not on the wall itself: the wall
 -- stands about 2 studs inside the dome's back wall, so a prompt on it could be reached from
--- outside. From PROMPT_POINT a player has to be inside the dome (the outer wall is more than
--- PROMPT_DISTANCE away on every side) and see the point (RequiresLineOfSight).
-local PROMPT_POINT = CFrame.new(0, -2.4, -3.5) -- wall space: 2.2 studs above the floor, 3.5 into the room
-local PROMPT_DISTANCE = 5
+-- outside. PROMPT_POINT is 2.85 studs from the dome's centre; a player standing outside is at
+-- least 9.5 studs from the centre, so 6.65 from the point, more than PROMPT_DISTANCE on every side.
+-- The middle of the room and the wall front are in reach. RequiresLineOfSight on top of that.
+-- (Measured in Studio 2026-12-01: 16 directions outside the wall + the doorstep: no prompt.)
+local PROMPT_POINT = CFrame.new(0, -2.4, -4.5) -- wall space: 2.2 studs above the floor, 4.5 into the room
+local PROMPT_DISTANCE = 6
 
 local function hookPrompt(part: BasePart)
 	local existing = part:FindFirstChild("ObservatoryPrompt", true)
