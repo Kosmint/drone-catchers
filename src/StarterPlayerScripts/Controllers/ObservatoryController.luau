@@ -999,9 +999,10 @@ end
 -- stands about 2 studs inside the dome's back wall, so a prompt on it could be reached from
 -- outside. PROMPT_POINT is 2.85 studs from the dome's centre; a player standing outside is at
 -- least 9.5 studs from the centre, so 6.65 from the point, more than PROMPT_DISTANCE on every side.
--- The middle of the room and the wall front are in reach. RequiresLineOfSight on top of that.
+-- The middle of the room and the wall front are in reach. RequiresLineOfSight on top of that, so
+-- the point sits above the bench backs (top 3.9) or they hide it from the camera.
 -- (Measured in Studio 2026-12-01: 16 directions outside the wall + the doorstep: no prompt.)
-local PROMPT_POINT = CFrame.new(0, -2.4, -4.5) -- wall space: 2.2 studs above the floor, 4.5 into the room
+local PROMPT_POINT = CFrame.new(0, -0.6, -4.5) -- wall space: 4.8 studs up (above the benches), 4.5 into the room
 local PROMPT_DISTANCE = 6
 
 local function hookPrompt(part: BasePart)
