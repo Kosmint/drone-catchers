@@ -1,6 +1,9 @@
 --!strict
--- Creature roster (plan/02_CONTENT.md §3). Chapter 1 now; others added per stage.
+-- Creature roster (plan/02_CONTENT.md §3). Chapters 1 and 2; others added per stage.
 -- boost = { family, stat, amount } — amount is a fraction (0.02 = +2%).
+-- A creature's chapter is its zone's chapter (Config/Chapters). Code that loops over the roster
+-- must use `upTo(maxChapter)` / `inChapter(chapter)` (maxChapter = Stats.maxChapter(data)), so a
+-- player still in Chapter 1 never sees, rolls or counts a later chapter's creature.
 export type Boost = { family: string, stat: string, amount: number }
 export type Creature = {
 	id: string,
@@ -13,7 +16,10 @@ export type Creature = {
 	condition: string?, -- sky event required to spawn
 	lore: string,
 	color: Color3, -- body tint (placeholder visuals, UI accents)
+	look: string?, -- notes for the Blender creature kit (art/creatures-fable): silhouette, colours vs. zone sky
 }
+
+local Chapters = require(script.Parent.Chapters)
 
 local rgb = Color3.fromRGB
 local list: { Creature } = {
@@ -204,6 +210,152 @@ local list: { Creature } = {
 		boost = { family = "Money", stat = "income", amount = 0.10 },
 		lore = "Its call can be heard for a hundred kilometers.",
 	},
+	-- Chapter 2: Near Space (plan/02_CONTENT.md §3). Zone skies: Low Orbit = black sky over a big
+	-- blue Earth; Moon Approach = black sky, grey Moon and dust; Asteroid Belt = brown rocks with a
+	-- warm dust glow. Body colours are picked to read against those skies.
+	-- Low Orbit
+	{
+		id = "OrbitMite",
+		color = rgb(120, 230, 255),
+		name = "Orbit Mite",
+		zone = "LowOrbit",
+		rarity = "Common",
+		behavior = "Swarm",
+		boost = { family = "Money", stat = "income", amount = 0.03 },
+		lore = "Tiny mites that circle the Earth in neat little rings.",
+		look = "Round beetle-bot body with a thin ring around it like a mini planet; cyan body, white ring, "
+			.. "Neon dot eyes. Small (swarm), must read as a bright dot against the black sky.",
+	},
+	{
+		id = "SolarLeaf",
+		color = rgb(150, 235, 110),
+		name = "Solar Leaf",
+		zone = "LowOrbit",
+		rarity = "Uncommon",
+		behavior = "Drifter",
+		boost = { family = "Protection", stat = "sunlightRegen", amount = 0.02 },
+		lore = "Unfolds its leafy panels to soak up sunshine above the clouds.",
+		look = "Flat leaf creature whose leaf blades are solar-panel cells (grid lines); lime green body, "
+			.. "gold panel edges. Leaves open and close slowly as it drifts.",
+	},
+	{
+		-- design: Skittish, hides on debris (behaviour detail for the creature/hazard Issues)
+		id = "SatCrab",
+		color = rgb(230, 230, 240),
+		name = "Sat Crab",
+		zone = "LowOrbit",
+		rarity = "Rare",
+		behavior = "Skittish",
+		boost = { family = "Speed", stat = "ascentSpeed", amount = 0.05 },
+		lore = "Wears an old satellite dish as a shell and hides behind space junk.",
+		look = "Crab whose shell is a small satellite dish with one antenna; silver-white shell, orange claws "
+			.. "and legs so it separates from grey debris.",
+	},
+	-- Moon Approach
+	{
+		id = "CraterMoth",
+		color = rgb(200, 190, 175),
+		name = "Crater Moth",
+		zone = "MoonApproach",
+		rarity = "Common",
+		behavior = "Drifter",
+		boost = { family = "Luck", stat = "creaturesPerZone", amount = 0.02 },
+		lore = "Its dusty wings are dotted with tiny moon craters.",
+		look = "Fluffy moth with round wings covered in crater spots; warm moon-grey wings, soft yellow "
+			.. "antennae tips. Warmer than the Moon so it doesn't vanish in front of it.",
+	},
+	{
+		-- design: Drifter that glows
+		id = "LunarJelly",
+		color = rgb(190, 215, 255),
+		name = "Lunar Jelly",
+		zone = "MoonApproach",
+		rarity = "Uncommon",
+		behavior = "Drifter",
+		boost = { family = "Time", stat = "offlineCap", amount = 0.08 },
+		lore = "Glows softly like moonlight and drifts without a care.",
+		look = "Bell-shaped jellyfish, Glass/Neon pale-blue bell with a glowing core and short ribbon "
+			.. "tentacles. Self-lit, so it reads on the black sky.",
+	},
+	{
+		id = "DustSerpent",
+		color = rgb(215, 160, 95),
+		name = "Dust Serpent",
+		zone = "MoonApproach",
+		rarity = "Epic",
+		behavior = "Aggressive",
+		resistMult = 1.5,
+		boost = { family = "Protection", stat = "armor", amount = 0.08 },
+		lore = "A grumpy dust dragon that guards the road to the Moon.",
+		look = "Long segmented serpent with a dusty trail; sandy orange body, darker stripes, a small horn. "
+			.. "Cute grumpy face, never scary.",
+	},
+	{
+		id = "GravityPearl",
+		color = rgb(240, 225, 255),
+		name = "Gravity Pearl",
+		zone = "MoonApproach",
+		rarity = "Legendary",
+		behavior = "Heavy",
+		resistMult = 2,
+		boost = { family = "Luck", stat = "luck", amount = 0.06 },
+		lore = "A heavy, shining pearl with a tiny moon orbiting it.",
+		look = "Round pearl creature with a lilac-white pearly body, a tiny orbiting moonlet and a faint "
+			.. "ring. Heavy and slow; Legendary gold accents.",
+	},
+	-- Asteroid Belt
+	{
+		id = "RockNibbler",
+		color = rgb(160, 130, 110),
+		name = "Rock Nibbler",
+		zone = "AsteroidBelt",
+		rarity = "Common",
+		behavior = "Swarm",
+		boost = { family = "Money", stat = "sellPrice", amount = 0.04 },
+		lore = "Nibbles asteroids all day and never gets a tummy ache.",
+		look = "Small rocky critter with big front teeth and glowing mint crystal bits on its back; the "
+			.. "crystals separate it from the brown rocks.",
+	},
+	{
+		-- design: Skittish and fast
+		id = "CometFox",
+		color = rgb(110, 200, 255),
+		name = "Comet Fox",
+		zone = "AsteroidBelt",
+		rarity = "Rare",
+		behavior = "Skittish",
+		boost = { family = "Speed", stat = "droneSpeed", amount = 0.06 },
+		lore = "Zips between asteroids, leaving a sparkling tail behind.",
+		look = "Fox with a long icy-blue comet tail (Neon sparkles); sky-blue body, white chest. Cold "
+			.. "colours against the warm belt dust.",
+	},
+	{
+		id = "BeltWarden",
+		color = rgb(130, 140, 165),
+		name = "Belt Warden",
+		zone = "AsteroidBelt",
+		rarity = "Epic",
+		behavior = "Heavy",
+		resistMult = 2,
+		boost = { family = "Time", stat = "researchTime", amount = 0.08 },
+		lore = "An ancient rocky guardian that keeps the asteroids in line.",
+		look = "Big turtle-like guardian with a shell of fitted asteroid plates and purple crystal seams; "
+			.. "slate-blue so it reads as a creature, not a rock.",
+	},
+	{
+		-- design: Aggressive + fights back (Mythic)
+		id = "VoidOrca",
+		color = rgb(40, 35, 70),
+		name = "Void Orca",
+		zone = "AsteroidBelt",
+		rarity = "Mythic",
+		behavior = "Aggressive",
+		resistMult = 1.5,
+		boost = { family = "Money", stat = "income", amount = 0.20 },
+		lore = "A star-speckled orca that swims through space and splashes back.",
+		look = "Orca with a deep-indigo body full of tiny star specks and a glowing violet belly patch and "
+			.. "outline, so it reads on the black sky; Mythic red-orange accents.",
+	},
 }
 
 local byId: { [string]: Creature } = {}
@@ -214,8 +366,57 @@ for _, c in list do
 	table.insert(byZone[c.zone], c)
 end
 
+-- chapter of a creature (its zone's chapter); nil for an unknown creature or zone
+local function chapterOf(id: string): number?
+	local c = byId[id]
+	return if c then Chapters.zoneChapter[c.zone] else nil
+end
+
+-- creatures of chapters 1..maxChapter, config order (deterministic); cached per chapter
+local upToCache: { [number]: { Creature } } = {}
+local function upTo(maxChapter: number): { Creature }
+	local key = if type(maxChapter) == "number" and maxChapter == maxChapter then math.floor(maxChapter) else 1
+	local cached = upToCache[key]
+	if cached then
+		return cached
+	end
+	local out: { Creature } = {}
+	for _, c in list do
+		local ch = Chapters.zoneChapter[c.zone]
+		if ch and ch <= key then
+			table.insert(out, c)
+		end
+	end
+	table.freeze(out)
+	upToCache[key] = out
+	return out
+end
+
+-- creatures of exactly this chapter, config order; cached per chapter
+local inChapterCache: { [number]: { Creature } } = {}
+local function inChapter(chapter: number): { Creature }
+	local cached = inChapterCache[chapter]
+	if cached then
+		return cached
+	end
+	local out: { Creature } = {}
+	for _, c in list do
+		if Chapters.zoneChapter[c.zone] == chapter then
+			table.insert(out, c)
+		end
+	end
+	table.freeze(out)
+	if type(chapter) == "number" and chapter == chapter then
+		inChapterCache[chapter] = out
+	end
+	return out
+end
+
 return {
 	list = list,
 	byId = byId,
 	byZone = byZone,
+	chapterOf = chapterOf,
+	upTo = upTo,
+	inChapter = inChapter,
 }

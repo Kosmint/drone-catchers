@@ -11,6 +11,7 @@
 -- Unit tests: scripts/tests/EventSpawns.spec.luau.
 local Shared = script.Parent
 local Balance = require(Shared.Config.Balance)
+local Chapters = require(Shared.Config.Chapters)
 local Creatures = require(Shared.Config.Creatures)
 local Hazards = require(Shared.Config.Hazards)
 local Rarities = require(Shared.Config.Rarities)
@@ -52,15 +53,25 @@ local SALT = 7919 -- separates this RNG stream from SpawnGen / HazardSchedule st
 local MARGIN = 2 -- studs kept from the hazard band edges
 local MIN_BAND = 10 -- skip a creature whose usable band is thinner than this
 
--- creatures per condition, in config order (deterministic)
-local byCondition: { [string]: { { item: Creatures.Creature, weight: number } } } = {}
+-- creatures per chapter and condition, in config order (deterministic). Per chapter, so a
+-- later chapter's rider never enters (and reshuffles) an earlier chapter's pick.
+type Pool = { { item: Creatures.Creature, weight: number } }
+local byCondition: { [number]: { [string]: Pool } } = {}
 for _, c in Creatures.list do
 	local cond = c.condition
+	local ch = Chapters.zoneChapter[c.zone]
 	local w = Rarities.spawnWeights[c.rarity] or 0
-	if cond and w > 0 then
-		byCondition[cond] = byCondition[cond] or {}
-		table.insert(byCondition[cond], { item = c, weight = w })
+	if cond and ch and w > 0 then
+		byCondition[ch] = byCondition[ch] or {}
+		byCondition[ch][cond] = byCondition[ch][cond] or {}
+		table.insert(byCondition[ch][cond], { item = c, weight = w })
 	end
+end
+
+-- the run's chapter, from the zones in its plan (nil = no zone reachable)
+local function chapterOf(plan: SpawnGen.Plan): number?
+	local first = plan.zones[1]
+	return if first then Chapters.zoneChapter[first.zone] else nil
 end
 
 local function zoneBounds(plan: SpawnGen.Plan, zoneId: string): (number?, number?)
@@ -76,9 +87,14 @@ end
 -- HazardSchedule. A creature only spawns where its zone is in the plan (reachable).
 function EventSpawns.build(plan: SpawnGen.Plan, events: { HazardSchedule.Event }): Plan
 	local out: Plan = { list = {}, byId = {} }
+	local chapter = chapterOf(plan)
+	local pools = if chapter then byCondition[chapter] else nil
+	if not pools then
+		return out
+	end
 	local n = 0
 	for _, e in events do
-		local pool = byCondition[e.kind]
+		local pool = pools[e.kind]
 		local h = Hazards.byId[e.kind]
 		if not pool or not h then
 			continue

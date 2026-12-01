@@ -124,6 +124,11 @@ Packs.perZone = {
 	LowSky = { chance = 0.04, max = 1 },
 	SunsetHeights = { chance = 0.06, max = 2 },
 	EdgeOfSpace = { chance = 0.08, max = 2 },
+	-- Chapter 2 (#336). Ch2 pack kinds (their `zones`) come with #340; until then no pack can form
+	-- there, so these chances do nothing yet.
+	LowOrbit = { chance = 0.05, max = 1 },
+	MoonApproach = { chance = 0.07, max = 2 },
+	AsteroidBelt = { chance = 0.09, max = 2 },
 }
 
 -- picking a creature whose own behaviour fits the role is this many times more likely
