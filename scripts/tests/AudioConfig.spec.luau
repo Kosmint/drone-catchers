@@ -69,6 +69,12 @@ check(Audio.musicMood.danger <= Audio.musicMood.tension, "danger is not louder t
 check(Audio.musicMoodFade >= 1, "mood changes ease over at least 1 s")
 check(Audio.musicMoodHold >= 20, "a mood level holds at least 20 s")
 
+-- 4b. every music track has a gain in (0, 1]
+for key in Audio.music do
+	local g = (Audio.musicGain :: any)[key]
+	check(type(g) == "number" and g > 0 and g <= 1, "musicGain." .. tostring(key) .. " in (0, 1]")
+end
+
 -- 5. every celebration tier and every reward has its own existing key
 for tier = 0, 5 do
 	local c = Celebrations.tiers[tier]

@@ -27,6 +27,10 @@ Audio.music = {
 	flight = "rbxassetid://113643532013687", -- Calmdust Horizon, 90 s (loops)
 }
 
+-- Per-track gain on top of the Settings slider (#351): the slider's 100% = 0.4 of the old level, so the
+-- default 50% is 20% of it. Only the Music layer uses it: ambience (wind), SFX and UI are untouched.
+Audio.musicGain = { base = 0.4, flight = 0.4 }
+
 -- Flight music volume factor per mood (MoodController state). Tension and danger come from the
 -- hazards' own sounds; the music only steps back a little. Changes ease over `musicMoodFade` s.
 -- A level holds for at least `musicMoodHold` s before it goes back up, so the music never pumps.
