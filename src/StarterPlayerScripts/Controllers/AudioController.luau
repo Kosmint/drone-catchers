@@ -10,7 +10,7 @@
 -- Audio.musicMoodFade s. A level holds at least Audio.musicMoodHold s before the music comes back up.
 -- A track that comes back (base after a run) resumes where it stopped.
 -- The mood is read in currentMood() only (MoodController.current(), smoothed).
--- Volumes follow DataController.get().settings (musicVolume -> Music + Ambience, sfxVolume -> SFX + UI).
+-- Volumes follow DataController.get().settings (musicVolume -> Music (x Audio.musicGain per track) + Ambience (ungained), sfxVolume -> SFX + UI).
 -- Triumph (#134): the music ducks while MoodController.triumph() is on and "TriumphSting" plays once,
 -- so a Legendary catch feels like a celebration even while the run is tense.
 
@@ -72,7 +72,7 @@ local function newLayer(group: SoundGroup, name: string): Layer
 	return { voices = voices, currentId = "" }
 end
 
-local function setLayer(layer: Layer, id: string)
+local function setLayer(layer: Layer, id: string, gain: number?)
 	if id == layer.currentId then
 		return
 	end
@@ -112,7 +112,7 @@ local function setLayer(layer: Layer, id: string)
 		pick.sound.Volume = 0
 		pick.sound.TimePosition = resumeAt[id] or 0 -- a track that comes back goes on where it was
 	end
-	pick.target = 1
+	pick.target = gain or 1
 	if not pick.sound.IsPlaying then
 		pick.sound:Play()
 	end
@@ -345,11 +345,11 @@ local function tick(dt: number)
 	local wanted = 1
 	if state.active then
 		local zoneId = if state.zoneId ~= "" then state.zoneId else "LowSky"
-		setLayer(music, Audio.music.flight) -- one track for the whole run: never swapped by mood or zone
+		setLayer(music, Audio.music.flight, Audio.musicGain.flight) -- one track for the whole run: never swapped by mood or zone
 		setLayer(ambience, (Audio.ambience :: any)[zoneId] or "")
 		wanted = (Audio.musicMood :: any)[currentMood()] or 1
 	else
-		setLayer(music, Audio.music.base)
+		setLayer(music, Audio.music.base, Audio.musicGain.base)
 		setLayer(ambience, "")
 	end
 	updateLayer(music, dt)
