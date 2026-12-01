@@ -9,6 +9,8 @@
 --   * BaseService.stationUnlocked(data, stationId) -> boolean   (Config/Base unlock rules)
 --   * BaseService.onPlotCreated(fn(player, plot))   runs before a new plot is parented (#270)
 --   * BaseService.plotModelOf(player) -> Model?                  (Workspace.Plots["<index>"])
+--   * BaseService.onOwnPlot(player) -> boolean                   character stands on its own plot
+--     (station remotes reply "not_on_plot" otherwise, #278)
 --   * BaseService.moveToPlot(player, owner) -> boolean           put player's character on owner's
 --     PlotSpawn (owner == player sends them home); false without a character or plot (#216 visits)
 --   * BaseService.refreshEngine(player)                          sync LaunchEngine attribute on plot
@@ -207,6 +209,19 @@ function BaseService.plotModelOf(player: Player): Model?
 	return plotModel[player]
 end
 
+-- Station remotes (#278): the player's living character must stand on its own plot (not while
+-- visiting someone else's). The plot area is checked, not the distance to the station.
+function BaseService.onOwnPlot(player: Player): boolean
+	local index = plotByPlayer[player]
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not (index and root and root:IsA("BasePart") and humanoid and humanoid.Health > 0) then
+		return false
+	end
+	return PlotRules.indexAt(root.Position) == index
+end
+
 local function engineOf(player: Player): number
 	local data = DataService.get(player)
 	local rocket = data and data.rocket
@@ -341,7 +356,9 @@ local function release(player: Player)
 end
 
 function BaseService.init()
-	if Players.MaxPlayers > Base.maxPlots then
+	-- Studio playtests report the place file's MaxPlayers (60), not the live server size set in the
+	-- Creator Dashboard (8), so the warning only means something on a live server.
+	if Players.MaxPlayers > Base.maxPlots and not RunService:IsStudio() then
 		warn(
 			("[BaseService] MaxPlayers %d > Base.maxPlots %d: some players get no plot"):format(
 				Players.MaxPlayers,

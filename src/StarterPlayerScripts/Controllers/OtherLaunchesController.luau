@@ -731,6 +731,17 @@ local function attachDistantRumble(parent: BasePart)
 	end
 	sound.Parent = parent
 	sound:Play()
+	-- a one-shot never runs past its maxDuration (audio rules): fade, then stop
+	local fade = math.min(def.fadeOut, def.maxDuration * 0.5)
+	task.delay(math.max(0, def.maxDuration - fade), function()
+		if sound.Parent then
+			local tween = TweenService:Create(sound, TweenInfo.new(fade), { Volume = 0 })
+			tween.Completed:Once(function()
+				sound:Destroy()
+			end)
+			tween:Play()
+		end
+	end)
 end
 
 local function rocketCFrame(startCF: CFrame, a: number, grade: string, look: GradeLook): CFrame

@@ -251,6 +251,39 @@ do
 	check(#Rules.verify(nil) == 0 and #Rules.verify(5) == 0, "verify junk -> empty")
 end
 
+-- zoneInputs (#283): the SpawnGen per-zone inputs the server builds from the launch snapshot
+do
+	local occ = { id = "StarShower", chapter = 1, zone = "EdgeOfSpace", startsAt = 1000, endsAt = 1300, window = -1 }
+	local rift = { id = "RiftStorm", chapter = 1, zone = "LowSky", startsAt = 1100, endsAt = 1200, window = -1 }
+	local events = { occ, rift }
+	local star = SkyEvents.byId.StarShower
+	local at = Rules.zoneInputs(events, 1, 1050, 1.2)
+	for _, z in Chapters.get(1).zones do
+		check(at[z.id] ~= nil, "zoneInputs: entry for " .. z.id)
+	end
+	check(at.EdgeOfSpace.eventId == "StarShower", "zoneInputs: Star Shower condition in Edge of Space")
+	check(
+		at.EdgeOfSpace.luck == Rules.combinedLuck(1.2, star.luck or 1),
+		"zoneInputs: Edge of Space luck = base x event luck"
+	)
+	check(at.LowSky.eventId == nil and at.LowSky.luck == 1.2, "zoneInputs: Low Sky untouched before the rift")
+	check(at.SunsetHeights.eventId == nil and at.SunsetHeights.luck == 1.2, "zoneInputs: other zone untouched")
+	local later = Rules.zoneInputs(events, 1, 1150, 1)
+	check(later.LowSky.eventId == "RiftStorm" and later.LowSky.luck == 2, "zoneInputs: rift on in Low Sky")
+	local after = Rules.zoneInputs(events, 1, 1300, 1)
+	check(after.EdgeOfSpace.eventId == nil and after.EdgeOfSpace.luck == 1, "zoneInputs: event over at endsAt")
+	check(Rules.zoneInputs(events, 1, 1050, 1e9).EdgeOfSpace.luck == Balance.luck.cap, "zoneInputs: luck capped")
+	check(next(Rules.zoneInputs(events, 99, 1050, 1)) == nil, "zoneInputs: unknown chapter -> empty")
+	check(Rules.zoneInputs({}, 1, 1050, 0 / 0).LowSky.luck == 1, "zoneInputs: NaN base luck -> 1")
+
+	-- catch modifier rolls at launch-snapshot level: Starlit boosted only in the event's zone
+	local hazard = { Glass = 2 }
+	local inZone = Rules.mergeMults(hazard, Rules.modifierMults(events, "EdgeOfSpace", 1050))
+	check(inZone.Starlit == star.modifiers.Starlit and inZone.Glass == 2, "Star Shower boosts Starlit in its zone")
+	local outZone = Rules.mergeMults(hazard, Rules.modifierMults(events, "SunsetHeights", 1050))
+	check(outZone.Starlit == nil, "Star Shower does not boost other zones")
+end
+
 print(("SkyEvents: %d passed, %d failed"):format(passes, failures))
 if failures > 0 then
 	process.exit(1)

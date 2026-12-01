@@ -6,6 +6,9 @@
 --     picked automatically.
 --   * Shows the odds before starting: output rarity, time, modifier and size chances.
 --   * One job at a time: live countdown (server clock), Claim button, reveal of the rolled creature.
+--   * The Evolution Lab's Chamber shows the job (orbs) and plays the claim reveal: EvolutionLabController
+--     owns the Chamber and registers itself through FusionLabController.setClaimHandler (it already
+--     requires this module, so this one can't require it back).
 -- All rules come from Shared/FusionRules; the server (FusionService) re-validates everything.
 
 local Players = game:GetService("Players")
@@ -36,6 +39,9 @@ local VirtualGrid = require(Controllers.VirtualGrid)
 local player = Players.LocalPlayer
 
 local FusionLabController = {}
+
+export type ClaimReply = { creatureId: string, modifiers: { string }?, size: string? }
+local claimHandler: ((ClaimReply) -> ())? = nil
 
 local C = {
 	panel = Color3.fromRGB(11, 18, 32),
@@ -434,6 +440,7 @@ function refresh()
 	local reason: string? = nil
 	local tooValuable = false
 	local floor: number? = nil
+	local essence: number? = nil
 	if #free < selCount then
 		reason = "Need " .. (selCount - #free) .. " more free " .. selRarity
 	else
@@ -445,6 +452,7 @@ function refresh()
 		local verdict = FusionRules.preview(data, picked)
 		if verdict.ok then
 			floor = verdict.floor
+			essence = verdict.essence
 		else
 			tooValuable = verdict.reason == "too_valuable"
 			reason = friendlyReason(verdict.reason)
@@ -457,6 +465,7 @@ function refresh()
 		else
 			widgets.odds.Text = oddsText(selCount, maxChapter)
 				.. (if floor then ("\nWorth at least " .. NumberFormat.short(floor) .. " coins") else "")
+				.. (if essence and essence > 0 then ("\n+" .. NumberFormat.short(essence) .. " essence") else "")
 		end
 	end
 	setAction("START FUSION", reason == nil)
@@ -491,6 +500,14 @@ local function onAction()
 			local ok, res = pcall(Net.invoke, "ClaimFusion")
 			busy = false
 			if ok and typeof(res) == "table" and res.ok then
+				AudioController.play("FusionClaim")
+				if claimHandler and typeof(res.creatureId) == "string" then
+					task.spawn(claimHandler, {
+						creatureId = res.creatureId,
+						modifiers = if typeof(res.modifiers) == "table" then res.modifiers else nil,
+						size = if typeof(res.size) == "string" then res.size else nil,
+					})
+				end
 				local def = Creatures.byId[res.creatureId]
 				local m = if res.modifiers and res.modifiers[1] then Modifiers.byId[res.modifiers[1]] else nil
 				setStatus(
@@ -671,6 +688,11 @@ end
 
 function FusionLabController.close()
 	close()
+end
+
+-- The Evolution Lab plays the Chamber reveal for a claimed fusion (one handler; the last one wins).
+function FusionLabController.setClaimHandler(handler: (ClaimReply) -> ())
+	claimHandler = handler
 end
 
 function FusionLabController.isOpen(): boolean

@@ -17,7 +17,6 @@ local Base = require(Shared.Config.Base)
 local Research = require(Shared.Config.Research)
 local StationRules = require(Shared.StationRules)
 local ResearchRules = require(Shared.ResearchRules)
-local ExpansionRules = require(Shared.ExpansionRules)
 local Net = require(Shared.Net)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
@@ -63,6 +62,9 @@ local jobsScroll: ScrollingFrame? = nil
 local jobSignature = ""
 type JobRow = { time: TextLabel, fill: Frame, claim: TextButton, endsAt: number, seconds: number }
 local jobRows: { [string]: JobRow } = {}
+local JOB_ROW_HEIGHT = 62
+local JOB_ROW_GAP = 6
+local JOB_ROWS_SHOWN = 2 -- 1 + the Lab Wing slot (ResearchRules.slots); more would scroll
 local treeScroll: ScrollingFrame? = nil
 local nodeButtons: { [string]: TextButton } = {}
 local startable: { [string]: boolean } = {}
@@ -114,7 +116,9 @@ local function setStatus(text: string, color: Color3)
 end
 
 local function friendlyReason(reason: string?): string
-	if reason == "coins" then
+	if reason == "not_on_plot" then
+		return "Go back to your base to do this!"
+	elseif reason == "coins" then
 		return "Not enough coins"
 	elseif reason == "busy" then
 		return "All research slots busy (Lab Wing adds one)"
@@ -306,20 +310,54 @@ local function buildTree()
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 end
 
-local function buildJobRows(jobs: { ResearchRules.Job })
+-- an empty slot card under the running jobs: free (pick a research) or locked (Lab Wing adds it)
+local function slotCard(scroll: Instance, order: number, free: boolean)
+	local row: Frame = make("Frame", {
+		Name = if free then "FreeSlot" else "LockedSlot",
+		LayoutOrder = order,
+		Size = UDim2.new(1, -6, 0, JOB_ROW_HEIGHT),
+		BackgroundColor3 = C.inset,
+		BackgroundTransparency = 0.5,
+		BorderSizePixel = 0,
+		Parent = scroll,
+	}, { corner(10) })
+	label({
+		Text = if free then "Free slot" else "Locked slot",
+		TextSize = 16,
+		TextColor3 = if free then C.cyan else C.muted,
+		Position = UDim2.fromOffset(14, 10),
+		Size = UDim2.new(1, -28, 0, 20),
+		Parent = row,
+	})
+	label({
+		Text = if free then "Pick a research below to start it." else "The Lab Wing expansion adds a second slot.",
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextColor3 = C.muted,
+		Position = UDim2.fromOffset(14, 32),
+		Size = UDim2.new(1, -28, 0, 16),
+		Parent = row,
+	})
+end
+
+local function buildJobRows(jobs: { ResearchRules.Job }, total: number)
 	local scroll = jobsScroll
 	if not scroll then
 		return
 	end
 	scroll:ClearAllChildren()
 	table.clear(jobRows)
-	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = scroll })
+	make("UIListLayout", {
+		Padding = UDim.new(0, JOB_ROW_GAP),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = scroll,
+	})
 	for i, j in jobs do
 		local node = Research.byId[j.id]
 		local row: Frame = make("Frame", {
 			Name = j.id,
 			LayoutOrder = i,
-			Size = UDim2.new(1, -6, 0, 62),
+			Size = UDim2.new(1, -6, 0, JOB_ROW_HEIGHT),
 			BackgroundColor3 = C.inset,
 			BorderSizePixel = 0,
 			Parent = scroll,
@@ -378,6 +416,9 @@ local function buildJobRows(jobs: { ResearchRules.Job })
 			seconds = if node then node.seconds else 1,
 		}
 	end
+	for i = #jobs + 1, JOB_ROWS_SHOWN do
+		slotCard(scroll, i, i <= total)
+	end
 	scroll.CanvasSize = UDim2.fromOffset(0, 0)
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 end
@@ -392,22 +433,17 @@ local function refreshJob()
 	end
 	local total = ResearchRules.slots(data)
 	if slotsLabel then
-		local text = string.format("Slots: %d / %d", #jobs, total)
-		if #jobs >= total and not ExpansionRules.owned(data, "LabWing") then
-			text ..= "  ·  All research slots busy (Lab Wing adds one)"
-		elseif #jobs == 0 then
-			text ..= "  ·  Pick a research below"
-		end
-		slotsLabel.Text = text
+		-- the empty slot cards below say what a free or locked slot is for
+		slotsLabel.Text = string.format("Slots: %d / %d", #jobs, total)
 	end
 	local ids = {}
 	for _, j in jobs do
 		table.insert(ids, `{j.id}:{j.endsAt}`)
 	end
-	local signature = table.concat(ids, ",")
+	local signature = table.concat(ids, ",") .. `|{total}`
 	if signature ~= jobSignature then
 		jobSignature = signature
-		buildJobRows(jobs)
+		buildJobRows(jobs, total)
 	end
 	for _, r in jobRows do
 		local left = math.max(0, r.endsAt - now)
@@ -541,10 +577,13 @@ local function buildGui(): ScreenGui
 		Parent = panel,
 	})
 	jobSignature = ""
+	-- tall enough for both slots (Lab Wing): a second job and its timer were hidden below the fold
+	local jobsHeight = JOB_ROW_HEIGHT * JOB_ROWS_SHOWN + JOB_ROW_GAP * (JOB_ROWS_SHOWN - 1) + 4
+	local treeTop = 78 + jobsHeight + 26
 	jobsScroll = make("ScrollingFrame", {
 		Name = "Jobs",
 		Position = UDim2.fromOffset(0, 78),
-		Size = UDim2.new(1, 0, 0, 74),
+		Size = UDim2.new(1, 0, 0, jobsHeight),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 4,
@@ -554,21 +593,23 @@ local function buildGui(): ScreenGui
 	statusLabel = label({
 		Text = "",
 		TextSize = 13,
-		Position = UDim2.fromOffset(0, 156),
+		Position = UDim2.fromOffset(0, treeTop - 22),
 		Size = UDim2.new(1, 0, 0, 18),
 		Parent = panel,
 	})
 	treeScroll = make("ScrollingFrame", {
 		Name = "Tree",
-		Position = UDim2.fromOffset(0, 178),
-		Size = UDim2.new(1, 0, 1, -178),
+		Position = UDim2.fromOffset(0, treeTop),
+		Size = UDim2.new(1, 0, 1, -treeTop),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 5,
 		Parent = panel,
 	})
 
-	-- the job bar and timer tick while the panel is open
+	sg.Parent = player:WaitForChild("PlayerGui")
+
+	-- the job bar and timer tick while the panel is open (started after parenting: the loop ends once sg has no parent)
 	task.spawn(function()
 		while sg.Parent and guiTrove == trove do
 			task.wait(0.5)
@@ -577,8 +618,6 @@ local function buildGui(): ScreenGui
 			end
 		end
 	end)
-
-	sg.Parent = player:WaitForChild("PlayerGui")
 	return sg
 end
 

@@ -69,6 +69,13 @@ local ExpeditionStub = {
 	end,
 }
 
+local onPlot = true -- #278: station remotes need the character on its own plot
+local BaseStub = {
+	onOwnPlot = function()
+		return onPlot
+	end,
+}
+
 local refreshed = 0
 local CreatureStub = {
 	refreshCompanions = function()
@@ -80,6 +87,7 @@ local stubNodes = {
 	DataService = { _stub = DataStub },
 	CreatureService = { _stub = CreatureStub },
 	ExpeditionService = { _stub = ExpeditionStub },
+	BaseService = { _stub = BaseStub },
 }
 local PlayersStub = {
 	GetPlayers = function()
@@ -446,6 +454,11 @@ do
 	local r = sellHandler(player, { "other", "pet" })
 	check(r.ok == false and r.reason == "equipped", "selling an equipped companion is refused")
 	check(data.creatures.pet ~= nil and data.creatures.other ~= nil, "nothing sold on a refused sale")
+	onPlot = false
+	r = sellHandler(player, { "other" })
+	check(r.ok == false and r.reason == "not_on_plot", "selling away from the own plot is refused")
+	check(data.creatures.other ~= nil, "nothing sold away from the own plot")
+	onPlot = true
 	r = sellHandler(player, { "other" })
 	check(r.ok == true and data.creatures.other == nil, "an unequipped creature still sells")
 	check(EconomyService.autoSell(player, { "pet" }) == 0 and data.creatures.pet ~= nil, "auto-sell skips companions")

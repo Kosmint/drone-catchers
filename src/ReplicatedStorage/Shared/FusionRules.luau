@@ -9,6 +9,7 @@
 
 local Shared = script.Parent
 local Balance = require(Shared.Config.Balance)
+local BreweryRules = require(Shared.BreweryRules)
 local Chapters = require(Shared.Config.Chapters)
 local Creatures = require(Shared.Config.Creatures)
 local EvolutionRules = require(Shared.EvolutionRules)
@@ -37,6 +38,7 @@ export type StartValidation = {
 	count: number?,
 	duration: number?,
 	floor: number?,
+	essence: number?,
 }
 
 local FusionRules = {}
@@ -416,6 +418,7 @@ function FusionRules.validateStart(data: any, uids: { string }, _now: number, in
 		count = count,
 		duration = duration,
 		floor = floor,
+		essence = BreweryRules.fusionEssence(data.creatures, uids),
 	}
 end
 

@@ -320,7 +320,9 @@ local function formatCountdown(seconds: number): string
 end
 
 local function friendlyReason(reason: string?): string
-	if reason == "busy" then
+	if reason == "not_on_plot" then
+		return "Go back to your base to do this!"
+	elseif reason == "busy" then
 		return "Land first"
 	elseif reason == "coins" then
 		return "Not enough coins"

@@ -8,6 +8,7 @@
 -- Adding a remote = one line in DEFINITIONS.
 --   kind: "event" (RemoteEvent) | "function" (RemoteFunction, client->server only)
 --   rate/burst: client->server budget (requests per second / max burst)
+--   An event without `rate` is server -> client only: the server drops anything a client fires on it.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -20,7 +21,6 @@ local DEFINITIONS: { [string]: Def } = {
 	DataSnapshot = { kind = "event" },
 	DataChanged = { kind = "event" },
 	Notify = { kind = "event" },
-	-- client -> server
 	RunEnded = { kind = "event" }, -- server force-ended a run (timeout) -> results
 	-- client -> server
 	RequestSnapshot = { kind = "event", rate = 0.5, burst = 2 },
@@ -124,6 +124,11 @@ function Net.init()
 			r.Name = name
 			r.Parent = folder
 			remotes[name] = r
+			-- server -> client events (no rate): drop client fires so they don't queue up in
+			-- the engine without a listener (#278)
+			if def.kind == "event" and def.rate == nil then
+				(r :: RemoteEvent).OnServerEvent:Connect(function() end)
+			end
 		end
 		folder.Parent = ReplicatedStorage
 		Players.PlayerRemoving:Connect(function(p)

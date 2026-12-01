@@ -9,7 +9,7 @@
 --     Market.maxPerSale. All-or-nothing: one bad uid rejects the whole sale. Sold creatures also
 --     leave the habitat. Refused during a run (sell at the base). An equipped companion can't be
 --     sold (#229): unequip it first. Reasons: "bad", "no_data", "too_many", "not_owned", "busy",
---     "equipped".
+--     "equipped", "not_on_plot" (character is not on its own plot, #278).
 --
 -- API for other services (contract):
 --   EconomyService.sellValue(player, uid) -> number?   price the server would pay right now
@@ -55,6 +55,7 @@ local BreweryRules = require(Shared.BreweryRules)
 local DataService = require(script.Parent.DataService)
 local CreatureService = require(script.Parent.CreatureService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
+local BaseService = require(script.Parent.BaseService)
 
 local EconomyService = {}
 
@@ -366,6 +367,9 @@ local function onSellCreatures(player: Player, uids: unknown): SellResult
 	end
 	if ExpeditionService.hasRun(player) then
 		return { ok = false, reason = "busy" }
+	end
+	if not BaseService.onOwnPlot(player) then
+		return { ok = false, reason = "not_on_plot" } -- #278: stations work at home only
 	end
 	local equipped = equippedSet(data)
 	local seen: { [string]: boolean } = {}

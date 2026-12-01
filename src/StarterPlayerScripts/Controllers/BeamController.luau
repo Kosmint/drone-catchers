@@ -559,7 +559,8 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 		end
 	end
 
-	local swarmGroup = if best and best.def.behavior == "Swarm" then best.spawn.group else -1
+	-- real swarms only: pack members never multi-pull (the server never counts a pack as a swarm burst)
+	local swarmGroup = if best and best.role == "" and best.def.behavior == "Swarm" then best.spawn.group else -1
 	local swarmPulled = 0
 	for _, l in creatures do
 		if not CreatureSimClient.isTargetable(l) then

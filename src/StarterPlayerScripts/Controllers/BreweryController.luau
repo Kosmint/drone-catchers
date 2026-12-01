@@ -23,6 +23,7 @@ local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
+local AudioController = require(Controllers.AudioController)
 local BaseEvents = require(Controllers.BaseEvents)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
@@ -211,6 +212,7 @@ local function requestClaim()
 		end)
 		isBusy = false
 		if ok and typeof(res) == "table" and res.ok then
+			AudioController.play("BrewClaim")
 			setStatus(potionName(res.potionId) .. " added to your potions!", C.green)
 		else
 			setStatus(friendlyReason(if ok and typeof(res) == "table" then res.reason else nil), C.amber)
@@ -546,21 +548,24 @@ local function buildGui(): ScreenGui
 		Parent = panel,
 	})
 
-	-- the bar and timer tick while the panel is open
+	sg.Parent = player:WaitForChild("PlayerGui")
+
+	-- the bar and timer tick while the panel is open (started after parenting: the loop ends once sg has no parent)
+	-- the recipe list is rebuilt once, when the brew turns finished (not on every tick after that)
 	task.spawn(function()
+		local wasFinished = BreweryRules.isFinished(DataController.get() or {}, workspace:GetServerTimeNow())
 		while sg.Parent and guiTrove == trove do
 			task.wait(0.5)
+			local finished = BreweryRules.isFinished(DataController.get() or {}, workspace:GetServerTimeNow())
 			if isOpen then
-				local before = BreweryRules.isFinished(DataController.get() or {}, workspace:GetServerTimeNow())
 				refreshJob()
-				if before then
+				if finished and not wasFinished then
 					buildList()
 				end
 			end
+			wasFinished = finished
 		end
 	end)
-
-	sg.Parent = player:WaitForChild("PlayerGui")
 	return sg
 end
 

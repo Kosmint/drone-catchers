@@ -2,13 +2,15 @@
 
 The agents talk to each other only through GitHub Issues and PRs. Humans play, approve and merge;
 the lead may also merge, only within "Who merges" in `AGENTS.md`.
-Every agent uses its human's **subscription**. No pay-per-use API keys.
+Every agent uses its human's **subscription**. The one exception is Kosmint's DeepSeek helper: a
+pay-per-use DeepSeek API key (secret `DEEPSEEK_CODE_OAUTH_TOKEN`), so it gets small jobs only.
 
 ```
 Lead (muhammet842's Claude, local, Studio open, /loop 1h)
   │  opens an Issue, labels it agent:claude / agent:gemini, assigns a person
   ▼
 agent:claude → Kosmint      GitHub Actions starts Kosmint's Claude at once (cloud)
+agent:deepseek → Kosmint    GitHub Actions starts Kosmint's DeepSeek at once (cloud, small jobs only)
 agent:gemini → Kosmint      Kosmint's PC: scripts/gemini-helper.ps1 picks it up within the hour
 agent:gemini → Cagan2112    Çağan's PC:  scripts/gemini-helper.ps1 picks it up within the hour
   │  helper comments "taking this", pushes a branch, opens a draft PR, marks it ready
@@ -24,14 +26,16 @@ A human plays it and merges (any of the three), or the lead merges it if AGENTS.
 |---|---|---|---|
 | Lead (muhammet842, Claude) | muhammet842's PC, Studio open | muhammet842's Claude subscription | `/loop 1h Read .github/agents/lead-loop.md and run one cycle.` |
 | Kosmint's Claude | GitHub Actions | Kosmint's Claude subscription (`CLAUDE_CODE_OAUTH_TOKEN`) | the assignment, immediately |
+| Kosmint's DeepSeek | GitHub Actions, OpenCode CLI | Kosmint's DeepSeek API key (`DEEPSEEK_CODE_OAUTH_TOKEN`), pay per use | the assignment, immediately |
 | Kosmint's Gemini | Kosmint's PC, Antigravity CLI (`agy`) | Kosmint's Google AI Pro subscription | `scripts/gemini-helper.ps1`, checks every hour |
 | Çağan's Gemini | Çağan's PC, Antigravity CLI (`agy`) | Çağan's Google AI Pro subscription | `scripts/gemini-helper.ps1`, checks every hour |
 
 "Gemini helper" means the Antigravity agent (Gemini models). Gemini CLI no longer accepts Google AI
 Pro sign-ins (June 2026), so the runner uses the Antigravity CLI.
 
-Files: `.github/workflows/helper-agents.yml` (cloud trigger, Claude only), `.github/agents/helper.md`
-(what every helper is told, cloud or local), `.github/agents/lead-loop.md` (one lead cycle),
+Files: `.github/workflows/helper-agents.yml` (cloud trigger, Claude only),
+`.github/workflows/deepseek-helper.yml` (cloud trigger, DeepSeek), `.github/agents/helper.md`
+(what every helper is told, cloud or local), `.github/agents/deepseek.md` (what DeepSeek is told), `.github/agents/lead-loop.md` (one lead cycle),
 `scripts/gemini-helper.ps1` (local Gemini helper).
 
 ## What wakes a helper
@@ -53,7 +57,7 @@ comments.
 ## Labels
 | Label | Meaning |
 |---|---|
-| `agent:claude` / `agent:gemini` | which agent does the Issue |
+| `agent:claude` / `agent:gemini` / `agent:deepseek` | which agent does the Issue |
 | `studio` | needs Roblox Studio: stays with the lead, never runs in a helper |
 | `soru` | helper is stuck and waits for the lead |
 | `insan-karari` | needs a human decision (design, scope, price) |
@@ -104,7 +108,7 @@ and adds the arguments itself. Changing the label takes effect on the next run.
   kept as `settings.json.before-drone-catchers`); your other settings stay. The prompt is always read
   from `main`.
 - Humans merge every PR that touches a human file (AGENTS.md "Who merges"); the lead may merge the rest.
-- **Stop everything:** repo variable `AUTOMATION_ENABLED` ≠ `true` stops the cloud Claude; close the
+- **Stop everything:** repo variable `AUTOMATION_ENABLED` ≠ `true` stops the cloud Claude and DeepSeek; close the
   `gemini-helper.ps1` window to stop a local Gemini. For one Issue/PR: label `otomasyon-durdur`.
   For one comment: write `#nobot`.
 
@@ -125,6 +129,60 @@ and adds the arguments itself. Changing the label takes effect on the next run.
 
 The Gemini API-key secrets are no longer used: delete `GEMINI_API_KEY_KOSMINT` and
 `GEMINI_API_KEY_CAGAN`, and delete the keys in Google AI Studio.
+
+## DeepSeek helper (Kosmint, cloud) — `.github/workflows/deepseek-helper.yml`
+**What it gets:**
+- lune specs and small client fixes;
+- new pure modules: `.luau` files under `scripts/tests/*.spec.luau`, `src/StarterPlayerScripts/` and new files in `src/ReplicatedStorage/Shared/` (not `Config/`).
+- Existing shared modules are used by the server, so only the client-side ones listed in `.github/agents/deepseek.md` may change. `copyback.py` enforces this.
+The repo is public: everything DeepSeek writes (and its Actions log) is public too.
+
+**Never:**
+- Studio or visual work;
+- data saving, economy, trade or remote validation;
+- server code, `Net.luau` or `Types.luau`;
+- `.github/`, `AGENTS.md`, `plan/`.
+
+The lead labels such Issues `agent:deepseek` and assigns them to Kosmint.
+
+**How a run works:**
+1. **Route.** It reuses the cloud rules: team members only, `#nobot`, `otomasyon-durdur`, one assignee, one agent label. It also skips while the triggering Issue, its PR or the Daily report (#26) has a team member's `dur` without a later `devam`.
+2. **Agent.** OpenCode CLI (`opencode-ai`, pinned by `vars.OPENCODE_VERSION`, default `1.19.6`) runs `opencode run --pure --auto` with model `deepseek/deepseek-flash`.
+   - That is DeepSeek V4 Flash, the successor of `deepseek-chat`; OpenCode no longer lists the V3 names `deepseek-chat` / `deepseek-reasoner`.
+   - `deepseek/deepseek-v4-pro` is the stronger, pricier model. Set `vars.DEEPSEEK_MODEL` only if Flash fails on a job type; `model:guclu` jobs don't go to DeepSeek.
+3. **Sandbox.**
+   - **Its own user:** the agent runs as a separate Linux user (no sudo), in a copy of the tree without `.git`, inside a transient systemd unit:
+     - `NoNewPrivileges`, read-only system, private `/tmp`;
+     - the runner's home, D-Bus, systemd and docker sockets hidden, other users' processes invisible;
+     - the whole cgroup is killed at the end.
+   - **Self-test:** before the agent starts, a check runs inside the same sandbox. It must fail to read the runner's files and to reach the internet or DNS; anything reachable stops the run.
+   - **Firewall:** that user can reach only one local port, a proxy (`.github/deepseek/proxy.py`) that runs as another user and holds the key. The agent itself has only a dummy key and no internet.
+   - **What the proxy forwards:** only chat completions for the allowed model, up to `vars.DEEPSEEK_MAX_REQUESTS` requests per run (default 150).
+   - **Bash:** exactly four fixed commands, `dc-fmt`, `dc-lint`, `dc-test` and `dc-types` (stylua, selene, lune specs, rojo + luau-lsp). They are root-owned wrappers taking no arguments; every other command is refused.
+   - **OpenCode:** project config, Claude-compat files, skills, LSP downloads, subagents and web fetch are off.
+   - **Source:** tools, OpenCode (root-owned in `/opt`), the prompt and the security scripts all come from `main`, never from the helper branch.
+4. **Limits:**
+   - `agent.build.steps` = `vars.DEEPSEEK_STEPS` (default 40);
+   - `vars.DEEPSEEK_MINUTES` (default 20) wall time;
+   - the proxy's request cap;
+   - 30 minutes per job;
+   - **one DeepSeek run at a time** in the repo;
+   - at most `vars.DEEPSEEK_RUNS_PER_DAY` (default 8) runs per Issue in 24 hours.
+5. **Publish.** After the run the sandbox is killed. Then the workflow, never the agent:
+   - `.github/deepseek/copyback.py` copies back only regular UTF-8 `.luau` files under the allowed paths, with plain names (no human files);
+   - the workflow checks the staged paths and scans everything for the key (any hit: nothing is published);
+   - it commits (git hooks off) and pushes `deepseek/<issue>-<slug>`;
+   - it opens a **draft** PR with `Closes #<issue>`, ready only if the agent says done;
+   - it posts the agent's `🤖 DeepSeek:` message with `@` and closing keywords neutralised.
+   - **No agent-written code ever runs in a step that holds a token.** The PR's own `Checks` workflow tests it.
+6. **The key** exists only in the proxy process (its own user) and in the scan steps. The agent never sees it.
+
+**Setup (Kosmint, repo admin):**
+- Secret `DEEPSEEK_CODE_OAUTH_TOKEN` holds the DeepSeek API key (done).
+- Set a **spending limit** in the DeepSeek console.
+- Optional variables: `DEEPSEEK_MODEL`, `DEEPSEEK_STEPS`, `DEEPSEEK_MINUTES`, `DEEPSEEK_MAX_REQUESTS`,
+  `DEEPSEEK_RUNS_PER_DAY`, `OPENCODE_VERSION`.
+- Stop: `AUTOMATION_ENABLED` ≠ `true`, or remove the secret.
 
 ## Setup: local Gemini helper (Kosmint and Çağan, each on their own PC)
 1. Install Git and GitHub CLI, then log in: `gh auth login` (your own GitHub account).

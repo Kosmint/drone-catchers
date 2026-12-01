@@ -161,6 +161,12 @@ do
 		ok.ok and ok.inputRarity == "Common" and ok.outputRarity == "Uncommon" and ok.count == 3 and ok.duration == 120,
 		"3 commons ok"
 	)
+	local per = mock.require(mock.Shared.BreweryRules).essenceFor("Common")
+	local share = mock.require(mock.Shared.Config.Brewery).fusionShare
+	check(share > 0 and share < 1, "fusionShare is below selling")
+	check(ok.essence == math.floor(3 * per * share), "fusion essence = share x rarity essence")
+	check(FusionRules.validateStart(data, uids(10), 1000, false).essence == math.floor(10 * per * share), "10 inputs")
+	check(FusionRules.validateStart(data, uids(4), 1000, false).essence == nil, "refused start has no essence")
 	check(FusionRules.validateStart(data, uids(5), 1000, false).ok, "5 ok")
 	check(FusionRules.validateStart(data, uids(10), 1000, false).ok, "10 ok")
 	check(FusionRules.validateStart(data, uids(4), 1000, false).reason == "bad_count", "4 refused")

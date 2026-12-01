@@ -19,18 +19,32 @@
 --     needs an Attachment named "Entrance" on the ground at its entrance, LookVector pointing out.
 --     A 12 x 10 x 12 box in front of it must hold no part of anything else. The station's own parts
 --     are allowed (its own planter in its own doorway is a design choice, not checked here).
---  c. Sight lines: from the spawn (eye height 5) to every station's part named Sign, and from the
---     middle of each station's path to its own sign. Rays go to the sign's centre and both ends
---     (40 % of its width each side) and must reach the sign itself. Screens
---     tagged LeaderboardBoard must be visible from the spawn at six points each.
+--  c. Sight lines (layout rule, humans 2026-12-01; plan/03_ART_AND_AUDIO.md "Base layout"): from the
+--     spawn AND from the ramp (eye height 5: 3 studs in front of the LaunchPad's Entrance) to every
+--     station's part named Sign and to its Entrance (3 studs up). Rays go to the sign's centre and
+--     both ends (40 % of its width each side) and must reach the sign / the doorway; a station
+--     hidden behind another building is an error. Also from the middle of each station's path to its
+--     own sign. Screens tagged LeaderboardBoard must be visible from the spawn at six points each.
 --  d. Paths: nothing but the path, its station and the Paths model (plaza) stands on a BasePart
---     named Path_<Station> (path width + 0.5 each side, 0.5 to 7 studs above it).
+--     named Path_<Station> (path width + 0.5 each side, 0.5 to 7 studs above it). Anything but a
+--     world-aligned block is confirmed with its real shape (a round pad's bounding box is a square).
 --  Expansions (#270): land under Workspace.Base.Expansions.<id> is checked like the rest of the base
 --     (Edit shows every expansion). A station inside an expansion is found by its Prompt/Sign part;
 --     it sits on its own island, so its sign is checked from its own Path_<Station> (anywhere in
---     that expansion), not from the spawn. `<id>_Locked` (the rim pieces that stand only while the
---     land is hidden) gets the support check like everything else, but never blocks its own
+--     that expansion), not from the spawn or the ramp. `<id>_Locked` (the rim pieces that stand only
+--     while the land is hidden) gets the support check like everything else, but never blocks its own
 --     expansion's station, path or sign: the two never exist at the same time in a live plot.
+--     A free station on its own island (Workspace.Base.<Station>Island next to Workspace.Base.<Station>,
+--     e.g. the Observatory) is checked from its Path_<Station> (in Workspace.Base.Paths) and from the
+--     spawn and the ramp like every plaza station.
+--  f. Spacing (layout rule): the footprints of any two stations (plaza and free islands; Aquarium and
+--     LaunchPad included) are at least 8 studs apart. A footprint is the 2D convex hull of the
+--     station's visible parts (balls and upright cylinders as circles).
+--  g. Path axis (humans 2026-12-01): each station's entrance middle (its Mat, else the middle of
+--     DoorJambL/DoorJambR, else its Entrance) is within 0.1 stud of the long axis of its
+--     Path_<Station> and PathEdge_<Station>, and the path reaches it (stops no more than 1.5 short).
+--  h. Plaza joins (humans 2026-12-01): every Path_/PathEdge_ part in Workspace.Base.Paths whose inner
+--     end is near the plaza starts at least 0.3 stud inside the Plaza circle (no gap at the rim).
 --  e. Creature models (#248): in every ReplicatedStorage.Assets.Creatures template, all visible
 --     parts (Stage2/Stage3 extras too) must form one connected piece; a part more than 0.05 stud
 --     from the rest is an error. Real shapes are used (SpecialMesh spheres as ellipsoids).
@@ -403,16 +417,58 @@ local function run(): string
 	end
 	notes[("%d LeaderboardBoard screen(s) checked from the spawn"):format(boardCount)] = true
 
+	-- the ramp eye: 3 studs in front of the LaunchPad's Entrance, eye height
+	local rampEye: Vector3? = nil
+	local launchPad = base:FindFirstChild("LaunchPad")
+	local lpEntrance = launchPad and launchPad:FindFirstChild("Entrance", true)
+	if lpEntrance and lpEntrance:IsA("Attachment") then
+		rampEye = lpEntrance.WorldPosition + lpEntrance.WorldCFrame.LookVector * 3 + Vector3.new(0, EYE, 0)
+	else
+		notes["LaunchPad has no Entrance attachment: ramp sight lines skipped"] = true
+	end
+	-- the doorway (Entrance + 3 up) must be in plain view too, not only the sign
+	local function sightEntrance(from: Vector3, st: Instance, fromLabel: string)
+		local ent = st:FindFirstChild("Entrance", true)
+		if not (ent and ent:IsA("Attachment")) then
+			return
+		end
+		local to = ent.WorldPosition + Vector3.new(0, 3, 0)
+		local hit = workspace:Raycast(from, to - from, sightParams)
+		if hit and not hit.Instance:IsDescendantOf(st) and (to - hit.Position).Magnitude > 1.5 then
+			err("sight", ("%s → %s entrance: blocked by %s"):format(fromLabel, st.Name, label(hit.Instance)))
+		end
+	end
+
 	for _, st in stations do
 		local land = expansionOf[st]
-		if spawnPart and not land then
-			sight(spawnPart.Position + Vector3.new(0, EYE, 0), st, "spawn")
+		-- a free station on its own island (Workspace.Base.<Station>Island, e.g. the Observatory, #286)
+		-- is also read from its own Path_<Station>
+		local ownIsland = base:FindFirstChild(st.Name .. "Island")
+		if not land then
+			if spawnPart then
+				local eye = spawnPart.Position + Vector3.new(0, EYE, 0)
+				sight(eye, st, "spawn")
+				sightEntrance(eye, st, "spawn")
+			end
+			-- the ramp eye stands at the LaunchPad itself: skip only that pair
+			if rampEye and st ~= launchPad then
+				sight(rampEye, st, "ramp")
+				sightEntrance(rampEye, st, "ramp")
+			end
 		end
 		local path = if land
 			then land:FindFirstChild("Path_" .. st.Name, true)
 			else paths and paths:FindFirstChild("Path_" .. st.Name)
 		if land and not (path and path:IsA("BasePart")) then
 			err("sight", ("%s on %s has no Path_%s part to check its sign from"):format(st.Name, land.Name, st.Name))
+		elseif ownIsland and not (path and path:IsA("BasePart")) then
+			err(
+				"sight",
+				("%s on its own island has no Paths.Path_%s part to check its sign from"):format(st.Name, st.Name)
+			)
+		end
+		if ownIsland then
+			notes[st.Name .. ": own island, its sign is also checked from Path_" .. st.Name] = true
 		end
 		if path and path:IsA("BasePart") then
 			sight(path.Position + Vector3.new(0, EYE, 0), st, "Path_" .. st.Name)
@@ -463,12 +519,284 @@ local function run(): string
 							end
 						end
 					end
+					-- the box query sees a part's bounding box (a round pad's square corners); confirm
+					-- every other shape against a box probe with its real collision geometry
+					local probe: Part? = nil
 					for _, q in workspace:GetPartBoundsInBox(cf, size, blockerParams(extra)) do
-						err("path", ("%s stands on %s"):format(label(q), path.Name))
+						local real = isAlignedBlock(q) and isAlignedBlock(path)
+						if not real then
+							if not probe then
+								local pr = Instance.new("Part")
+								pr.Anchored = true
+								pr.CanCollide = false
+								pr.Transparency = 1
+								pr.Size = size
+								pr.CFrame = cf
+								pr.Parent = workspace
+								table.insert(copies, pr)
+								probe = pr
+							end
+							local only = OverlapParams.new()
+							only.FilterType = Enum.RaycastFilterType.Include
+							only.FilterDescendantsInstances = { q }
+							real = #workspace:GetPartsInPart(probe :: Part, only) > 0
+						end
+						if real then
+							err("path", ("%s stands on %s"):format(label(q), path.Name))
+						end
+					end
+					if probe then
+						probe:Destroy()
 					end
 				end
 			end
 		end
+	end
+
+	----------------------------------------------------------------------------
+	-- f. spacing: station footprints at least MIN_GAP apart (plaza + free islands)
+	----------------------------------------------------------------------------
+	local MIN_GAP = 8
+	-- 2D points of a part's footprint: a circle for balls and upright cylinders, else its 4 corners
+	local function footPoints(p: BasePart, out: { Vector2 })
+		local cf, h = p.CFrame, p.Size / 2
+		local isBall = p:IsA("Part") and (p :: Part).Shape == Enum.PartType.Ball
+		local isUprightCyl = p:IsA("Part")
+			and (p :: Part).Shape == Enum.PartType.Cylinder
+			and math.abs(cf.RightVector.Y) > 0.95
+		if isBall or isUprightCyl then
+			local r = if isBall then math.min(h.X, h.Y, h.Z) else math.min(h.Y, h.Z)
+			for a = 0, 330, 30 do
+				local t = math.rad(a)
+				table.insert(out, Vector2.new(cf.X + r * math.cos(t), cf.Z + r * math.sin(t)))
+			end
+			return
+		end
+		for _, sx in { -1, 1 } do
+			for _, sz in { -1, 1 } do
+				for _, sy in { -1, 1 } do
+					local w = cf:PointToWorldSpace(Vector3.new(sx * h.X, sy * h.Y, sz * h.Z))
+					table.insert(out, Vector2.new(w.X, w.Z))
+				end
+			end
+		end
+	end
+	-- convex hull (monotone chain), then its perimeter sampled every stud
+	local function hullSamples(pts: { Vector2 }): { Vector2 }
+		table.sort(pts, function(a, b)
+			return a.X < b.X or (a.X == b.X and a.Y < b.Y)
+		end)
+		local function cross(o: Vector2, a: Vector2, b: Vector2): number
+			return (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X)
+		end
+		local lower, upper = {}, {}
+		for _, p in pts do
+			while #lower >= 2 and cross(lower[#lower - 1], lower[#lower], p) <= 0 do
+				table.remove(lower)
+			end
+			table.insert(lower, p)
+		end
+		for i = #pts, 1, -1 do
+			local p = pts[i]
+			while #upper >= 2 and cross(upper[#upper - 1], upper[#upper], p) <= 0 do
+				table.remove(upper)
+			end
+			table.insert(upper, p)
+		end
+		table.remove(lower)
+		table.remove(upper)
+		local hull = lower
+		for _, p in upper do
+			table.insert(hull, p)
+		end
+		local samples = {}
+		for i, a in hull do
+			local b = hull[i % #hull + 1]
+			local n = math.max(1, math.ceil((b - a).Magnitude * 2)) -- every half stud
+			for k = 0, n - 1 do
+				table.insert(samples, a:Lerp(b, k / n))
+			end
+		end
+		return samples, hull
+	end
+	-- the monotone chain gives a counter-clockwise hull: inside = left of every edge
+	local function insideHull(hull: { Vector2 }, p: Vector2): boolean
+		if #hull < 3 then
+			return false
+		end
+		for i, a in hull do
+			local b = hull[i % #hull + 1]
+			if (b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X) < 0 then
+				return false
+			end
+		end
+		return true
+	end
+	local spaced: { { name: string, pts: { Vector2 }, hull: { Vector2 } } } = {}
+	for _, st in stations do
+		if not expansionOf[st] then
+			local pts = {}
+			for _, d in st:GetDescendants() do
+				if d:IsA("BasePart") and visible(d) and not isFloatingTagged(d) then
+					footPoints(d, pts)
+				end
+			end
+			if #pts >= 3 then
+				local samples, hull = hullSamples(pts)
+				table.insert(spaced, { name = st.Name, pts = samples, hull = hull })
+			end
+		end
+	end
+	for i = 1, #spaced do
+		for j = i + 1, #spaced do
+			-- one footprint inside (or across) the other: the perimeter distance alone can miss it
+			local overlaps = false
+			for _, v in spaced[j].hull do
+				if insideHull(spaced[i].hull, v) then
+					overlaps = true
+					break
+				end
+			end
+			if not overlaps then
+				for _, v in spaced[i].hull do
+					if insideHull(spaced[j].hull, v) then
+						overlaps = true
+						break
+					end
+				end
+			end
+			if overlaps then
+				err("spacing", ("%s and %s overlap"):format(spaced[i].name, spaced[j].name))
+				continue
+			end
+			local best = math.huge
+			for _, p in spaced[i].pts do
+				for _, q in spaced[j].pts do
+					local d = (p - q).Magnitude
+					if d < best then
+						best = d
+					end
+				end
+			end
+			if best < MIN_GAP then
+				err(
+					"spacing",
+					("%s and %s are %.1f studs apart (min %d)"):format(spaced[i].name, spaced[j].name, best, MIN_GAP)
+				)
+			end
+		end
+	end
+	notes[("%d station footprints checked for spacing"):format(#spaced)] = true
+
+	----------------------------------------------------------------------------
+	-- g. path axis: each station's entrance middle sits on its path's axis, and the path reaches it
+	----------------------------------------------------------------------------
+	-- Entrance middle: the station's part named Mat (the doormat), else the middle of DoorJambL and
+	-- DoorJambR, else its Entrance attachment. The path's axis is the long horizontal side of
+	-- Path_<Station> (and of PathEdge_<Station> when there is one).
+	local AXIS_TOL = 0.1
+	local REACH_SLACK = 1.5 -- the path may stop at the mat's front edge (mats are 3 deep)
+	local function flat(v: Vector3): Vector2
+		return Vector2.new(v.X, v.Z)
+	end
+	local function longAxis(p: BasePart): Vector2
+		local v = if p.Size.Z >= p.Size.X then p.CFrame.LookVector else p.CFrame.RightVector
+		return flat(v).Unit
+	end
+	local function entranceMiddle(st: Instance): (Vector2?, string)
+		local mat = st:FindFirstChild("Mat", true)
+		if mat and mat:IsA("BasePart") and visible(mat) then
+			return flat(mat.Position), "mat"
+		end
+		local jl, jr = st:FindFirstChild("DoorJambL", true), st:FindFirstChild("DoorJambR", true)
+		if jl and jr and jl:IsA("BasePart") and jr:IsA("BasePart") then
+			return flat((jl.Position + jr.Position) / 2), "door"
+		end
+		local ent = st:FindFirstChild("Entrance", true)
+		if ent and ent:IsA("Attachment") then
+			return flat(ent.WorldPosition), "Entrance"
+		end
+		return nil, ""
+	end
+	local axesChecked = 0
+	for _, st in stations do
+		local land = expansionOf[st]
+		local root = if land then land else paths
+		local path = root and root:FindFirstChild("Path_" .. st.Name, true)
+		if path and path:IsA("BasePart") then
+			local mid, kind = entranceMiddle(st)
+			if mid then
+				axesChecked += 1
+				local edge = root:FindFirstChild("PathEdge_" .. st.Name, true)
+				for _, part in { path, edge } do
+					if part and part:IsA("BasePart") then
+						local axis = longAxis(part)
+						local rel = mid - flat(part.Position)
+						local off = math.abs(rel.X * axis.Y - rel.Y * axis.X)
+						if off > AXIS_TOL then
+							err(
+								"path-axis",
+								("%s %s is %.2f studs off the axis of %s (max %.1f)"):format(
+									st.Name,
+									kind,
+									off,
+									part.Name,
+									AXIS_TOL
+								)
+							)
+						end
+						local half = math.max(part.Size.X, part.Size.Z) / 2
+						local along = math.abs(rel:Dot(axis))
+						if part == path and half < along - REACH_SLACK then
+							err(
+								"path-axis",
+								("%s stops %.2f studs before the %s %s"):format(part.Name, along - half, st.Name, kind)
+							)
+						end
+					end
+				end
+			end
+		end
+	end
+	notes[("%d station path axes checked (entrance middle within %.1f stud)"):format(axesChecked, AXIS_TOL)] = true
+
+	----------------------------------------------------------------------------
+	-- h. plaza joins: every path that starts at the plaza starts inside its circle
+	----------------------------------------------------------------------------
+	local PLAZA_INSET = 0.3
+	local plaza = paths and paths:FindFirstChild("Plaza")
+	if plaza and plaza:IsA("BasePart") then
+		-- an upright cylinder: its radius is the smaller of its Y/Z half sizes
+		local radius = math.min(plaza.Size.Y, plaza.Size.Z) / 2
+		local centre = flat(plaza.Position)
+		local joins = 0
+		for _, part in (paths :: Instance):GetDescendants() do
+			local isPath = string.sub(part.Name, 1, 5) == "Path_" or string.sub(part.Name, 1, 9) == "PathEdge_"
+			if isPath and part:IsA("BasePart") then
+				local axis = longAxis(part)
+				local half = math.max(part.Size.X, part.Size.Z) / 2
+				local a = (flat(part.Position) + axis * half - centre).Magnitude
+				local b = (flat(part.Position) - axis * half - centre).Magnitude
+				local inner = math.min(a, b)
+				if inner < radius + 8 then -- this path is meant to join the plaza
+					joins += 1
+					if inner > radius - PLAZA_INSET then
+						err(
+							"plaza-join",
+							("%s starts %.2f studs from the plaza centre: must be at least %.1f inside its edge (r %.1f)"):format(
+								part.Name,
+								inner,
+								PLAZA_INSET,
+								radius
+							)
+						)
+					end
+				end
+			end
+		end
+		notes[("%d plaza path joins checked (at least %.1f inside r %.1f)"):format(joins, PLAZA_INSET, radius)] = true
+	else
+		notes["Paths.Plaza not found: plaza join check skipped"] = true
 	end
 
 	----------------------------------------------------------------------------
