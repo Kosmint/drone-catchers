@@ -109,8 +109,8 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - live wall calendar;
   - Rare Sightings wall of the player's rarest catches.
   Studio: the indoor telescope and the outside planet are removed; the wall prompt is "Sky Map" (v304).
-- [ ] #283 sky events in runs: PR #320, lead-approved, **human merge** (`ExpeditionService`).
-- [ ] #285 packs in SpawnGen + sim: starts after #320 merges (both change `SpawnGen`).
+- [x] #283 sky events in runs (PR #320, merged by muhammet842 on 2026-12-01).
+- [ ] #285 packs in SpawnGen + sim: unblocked now that #320 is merged.
 - [ ] #284 event visuals and audio in flight: code, Çağan's helper after #301.
 - [ ] #334 EVENT ACTIVE HUD chip + event toast (split from #284, Kosmint's Claude).
 - [x] Fusion in the Evolution Lab Chamber: input orbs close in while it runs; on claim the panels close, the orbs merge and the new creature pops with a name card (PR #333).
