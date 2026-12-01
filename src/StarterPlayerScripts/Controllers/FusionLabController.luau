@@ -66,6 +66,10 @@ local FONT_BODY = Enum.Font.GothamMedium
 local HINT = "Bigger fusions give rarer modifiers and bigger sizes"
 local STATUS_HOLD = 4 -- seconds a start/claim message stays before the hint comes back
 local CARD_FOV = 34
+local MAX_COUNT = 1
+for _, c in Fusion.counts do
+	MAX_COUNT = math.max(MAX_COUNT, c)
+end
 
 local LOCK_TEXT: { [string]: string } = {
 	companion = "buddy",
@@ -100,7 +104,7 @@ local countChipPool: { CountChipWidget } = {}
 local statusAt = -math.huge
 
 -- active job view
-type InputCard = { model: Model?, centre: Vector3 }
+type InputCard = { model: Model?, offset: CFrame }
 local cardsKey: string? = nil
 local cardTrove: any = nil
 local cards: { InputCard } = {}
@@ -383,7 +387,7 @@ local function startSpin()
 		for i, card in cards do
 			local m = card.model
 			if m then
-				m:PivotTo(CFrame.Angles(0.08, t * 0.6 + i * 0.9, 0) * CFrame.new(-card.centre))
+				m:PivotTo(CFrame.Angles(0.08, t * 0.6 + i * 0.9, 0) * card.offset)
 			end
 		end
 	end)
@@ -418,7 +422,7 @@ local function buildCard(parent: Frame, i: number, input: FusionRules.Input?, ra
 	})
 	-- scaled down on small phones, but never bigger than body text on PC
 	make("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 8, Parent = nameLbl })
-	local out: InputCard = { model = nil, centre = Vector3.zero }
+	local out: InputCard = { model = nil, offset = CFrame.identity }
 	if not def then
 		-- a job from before `inputs` was stored: a rarity placeholder
 		local q = label({
@@ -457,7 +461,7 @@ local function buildCard(parent: Frame, i: number, input: FusionRules.Input?, ra
 		cam.CFrame = CFrame.lookAt(Vector3.new(0, dist * 0.12, dist), Vector3.zero)
 		m.Parent = vp
 		out.model = m
-		out.centre = centre
+		out.offset = CFrame.new(-centre)
 	end
 	return out
 end
@@ -489,7 +493,7 @@ local function buildActive(job: any)
 		)
 	end
 
-	local n = math.clamp(math.floor(job.count), 1, 10)
+	local n = math.clamp(math.floor(job.count), 1, MAX_COUNT)
 	local cols = if n <= 5 then n else 5
 	local rows = math.ceil(n / cols)
 	local grid = cardsFrame:FindFirstChildOfClass("UIGridLayout")
@@ -508,6 +512,9 @@ local function refreshJob(job: any)
 	local left = FusionRules.remaining(job, now)
 	local ready = left <= 0
 	buildActive(job)
+	if os.clock() - statusAt > STATUS_HOLD then
+		setStatus(HINT, C.muted)
+	end
 	local progress = FusionRules.progress(job, now)
 	if widgets.activeTimer then
 		widgets.activeTimer.Text = if ready
@@ -558,9 +565,6 @@ function refresh()
 	if job then
 		refreshJob(job)
 		startSpin()
-		if os.clock() - statusAt > STATUS_HOLD then
-			setStatus(HINT, C.muted)
-		end
 		return
 	end
 	clearCards()
@@ -672,7 +676,9 @@ function refresh()
 	if reason then
 		setStatus(reason, C.amber)
 	else
-		setStatus(HINT, C.muted)
+		if os.clock() - statusAt > STATUS_HOLD then
+			setStatus(HINT, C.muted)
+		end
 	end
 end
 

@@ -21,7 +21,7 @@ local Rarities = require(Shared.Config.Rarities)
 local Stats = require(Shared.Stats)
 
 export type Result = { creatureId: string, modifiers: { string }, size: string }
-export type Input = { id: string, modifier: string?, size: string? }
+export type Input = { id: string, modifier: string?, size: string? } -- size: not shown yet (kept for a size badge)
 export type Job = {
 	id: string,
 	inputRarity: string,
