@@ -237,11 +237,12 @@ local DEPTH = {
 	planet = CAM_DIST / 0.3 + 10,
 	earth = CAM_DIST / 0.3 + 5, -- nearest sky card, still behind the mountains
 	-- Chapter 2 (no mountains): the dust band and the big Moon far back, the station and
-	-- satellites just in front of the Earth
+	-- satellites just in front of the Earth, in free slots (+3 = silhouettes / event bolts,
+	-- +2 = the event tint, +4 = storm clouds: no coplanar cards)
 	dust = CAM_DIST / 0.3 + 15,
 	bigMoon = CAM_DIST / 0.3 + 12,
-	station = CAM_DIST / 0.3 + 3,
-	satellite = CAM_DIST / 0.3 + 2,
+	station = CAM_DIST / 0.3 + 4.7,
+	satellite = CAM_DIST / 0.3 + 4.4,
 }
 
 local function buildScreenLayers()
@@ -397,12 +398,13 @@ local function updateCh2(alt: number, cx: number)
 	showSprite(ch2Station, lo, wUnits * 0.62 - cx * 0.04, VIEW_UNITS * 0.22 + da0 * 0.04, 300)
 	local sats = ch2Satellites
 	if sats[1] then
-		showSprite(sats[1], lo, wUnits * 0.2 - cx * 0.06, VIEW_UNITS * 0.32 + da0 * 0.06, 130)
+		showSprite(sats[1], lo, wUnits * 0.3 - cx * 0.06, VIEW_UNITS * 0.34 + da0 * 0.06, 130) -- clear of the HUD panels
 	end
 	if sats[2] then
 		showSprite(sats[2], lo * 0.9, wUnits * 0.42 - cx * 0.03, VIEW_UNITS * 0.12 + da0 * 0.03, 80)
 	end
-	-- Moon Approach: the Moon rises into view and grows; it sinks out at the Asteroid Belt
+	-- Moon Approach: the Moon fades in near mid-screen, grows and drifts down as the drone climbs;
+	-- it fades out at the Asteroid Belt
 	local mo = clamp01((alt - 2100) / 500) * clamp01((4700 - alt) / 600)
 	local mt = clamp01((alt - 2100) / 1900)
 	showSprite(ch2Moon, mo, wUnits * 0.82 - cx * 0.03, VIEW_UNITS * 0.55 + (alt - 3000) * 0.08, 480 + 500 * mt)
