@@ -1,0 +1,36 @@
+{
+ "_note": "Crop rectangles (left, top, right, bottom as fractions of the source image) for make_sheets.py --breeze-compare. Sources are read with git show; nothing is copied into this folder.",
+ "old": [
+  0.281,
+  0.279,
+  0.393,
+  0.422
+ ],
+ "cube_ref": "origin/gate/stage-2-shots:gate/night/248-cube-vs-old.jpg",
+ "cube": [
+  0.469,
+  0.284,
+  0.587,
+  0.434
+ ],
+ "opus_ref": "origin/gate/stage-2-shots:gate/creatures-blender/compare.png",
+ "opus": [
+  0.761,
+  0.167,
+  0.991,
+  0.449
+ ],
+ "manta_ref": "origin/gate/stage-2-shots:gate/creatures-blender/sheet_DuskManta.png",
+ "manta_stage1": [
+  0.006,
+  0.554,
+  0.089,
+  0.965
+ ],
+ "manta_stage3": [
+  0.665,
+  0.554,
+  0.748,
+  0.965
+ ]
+}

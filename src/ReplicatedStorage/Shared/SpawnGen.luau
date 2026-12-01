@@ -1,9 +1,14 @@
 --!strict
 -- Deterministic creature spawn plan for one expedition.
--- Server and client both call SpawnGen.build(seed, chapterId, maxAltitude, eventId?, luck?) and
--- get identical lists (Random is deterministic for a given seed). luck (Stage 6 #208, the run's
+-- Server and client both call
+-- SpawnGen.build(seed, chapterId, maxAltitude, eventId?, luck?, zoneEvents?) and get identical
+-- lists (Random is deterministic for a given seed). luck (Stage 6 #208, the run's
 -- BoostRules.luck from the launch reply) multiplies the weight of Rare and rarer creatures
 -- (BoostRules.rarityWeights); nil or 1 = the plan without luck.
+-- zoneEvents (Stage 8 #283, Sky Events): optional per-zone inputs that replace the run-wide
+-- eventId / luck in that zone only, e.g. { EdgeOfSpace = { eventId = "StarShower", luck = 1.8 } }.
+-- The server builds them at launch (SkyEventRules.zoneInputs) and sends them in the launch reply,
+-- so the client builds the same plan. Bad entries are ignored (never trusted for anything else).
 --
 -- Each reachable zone has a QUEUE of spawns. The first `active` entries are in the
 -- sky at deploy; every catch in a zone activates the next queued entry, so the
@@ -37,6 +42,14 @@ export type ZonePlan = {
 	queue: { Spawn },
 }
 
+-- per-zone input (more fields can be added; a missing field falls back to the run-wide value)
+export type ZoneInput = {
+	eventId: string?, -- sky event on in this zone (its conditional creatures may spawn); nil = the
+	-- run-wide eventId (callers with zoneEvents pass nil there, so nil = no event)
+	luck: number?, -- final luck for this zone (run luck x event luck, capped)
+}
+export type ZoneInputs = { [string]: ZoneInput }
+
 export type Plan = {
 	seed: number, -- run seed (EpicBlink derives per-spawn plans from it)
 	zones: { ZonePlan },
@@ -45,14 +58,25 @@ export type Plan = {
 
 local SpawnGen = {}
 
-function SpawnGen.build(seed: number, chapterId: number, maxAltitude: number, eventId: string?, luck: number?): Plan
-	local rng = Random.new(seed)
-	local l = luck or 1
-	if l ~= l or l < 1 then
-		l = 1 -- a bad value never thins out rare spawns
+local function cleanLuck(luck: any): number
+	if type(luck) ~= "number" or luck ~= luck or luck < 1 then
+		return 1 -- a bad value never thins out rare spawns
 	end
-	l = math.min(l, Balance.luck.cap)
-	local weights = BoostRules.rarityWeights(Rarities.spawnWeights, l)
+	return math.min(luck, Balance.luck.cap)
+end
+
+function SpawnGen.build(
+	seed: number,
+	chapterId: number,
+	maxAltitude: number,
+	eventId: string?,
+	luck: number?,
+	zoneEvents: ZoneInputs?
+): Plan
+	local rng = Random.new(seed)
+	local runLuck = cleanLuck(luck)
+	local runWeights = BoostRules.rarityWeights(Rarities.spawnWeights, runLuck)
+	local inputs: any = if type(zoneEvents) == "table" then zoneEvents else nil
 	local cfg = Balance.spawns
 	local halfWidth = Balance.flight.halfWidth - 10
 	local plan: Plan = { seed = seed, zones = {}, byId = {} }
@@ -69,12 +93,28 @@ function SpawnGen.build(seed: number, chapterId: number, maxAltitude: number, ev
 			continue
 		end
 
+		-- per-zone sky event inputs (#283); anything malformed falls back to the run-wide value
+		local zoneEvent = eventId
+		local weights = runWeights
+		local zi = inputs and inputs[z.id]
+		if type(zi) == "table" then
+			if type(zi.eventId) == "string" then
+				zoneEvent = zi.eventId
+			end
+			if zi.luck ~= nil then
+				local zl = cleanLuck(zi.luck)
+				if zl ~= runLuck then
+					weights = BoostRules.rarityWeights(Rarities.spawnWeights, zl)
+				end
+			end
+		end
+
 		-- weighted pool (Creatures.byZone keeps config order -> deterministic)
 		local entries = {}
 		local zoneCreatures: { Creatures.Creature }? = Creatures.byZone[z.id]
 		if zoneCreatures then
 			for _, c in zoneCreatures do
-				if c.condition == nil or c.condition == eventId then
+				if c.condition == nil or c.condition == zoneEvent then
 					local w = weights[c.rarity] or 0
 					if w > 0 then
 						table.insert(entries, { item = c, weight = w })
