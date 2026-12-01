@@ -73,6 +73,9 @@ type Run = {
 	hazardHits: HazardRules.HitLog, -- accepted hits per hazard event
 	events: EventSpawns.Plan, -- conditional spawns from this run's sky events (#142)
 	predatorHits: { [number]: number }, -- last accepted predator bump time per spawnId
+	-- highest flight-space y (studs) of an accepted catch, hazard or predator hit: the server's
+	-- evidence that bounds the reported peak (RunBounds.evidenceCeiling, #278); nil = none yet
+	evidenceY: number?,
 	recallAt: number?, -- os.clock() when the player recalled (re-entry descent, #67); nil = still flying
 	-- launch sequence (Stage 4 #150): the timing mini-game is graded once, before the deploy
 	minigame: LaunchRules.Params,
@@ -230,8 +233,12 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 		st.totalRuns = (st.totalRuns or 0) + 1
 		st.totalCatches = (st.totalCatches or 0) + #cargo
 		if Guard.number(peakAltitude, 0, 1e6) then
-			-- capped by the rocket limit and by how high the drone can have flown in this time
-			local peak = RunBounds.clampPeak(peakAltitude :: number, elapsed, run.stats.speed, run.maxAltitude)
+			-- capped by the rocket limit, by how high the drone can have flown in this time and by
+			-- the highest zone with server evidence (accepted catch or hit, #278)
+			local peak = math.min(
+				RunBounds.clampPeak(peakAltitude :: number, elapsed, run.stats.speed, run.maxAltitude),
+				RunBounds.evidenceCeiling(Chapters.get(run.chapter).zones, run.evidenceY)
+			)
 			local km = Chapters.toKm(run.chapter, peak)
 			st.bestAltitude = math.max(st.bestAltitude or 0, math.floor(km * 10) / 10)
 		end
@@ -461,6 +468,14 @@ local function onReportLaunchTiming(
 	return reply
 end
 
+-- Raise the run's evidence altitude (#278) after an accepted catch or hit at flight-space `y`.
+local function noteEvidence(run: Run, y: number)
+	local cur = run.evidenceY
+	if not cur or y > cur then
+		run.evidenceY = y
+	end
+end
+
 local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): CatchReply
 	local run = runs[player]
 	if not run or runId ~= run.id then
@@ -563,6 +578,7 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	end
 	run.lastCatchAt = now
 	run.lastGroup = spawn.group
+	noteEvidence(run, spawn.y)
 	if inBurst then
 		run.burstCount += 1
 	else
@@ -618,6 +634,7 @@ local function onHazardHit(player: Player, runId: unknown, hazardId: unknown): H
 		return { ok = false, reason = verdict }
 	end
 	HazardRules.record(run.hazardHits, id, elapsed)
+	noteEvidence(run, run.hazards[id].y)
 	run.hull = math.max(0, run.hull - run.hazards[id].damage)
 	-- destroyed = hull 0: the client plays the explosion and ends the run; finalize then
 	-- applies the emergency capsule (#66) whatever reason the client sends
@@ -660,6 +677,7 @@ local function onPredatorHit(player: Player, runId: unknown, spawnId: unknown): 
 		return { ok = false, reason = "cooldown" }
 	end
 	run.predatorHits[spawn.id] = now
+	noteEvidence(run, spawn.y)
 	run.hull = math.max(0, run.hull - 1)
 	return { ok = true, hull = run.hull, hullMax = run.stats.armor, destroyed = run.hull <= 0 }
 end

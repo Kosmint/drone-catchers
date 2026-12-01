@@ -5,7 +5,7 @@
 -- Remotes (Config/Research, Shared/ResearchRules):
 --   StartResearch(id: string) -> { ok, endsAt?, cost?, reason? }
 --     Reasons: "bad", "no_data", "locked" (station or prerequisites), "unknown", "done", "soon"
---     (its system isn't in the game yet), "busy" (all research slots are full), "running" (that node is already running), "inrun" (mid-run), "coins".
+--     (its system isn't in the game yet), "busy" (all research slots are full), "running" (that node is already running), "inrun" (mid-run), "not_on_plot" (#278), "coins".
 --   ClaimResearch(id: string) -> { ok, id?, reason? }   Reasons: "no_data", "no_job" (missing/unknown
 --     id or not one of the player's jobs), "not_ready"
 --
@@ -47,6 +47,9 @@ local function onStart(player: Player, id: unknown): StartReply
 	end
 	if ExpeditionService.hasRun(player) then
 		return { ok = false, reason = "inrun" }
+	end
+	if not BaseService.onOwnPlot(player) then
+		return { ok = false, reason = "not_on_plot" } -- #278: stations work at home only
 	end
 	local now = os.time()
 	local q = ResearchRules.canStart(data, id :: string, now)
