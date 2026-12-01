@@ -284,6 +284,11 @@ function CameraController.exitAscent()
 	end
 end
 
+-- the smoothed flight look target (the exit dive holds the camera exactly here, #357)
+function CameraController.flightFocus(): Vector3
+	return focus
+end
+
 function CameraController.exitFlight()
 	if not inFlight then
 		return

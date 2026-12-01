@@ -1,7 +1,8 @@
 --!strict
 -- ExpeditionController: the client side of a run.
 --   base --Launch--> launching --server ok--> flight --Recall/battery--> returning --> results --> base
---   (Recall: player-steered re-entry descent until touchdown, #67; battery: quick tow dive)
+--   (Recall or an empty battery: the exit dive out of the frame, the launch clouds cover, the
+--   world swaps back to the base behind them and they part, #357)
 --                                              flight --hull 0--> exploding --> results (#66)
 -- Owns the single per-frame flight loop so update order is explicit:
 --   drone sim -> beam -> camera -> creatures (render culling uses the camera) -> HUD.
@@ -60,6 +61,7 @@ local forcedResults: any = nil
 -- Freeze the character at the base while the drone flies (WASD/Space drive the
 -- drone). Works with or without the default PlayerModule (this place has none).
 local savedMove: { walk: number, jump: number, jumpPower: number }? = nil
+local baseView: { cf: CFrame, fov: number }? = nil -- the base camera at launch (#357)
 local function setCharacterControls(enabled: boolean)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -121,8 +123,8 @@ local function stepFlight(rawDt: number)
 	if not phaseIs("exploding") then -- the drone is gone: freeze it under the explosion
 		FlightController.update(dt, InputController.move(), rawDt) -- physics on dt, battery on real time
 	end
-	-- hazards keep coming on the way home (dodge them during the re-entry, #67); none once it explodes
-	if phaseIs("flight") or phaseIs("returning") then
+	-- hazards end at Recall (#357): none on the way home, none once it explodes
+	if phaseIs("flight") then
 		HazardClient.step(rawDt) -- hazard clock runs on real time, like the server's
 	end
 
@@ -226,6 +228,9 @@ local function launch(chapterId: number?)
 		return
 	end
 	phase = "launching"
+	-- the camera the player had before launch, put back when the exit clouds part (#357)
+	local cam = workspace.CurrentCamera
+	baseView = { cf = cam.CFrame, fov = cam.FieldOfView }
 	HUDController.setLaunch(false, "LAUNCHING...")
 	local ok, res = pcall(Net.invoke, "RequestLaunch", chapterId or 1)
 	if not ok or typeof(res) ~= "table" or not res.ok then
@@ -360,14 +365,19 @@ local function finishFlight()
 	setCharacterControls(true)
 end
 
--- Fade out, ask the server for the results (unless it already sent them), back to the base.
-local function closeRun(reason: string)
+-- Ask the server for the results (unless it already sent them), back to the base. `covered` =
+-- the exit clouds already cover the screen (#357): swap behind them, then part them on the base;
+-- otherwise (an explosion) fade to black and back as before.
+local function closeRun(reason: string, covered: boolean?)
 	-- once per run: an explosion and a landing/tow can race (both yield before closing)
 	if phaseIs("closing") or phaseIs("results") or phaseIs("base") then
 		return
 	end
 	phase = "closing" -- not flight/returning: no more hazards, explosions or catches
-	HUDController.fade(1, 0.5)
+	local coveredAt = os.clock()
+	if not covered then
+		HUDController.fade(1, 0.5)
+	end
 
 	local results = forcedResults
 	if not results then
@@ -380,10 +390,32 @@ local function closeRun(reason: string)
 	end
 
 	finishFlight()
+	-- back to the camera the player had before launch (the character never moved: anchored)
+	local view = baseView
+	if view then
+		local cam = workspace.CurrentCamera
+		cam.CFrame = view.cf
+		cam.FieldOfView = view.fov
+	end
 	HUDController.setMode("base")
 	phase = "results"
-	HUDController.fade(0, 0.5)
 	setPadDisplay(true) -- the rocket is back on the pad behind the results card
+	if covered then
+		-- stay covered at least holdSeconds (the swap above), then the clouds part on the base
+		local left = Balance.reentry.holdSeconds - (os.clock() - coveredAt)
+		if left > 0 then
+			task.wait(left)
+		end
+		CloudTransition.exitReveal(Balance.reentry.revealSeconds)
+		task.wait(Balance.reentry.revealSeconds) -- the results card comes once the base is in view
+	else
+		-- an explosion (or the maxSeconds fallback) can land while the exit clouds were already
+		-- coming in: part them behind the black, or they would stay on the base until the next launch
+		if CloudTransition.isActive() then
+			CloudTransition.exitReveal(0.3)
+		end
+		HUDController.fade(0, 0.5)
+	end
 	HUDController.showResults(results, function()
 		phase = "base"
 		InputController.setMode("base")
@@ -396,57 +428,46 @@ local function endRun(reason: string)
 		return
 	end
 	phase = "returning"
+	-- Recall or an empty battery (#357): the drone dives out of the frame while the camera holds,
+	-- the launch clouds cover the screen, the world swaps back behind them and they part on the base.
+	-- Hazards end now (the server refuses hits after Recall too); controls are off.
+	local myRun = run
+	local RE = Balance.reentry
+	InputController.setMode("none")
+	HazardClient.stopAll()
 	if reason == "battery" then
-		-- emergency tow: controls off, quick dive, close
-		InputController.setMode("none")
-		FlightController.startDive()
 		HUDController.toast("Battery empty: emergency tow", DANGER, true)
-		local towRun = run
-		task.wait(1.1)
-		if phaseIs("returning") and run == towRun then -- not exploded meanwhile
-			closeRun(reason)
-		end
+	else
+		task.spawn(function()
+			-- the server stops the battery clock here; retry once if the call failed
+			for _ = 1, 2 do
+				local ok, res = pcall(Net.invoke, "StartReturn", myRun.runId)
+				if (ok and typeof(res) == "table" and res.ok) or run ~= myRun then
+					return
+				end
+				task.wait(0.5)
+			end
+		end)
+	end
+	FlightController.startExit(CameraController.flightFocus())
+	local started = os.clock()
+	local function still(): boolean
+		return phaseIs("returning") and run == myRun
+	end
+	while still() and os.clock() - started < RE.diveSeconds do
+		task.wait()
+	end
+	if not still() then
+		return -- the run was replaced or closed meanwhile
+	end
+	CloudTransition.exitCover(RE.coverSeconds)
+	while still() and not CloudTransition.isCovered() and os.clock() - started < RE.maxSeconds do
+		task.wait()
+	end
+	if not still() then
 		return
 	end
-
-	-- Recall = player-steered re-entry descent home (#67). Controls stay on for steering
-	-- (the beam is off outside the "flight" phase); the server stops the battery clock now.
-	local myRun = run
-	task.spawn(function()
-		-- the server stops the battery clock here; retry once if the call failed
-		for _ = 1, 2 do
-			local ok, res = pcall(Net.invoke, "StartReturn", myRun.runId)
-			if (ok and typeof(res) == "table" and res.ok) or run ~= myRun then
-				return
-			end
-			task.wait(0.5)
-		end
-	end)
-	FlightController.startReentry()
-	HUDController.toast(
-		if InputController.hasTouchControls()
-			then "Re-entry! Steer left and right to dodge"
-			else "Re-entry! Steer with A / D to dodge",
-		CYAN
-	)
-	local started = os.clock()
-	while phaseIs("returning") and run == myRun and not FlightController.state.landed and not forcedResults do
-		if os.clock() - started > Balance.reentry.maxSeconds then
-			break -- safety net: never strand the player in the sky
-		end
-		task.wait(0.1)
-	end
-	if not phaseIs("returning") or run ~= myRun then
-		return -- exploded on the way down (explode() closes the run) or the run was replaced
-	end
-	if FlightController.state.landed then
-		HUDController.toast("Touchdown!", CYAN)
-		task.wait(0.6)
-		if not phaseIs("returning") or run ~= myRun then
-			return -- exploded during the touchdown pause
-		end
-	end
-	closeRun(reason)
+	closeRun(reason, CloudTransition.isCovered())
 end
 
 -- Hull 0 (server-confirmed through HazardEvents.HullChanged): controls off, the drone pops

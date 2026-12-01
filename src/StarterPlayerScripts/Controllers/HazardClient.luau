@@ -46,6 +46,19 @@ function HazardClient.begin(run: { runId: number, seed: number, maxAltitude: num
 	HazardEvents.HullChanged:Fire(run.stats.armor, run.stats.armor, nil)
 end
 
+-- Recall / tow (#357): hazards end now. Running telegraphs and strikes end (their modules fade
+-- them out on Ended), nothing new starts, and no more hits are sent (the server refuses them too).
+function HazardClient.stopAll()
+	for _, e in events do
+		local p = phase[e.id]
+		if p == "warned" or p == "striking" then
+			phase[e.id] = "done"
+			HazardEvents.Ended:Fire(e)
+		end
+	end
+	runId = nil
+end
+
 function HazardClient.finish()
 	runId = nil
 	table.clear(events)
