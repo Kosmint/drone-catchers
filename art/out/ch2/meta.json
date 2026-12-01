@@ -1,0 +1,84 @@
+{
+ "moonBig": {
+  "file": "moon_big.png",
+  "px": [
+   1000,
+   1000
+  ],
+  "radiusPx": 470.0
+ },
+ "rocks": [
+  {
+   "file": "rock_1.png",
+   "px": [
+    256,
+    256
+   ]
+  },
+  {
+   "file": "rock_2.png",
+   "px": [
+    256,
+    256
+   ]
+  },
+  {
+   "file": "rock_3.png",
+   "px": [
+    256,
+    256
+   ]
+  },
+  {
+   "file": "rock_4.png",
+   "px": [
+    256,
+    256
+   ]
+  },
+  {
+   "file": "rock_5.png",
+   "px": [
+    256,
+    256
+   ]
+  },
+  {
+   "file": "rock_6.png",
+   "px": [
+    256,
+    256
+   ]
+  }
+ ],
+ "satellites": [
+  {
+   "file": "satellite_1.png",
+   "px": [
+    512,
+    256
+   ]
+  },
+  {
+   "file": "satellite_2.png",
+   "px": [
+    512,
+    256
+   ]
+  }
+ ],
+ "station": {
+  "file": "station.png",
+  "px": [
+   1024,
+   512
+  ]
+ },
+ "dustglow": {
+  "file": "dustglow.png",
+  "px": [
+   1024,
+   256
+  ]
+ }
+}
