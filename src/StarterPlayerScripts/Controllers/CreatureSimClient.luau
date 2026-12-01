@@ -12,6 +12,13 @@
 -- pop in during a meteor shower by the hazard clock, surf on a glowing pebble with an ember
 -- trail and fly away when the shower ends).
 -- Epic creatures blink away while being pulled (Shared/EpicBlink, Balance.epicBlink).
+-- Packs (Stage 8 #285, Config/Packs + Shared/PackRules): a pack member's ROLE replaces its own
+-- behaviour while the pack holds together: guards orbit the giant and chase a close drone,
+-- followers trail the leader and scatter when it is caught, scouts watch around the escorted
+-- creature (seen = the whole group flees), ambushers hide by the bait until the trap springs
+-- (a scanner of revealScannerLevel shows them), symbiotes are tethered and must be caught
+-- within the pairing window or the other one gets enraged. Reactions: PackRules.onCatch.
+-- Once a pack breaks up its members drift like Drifters.
 -- Models are pooled per creature id and only exist near the camera.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -34,6 +41,9 @@ local CatchEvents = require(script.Parent.CatchEvents)
 local HazardClient = require(script.Parent.HazardClient)
 local AudioController = require(script.Parent.AudioController)
 local ModifierFx = require(script.Parent.ModifierFx)
+local DataController = require(script.Parent.DataController)
+local Packs = require(Shared.Config.Packs)
+local PackRules = require(Shared.PackRules)
 
 local F = Balance.flight
 local S = Balance.spawns
@@ -116,6 +126,15 @@ export type Live = {
 	emberLight: PointLight?,
 	emberBrightness: number, -- last Brightness written to EmberGlow
 	leaveAt: number?, -- Conditional (#142): hazard clock time it flies away (nil = normal spawn)
+	role: string, -- pack role (#285, Config/Packs); "" = not in a pack
+	pack: PackLive?,
+	packIdx: number, -- 1-based index among the pack's members still in formation (this frame)
+	packFree: boolean, -- the pack broke up: drifts on its own
+	packChase: boolean, -- guard chasing the drone
+	packConcealed: boolean, -- ambusher hidden by the bait (not drawn, not beamable, not listed)
+	packFlee: number, -- seconds left of fleeing from the drone
+	packFleeSpeed: number,
+	packTimer: number, -- ambusher rush time left / enraged symbiote break-free cooldown
 	ghostLeft: number, -- Studio DevHooks.ShowRider: seconds until the visual-only rider is removed (0 = real creature)
 	leaving: number, -- seconds left of the fly-away after the server refused it for good (0 = not leaving)
 	scale: number,
@@ -131,6 +150,22 @@ export type Live = {
 }
 
 type Group = { cx: number, cy: number, vx: number, ph: number, members: number }
+type PackLive = {
+	def: Packs.PackDef,
+	state: PackRules.PackState,
+	core: Live?,
+	members: { Live }, -- everyone but the core, in slot order
+	alive: number, -- members still in formation (this frame)
+	cx: number, -- the core's position (kept after it is caught: members scatter from there)
+	cy: number,
+	phase: number, -- formation angle offset (from the core's spawn phase)
+	orbit: { [string]: number }, -- orbitOffset params for this pack's formation
+	fleeLeft: number, -- Escort: seconds left of the flight after a scout saw the drone
+	spotCooldown: number, -- Escort: seconds before scouts can spot again after regrouping
+	enraged: boolean, -- Symbiotes: the pairing window ran out
+	pairedFx: boolean,
+	alertAt: number, -- packClock of the last "!" (one alert per pack at a time, not one per guard)
+}
 type PartVisual = { part: BasePart, baseColor: Color3, baseTrans: number, disguiseColor: Color3 }
 type ModelMeta = {
 	parts: { PartVisual },
@@ -148,6 +183,11 @@ local zoneQueues: { [string]: { queue: { SpawnGen.Spawn }, nextIndex: number, fr
 local pools: { [string]: { Model } } = {}
 local modelMeta: { [Model]: ModelMeta } = {}
 local folder: Folder? = nil
+local packs: { [number]: PackLive } = {}
+local packClock = 0 -- run clock for pack formations and the symbiote pairing window
+local scannerLevel = 1 -- the drone's Scanner upgrade level (ambushers show at revealScannerLevel)
+local concealedCount = 0 -- live ambushers currently concealed (list() filters them)
+local tethers: { BasePart } = {}
 
 local VIEW_X = 75 -- studs from camera centre where models exist
 local VIEW_Y = 48
@@ -225,6 +265,26 @@ local EMBER_SEQ = ColorSequence.new({
 -- server refusals that can never turn into a catch: let the creature go for good
 -- (destroyed = hull 0; returning = catch after Recall, sent once #140's server change is merged)
 -- (late = a sky-event creature reported after its event ended, #142)
+-- packs (#285)
+local PACK_SEEK_RATE = 3 -- 1/s: how fast a member closes on its formation slot
+local PACK_SEEK_MAX = 18 -- studs/s cap when far from the slot (lured guards come back at this)
+local GUARD_CHASE_SPEED = 16 -- drone top speed is 43: guards are a nuisance, not a wall
+local GUARD_LEASH = 26 -- guards give up the chase this far from the giant (lure them away!)
+local GUARD_GIVEUP = 2.2 -- x aggroRadius: drone this far from a chasing guard -> it goes back
+local LEADER_FLEE_TIME = 3
+local ESCORT_FLEE_TIME = 2.5
+local ESCORT_SPOT_COOLDOWN = 2
+local SCOUT_ORBIT_SPEED = 0.25
+local LURK_RADIUS = 5 -- ambushers lurk this close to the bait
+local AMBUSH_RUSH_TIME = 1.6
+local AMBUSH_RUSH_SPEED = 22
+local DISPERSE_SPEED = 10
+local ENRAGED_RADIUS = 14
+local ENRAGED_DART_SPEED = 24
+local ENRAGED_BREAK_COOLDOWN = 1.6
+local MAX_TETHERS = 4
+local TETHER_THICKNESS = 0.22
+
 local FINAL_REJECT =
 	{ inactive = true, gone = true, norun = true, bad = true, destroyed = true, returning = true, late = true }
 -- "unreachable": the zone isn't reachable *yet* (Shared/RunBounds) -> wait before the beam re-grabs
@@ -606,18 +666,106 @@ local function sampleBurrow(hiddenDur: number, shownDur: number, t: number): (st
 	end
 end
 
+-- packs (#285) -------------------------------------------------------------
+local function inFormation(m: Live): boolean
+	return not m.caught and not m.done and m.leaving <= 0 and not m.packFree
+end
+
+local function setConcealed(l: Live, on: boolean)
+	if l.packConcealed ~= on then
+		l.packConcealed = on
+		concealedCount += if on then 1 else -1
+	end
+end
+
+-- where a pack member wants to be right now (formation slot), relative to the pack centre
+local function formationOffset(l: Live, p: PackLive): (number, number)
+	local role: string = l.role
+	local n = math.max(1, p.alive)
+	if role == "guard" or role == "scout" or role == "ambusher" then
+		return PackRules.orbitOffset(l.packIdx, n, packClock, p.orbit, p.phase)
+	elseif role == "follower" then
+		local core = p.core
+		local hx, hy = 1, 0
+		if core then
+			hx, hy = core.svx, core.svy
+			if hx * hx + hy * hy < 0.25 then
+				hx, hy = core.facing, 0
+			end
+		end
+		return PackRules.followOffset(l.packIdx, p.def.params, hx, hy)
+	elseif role == "symbiote" then
+		return PackRules.orbitOffset(1, 1, packClock, p.orbit, p.phase)
+	end
+	return 0, 0
+end
+
+local function joinPack(l: Live)
+	local s = l.spawn
+	local packNo = s.pack
+	local def = if s.packKind then Packs.byId[s.packKind] else nil
+	if not packNo or not def then
+		l.role = "" -- unknown kind (config changed under an old plan): plain creature
+		return
+	end
+	local p = packs[packNo]
+	if not p then
+		local params = def.params
+		local orbit: { [string]: number } = if def.id == "Escort"
+			then { orbitRadius = params.scoutDistance or 9, orbitSpeed = SCOUT_ORBIT_SPEED }
+			elseif def.id == "BaitAmbush" then { orbitRadius = LURK_RADIUS, orbitSpeed = 0.35 }
+			elseif def.id == "Symbiotes" then { orbitRadius = params.tether or 6, orbitSpeed = 0.5 }
+			else params
+		p = {
+			def = def,
+			state = PackRules.newState(),
+			core = nil,
+			members = {},
+			alive = 0,
+			cx = s.x,
+			cy = s.y,
+			phase = s.phase,
+			orbit = orbit,
+			fleeLeft = 0,
+			spotCooldown = 0,
+			enraged = false,
+			pairedFx = false,
+			alertAt = -math.huge,
+		}
+		packs[packNo] = p
+	end
+	l.pack = p
+	if s.slot == 1 then
+		p.core = l
+		p.cx, p.cy = l.x, l.y
+	else
+		table.insert(p.members, l)
+		p.alive += 1
+		l.packIdx = p.alive
+		if l.role == "ambusher" then
+			-- hidden by the bait unless the scanner is strong enough to show the trap
+			setConcealed(l, not PackRules.ambushVisible(scannerLevel, def.params))
+		end
+		local ox, oy = formationOffset(l, p)
+		l.x, l.y = p.cx + ox, p.cy + oy
+	end
+end
+
 -- es = the sky-event entry for a Conditional spawn (#142); nil for normal zone spawns
 local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 	local def = Creatures.byId[s.creature]
 	local rarity = Rarities.byId[def.rarity]
 	local zq = if es then { from = es.from, to = es.to } else zoneQueues[s.zone]
+	-- a pack role (#285) replaces the creature's own behaviour (no phasing, disguise, burrow...)
+	local role = s.role or ""
+	local beh = if role ~= "" then "Pack" else def.behavior
 	local phaserSched: PhaserRhythm.Schedule? = nil
 	local phaserState: PhaserRhythm.PhaseState = "visible"
 	local phaserAlpha = 1
 	local phaserTargetable = true
 	local phaserTell = 0
 	local phaserJump = 0
-	if PhaserRhythm.applies(def.behavior) then
+	if PhaserRhythm.applies(beh) then
 		local sched = PhaserRhythm.schedule(runSeed, s.id)
 		local first = PhaserRhythm.sample(sched, 0)
 		phaserSched = sched
@@ -627,9 +775,9 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 		phaserTell = first.tell
 		phaserJump = first.jumpIndex
 	end
-	local mimicState = if def.behavior == "Mimic" then "disguised" else ""
+	local mimicState = if beh == "Mimic" then "disguised" else ""
 	local mimicWiggleNext = 3 + ((s.phase * 1.37) % 1) * 2 -- deterministic 3..5 s
-	local aggroState = if def.behavior == "Aggressive" then "idle" else ""
+	local aggroState = if beh == "Aggressive" then "idle" else ""
 	local burrowHomeX = s.x
 	local burrowHomeY = math.clamp(s.y, zq.from + 2, math.max(zq.from + 2, zq.to - 3.5))
 	local burrowHiddenDur = 2.5 + ((s.phase * 1.37) % 1) * 1.0 -- deterministic 2.5..3.5 s
@@ -641,7 +789,7 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 	local burrowAlpha = 1
 	local burrowPeekU = 0
 	local initY = s.y
-	if def.behavior == "Burrower" then
+	if beh == "Burrower" then
 		local st, pu = sampleBurrow(burrowHiddenDur, burrowShownDur, burrowTime)
 		burrowState = st
 		burrowPeekU = pu
@@ -661,7 +809,7 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 	local callNext = 1.5 + ((s.phase * 2.41) % 1) * (callPeriod - 1.5)
 	local initFacing = if math.sin(s.phase * 3.1) >= 0 then 1 else -1
 	local initVx = math.sin(s.phase * 3.1) * 3
-	if def.behavior == "Conditional" then
+	if beh == "Conditional" then
 		initVx = initFacing * SURF_SPEED
 	end
 	local l: Live = {
@@ -736,9 +884,18 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 		emberLight = nil,
 		emberBrightness = -1,
 		leaveAt = if es then es.leaveAt else nil,
+		role = role,
+		pack = nil,
+		packIdx = 0,
+		packFree = false,
+		packChase = false,
+		packConcealed = false,
+		packFlee = 0,
+		packFleeSpeed = 0,
+		packTimer = 0,
 		ghostLeft = 0,
 		leaving = 0,
-		revealed = not (def.behavior == "Hidden" and Balance.scanner.hideHidden),
+		revealed = not (beh == "Hidden" and Balance.scanner.hideHidden),
 		scale = scaleFor(rarity),
 		appliedScale = 0,
 		appliedAlpha = 1,
@@ -750,7 +907,7 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 		light = nil,
 		done = false,
 	}
-	if def.behavior == "Swarm" then
+	if beh == "Swarm" then
 		local g = groups[s.group]
 		if not g then
 			g = { cx = s.x, cy = s.y, vx = math.sin(s.phase * 2.3) * 3, ph = s.phase, members = 0 }
@@ -759,6 +916,9 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 		g.members += 1
 		l.x = g.cx + math.cos(s.slot * 1.9) * 4
 		l.y = g.cy + math.sin(s.slot * 1.9) * 2.5
+	end
+	if role ~= "" then
+		joinPack(l)
 	end
 	l.px, l.py = l.x, l.y
 	if es then
@@ -981,6 +1141,19 @@ local function hideBurrowBank(bank: BurrowBank)
 	bank.part.CFrame = HIDDEN
 end
 
+-- symbiote tether: a thin glowing bar between the two (pooled, a few per run)
+local function buildTether(parent: Instance): BasePart
+	local p = Instance.new("Part")
+	p.Name = "SymbioteTether"
+	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+	p.Material = Enum.Material.Neon
+	p.Transparency = 1
+	p.Size = Vector3.new(TETHER_THICKNESS, TETHER_THICKNESS, 1)
+	p.CFrame = HIDDEN
+	p.Parent = parent
+	return p
+end
+
 ----------------------------------------------------------------------------
 -- API
 ----------------------------------------------------------------------------
@@ -1031,7 +1204,15 @@ function CreatureSimClient.begin(plan: SpawnGen.Plan)
 	for i = 1, MAX_BURROW_BANKS do
 		table.insert(burrowBanks, buildBurrowBank(f, i))
 	end
+	for _ = 1, MAX_TETHERS do
+		table.insert(tethers, buildTether(f))
+	end
 	nextAlertFx = 1
+	-- the Scanner level decides whether ambushers show (visual only; the server never asks)
+	local data = DataController.get()
+	local drone = if type(data) == "table" and type(data.drone) == "table" then data.drone else nil
+	scannerLevel = if drone and type(drone.scanner) == "number" then drone.scanner else 1
+	packClock = 0
 	-- HazardClient.begin ran first (ExpeditionController), so its schedule is this run's
 	eventPlan = EventSpawns.build(plan, HazardClient.events())
 	eventNext = 1
@@ -1053,6 +1234,10 @@ function CreatureSimClient.finish()
 	ghostCount = 0
 	table.clear(groups)
 	table.clear(zoneQueues)
+	table.clear(packs)
+	table.clear(tethers) -- parts die with the folder
+	concealedCount = 0
+	packClock = 0
 	eventPlan = { list = {}, byId = {} }
 	eventNext = 1
 	if folder then
@@ -1077,13 +1262,14 @@ end
 local realList: { Live } = {}
 
 -- Real creatures only: the beam, scanner and soundscape never see DevHooks.ShowRider ghosts.
+-- Concealed ambushers (#285) are left out too: nothing may give the trap away.
 function CreatureSimClient.list(): { Live }
-	if ghostCount <= 0 then
+	if ghostCount <= 0 and concealedCount <= 0 then
 		return live
 	end
 	table.clear(realList)
 	for _, l in live do
-		if l.ghostLeft <= 0 then
+		if l.ghostLeft <= 0 and not l.packConcealed then
 			table.insert(realList, l)
 		end
 	end
@@ -1100,6 +1286,7 @@ function CreatureSimClient.isTargetable(l: Live): boolean
 		and l.regrab <= 0
 		and l.leaving <= 0
 		and l.ghostLeft <= 0
+		and not l.packConcealed
 end
 
 -- Called by the beam after it adds progress. An Epic that crosses its next blink
@@ -1128,6 +1315,99 @@ end
 -- Scanner found a Hidden creature: draw it and let the beam target it.
 function CreatureSimClient.reveal(l: Live)
 	l.revealed = true
+end
+
+-- pack reactions (#285) ----------------------------------------------------
+local function dartFrom(m: Live, fromX: number, fromY: number, speed: number)
+	local dx, dy = m.x - fromX, m.y - fromY
+	local d = math.sqrt(dx * dx + dy * dy)
+	if d < 0.01 then
+		dx, dy, d = math.cos(m.spawn.phase), math.sin(m.spawn.phase), 1
+	end
+	m.dartX = dx / d * speed
+	m.dartY = dy / d * speed * 0.75
+	m.facing = if dx >= 0 then 1 else -1
+end
+
+-- the pack breaks up: every member left in formation drifts off on its own
+local function breakPack(p: PackLive, speed: number)
+	for _, m in p.members do
+		if inFormation(m) then
+			m.packFree = true
+			m.packChase = false
+			m.aggroGlow = 0
+			setConcealed(m, false)
+			dartFrom(m, p.cx, p.cy, speed)
+		end
+	end
+end
+
+local function springAmbush(p: PackLive)
+	if p.state.phase ~= "calm" and p.state.phase ~= "ambush" then
+		return
+	end
+	-- proximity has no PackRules reaction of its own: it is the same trap as taking the bait
+	p.state = { phase = "ambush", caught = table.clone(p.state.caught), firstSymbioteAt = p.state.firstSymbioteAt }
+	for _, m in p.members do
+		if inFormation(m) and m.packTimer <= 0 then
+			if m.packConcealed then
+				setConcealed(m, false)
+				m.appear = 0 -- pops out of hiding
+			end
+			m.packTimer = AMBUSH_RUSH_TIME
+			m.aggroGlow = 1
+			if math.abs(m.x - viewCamX) < VIEW_X and math.abs(m.y - viewCamY) < VIEW_Y then
+				playAlertFx(m.x, m.y, AGGRO_ALERT_COLOR)
+			end
+		end
+	end
+	if #p.members > 0 then
+		playBlinkFx(blinkFx[2], p.cx, p.cy, AGGRO_GLOW_COLOR)
+	end
+end
+
+-- a member was caught: PackRules.onCatch decides what the rest of the pack does
+local function packCaught(l: Live)
+	local p = l.pack
+	if not p or l.role == "" then
+		return
+	end
+	local before = p.state.phase
+	p.state = PackRules.onCatch(p.def, p.state, l.role, packClock)
+	local phase = p.state.phase
+	if l == p.core then
+		p.cx, p.cy = l.x, l.y
+	end
+	if phase == before and phase ~= "paired" then
+		return
+	end
+	if phase == "scatter" then
+		breakPack(p, p.def.params.scatterSpeed or 14) -- leader caught: the herd scatters
+		playAlertFx(p.cx, p.cy)
+	elseif phase == "leaderFled" then
+		local core = p.core
+		if core and inFormation(core) then
+			core.packFlee = LEADER_FLEE_TIME
+			core.packFleeSpeed = p.def.params.fleeSpeed or 16
+			playAlertFx(core.x, core.y)
+		end
+	elseif phase == "disperse" then
+		breakPack(p, DISPERSE_SPEED) -- nothing left to guard / escort
+	elseif phase == "ambush" then
+		springAmbush(p)
+	elseif phase == "paired" and not p.pairedFx then
+		p.pairedFx = true
+		playBlinkFx(phaseFx[2], l.x, l.y, ALERT_GOLD_STROKE)
+	end
+end
+
+-- a member left for good (final refusal): a lost core frees the others
+local function packLost(l: Live)
+	local p = l.pack
+	if p and l == p.core then
+		p.cx, p.cy = l.x, l.y
+		breakPack(p, DISPERSE_SPEED)
+	end
 end
 
 -- server confirmed the catch: play the intake (fires CatchEvents.Landed when it ends)
@@ -1175,6 +1455,8 @@ function CreatureSimClient.confirmCatch(l: Live, info: CatchEvents.CatchInfo)
 	if g then
 		g.members -= 1
 	end
+	l.packChase, l.packFlee, l.packTimer = false, 0, 0
+	packCaught(l)
 	if l.leaveAt == nil then
 		activateNext(l.spawn.zone) -- sky-event spawns don't refill a zone queue (server does the same)
 	end
@@ -1211,6 +1493,10 @@ function CreatureSimClient.rejectCatch(l: Live, reason: string?)
 		if g then
 			g.members -= 1
 		end
+		l.packChase, l.packFlee, l.packTimer = false, 0, 0
+		l.aggroGlow = 0
+		setConcealed(l, false)
+		packLost(l)
 		return
 	end
 	l.progress = 0.55
@@ -1272,10 +1558,218 @@ local function attractSameKind(caller: Live)
 	end
 end
 
+-- move toward (tx, ty): eased, capped at maxSpeed studs/s
+local function seek(l: Live, tx: number, ty: number, dt: number, maxSpeed: number)
+	local k = 1 - math.exp(-PACK_SEEK_RATE * dt)
+	local mx, my = (tx - l.x) * k, (ty - l.y) * k
+	local step = math.sqrt(mx * mx + my * my)
+	local cap = maxSpeed * dt
+	if step > cap and step > 0 then
+		mx, my = mx / step * cap, my / step * cap
+	end
+	l.x += mx
+	l.y += my
+	if math.abs(mx) > 0.01 then
+		l.facing = if mx >= 0 then 1 else -1
+	end
+end
+
+-- pack-level checks once per frame (#285): formation indices, scouts spotting, the bait trap,
+-- the symbiote pairing window
+local function stepPacks(dt: number, droneX: number, droneY: number)
+	packClock += dt
+	for _, p in packs do
+		local core = p.core
+		local coreHere = core ~= nil and inFormation(core)
+		if core and coreHere then
+			p.cx, p.cy = core.x, core.y
+		end
+		local n = 0
+		for _, m in p.members do
+			if inFormation(m) then
+				n += 1
+				m.packIdx = n
+			end
+		end
+		p.alive = n
+		local def = p.def
+		local params = def.params
+		if def.id == "Escort" then
+			p.spotCooldown = math.max(0, p.spotCooldown - dt)
+			if p.state.phase == "fled" then
+				p.fleeLeft -= dt
+				if p.fleeLeft <= 0 then
+					-- regrouped: the scouts keep watch again (client-only; the server never asks)
+					p.state = { phase = "calm", caught = table.clone(p.state.caught) }
+					p.spotCooldown = ESCORT_SPOT_COOLDOWN
+				end
+			elseif p.state.phase == "calm" and coreHere and p.spotCooldown <= 0 then
+				for _, m in p.members do
+					if
+						inFormation(m)
+						and not m.pending
+						and PackRules.scoutSees(m.x, m.y, m.x - p.cx, m.y - p.cy, droneX, droneY, params)
+					then
+						p.state = PackRules.onSpotted(def, p.state)
+						p.fleeLeft = ESCORT_FLEE_TIME
+						playAlertFx(m.x, m.y)
+						local speed = params.fleeSpeed or 15
+						for _, o in p.members do
+							if inFormation(o) and not o.pending then
+								o.packFlee, o.packFleeSpeed = ESCORT_FLEE_TIME, speed
+							end
+						end
+						if core and not core.pending then
+							core.packFlee, core.packFleeSpeed = ESCORT_FLEE_TIME, speed
+						end
+						break
+					end
+				end
+			end
+		elseif def.id == "BaitAmbush" then
+			if p.state.phase == "calm" and core and coreHere then
+				local dx, dy = core.x - droneX, core.y - droneY
+				if PackRules.ambushTriggered(math.sqrt(dx * dx + dy * dy), params) then
+					springAmbush(p)
+				end
+			end
+		elseif def.id == "Symbiotes" and not p.enraged then
+			if PackRules.symbioteStatus(p.state, packClock, params) == "enraged" then
+				p.enraged = true -- the window ran out: the one left goes wild
+				local pair: { Live } = table.clone(p.members)
+				if core then
+					table.insert(pair, core)
+				end
+				for _, m in pair do
+					if not m.caught and not m.done and m.leaving <= 0 then
+						m.aggroGlow = 0.7
+						playAlertFx(m.x, m.y, AGGRO_ALERT_COLOR)
+					end
+				end
+			end
+		end
+	end
+end
+
+-- a pack member's role step; true = it moved the creature (else the Drifter wander runs)
+local function stepPackMember(l: Live, dt: number, droneX: number, droneY: number): boolean
+	local p = l.pack
+	if not p or l.packFree then
+		return false
+	end
+	if l.packFlee > 0 then
+		l.packFlee = math.max(0, l.packFlee - dt)
+		local dx, dy = l.x - droneX, l.y - droneY
+		local d = math.max(0.01, math.sqrt(dx * dx + dy * dy))
+		l.x += dx / d * l.packFleeSpeed * dt
+		l.y += dy / d * l.packFleeSpeed * 0.6 * dt
+		l.facing = if dx >= 0 then 1 else -1
+		return true
+	end
+	local role: string = l.role
+	if role == "symbiote" and p.enraged then
+		-- enraged: twitchy, faster wander; darts off a close drone and breaks a weak beam grip
+		l.packTimer = math.max(0, l.packTimer - dt)
+		l.x += (l.vx * 1.6 + math.cos(l.ph * 1.4) * 3.2) * dt
+		l.y += math.sin(l.ph * 1.8) * 2.6 * dt
+		local dx, dy = l.x - droneX, l.y - droneY
+		local d = math.sqrt(dx * dx + dy * dy)
+		if l.packTimer <= 0 and d < ENRAGED_RADIUS and d > 0.01 and l.progress < 0.5 then
+			l.packTimer = ENRAGED_BREAK_COOLDOWN
+			l.progress *= 0.5
+			l.dartX = dx / d * ENRAGED_DART_SPEED
+			l.dartY = dy / d * ENRAGED_DART_SPEED * 0.75
+			l.facing = if dx > 0 then 1 else -1
+		end
+		return true
+	end
+	if l.beamed and l ~= p.core then
+		return true -- held by the beam: no formation tug-of-war (like swarm members)
+	end
+	if l == p.core then
+		if role == "giant" then
+			-- the giant lumbers: slow, heavy drift
+			l.x += (l.vx * 0.5 + math.cos(l.ph * 0.4) * 1.0) * dt
+			l.y += math.sin(l.ph * 0.6) * 0.9 * dt
+			if math.abs(l.vx) > 0.3 then
+				l.facing = if l.vx > 0 then 1 else -1
+			end
+			return true
+		end
+		return false -- leader, escorted, bait, first symbiote: their usual lazy wander
+	end
+	local core = p.core
+	local coreHere = core ~= nil and inFormation(core)
+	local isAmbusher = role == "ambusher"
+	if not coreHere and not isAmbusher then
+		return false -- nothing to hold formation around
+	end
+	if role == "guard" then
+		local params = p.def.params
+		local dx, dy = droneX - l.x, droneY - l.y
+		local d = math.sqrt(dx * dx + dy * dy)
+		local gx, gy = l.x - p.cx, l.y - p.cy
+		if l.packChase then
+			if d > (params.aggroRadius or 12) * GUARD_GIVEUP or gx * gx + gy * gy > GUARD_LEASH * GUARD_LEASH then
+				l.packChase = false -- lured too far: back to the giant
+			end
+		elseif PackRules.guardsAggro(d, params) then
+			l.packChase = true
+			if packClock - p.alertAt > 1.5 then
+				p.alertAt = packClock
+				playAlertFx(l.x, l.y, AGGRO_ALERT_COLOR)
+			end
+		end
+		if l.packChase and d > 0.01 then
+			l.x += dx / d * GUARD_CHASE_SPEED * dt
+			l.y += dy / d * GUARD_CHASE_SPEED * dt
+			l.facing = if dx >= 0 then 1 else -1
+			l.aggroGlow = math.min(1, l.aggroGlow + dt * 4)
+			return true
+		end
+		l.aggroGlow = math.max(0, l.aggroGlow - dt * 2)
+	elseif isAmbusher and p.state.phase == "ambush" then
+		if l.packTimer > 0 then
+			-- the trap springs: rush the drone, then scatter as normal creatures
+			l.packTimer = math.max(0, l.packTimer - dt)
+			local dx, dy = droneX - l.x, droneY - l.y
+			local d = math.sqrt(dx * dx + dy * dy)
+			if d > 1.5 then
+				l.x += dx / d * AMBUSH_RUSH_SPEED * dt
+				l.y += dy / d * AMBUSH_RUSH_SPEED * dt
+				l.facing = if dx >= 0 then 1 else -1
+			end
+			if l.packTimer <= 0 then
+				l.packFree = true
+				l.aggroGlow = 0
+			end
+			return true
+		end
+		l.packFree = true
+		return false
+	elseif isAmbusher and not coreHere then
+		l.packFree = true
+		setConcealed(l, false)
+		return false
+	end
+	local ox, oy = formationOffset(l, p)
+	seek(l, p.cx + ox, p.cy + oy, dt, PACK_SEEK_MAX)
+	if role == "scout" then
+		-- scouts look outward (the side camera only shows left / right)
+		l.facing = if l.x >= p.cx then 1 else -1
+	elseif role == "follower" and core then
+		l.facing = core.facing
+	end
+	return true
+end
+
 local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number, droneSpeed: number)
-	local b = l.def.behavior
+	local b = if l.role ~= "" then "Pack" else l.def.behavior
 	l.ph += dt
-	if b == "Swarm" then
+	local packed = false -- true = the pack role moved it (formation, chase, flight)
+	if l.role ~= "" and stepPackMember(l, dt, droneX, droneY) then
+		packed = true
+	elseif b == "Swarm" then
 		local g = groups[l.spawn.group]
 		if g then
 			local n = math.max(1, g.members)
@@ -1594,7 +2088,7 @@ local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number
 		end
 	end
 
-	local isSkittish = b == "Skittish" or (b == "Mimic" and l.mimicState == "skittish")
+	local isSkittish = not packed and (b == "Skittish" or (b == "Mimic" and l.mimicState == "skittish"))
 	if isSkittish and l.progress < 0.05 and not l.pending then
 		local dx, dy = l.x - droneX, l.y - droneY
 		local d = math.sqrt(dx * dx + dy * dy)
@@ -1700,6 +2194,77 @@ local function showRider(creatureId: string?)
 	ghostCount += 1
 end
 
+-- Studio only: ReplicatedStorage.DevHooks.ShowPack:Fire(kindId?) puts a visual-only pack
+-- (Config/Packs id, default GuardedGiant) ~20 studs beside the drone for 20 s, built by the same
+-- code path as a real pack (roles, formation, chase, scouts, ambush, tether). Not catchable,
+-- nothing goes to the server; catch reactions need a real pack.
+local PACK_GHOST_OFFSET = 20
+
+local function showPack(kindId: string?)
+	local def = Packs.byId[kindId or "GuardedGiant"]
+	if not def or not folder then
+		warn("[DevHooks.ShowPack] needs a Config/Packs id and a flight in progress")
+		return
+	end
+	-- creatures of the zone the drone is in (else the pack's first zone)
+	local zoneId = def.zones[1]
+	for id, zq in zoneQueues do
+		if lastDroneY >= zq.from and lastDroneY <= zq.to then
+			zoneId = id
+		end
+	end
+	local pool: { Creatures.Creature } = {}
+	for _, z in { zoneId, def.zones[1] } do
+		local zoneList = Creatures.byZone[z]
+		if #pool == 0 and zoneList then
+			for _, c in zoneList do
+				table.insert(pool, c)
+			end
+		end
+	end
+	local rngAny: any = Random.new(math.floor(os.clock() * 1000))
+	local comp = PackRules.compose(rngAny, def, pool)
+	if not comp then
+		warn("[DevHooks.ShowPack] no creatures for " .. def.id .. " in " .. zoneId)
+		return
+	end
+	nextGhostId += 1
+	local packNo = -nextGhostId -- negative: never matches a plan pack
+	local members = { comp.core }
+	for _, m in comp.members do
+		table.insert(members, m)
+	end
+	local x, y = lastDroneX + PACK_GHOST_OFFSET, lastDroneY
+	for slot, m in members do
+		nextGhostId += 1
+		local spawn: SpawnGen.Spawn = {
+			id = -nextGhostId,
+			creature = m.creature,
+			zone = "DevHooks",
+			index = 0,
+			group = packNo,
+			slot = slot,
+			x = x,
+			y = y,
+			phase = nextGhostId * 1.7,
+			pack = packNo,
+			packKind = def.id,
+			role = m.role,
+		}
+		local es: EventSpawns.EventSpawn = {
+			spawn = spawn,
+			eventId = 0,
+			appearAt = 0,
+			leaveAt = math.huge,
+			from = y - 20,
+			to = y + 20,
+		}
+		local l = activate(spawn, es)
+		l.ghostLeft = GHOST_TIME
+		ghostCount += 1
+	end
+end
+
 if RunService:IsStudio() then
 	local devHooks = ReplicatedStorage:FindFirstChild("DevHooks")
 	if not devHooks then
@@ -1711,6 +2276,10 @@ if RunService:IsStudio() then
 	ev.Name = "ShowRider"
 	ev.Event:Connect(showRider)
 	ev.Parent = devHooks
+	local packEv = Instance.new("BindableEvent")
+	packEv.Name = "ShowPack"
+	packEv.Event:Connect(showPack)
+	packEv.Parent = devHooks
 end
 
 function CreatureSimClient.update(
@@ -1725,6 +2294,7 @@ function CreatureSimClient.update(
 	viewCamX, viewCamY = camX, camY
 	lastDroneX, lastDroneY = droneX, droneY
 	stepGroups(dt)
+	stepPacks(dt, droneX, droneY)
 	-- intake flash decay
 	if flashLeft > 0 and flashLight then
 		flashLeft = math.max(0, flashLeft - dt)
@@ -1876,6 +2446,7 @@ function CreatureSimClient.update(
 			end
 		end
 		if l.done then
+			setConcealed(l, false)
 			release(l)
 			live[i] = live[#live]
 			live[#live] = nil
@@ -1908,6 +2479,7 @@ function CreatureSimClient.update(
 		-- render only near the camera (and not while phased out or burrowed)
 		local renderAlpha = l.phaserAlpha * l.burrowAlpha
 		local near = l.revealed
+			and not l.packConcealed
 			and renderAlpha > 0.01
 			and math.abs(l.x - camX) < VIEW_X
 			and math.abs(l.y - camY) < VIEW_Y
@@ -2054,7 +2626,7 @@ function CreatureSimClient.update(
 			if alphaDiff >= ALPHA_EPS or (renderAlpha >= 1 and l.appliedAlpha < 1) then
 				applyAlpha(l, renderAlpha)
 			end
-			if l.aggroState ~= "" then
+			if l.aggroState ~= "" or l.role ~= "" then
 				local glowDiff = math.abs(l.aggroGlow - l.appliedAggroGlow)
 				if
 					glowDiff >= AGGRO_GLOW_EPS
@@ -2150,6 +2722,46 @@ function CreatureSimClient.update(
 	end
 	for bIdx = bankUsed + 1, #burrowBanks do
 		hideBurrowBank(burrowBanks[bIdx])
+	end
+	-- symbiote tethers (#285): a glowing bar between the pair while both are in the sky
+	local tetherUsed = 0
+	for _, p in packs do
+		local a, b = p.core, p.members[1]
+		if
+			p.def.id == "Symbiotes"
+			and tetherUsed < #tethers
+			and a
+			and b
+			and a.root
+			and b.root
+			and inFormation(a)
+			and inFormation(b)
+		then
+			tetherUsed += 1
+			local part = tethers[tetherUsed]
+			local pa = Vector3.new(ORIGIN.X + a.x, ORIGIN.Y + a.y, ORIGIN.Z - 0.4)
+			local pb = Vector3.new(ORIGIN.X + b.x, ORIGIN.Y + b.y, ORIGIN.Z - 0.4)
+			local len = (pb - pa).Magnitude
+			if len > 0.05 then
+				-- waiting on the pair: the tether pulses fast (catch the other one now!)
+				local status = PackRules.symbioteStatus(p.state, packClock, p.def.params)
+				local speed = if status == "waiting" then 14 else 3
+				local pulse = 0.5 + 0.5 * math.sin(packClock * speed)
+				part.Size = Vector3.new(TETHER_THICKNESS, TETHER_THICKNESS, len)
+				part.CFrame = CFrame.lookAt((pa + pb) * 0.5, pb)
+				part.Color = a.rarity.color:Lerp(WHITE, 0.35 + 0.3 * pulse)
+				part.Transparency = 0.25 + 0.3 * (1 - pulse)
+			else
+				tetherUsed -= 1
+			end
+		end
+	end
+	for tIdx = tetherUsed + 1, #tethers do
+		local part = tethers[tIdx]
+		if part.Transparency < 1 then
+			part.Transparency = 1
+			part.CFrame = HIDDEN
+		end
 	end
 	if anyChasing and not predatorMoodOn then
 		predatorMoodOn = true
