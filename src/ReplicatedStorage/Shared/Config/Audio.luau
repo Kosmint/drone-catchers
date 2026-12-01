@@ -45,6 +45,10 @@ Audio.ambience = {
 Audio.loops = {
 	-- zero-g in the Galaxy Aquarium: plays only while the player moves (ZeroGController)
 	ZeroGGlide = { id = "rbxassetid://9112855667", volume = 0.14 }, -- Rain On Water 3 (distant, muffled, soft), 57.5 s
+	-- Sky Events (SkyEventFx, #284): a soft layer while an event is on in the zone you fly in. Which
+	-- event uses which key: Fx's LOOP_FOR. "" = nothing yet, a human picks it by ear on #118.
+	SkyEventStorm = { id = "rbxassetid://9119414091", volume = 0.1 }, -- Spaceship Interior Rocket Engine (the lightning rumble), 36 s, very low
+	SkyEventHum = { id = "", volume = 0.12 }, -- none yet: a soft airy shimmer for the calm events
 } :: { [string]: Loop }
 
 -- one-shots, keyed by event (hazard modules and controllers play these by key)
@@ -79,6 +83,8 @@ Audio.sfx = {
 	LaunchCountdown = { id = "rbxassetid://9125530803", volume = 0.6, maxDuration = 0.6, fadeOut = 0.1 }, -- Electronic Blips Crystalline, 0.56 s
 	LaunchIgnition = { id = "rbxassetid://9119379409", volume = 0.9, maxDuration = 2, fadeOut = 0.6 }, -- Solar Whoosh Short 2, 4.5 s
 	LaunchRumble = { id = "", maxDuration = 2, fadeOut = 0.6 }, -- none yet: a short rumble only
+	-- a Sky Event starts while you fly in its zone (SkyEventFx, #284); reuses the sparkle burst
+	SkyEventStart = { id = "rbxassetid://9126072452", volume = 0.5, maxDuration = 1.6, fadeOut = 0.4 }, -- Synth Sparkle Bell Burst 8, 1.6 s
 	-- UI
 	Click = { id = "rbxassetid://88442833509532", volume = 0.5, maxDuration = 0.3, fadeOut = 0.05 }, -- ui-simple-button-click, 0.03 s
 	Warning = { id = "rbxassetid://98180814011947", volume = 0.6, maxDuration = 1.5, fadeOut = 0.3 }, -- ui warning alert beep, 2.0 s
