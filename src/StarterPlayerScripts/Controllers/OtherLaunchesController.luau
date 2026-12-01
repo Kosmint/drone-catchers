@@ -29,7 +29,7 @@ local OtherLaunchesController = {}
 
 local DISPLAY_NAME = "RocketDisplay"
 local BASE_ENABLED_ATTR = "_OtherLaunchBaseEnabled"
-local ASCENT_SECONDS = Rocket.ascentSeconds -- matches AscentController & server deploy clock (4.5 s)
+local ASCENT_SECONDS = Rocket.ascentSeconds -- matches AscentController & the server deploy clock
 local TRAIL_FADE_SECONDS = 3.2 -- contrail lingers & fades after the rocket disappears (total ~7.7 s)
 local BASE_CLIMB = 260 -- studs climbed (matches AscentController; 221..299 across Bad/Good/Perfect)
 local TOAST_COOLDOWN = 60 -- seconds per player between launch alerts

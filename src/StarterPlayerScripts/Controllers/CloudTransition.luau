@@ -26,7 +26,9 @@ local LaunchEvents = require(script.Parent.LaunchEvents)
 
 local CloudTransition = {}
 
-local WISP_FROM, COVER_FROM, COVER_AT = 0.75, 0.9, 0.985
+-- (#353) the curtain only starts once the rocket is above the 3D cloud layer (AscentController)
+-- and covers over ~0.5 s of the 7 s ascent instead of ~0.3 s: softer, never an instant cut
+local WISP_FROM, COVER_FROM, COVER_AT = 0.86, 0.92, 0.99
 local REVEAL_SECONDS = 0.3
 local ABORT_SECONDS = 4 -- after alpha 1 without Deployed
 local CARD_COUNT = 12
