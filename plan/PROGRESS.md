@@ -113,7 +113,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 - [ ] #285 packs in SpawnGen + sim: starts after #320 merges (both change `SpawnGen`).
 - [ ] #284 event visuals/audio/HUD: code, Çağan's helper after #301.
 - [x] Preload creature assets so the Collection Book opens without pop-in (#312 → PR #313, Studio-tested).
-- [ ] DeepSeek trial #310 (SkyEventFormat): the first run did the work, but the copy-back skipped it (fix PR #311, human merge).
+- [ ] DeepSeek trial #310 (SkyEventFormat): the first run did the work, but the copy-back skipped it. The fix (PR #311) is merged; the run was restarted on 2026-12-01.
 - [x] Playtest fixes (humans, 2026-12-01):
   - **Base layout** replanned (plan/03 §7, PR #318). Every station is visible from the spawn and the ramp, with ≥ 8 studs between stations; the scene check enforces both.
   - **Audio** (PR #317):
@@ -125,7 +125,15 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - **Island rims** (Observatory, expansions, plaza): even, same-size stones.
   - **Standing rules** written for lead-loop (PR #316, still open: human merge).
 - [ ] Hardening #278: plot check on station remotes, best altitude bounded by server evidence (PR #323, lead-approved, **human merge**). The panel text for the new reason is merged (PR #325).
-- [ ] Pebble Surfer in flight: the model has one pebble, and the glow + embers sit on it (checked on the template with the rider code). A live rider wasn't caught on camera in two flights (they spawn at random x). A Studio dev hook that shows a rider by the drone would make this quick.
+- [x] Pebble Surfer in flight: one pebble, with the glow and embers on it. Checked in flight with the Studio dev hook `DevHooks.ShowRider` (#327 → PR #328).
+- [x] Playtest fixes, round 2 (humans, 2026-12-01; PR #330, Studio v322):
+  - Brewery, Research and Sky Map panel countdowns tick (the loop started before the panel was on screen);
+  - Sky Map can only be used inside the Observatory (outer console removed; the prompt needs line of sight, 6 studs, ≥ 6.65 studs from the outer wall);
+  - status cards ("READY TO CLAIM!", LOCKED) sit 0.8 stud above the station sign at any distance (new `StationBillboard` module);
+  - Evolution and Brewery turned 3.32° so their mats are on the path axis; the Infuser path is one straight part; the Research path reaches the mat; the Aquarium path starts inside the plaza;
+  - Research shows both job slots, with "Free slot" / "Locked slot" cards;
+  - scene check: new checks g (path axis ≤ 0.1 stud, path reaches the entrance) and h (every path starts ≥ 0.3 stud inside the plaza), obstacles measured by their real shape. 0 errors.
+  - Evolution and Fusion countdowns were checked in the code only; the live "open, wait, changed?" test needs a running job.
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
 User: scrap the painted sky, the 3D clouds and the whole Storm Layer; copy the approved Stage 0.5 browser demo style (flat low-poly 2D) into the game. Keep the drone + creature models. Zones = **Low Sky / Sunset Heights / Edge of Space** (no storm: "not realistic, clouds end in Low Sky"). Later chapters will be much longer (Low Sky ~300 km+).
