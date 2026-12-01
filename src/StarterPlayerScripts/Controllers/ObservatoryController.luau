@@ -77,7 +77,9 @@ local shotRelease: ((number) -> ())? = nil -- fades the telescope shot out durin
 local fadingTrove: any = nil -- a shot that is still fading out (cleaned at once on a re-open)
 local returnConn: RBXScriptConnection? = nil -- the 0.5 s camera return in progress...
 local returning: SavedCamera? = nil -- ...and the camera state it is heading back to
-local returnVia: Vector3? = nil -- the telescope lens: the way back from the sky into the dome
+-- the way back from the sky into the dome: the lens, then the back of the tube (the shot in reverse)
+local returnVia: { Vector3 }? = nil
+local RETURN_KNOTS = { 0, 0.35, 0.6, 1 } -- eased progress at each point: sky, lens, tube back, player
 local RETURN_SECONDS = 0.5
 local panelView: any = nil
 local wallView: any = nil
@@ -587,21 +589,32 @@ local function restoreCamera(animated: boolean)
 		cam.FieldOfView = saved.fov
 	end
 	if tweened then
-		-- back the way the shot came: from the sky down to the lens, then to the player's view (a
-		-- straight line from the sky would cut through the dome's shell); the FOV comes back with it
+		-- back the way the shot came: sky -> lens -> tube back -> the player's view (a straight line
+		-- would cut through the dome's shell and the telescope); the FOV comes back with it
 		local from, fromFov = cam.CFrame, cam.FieldOfView
-		local via = returnVia
 		local to = saved.cframe
+		local pts = { from.Position }
+		for _, p in returnVia or {} do
+			table.insert(pts, p)
+		end
+		table.insert(pts, to.Position)
+		local knots = if #pts == #RETURN_KNOTS then RETURN_KNOTS else { 0, 1 }
+		if #knots ~= #pts then
+			pts = { from.Position, to.Position }
+		end
 		local t = 0
 		local conn: RBXScriptConnection
 		conn = RunService.RenderStepped:Connect(function(dt: number)
 			t += dt
 			local u = math.clamp(t / RETURN_SECONDS, 0, 1)
 			local e = u * u * (3 - 2 * u)
-			local pos = if not via
-				then from.Position:Lerp(to.Position, e)
-				elseif e < 0.5 then from.Position:Lerp(via, e * 2)
-				else via:Lerp(to.Position, e * 2 - 1)
+			local pos = pts[#pts]
+			for i = 1, #pts - 1 do
+				if e <= knots[i + 1] then
+					pos = pts[i]:Lerp(pts[i + 1], (e - knots[i]) / (knots[i + 1] - knots[i]))
+					break
+				end
+			end
 			cam.CFrame = CFrame.new(pos) * from.Rotation:Lerp(to.Rotation, e)
 			cam.FieldOfView = fromFov + (saved.fov - fromFov) * e
 			if u >= 1 then
@@ -645,7 +658,6 @@ local function playTelescopeCamera(onSky: () -> ())
 	cam.CameraType = Enum.CameraType.Scriptable
 
 	-- through the tube, out of the lens and up into the sky above the island (#354)
-	returnVia = lens.Position
 	local axis = lens.LookVector
 	local tube = obs:FindFirstChild("Telescope", true)
 	local tubeBack: Vector3? = nil
@@ -666,6 +678,7 @@ local function playTelescopeCamera(onSky: () -> ())
 			tubeBack = lens.Position + axis * backAlong
 		end
 	end
+	returnVia = { lens.Position, (tubeBack or (lens.Position - axis * 11)) - axis * 2.5 }
 	local ok, result = pcall(TelescopeShot.play, {
 		cam = cam,
 		trove = trove,
