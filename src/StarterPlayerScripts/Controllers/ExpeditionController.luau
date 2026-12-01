@@ -407,6 +407,7 @@ local function closeRun(reason: string, covered: boolean?)
 			task.wait(left)
 		end
 		CloudTransition.exitReveal(Balance.reentry.revealSeconds)
+		task.wait(Balance.reentry.revealSeconds) -- the results card comes once the base is in view
 	else
 		HUDController.fade(0, 0.5)
 	end

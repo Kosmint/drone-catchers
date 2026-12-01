@@ -87,13 +87,13 @@ return {
 	-- battery drain (the server stops the battery clock at Recall, StartReturn)
 	-- Recall / battery tow exit (#357, replaces the steered descent): the camera holds still, the
 	-- drone dives down out of the frame with a re-entry glow, the launch clouds cover the screen,
-	-- the world is swapped behind them and they part on the base. Total ~3.3 s.
+	-- the world is swapped behind them and they part on the base. Total ~3.05 s, then the results card.
 	reentry = {
-		diveSeconds = 1.4, -- the dive before the clouds come in
+		diveSeconds = 1.1, -- the dive before the clouds come in
 		diveStartSpeed = 22, -- studs/s down at Recall...
 		diveAccel = 70, -- ...speeding up by this much per second (out of the frame in ~0.7 s)
 		heatPeak = 0.7, -- share of the dive at which the re-entry glow is full
-		coverSeconds = 0.9, -- clouds slide in until the screen is covered
+		coverSeconds = 1.0, -- clouds slide in until the screen is covered
 		holdSeconds = 0.25, -- at least this long fully covered (the world swap happens here)
 		revealSeconds = 0.7, -- clouds part on the base
 		maxSeconds = 10, -- safety: close the run even if something stalls
