@@ -4,7 +4,11 @@
 -- Walk up to the player's Storage station -> ProximityPrompt -> Mission Control panel:
 --   * Capacity bar (count / cap), amber at >= 80%, red when full
 --   * Storage capacity upgrade row (Config/Upgrades.base.storage -> BuyUpgrade("base", "storage"))
---   * Read-only browse grid sorted by rarity then value, with rarity filter & "Sell at the Market" hint
+--   * Read-only browse grid sorted by rarity then value, with rarity filter & "Sell at the Market" hint;
+--     each card shows the creature (#363): a ViewportFrame per pooled VirtualGrid slot (visible rows
+--     only, the model is kept while the creature/stage stays), a colour token on the low quality tier
+--   * The panel grows with the screen (up to 1000x640 logical px); on a wide panel the capacity and
+--     upgrade cards sit side by side and the grid adds columns (layoutPanel)
 --   * Full-storage overflow notice (Config/Base.overflow)
 -- Also maintains its own compact base chip ("Storage 47/50") when >= 80% full at the base.
 
@@ -21,6 +25,7 @@ local Rarities = require(Shared.Config.Rarities)
 local Upgrades = require(Shared.Config.Upgrades)
 local EconomyRules = require(Shared.EconomyRules)
 local Net = require(Shared.Net)
+local Quality = require(Shared.Quality)
 local Stats = require(Shared.Stats)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
@@ -42,6 +47,27 @@ local StorageController = {}
 local STATION_ID = "Storage"
 local STATION = Base.stationById[STATION_ID]
 local WARN_RATIO = 0.8
+
+-- panel size and layout (#363): logical px (before the ScreenGui UIScale 0.65..1.25)
+local PANEL_MIN = Vector2.new(460, 340)
+local PANEL_MAX = Vector2.new(1000, 640)
+local PANEL_PAD_X = 36 -- UIPadding left + right
+local WIDE_PANEL = 820 -- inner width from which capacity + upgrade sit side by side
+
+-- creature cards: a 96 px creature thumbnail left, text right, BUDDY bottom-right
+local CARD_H = 112
+local THUMB = 96
+local TEXT_X = 116 -- left edge of the text column
+local BUDDY_HIT = Vector2.new(100, 68) -- 68 logical px = 44 px at the 0.65 phone scale
+
+-- thumbnails: the Collection Book's look (#319): flight pose, close framing, soft bright light
+local THUMB_FOV = 34
+local FILL_HEIGHT = 0.8
+local FILL_WIDTH = 0.92
+local FLIGHT_POSE = CFrame.Angles(math.rad(10), 0, 0) * CFrame.Angles(0, math.rad(-12), 0)
+local VP_AMBIENT = Color3.fromRGB(228, 231, 240)
+local VP_LIGHT = Color3.fromRGB(255, 248, 236)
+local VP_LIGHT_DIR = Vector3.new(-0.6, -1.2, -1)
 
 -- Mission Control palette (matches HUDController / LaunchConsoleController / HangarController)
 local C = {
@@ -107,13 +133,20 @@ type CreatureCardSlot = {
 	root: Frame,
 	cardStroke: UIStroke,
 	strip: Frame,
-	swatch: Frame,
-	swatchStroke: UIStroke,
+	thumb: Frame,
+	thumbStroke: UIStroke,
+	vp: ViewportFrame,
+	cam: Camera,
+	model: Model?,
+	modelKey: string?, -- creatureId:stage of `model`
+	token: Frame, -- low quality tier: the creature's colour + initial instead of a viewport
+	tokenLabel: TextLabel,
 	nameLabel: TextLabel,
 	rarityLabel: TextLabel,
 	valueLabel: TextLabel,
 	tagsLabel: TextLabel,
-	buddyBtn: TextButton,
+	buddyBtn: TextButton, -- the (invisible) 68 px hit area
+	buddyPill: TextLabel, -- what the player sees
 	buddyStroke: UIStroke,
 	entry: CreatureEntry?,
 }
@@ -121,6 +154,7 @@ type CreatureCardSlot = {
 -- Panel state
 local gui: ScreenGui? = nil
 local guiTrove: any = nil
+local guiScale: UIScale? = nil -- the ScreenGui's screen-fit scale
 local cardScale: UIScale? = nil
 local coinsLabel: TextLabel? = nil
 local capCountLabel: TextLabel? = nil
@@ -265,7 +299,7 @@ local function makeLabel(props: { [string]: any }): TextLabel
 	return make("TextLabel", props)
 end
 
-local function bindUiScale(sg: ScreenGui, trove: any)
+local function bindUiScale(sg: ScreenGui, trove: any): UIScale
 	local uiScale: UIScale = make("UIScale", { Parent = sg })
 	local camConn: RBXScriptConnection? = nil
 	local function rescale()
@@ -295,6 +329,7 @@ local function bindUiScale(sg: ScreenGui, trove: any)
 	end)
 	trove:Connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
 	bindCamera()
+	return uiScale
 end
 
 local function isAtBase(): boolean
@@ -758,24 +793,68 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		Parent = card,
 	}, { corner(2) })
 
-	-- Creature body color swatch
-	local swatch: Frame = make("Frame", {
-		Name = "Swatch",
-		BackgroundColor3 = C.fg,
+	-- The creature: a ViewportFrame in a dark rounded frame with a rarity-coloured edge
+	local thumb: Frame = make("Frame", {
+		Name = "Thumb",
+		BackgroundColor3 = C.panelBot,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(12, 10),
-		Size = UDim2.fromOffset(22, 22),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 10, 0.5, 0),
+		Size = UDim2.fromOffset(THUMB, THUMB),
+		ClipsDescendants = true,
 		ZIndex = 6,
 		Parent = card,
 	}, {
-		make("UICorner", { CornerRadius = UDim.new(1, 0) }),
+		corner(10),
+		make("UIGradient", {
+			Rotation = 90,
+			Color = ColorSequence.new(C.inset, C.panelBot),
+		}),
 	})
-	local swatchStroke: UIStroke = make("UIStroke", {
+	local thumbStroke: UIStroke = make("UIStroke", {
 		Color = C.muted,
-		Transparency = 0.25,
+		Transparency = 0.35,
 		Thickness = 1.2,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-		Parent = swatch,
+		Parent = thumb,
+	})
+	local vp: ViewportFrame = make("ViewportFrame", {
+		Name = "Creature",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		Ambient = VP_AMBIENT,
+		LightColor = VP_LIGHT,
+		LightDirection = VP_LIGHT_DIR,
+		ZIndex = 7,
+		Parent = thumb,
+	})
+	local cam: Camera = make("Camera", { FieldOfView = THUMB_FOV, Parent = vp })
+	vp.CurrentCamera = cam
+	-- low quality tier: a plain token (no 3D render at all)
+	local token: Frame = make("Frame", {
+		Name = "Token",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.62, 0.62),
+		BackgroundColor3 = C.fg,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 7,
+		Parent = thumb,
+	}, {
+		make("UICorner", { CornerRadius = UDim.new(1, 0) }),
+	})
+	local tokenLabel = makeLabel({
+		Name = "Initial",
+		Text = "",
+		Font = FONT_HEAVY,
+		TextSize = 28,
+		TextColor3 = C.cyanDark,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 8,
+		Parent = token,
 	})
 
 	-- Creature name
@@ -783,11 +862,11 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		Name = "Name",
 		Text = "",
 		Font = FONT_HEAVY,
-		TextSize = 15,
+		TextSize = 16,
 		TextColor3 = C.fg,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(40, 8),
-		Size = UDim2.new(1, -48, 0, 20),
+		Position = UDim2.fromOffset(TEXT_X, 8),
+		Size = UDim2.new(1, -(TEXT_X + 8), 0, 20),
 		ZIndex = 6,
 		Parent = card,
 	})
@@ -800,8 +879,8 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		TextSize = 12,
 		TextColor3 = C.muted,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(40, 27),
-		Size = UDim2.new(1, -48, 0, 16),
+		Position = UDim2.fromOffset(TEXT_X, 28),
+		Size = UDim2.new(1, -(TEXT_X + 8), 0, 16),
 		ZIndex = 6,
 		Parent = card,
 	})
@@ -811,11 +890,11 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		Name = "Value",
 		Text = "",
 		Font = FONT_HEAVY,
-		TextSize = 13,
+		TextSize = 14,
 		TextColor3 = C.amber,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(12, 47),
-		Size = UDim2.new(1, -102, 0, 16),
+		Position = UDim2.fromOffset(TEXT_X, 45),
+		Size = UDim2.new(1, -(TEXT_X + 8), 0, 17),
 		ZIndex = 6,
 		Parent = card,
 	})
@@ -828,28 +907,39 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		TextSize = 11,
 		TextColor3 = C.muted,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(12, 64),
-		Size = UDim2.new(1, -102, 0, 14),
+		Position = UDim2.fromOffset(TEXT_X, 63),
+		Size = UDim2.new(1, -(TEXT_X + 8), 0, 14),
 		Visible = false,
 		ZIndex = 6,
 		Parent = card,
 	})
 
-	-- Companion button (#229): equip / unequip this creature as your buddy
+	-- Companion button (#229): equip / unequip this creature as your buddy. The pill is what you see;
+	-- the hit area around it is 68 logical px tall (44 px at the 0.65 phone scale).
 	local buddyBtn: TextButton = make("TextButton", {
 		Name = "Buddy",
 		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, -6, 1, -6),
-		Size = UDim2.fromOffset(88, 38), -- big enough to tap at the 0.65 phone UIScale floor
-		BackgroundColor3 = C.track,
-		AutoButtonColor = true,
-		BorderSizePixel = 0,
-		Font = FONT_HEAVY,
-		TextSize = 15,
-		TextColor3 = C.fg,
-		Text = "+ BUDDY",
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(BUDDY_HIT.X, BUDDY_HIT.Y),
+		BackgroundTransparency = 1,
+		AutoButtonColor = false,
+		Text = "",
 		ZIndex = 7,
 		Parent = card,
+	})
+	local buddyPill: TextLabel = make("TextLabel", {
+		Name = "Pill",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -6, 1, -7),
+		Size = UDim2.fromOffset(88, 30),
+		BackgroundColor3 = C.track,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		TextSize = 14,
+		TextColor3 = C.fg,
+		Text = "+ BUDDY",
+		ZIndex = 8,
+		Parent = buddyBtn,
 	}, {
 		corner(8),
 	})
@@ -858,20 +948,27 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		Transparency = 0.45,
 		Thickness = 1.2,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-		Parent = buddyBtn,
+		Parent = buddyPill,
 	})
 
 	local slot: CreatureCardSlot = {
 		root = card,
 		cardStroke = cardStroke,
 		strip = strip,
-		swatch = swatch,
-		swatchStroke = swatchStroke,
+		thumb = thumb,
+		thumbStroke = thumbStroke,
+		vp = vp,
+		cam = cam,
+		model = nil,
+		modelKey = nil,
+		token = token,
+		tokenLabel = tokenLabel,
 		nameLabel = nameLbl,
 		rarityLabel = rarityLbl,
 		valueLabel = valueLbl,
 		tagsLabel = tagsLbl,
 		buddyBtn = buddyBtn,
+		buddyPill = buddyPill,
 		buddyStroke = buddyStroke,
 		entry = nil,
 	}
@@ -905,12 +1002,66 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 	return slot
 end
 
+-- The creature on a card. A pooled slot keeps its model while the creature and stage stay the same,
+-- so scrolling only builds models for cards that come into view with a different creature.
+local function showThumb(slot: CreatureCardSlot, entry: CreatureEntry)
+	slot.thumbStroke.Color = entry.rarityColor
+	local low = Quality.isLow()
+	slot.vp.Visible = not low
+	slot.token.Visible = low
+	if low then
+		-- the cheap look: no 3D render (a parked model stays in the slot for a later tier change)
+		slot.token.BackgroundColor3 = entry.bodyColor
+		slot.tokenLabel.Text = string.upper(string.sub(entry.name, 1, 1))
+		return
+	end
+	local key = entry.id .. ":" .. tostring(entry.stage)
+	if slot.modelKey == key and slot.model then
+		return
+	end
+	local old = slot.model
+	if old then
+		old:Destroy()
+		slot.model = nil
+	end
+	slot.modelKey = key
+	local creature = Creatures.byId[entry.id]
+	if not creature then
+		return
+	end
+	local m = VirtualGrid.clonePreviewModel(creature, entry.stage)
+	if not m then
+		return
+	end
+	-- the flight angle; then frame what the camera (looking down -Z) actually sees (as the book does)
+	m:PivotTo(FLIGHT_POSE)
+	local box, size = m:GetBoundingBox()
+	local minV, maxV = box.Position, box.Position
+	for _, sx in { -1, 1 } do
+		for _, sy in { -1, 1 } do
+			for _, sz in { -1, 1 } do
+				local c = box:PointToWorldSpace(Vector3.new(sx, sy, sz) * size / 2)
+				minV = minV:Min(c)
+				maxV = maxV:Max(c)
+			end
+		end
+	end
+	local seen = maxV - minV
+	local tanHalf = math.tan(math.rad(THUMB_FOV / 2))
+	local halfY = math.max(seen.Y / 2, 0.25)
+	local halfX = math.max(seen.X / 2, 0.25)
+	local dist = math.max(halfY / (FILL_HEIGHT * tanHalf), halfX / (FILL_WIDTH * tanHalf)) + seen.Z / 2
+	m:PivotTo(CFrame.new(-((minV + maxV) / 2)) * FLIGHT_POSE)
+	slot.cam.CFrame = CFrame.lookAt(Vector3.new(0, 0, dist), Vector3.zero)
+	m.Parent = slot.vp
+	slot.model = m
+end
+
 local function bindCreatureSlot(slot: CreatureCardSlot, entry: CreatureEntry, _index: number)
 	slot.entry = entry
 	slot.cardStroke.Color = entry.rarityColor
 	slot.strip.BackgroundColor3 = entry.rarityColor
-	slot.swatch.BackgroundColor3 = entry.bodyColor
-	slot.swatchStroke.Color = entry.rarityColor
+	showThumb(slot, entry)
 	slot.nameLabel.Text = entry.name
 	slot.rarityLabel.Text = entry.rarityName
 	slot.rarityLabel.TextColor3 = entry.rarityColor
@@ -926,10 +1077,9 @@ local function bindCreatureSlot(slot: CreatureCardSlot, entry: CreatureEntry, _i
 
 	local on = entry.companion
 	local isPending = pendingBuddyUids[entry.uid] == true
-	slot.buddyBtn.BackgroundColor3 = if on then C.buddy else C.track
-	slot.buddyBtn.TextColor3 = if on then C.cyanDark else C.fg
-	slot.buddyBtn.Text = if isPending then "..." elseif on then "★ BUDDY" else "+ BUDDY"
-	slot.buddyBtn.AutoButtonColor = not isPending
+	slot.buddyPill.BackgroundColor3 = if on then C.buddy else C.track
+	slot.buddyPill.TextColor3 = if on then C.cyanDark else C.fg
+	slot.buddyPill.Text = if isPending then "..." elseif on then "★ BUDDY" else "+ BUDDY"
 	slot.buddyStroke.Transparency = if on then 0.2 else 0.45
 end
 
@@ -1210,7 +1360,7 @@ local function buildGui(): ScreenGui
 	})
 	trove:Add(sg)
 	gui = sg
-	bindUiScale(sg, trove)
+	guiScale = bindUiScale(sg, trove)
 
 	-- Dimmed backdrop (tap outside to close)
 	make("TextButton", {
@@ -1226,7 +1376,8 @@ local function buildGui(): ScreenGui
 	})
 	PanelClose.bind(trove, close)
 
-	-- Main Mission Control panel (760x540 logical px -> fits 750x381 phone at 0.65 scale)
+	-- Main Mission Control panel: 92 % of the screen up to 1000x640 logical px (a 750x381 phone at
+	-- the 0.65 scale gets 1000x539 logical, i.e. 650x350 px)
 	local panel: Frame = make("Frame", {
 		Name = "Panel",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -1239,7 +1390,7 @@ local function buildGui(): ScreenGui
 		ZIndex = 2,
 		Parent = sg,
 	}, {
-		make("UISizeConstraint", { MinSize = Vector2.new(460, 340), MaxSize = Vector2.new(760, 540) }),
+		make("UISizeConstraint", { MinSize = PANEL_MIN, MaxSize = PANEL_MAX }),
 		corner(12),
 		make("UIGradient", {
 			Rotation = 90,
@@ -1337,7 +1488,7 @@ local function buildGui(): ScreenGui
 	trove:Connect(closeBtn.Activated, close)
 	trove:Connect(closeBtn.MouseButton1Click, close)
 
-	-- Capacity Bar Card (y = 72, height = 68)
+	-- Capacity Bar Card (placed by layoutPanel)
 	local capCard: Frame = make("Frame", {
 		Name = "CapacityCard",
 		Position = UDim2.fromOffset(0, 72),
@@ -1416,7 +1567,7 @@ local function buildGui(): ScreenGui
 		Parent = capCard,
 	})
 
-	-- Upgrade Row (y = 146, height = 74; button is 168x68 >= 44px at 0.65 UIScale)
+	-- Upgrade Row (placed by layoutPanel; height 74, button is 168x68 >= 44px at 0.65 UIScale)
 	local upgRow: Frame = make("Frame", {
 		Name = "UpgradeRow",
 		Position = UDim2.fromOffset(0, 146),
@@ -1511,7 +1662,7 @@ local function buildGui(): ScreenGui
 	upgradeButton = buyBtn
 	trove:Connect(buyBtn.Activated, onUpgradeClicked)
 
-	-- Rarity Filter Bar (y = 222, height = 68 so filter pills have 68px touch targets)
+	-- Rarity Filter Bar (placed by layoutPanel; height 68 so filter pills have 68px touch targets)
 	local fScroll: ScrollingFrame = make("ScrollingFrame", {
 		Name = "FilterBar",
 		Position = UDim2.fromOffset(0, 222),
@@ -1534,7 +1685,7 @@ local function buildGui(): ScreenGui
 	})
 	filterScroll = fScroll
 
-	-- Status & Hint Row (y = 290, height = 20)
+	-- Status & Hint Row (placed by layoutPanel; height 20)
 	local metaRow: Frame = make("Frame", {
 		Name = "MetaRow",
 		BackgroundTransparency = 1,
@@ -1568,7 +1719,7 @@ local function buildGui(): ScreenGui
 		Parent = metaRow,
 	})
 
-	-- Read-only Creature Browse Grid (y = 314 to bottom)
+	-- Read-only Creature Browse Grid (placed by layoutPanel: from below the meta row to the bottom)
 	local gridWrap: Frame = make("Frame", {
 		Name = "GridContainer",
 		Position = UDim2.fromOffset(0, 314),
@@ -1604,12 +1755,12 @@ local function buildGui(): ScreenGui
 	creatureGrid = VirtualGrid.new({
 		scroll = gScroll,
 		trove = trove,
-		rowHeight = 84,
+		rowHeight = CARD_H,
 		rowGap = 8,
 		colGap = 8,
-		minCellWidth = 195,
+		minCellWidth = 228,
 		minCols = 2,
-		maxCols = 3,
+		maxCols = 4,
 		defaultCols = 3,
 		scrollBarPad = 10,
 		slackRows = 1,
@@ -1636,6 +1787,51 @@ local function buildGui(): ScreenGui
 		ZIndex = 5,
 		Parent = gridWrap,
 	})
+
+	-- Section layout for the panel's width (#363). Narrow: everything stacked (the old layout).
+	-- Wide: capacity and upgrade side by side, so the grid gets one card row more.
+	local lastWide: boolean? = nil
+	local function layoutPanel()
+		local scale = (if guiScale then guiScale.Scale else 1) * (if cardScale then cardScale.Scale else 1)
+		if panel.AbsoluteSize.X <= 0 or scale <= 0 then
+			return
+		end
+		local inner = panel.AbsoluteSize.X / scale - PANEL_PAD_X
+		local wide = inner >= WIDE_PANEL
+		if wide == lastWide then
+			return
+		end
+		lastWide = wide
+		local y: number
+		if wide then
+			capCard.Position = UDim2.fromOffset(0, 72)
+			capCard.Size = UDim2.new(0.5, -5, 0, 74)
+			upgRow.Position = UDim2.new(0.5, 5, 0, 72)
+			upgRow.Size = UDim2.new(0.5, -5, 0, 74)
+			y = 72 + 74 + 4
+		else
+			capCard.Position = UDim2.fromOffset(0, 72)
+			capCard.Size = UDim2.new(1, 0, 0, 68)
+			upgRow.Position = UDim2.fromOffset(0, 146)
+			upgRow.Size = UDim2.new(1, 0, 0, 74)
+			y = 146 + 74 + 2
+		end
+		fScroll.Position = UDim2.fromOffset(0, y)
+		y += 68
+		metaRow.Position = UDim2.fromOffset(0, y)
+		y += 24
+		gridWrap.Position = UDim2.fromOffset(0, y)
+		gridWrap.Size = UDim2.new(1, 0, 1, -y)
+	end
+	trove:Connect(panel:GetPropertyChangedSignal("AbsoluteSize"), layoutPanel)
+	layoutPanel()
+
+	-- a tier change swaps viewports and tokens on the cards in view
+	trove:Connect(Quality.Changed, function()
+		if creatureGrid then
+			creatureGrid:refreshVisible()
+		end
+	end)
 
 	sg.Parent = pg
 	return sg
