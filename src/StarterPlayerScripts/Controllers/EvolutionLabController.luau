@@ -1197,11 +1197,17 @@ end
 -- Fusion claim: the orbs merge into the Chamber's centre, then the glow burst pops the new creature.
 -- FusionLabController already played the FusionClaim sound. The orbs are rebuilt from the current ones
 -- (or a fresh small ring), because the lab data change may clear the job's Chamber first.
+local closePanel: () -> () = function() end -- set to `close` once it is defined below
+
 local function playFusionReveal(reply: FusionLabController.ClaimReply)
 	local chamber = findChamberPart() or activeChamberPart
-	if not chamber or not chamber.Parent or not isAtBase() or not Creatures.byId[reply.creatureId] then
+	local def = Creatures.byId[reply.creatureId]
+	if not chamber or not chamber.Parent or not isAtBase() or not def then
 		return
 	end
+	-- the panels' backdrop would hide the Chamber: close them so the reveal is seen
+	FusionLabController.close()
+	closePanel()
 	local starts: { Vector3 } = {}
 	local orbSize = 0.45
 	local orbColor = C.cyan
@@ -1248,9 +1254,32 @@ local function playFusionReveal(reply: FusionLabController.ClaimReply)
 		}):Play()
 	end
 	task.delay(FUSION_MERGE_TIME, function()
-		if chamberTrove == trove then
-			playClaimReveal(reply.creatureId, 1, reply.modifiers, nil)
+		if chamberTrove ~= trove then
+			return
 		end
+		playClaimReveal(reply.creatureId, 1, reply.modifiers, nil)
+		local revealTrove = chamberTrove
+		if not revealTrove or revealTrove == trove or chamberJobKey ~= "reveal" then
+			return
+		end
+		-- name card above the sign while the new creature shows
+		local mod = if reply.modifiers and reply.modifiers[1] then Modifiers.byId[reply.modifiers[1]] else nil
+		local size = if typeof(reply.size) == "string" and reply.size ~= "Normal" then reply.size else nil
+		local anchor: Part = revealTrove:Add(make("Part", {
+			Name = "RevealCardAnchor",
+			Size = Vector3.new(0.4, 0.4, 0.4),
+			CFrame = CFrame.new(chamber.Position),
+			Anchored = true,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+			Transparency = 1,
+			Parent = chamber.Parent or workspace,
+		}))
+		local nameLbl =
+			buildChamberTimerBillboard(anchor, if size then "New creature · " .. size else "New creature!", anchor)
+		nameLbl.Text = if mod then mod.name .. " " .. def.name else def.name
+		nameLbl.TextColor3 = if mod then mod.color else C.success
 	end)
 end
 
@@ -1992,6 +2021,7 @@ local function close()
 	isOpen = false
 	BaseEvents.StationClosed:Fire(STATION_ID)
 end
+closePanel = close
 
 local function buildGui(): ScreenGui
 	if guiTrove then
