@@ -187,7 +187,7 @@ local packs: { [number]: PackLive } = {}
 local packClock = 0 -- run clock for pack formations and the symbiote pairing window
 local scannerLevel = 1 -- the drone's Scanner upgrade level (ambushers show at revealScannerLevel)
 local concealedCount = 0 -- live ambushers currently concealed (list() filters them)
-local tethers: { BasePart } = {}
+local tethers: { Tether } = {}
 
 local VIEW_X = 75 -- studs from camera centre where models exist
 local VIEW_Y = 48
@@ -283,7 +283,12 @@ local ENRAGED_RADIUS = 14
 local ENRAGED_DART_SPEED = 24
 local ENRAGED_BREAK_COOLDOWN = 1.6
 local MAX_TETHERS = 4
-local TETHER_THICKNESS = 0.22
+local TETHER_WIDTH = 0.35 -- bright core of the symbiote bond (pulses 0.3..0.4)
+local TETHER_GLOW_WIDTH = 1.1 -- soft halo around it
+local TETHER_SLOW_PULSE = 2.2 -- rad/s while both symbiotes live
+local TETHER_FAST_PULSE = 14 -- rad/s during the pairing window (catch the survivor now!)
+local GIANT_SCALE = 1.5 -- Guarded Giant core drawn bigger than its guards (visual only)
+local GIANT_ORBIT_PAD = 1.5 -- guards orbit a bit wider so they ring the bigger giant
 
 local FINAL_REJECT =
 	{ inactive = true, gone = true, norun = true, bad = true, destroyed = true, returning = true, late = true }
@@ -298,6 +303,7 @@ local flashLeft = 0
 
 -- blink / phase / alert effects: pooled per run, reused across creatures
 type BlinkFx = { part: BasePart, light: PointLight, emitter: ParticleEmitter, left: number }
+type Tether = { a0: Attachment, a1: Attachment, core: Beam, glow: Beam, color: Color3?, on: boolean }
 type PhaseRing = { part: BasePart, bb: BillboardGui, stroke: UIStroke }
 type AlertFx = {
 	part: BasePart,
@@ -574,6 +580,9 @@ local function acquire(l: Live)
 	local pool = pools[l.def.id]
 	local pooled: Model? = if pool and #pool > 0 then table.remove(pool) else nil
 	local m: Model = if pooled then pooled else buildModel(l.def, l.rarity, l.scale)
+	if pooled and math.abs(pooled:GetScale() - l.scale) > 1e-3 then
+		pooled:ScaleTo(l.scale) -- a Guarded Giant core and a plain creature of the same kind share the pool
+	end
 	m.Parent = folder
 	CreatureIdleRunner.attach(m, l.spawn.id)
 	l.model = m
@@ -715,6 +724,10 @@ local function joinPack(l: Live)
 			then { orbitRadius = params.scoutDistance or 9, orbitSpeed = SCOUT_ORBIT_SPEED }
 			elseif def.id == "BaitAmbush" then { orbitRadius = LURK_RADIUS, orbitSpeed = 0.35 }
 			elseif def.id == "Symbiotes" then { orbitRadius = params.tether or 6, orbitSpeed = 0.5 }
+			elseif def.id == "GuardedGiant" then {
+				orbitRadius = (params.orbitRadius or 8) + GIANT_ORBIT_PAD,
+				orbitSpeed = params.orbitSpeed or 0.6,
+			}
 			else params
 		p = {
 			def = def,
@@ -919,6 +932,9 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 	end
 	if role ~= "" then
 		joinPack(l)
+		if l.role == "giant" then
+			l.scale *= GIANT_SCALE -- reads as the big prize; the beam aims at the centre point either way
+		end
 	end
 	l.px, l.py = l.x, l.y
 	if es then
@@ -1141,17 +1157,39 @@ local function hideBurrowBank(bank: BurrowBank)
 	bank.part.CFrame = HIDDEN
 end
 
--- symbiote tether: a thin glowing bar between the two (pooled, a few per run)
-local function buildTether(parent: Instance): BasePart
+-- symbiote tether: a glowing Beam bond between the two (pooled, a few per run). The anchor part
+-- sits at the world origin, so attachment Position = world position.
+local function newTetherBeam(name: string, a0: Attachment, a1: Attachment, width: number, trans: number): Beam
+	local b = Instance.new("Beam")
+	b.Name = name
+	b.Attachment0, b.Attachment1 = a0, a1
+	b.FaceCamera = true
+	b.Segments = 1
+	b.LightEmission = 1
+	b.LightInfluence = 0
+	b.Width0, b.Width1 = width, width
+	b.Transparency = NumberSequence.new(trans)
+	b.Enabled = false
+	return b
+end
+
+local function buildTether(parent: Instance): Tether
 	local p = Instance.new("Part")
 	p.Name = "SymbioteTether"
 	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
-	p.Material = Enum.Material.Neon
 	p.Transparency = 1
-	p.Size = Vector3.new(TETHER_THICKNESS, TETHER_THICKNESS, 1)
-	p.CFrame = HIDDEN
+	p.Size = Vector3.one * 0.2
+	p.CFrame = CFrame.identity
+	local a0 = Instance.new("Attachment")
+	a0.Parent = p
+	local a1 = Instance.new("Attachment")
+	a1.Parent = p
+	local glow = newTetherBeam("Glow", a0, a1, TETHER_GLOW_WIDTH, 0.72)
+	glow.Parent = p
+	local core = newTetherBeam("Core", a0, a1, TETHER_WIDTH, 0.05)
+	core.Parent = p
 	p.Parent = parent
-	return p
+	return { a0 = a0, a1 = a1, core = core, glow = glow, color = nil, on = false }
 end
 
 ----------------------------------------------------------------------------
@@ -2747,20 +2785,34 @@ function CreatureSimClient.update(
 		local len = (pb - pa).Magnitude
 		if len > 0.05 then
 			tetherUsed += 1
-			local part = tethers[tetherUsed]
-			local speed = if status == "waiting" then 14 else 3
+			local t = tethers[tetherUsed]
+			local speed = if status == "waiting" then TETHER_FAST_PULSE else TETHER_SLOW_PULSE
 			local pulse = 0.5 + 0.5 * math.sin(packClock * speed)
-			part.Size = Vector3.new(TETHER_THICKNESS, TETHER_THICKNESS, len)
-			part.CFrame = CFrame.lookAt((pa + pb) * 0.5, pb)
-			part.Color = a.rarity.color:Lerp(WHITE, 0.35 + 0.3 * pulse)
-			part.Transparency = 0.25 + 0.3 * (1 - pulse)
+			t.a0.Position, t.a1.Position = pa, pb
+			local color = a.rarity.color
+			if t.color ~= color then
+				-- only on a colour change (no per-frame ColorSequence)
+				t.color = color
+				t.core.Color = ColorSequence.new(color:Lerp(WHITE, 0.45))
+				t.glow.Color = ColorSequence.new(color)
+			end
+			local w = TETHER_WIDTH + 0.1 * (pulse - 0.5)
+			t.core.Width0, t.core.Width1 = w, w
+			t.core.Brightness = 1.5 + 2.5 * pulse
+			local gw = TETHER_GLOW_WIDTH * (0.8 + 0.4 * pulse)
+			t.glow.Width0, t.glow.Width1 = gw, gw
+			t.glow.Brightness = 1 + 2 * pulse
+			if not t.on then
+				t.on = true
+				t.core.Enabled, t.glow.Enabled = true, true
+			end
 		end
 	end
 	for tIdx = tetherUsed + 1, #tethers do
-		local part = tethers[tIdx]
-		if part.Transparency < 1 then
-			part.Transparency = 1
-			part.CFrame = HIDDEN
+		local t = tethers[tIdx]
+		if t.on then
+			t.on = false
+			t.core.Enabled, t.glow.Enabled = false, false
 		end
 	end
 	if anyChasing and not predatorMoodOn then
