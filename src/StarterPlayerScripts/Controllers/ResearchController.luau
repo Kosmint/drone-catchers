@@ -63,6 +63,9 @@ local jobsScroll: ScrollingFrame? = nil
 local jobSignature = ""
 type JobRow = { time: TextLabel, fill: Frame, claim: TextButton, endsAt: number, seconds: number }
 local jobRows: { [string]: JobRow } = {}
+local JOB_ROW_HEIGHT = 62
+local JOB_ROW_GAP = 6
+local JOB_ROWS_SHOWN = 2 -- 1 + the Lab Wing slot (ResearchRules.slots); more would scroll
 local treeScroll: ScrollingFrame? = nil
 local nodeButtons: { [string]: TextButton } = {}
 local startable: { [string]: boolean } = {}
@@ -315,13 +318,17 @@ local function buildJobRows(jobs: { ResearchRules.Job })
 	end
 	scroll:ClearAllChildren()
 	table.clear(jobRows)
-	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = scroll })
+	make("UIListLayout", {
+		Padding = UDim.new(0, JOB_ROW_GAP),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = scroll,
+	})
 	for i, j in jobs do
 		local node = Research.byId[j.id]
 		local row: Frame = make("Frame", {
 			Name = j.id,
 			LayoutOrder = i,
-			Size = UDim2.new(1, -6, 0, 62),
+			Size = UDim2.new(1, -6, 0, JOB_ROW_HEIGHT),
 			BackgroundColor3 = C.inset,
 			BorderSizePixel = 0,
 			Parent = scroll,
@@ -543,10 +550,13 @@ local function buildGui(): ScreenGui
 		Parent = panel,
 	})
 	jobSignature = ""
+	-- tall enough for both slots (Lab Wing): a second job and its timer were hidden below the fold
+	local jobsHeight = JOB_ROW_HEIGHT * JOB_ROWS_SHOWN + JOB_ROW_GAP * (JOB_ROWS_SHOWN - 1) + 4
+	local treeTop = 78 + jobsHeight + 26
 	jobsScroll = make("ScrollingFrame", {
 		Name = "Jobs",
 		Position = UDim2.fromOffset(0, 78),
-		Size = UDim2.new(1, 0, 0, 74),
+		Size = UDim2.new(1, 0, 0, jobsHeight),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 4,
@@ -556,14 +566,14 @@ local function buildGui(): ScreenGui
 	statusLabel = label({
 		Text = "",
 		TextSize = 13,
-		Position = UDim2.fromOffset(0, 156),
+		Position = UDim2.fromOffset(0, treeTop - 22),
 		Size = UDim2.new(1, 0, 0, 18),
 		Parent = panel,
 	})
 	treeScroll = make("ScrollingFrame", {
 		Name = "Tree",
-		Position = UDim2.fromOffset(0, 178),
-		Size = UDim2.new(1, 0, 1, -178),
+		Position = UDim2.fromOffset(0, treeTop),
+		Size = UDim2.new(1, 0, 1, -treeTop),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 5,
