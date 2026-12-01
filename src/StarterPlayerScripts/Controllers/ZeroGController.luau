@@ -17,6 +17,14 @@
 -- Off during flight and launches (not at the base); input is frozen (you hover) while a
 -- station panel or the launch console is open.
 --
+-- Astronaut float (#352, 2026-12-01): while floating, the default `Animate` script is turned off and
+-- its tracks fade out (0.3 s), so the fall animation no longer fights the pose; it comes back on
+-- release. The pose is written to Motor6D.Transform in character space and turned into each joint's
+-- own frame (Motor6D C0 or AnimationConstraint Attachment0 rotation), so the same pose works on R15,
+-- R6 and Roblox's newer AnimationConstraint joints: the body leans forward, elbows and
+-- knees stay soft, arms and legs paddle slowly (out of phase), and the body rolls a little when
+-- you turn. Speed/heading logic (ZeroGRules.pose, lean/yaw) is unchanged.
+--
 -- Sounds (character-state rule, 2026-12-01): while floating, Roblox's default character sounds on
 -- the HumanoidRootPart (Running footsteps, Landing, FreeFalling, ...) are held at volume 0 every
 -- frame and restored on release. Instead a quiet loop (Config/Audio loops.ZeroGGlide) fades in only
@@ -209,6 +217,9 @@ local function scanDomes()
 end
 
 -- character state --------------------------------------------------------------
+-- m: a Motor6D (classic rigs) or an AnimationConstraint (Roblox's newer avatar joints); both have Transform.
+-- rot = the joint frame's rotation in Part0 space (Motor6D.C0 / AnimationConstraint.Attachment0.CFrame)
+type Joint = { m: Instance, rot: CFrame, inv: CFrame }
 type Rig = {
 	hum: Humanoid,
 	hrp: BasePart,
@@ -216,7 +227,9 @@ type Rig = {
 	lv: LinearVelocity,
 	ao: AlignOrientation,
 	trail: ParticleEmitter,
-	joints: { [string]: Motor6D },
+	joints: { [string]: Joint },
+	animate: LocalScript?, -- the character's default Animate script, turned off while floating
+	animateWasEnabled: boolean,
 }
 
 local rig: Rig? = nil
@@ -424,61 +437,134 @@ local function inputFrozen(): boolean
 	return console ~= nil and console:IsA("ScreenGui") and console.Enabled
 end
 
--- float pose (R15: arms out, gentle paddle, knees bent back) --------------------
-local JOINTS: { [string]: string } = {
-	LeftShoulder = "LeftUpperArm",
-	RightShoulder = "RightUpperArm",
-	LeftHip = "LeftUpperLeg",
-	RightHip = "RightUpperLeg",
-	LeftKnee = "LeftLowerLeg",
-	RightKnee = "RightLowerLeg",
+-- astronaut float pose (R15 + R6) -----------------------------------------------
+-- logical joint -> { R15 part, R15 motor } / { R6 part, R6 motor }
+local R15_JOINTS: { [string]: { string } } = {
+	root = { "LowerTorso", "Root" },
+	waist = { "UpperTorso", "Waist" },
+	neck = { "Head", "Neck" },
+	lShoulder = { "LeftUpperArm", "LeftShoulder" },
+	rShoulder = { "RightUpperArm", "RightShoulder" },
+	lElbow = { "LeftLowerArm", "LeftElbow" },
+	rElbow = { "RightLowerArm", "RightElbow" },
+	lHip = { "LeftUpperLeg", "LeftHip" },
+	rHip = { "RightUpperLeg", "RightHip" },
+	lKnee = { "LeftLowerLeg", "LeftKnee" },
+	rKnee = { "RightLowerLeg", "RightKnee" },
+}
+local R6_JOINTS: { [string]: { string } } = {
+	root = { "HumanoidRootPart", "RootJoint" },
+	neck = { "Torso", "Neck" },
+	lShoulder = { "Torso", "Left Shoulder" },
+	rShoulder = { "Torso", "Right Shoulder" },
+	lHip = { "Torso", "Left Hip" },
+	rHip = { "Torso", "Right Hip" },
 }
 
-local function findJoints(char: Model): { [string]: Motor6D }
-	local out: { [string]: Motor6D } = {}
-	for joint, partName in JOINTS do
-		local part = char:FindFirstChild(partName)
-		local m = part and part:FindFirstChild(joint)
+local BODY_TILT = 0.32 -- rad: the body leans forward like an astronaut, not upright
+local ROLL_PER_YAW = 0.16 -- rad of roll per rad/s of turning
+local ROLL_MAX = 0.32
+local ROLL_EASE = 4
+
+local function findJoints(char: Model): { [string]: Joint }
+	local out: { [string]: Joint } = {}
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local map: { [string]: { string } } = if hum and hum.RigType == Enum.HumanoidRigType.R6
+		then R6_JOINTS
+		else R15_JOINTS
+	for key, where in map do
+		local part = char:FindFirstChild(where[1])
+		local m = part and part:FindFirstChild(where[2])
+		local rot: CFrame? = nil
 		if m and m:IsA("Motor6D") then
-			out[joint] = m
+			rot = m.C0.Rotation
+		elseif m and m:IsA("AnimationConstraint") then
+			local a0 = m.Attachment0
+			rot = if a0 then a0.CFrame.Rotation else CFrame.identity
+		end
+		if m and rot then
+			out[key] = { m = m, rot = rot, inv = rot:Inverse() }
 		end
 	end
 	return out
 end
 
-local function applyPose(r: Rig, k: number, t: number, speedT: number)
-	local j = r.joints
-	local paddle = math.sin(t * 1.6) * (0.18 + 0.25 * speedT)
-	local kick = math.sin(t * 2.4) * (0.08 + 0.2 * speedT)
-	local arm = 0.6 - 0.35 * speedT -- arms sweep back a little when swimming fast
-	local ls, rs = j.LeftShoulder, j.RightShoulder
-	if ls then
-		ls.Transform = CFrame.Angles(paddle * k, 0, -arm * k)
-	end
-	if rs then
-		rs.Transform = CFrame.Angles(-paddle * k, 0, arm * k)
-	end
-	local lh, rh = j.LeftHip, j.RightHip
-	if lh then
-		lh.Transform = CFrame.Angles((0.12 + kick) * k, 0, -0.06 * k)
-	end
-	if rh then
-		rh.Transform = CFrame.Angles((0.12 - kick) * k, 0, 0.06 * k)
-	end
-	local lk, rk = j.LeftKnee, j.RightKnee
-	if lk then
-		lk.Transform = CFrame.Angles(-0.45 * k, 0, 0)
-	end
-	if rk then
-		rk.Transform = CFrame.Angles(-0.3 * k, 0, 0)
+-- writes a character-space rotation (X right, Y up, -Z forward) into the joint's own frame
+local function setJoint(jt: Joint?, rx: number, ry: number, rz: number)
+	if jt then
+		(jt.m :: any).Transform = jt.inv * CFrame.Angles(rx, ry, rz) * jt.rot
 	end
 end
 
+local roll = 0
+local lastYaw: number? = nil
+
+local function applyPose(r: Rig, k: number, t: number, speedT: number, dt: number)
+	local j = r.joints
+	-- slow, out-of-phase paddling; a bit bigger while swimming
+	local paddle = math.sin(t * 1.3) * (0.16 + 0.24 * speedT)
+	local kick = math.sin(t * 1.9 + 0.8) * (0.08 + 0.18 * speedT)
+	local arm = 0.75 - 0.35 * speedT -- arms out to the sides, swept back a little when fast
+	local breathe = math.sin(t * 0.8)
+
+	-- turning wobble: roll into the turn, eased
+	local yawRate = 0
+	if lastYaw and dt > 0 then
+		local dy = (yaw - lastYaw + math.pi) % (2 * math.pi) - math.pi
+		yawRate = dy / dt
+	end
+	lastYaw = yaw
+	local rollTarget = math.clamp(-yawRate * ROLL_PER_YAW, -ROLL_MAX, ROLL_MAX)
+	roll += (rollTarget - roll) * math.min(1, dt * ROLL_EASE)
+
+	-- forward lean + slow sway (root), the head looks up to keep facing forward
+	local tilt = BODY_TILT + 0.04 * breathe
+	setJoint(j.root, -tilt * k, 0, (roll + math.sin(t * 0.7) * 0.05) * k)
+	setJoint(j.waist, 0.04 * breathe * k, math.sin(t * 0.6) * 0.06 * k, 0)
+	setJoint(j.neck, tilt * 0.7 * k, 0, 0)
+
+	setJoint(j.lShoulder, (0.15 + paddle) * k, 0, -arm * k)
+	setJoint(j.rShoulder, (0.15 - paddle) * k, 0, arm * k)
+	setJoint(j.lElbow, (0.35 + 0.12 * math.sin(t * 1.3 + 0.6)) * k, 0, 0)
+	setJoint(j.rElbow, (0.35 - 0.12 * math.sin(t * 1.3 + 0.6)) * k, 0, 0)
+
+	setJoint(j.lHip, (0.25 + kick) * k, 0, -0.08 * k)
+	setJoint(j.rHip, (0.1 - kick) * k, 0, 0.08 * k)
+	setJoint(j.lKnee, (-0.55 - 0.1 * math.sin(t * 1.9 + 0.8)) * k, 0, 0)
+	setJoint(j.rKnee, (-0.35 + 0.1 * math.sin(t * 1.9 + 0.8)) * k, 0, 0)
+end
+
 local function clearPose(r: Rig)
-	for _, m in r.joints do
-		if m.Parent then
-			m.Transform = CFrame.identity
+	for _, jt in r.joints do
+		if jt.m.Parent then
+			(jt.m :: any).Transform = CFrame.identity
 		end
+	end
+	roll = 0
+	lastYaw = nil
+end
+
+-- the default Animate script would play the fall animation over the pose: off while floating
+local function holdAnimate(r: Rig, char: Model)
+	local anim = char:FindFirstChild("Animate")
+	if anim and anim:IsA("LocalScript") then
+		r.animate = anim
+		r.animateWasEnabled = anim.Enabled
+		anim.Enabled = false
+	end
+	local animator = r.hum:FindFirstChildOfClass("Animator")
+	if animator then
+		for _, track in animator:GetPlayingAnimationTracks() do
+			track:Stop(0.3)
+		end
+	end
+end
+
+local function restoreAnimate(r: Rig)
+	local anim = r.animate
+	r.animate = nil
+	if anim and anim.Parent and r.animateWasEnabled then
+		anim.Enabled = true -- the script restarts and picks up the walking state
 	end
 end
 
@@ -543,7 +629,11 @@ local function engage(ref: DomeRef, char: Model, hum: Humanoid, hrp: BasePart): 
 		ao = ao,
 		trail = makeTrail(attach),
 		joints = findJoints(char),
+		animate = nil,
+		animateWasEnabled = false,
 	}
+	holdAnimate(r, char)
+	roll, lastYaw = 0, nil
 	rig = r
 	current = ref
 	vel = hrp.AssemblyLinearVelocity
@@ -571,6 +661,7 @@ local function release()
 		return
 	end
 	clearPose(r)
+	restoreAnimate(r)
 	r.trail.Enabled = false
 	r.lv:Destroy()
 	r.ao:Destroy()
@@ -678,8 +769,8 @@ local function update(dt: number)
 	-- the avatar can finish loading after a respawn and replace the limbs: re-find the joints
 	if scanTimer == 0 then
 		local stale = next(rg.joints) == nil
-		for _, m in rg.joints do
-			if not m.Parent then
+		for _, jt in rg.joints do
+			if not jt.m.Parent then
 				stale = true
 				break
 			end
@@ -691,7 +782,7 @@ local function update(dt: number)
 	end
 	local k = ZeroGRules.ease(alpha)
 	local speedT = math.clamp(speed / P.maxSpeed, 0, 1)
-	applyPose(rg, k, clock, speedT)
+	applyPose(rg, k, clock, speedT, dt)
 	rg.trail.Rate = TRAIL_RATE * speedT * k
 
 	-- no footsteps while floating; a soft glide only while moving
