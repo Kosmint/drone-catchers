@@ -60,7 +60,9 @@ local function make(class: string, props: { [string]: any }, parent: Instance?):
 end
 
 -- screen overlay: the iris (a dark ring with a round opening) and radial speed lines
-local function buildOverlay(trove: any): (Frame, UIStroke, { Frame })
+type Line = { frame: Frame, angle: number, phase: number }
+
+local function buildOverlay(trove: any): (Frame, UIStroke, { Line })
 	local sg = trove:Add(make("ScreenGui", {
 		Name = "TelescopeTube",
 		IgnoreGuiInset = true,
@@ -84,7 +86,7 @@ local function buildOverlay(trove: any): (Frame, UIStroke, { Frame })
 		Transparency = 0.04,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	}, iris)
-	local lines: { Frame } = {}
+	local lines: { Line } = {}
 	for i = 1, SPEED_LINES do
 		local a = (i / SPEED_LINES) * math.pi * 2 + (i % 3) * 0.07
 		local l = make("Frame", {
@@ -97,9 +99,7 @@ local function buildOverlay(trove: any): (Frame, UIStroke, { Frame })
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
 		}, sg)
-		l:SetAttribute("Angle", a)
-		l:SetAttribute("Phase", (i * 0.37) % 1)
-		table.insert(lines, l)
+		table.insert(lines, { frame = l, angle = a, phase = (i * 0.37) % 1 })
 	end
 	return iris, ring, lines
 end
@@ -129,6 +129,7 @@ local function buildStars(trove: any): (Part, SurfaceGui, Frame, UIScale)
 	-- an opaque night backdrop (the same deep blue by day or night): darker overhead, a faint glow
 	-- toward the horizon
 	local back = make("Frame", {
+		Name = "Backdrop",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Color3.new(1, 1, 1),
 		BackgroundTransparency = 0,
@@ -184,14 +185,37 @@ end
 
 export type Options = {
 	cam: Camera,
-	trove: any, -- the caller's trove: cleaning it ends the shot and puts everything back
+	trove: any, -- the caller's trove: cleaning it ends the shot at once and puts everything back
 	lens: CFrame, -- Lens.SkyCam (looks out of the telescope)
 	tubeBack: Vector3?, -- the back end of the tube (else 11 studs behind the lens)
 	skyCf: CFrame, -- the final sky view
-	onSky: () -> (), -- called once, when the camera leaves the lens
+	onSky: () -> (), -- called once (deferred), when the camera leaves the lens
+	panel: (() -> GuiObject?)?, -- the cursor doesn't steer while it is over this (clicking the panel)
 }
 
-function TelescopeShot.play(o: Options)
+local function deadZone(v: number): number
+	return math.sign(v) * math.clamp((math.abs(v) - DEAD) / (1 - DEAD), 0, 1)
+end
+
+local function isGamepad(t: Enum.UserInputType): boolean
+	return t.Value >= Enum.UserInputType.Gamepad1.Value and t.Value <= Enum.UserInputType.Gamepad8.Value
+end
+
+local function over(g: GuiObject?, m: Vector2): boolean
+	if not (g and g.Visible) then
+		return false
+	end
+	local p, sz = g.AbsolutePosition, g.AbsoluteSize
+	-- GetMouseLocation includes the top bar inset; the panel's ScreenGui doesn't ignore it
+	local inset = game:GetService("GuiService"):GetGuiInset()
+	local x, y = m.X - inset.X, m.Y - inset.Y
+	return x >= p.X and x <= p.X + sz.X and y >= p.Y and y <= p.Y + sz.Y
+end
+
+-- Plays the shot. Returns `release(seconds)`: stop steering and fade the night sky, tint and
+-- exposure out over `seconds` while the caller tweens the camera back; the caller still owns the
+-- trove (cleaning it ends everything at once, also mid-fade).
+function TelescopeShot.play(o: Options): (number) -> ()
 	local cam, trove = o.cam, o.trove
 	local axis = o.lens.LookVector
 	local back = o.tubeBack or (o.lens.Position - axis * 11)
@@ -203,6 +227,7 @@ function TelescopeShot.play(o: Options)
 	local iris, ring, lines = buildOverlay(trove)
 	local starCard, stars, starField, starScale = buildStars(trove)
 	stars.Enabled = false
+	local backdrop = stars:FindFirstChild("Backdrop") :: Frame
 
 	-- light: a night tint for the shot and the exposure kick of the flare; both put back on clean
 	local cc: ColorCorrectionEffect = trove:Add(make("ColorCorrectionEffect", {
@@ -216,23 +241,41 @@ function TelescopeShot.play(o: Options)
 		Lighting.ExposureCompensation = baseExposure
 	end)
 
-	-- look-around input (only after the shot reaches the sky)
+	local t = 0
+	local since = 0 -- seconds since the camera left the lens
+	local looking = false -- look-around is live (from 60 % of the rise)
+
+	-- look-around input
 	local dragYaw, dragPitch = 0, 0
 	local stick = Vector2.zero
-	trove:Connect(UserInputService.InputChanged, function(input: InputObject, processed: boolean)
-		if input.UserInputType == Enum.UserInputType.Touch and not processed then
+	local inputConn = trove:Connect(UserInputService.InputChanged, function(input: InputObject, processed: boolean)
+		if input.KeyCode == Enum.KeyCode.Thumbstick2 then
+			stick = Vector2.new(input.Position.X, input.Position.Y)
+		elseif looking and input.UserInputType == Enum.UserInputType.Touch and not processed then
 			dragYaw = math.clamp(dragYaw - input.Delta.X * DRAG_RATE, -LOOK_YAW, LOOK_YAW)
 			dragPitch = math.clamp(dragPitch - input.Delta.Y * DRAG_RATE, -LOOK_PITCH, LOOK_PITCH)
-		elseif input.KeyCode == Enum.KeyCode.Thumbstick2 then
-			local p = input.Position
-			stick = Vector2.new(p.X, p.Y)
 		end
 	end)
+	trove:Connect(UserInputService.GamepadDisconnected, function()
+		stick = Vector2.zero
+	end)
 	local yaw, pitch = 0, 0
+	local view = cam.CFrame
 
-	local t = 0
+	local function placeStars(rise: number)
+		-- the star card faces the camera; the field slides against the turn (and sinks as we rise)
+		starCard.CFrame = view * CFrame.new(0, 0, -STAR_DISTANCE) * CFrame.Angles(0, math.pi, 0)
+		starField.Position = UDim2.fromScale(
+			-- a left turn (yaw > 0) moves the sky right on screen; looking up (pitch > 0) moves it down
+			0.5 + math.tan(yaw) * STAR_DISTANCE / CARD_W,
+			0.5 + math.tan(pitch) * STAR_DISTANCE / CARD_H - RISE_DRIFT * rise
+		)
+	end
+
 	local skyFired = false
-	trove:Connect(RunService.RenderStepped, function(dt: number)
+	local settled = false
+	local renderConn: RBXScriptConnection
+	renderConn = trove:Connect(RunService.RenderStepped, function(dt: number)
 		t += dt
 		if t < INTRO then
 			-- 1. behind the tube
@@ -250,20 +293,31 @@ function TelescopeShot.play(o: Options)
 			-- 2. the rush down the tube (ease-in: it speeds up)
 			local u = (t - INTRO) / RUSH
 			local e = u * u
-			cam.CFrame = entryCf:Lerp(exitCf, e)
+			view = entryCf:Lerp(exitCf, e)
+			cam.CFrame = view
 			cam.FieldOfView = if u < 0.5
 				then FOV_ENTRY + (FOV_RUSH - FOV_ENTRY) * smooth(u / 0.5)
 				else FOV_RUSH + (FOV_SKY - FOV_RUSH) * smooth((u - 0.5) / 0.5)
 			iris.Visible = true
 			local opening = 0.2 + 1.6 * e * e -- the lens opening rushes at you
 			iris.Size = UDim2.fromScale(opening, opening)
-			ring.Transparency = 0.04
+			-- the dark ring fades over the last 30 % (its corners would pop off on a wide screen)
+			ring.Transparency = 0.04 + 0.96 * smooth((u - 0.7) / 0.3)
+			-- the night sky is already out there: the tube hides the card until the lens
+			if u > 0.5 and not stars.Enabled then
+				stars.Enabled = true
+			end
+			if stars.Enabled then
+				placeStars(1)
+				stars.Brightness = 5
+				starScale.Scale = 1.7
+			end
+			local aspect = cam.ViewportSize.Y / math.max(cam.ViewportSize.X, 1)
 			for _, l in lines do
-				local phase = ((l:GetAttribute("Phase") :: number) + u * 2.2) % 1
-				local a = l:GetAttribute("Angle") :: number
+				local phase = (l.phase + u * 2.2) % 1
 				local r = 0.06 + phase * 0.5
-				l.Position = UDim2.fromScale(0.5 + math.cos(a) * r * 0.56, 0.5 + math.sin(a) * r)
-				l.BackgroundTransparency = 0.25 + 0.75 * phase
+				l.frame.Position = UDim2.fromScale(0.5 + math.cos(l.angle) * r * aspect, 0.5 + math.sin(l.angle) * r)
+				l.frame.BackgroundTransparency = 0.25 + 0.75 * phase
 			end
 			return
 		end
@@ -271,41 +325,44 @@ function TelescopeShot.play(o: Options)
 			skyFired = true
 			iris.Visible = false
 			for _, l in lines do
-				l.BackgroundTransparency = 1
+				l.frame.BackgroundTransparency = 1
 			end
 			stars.Enabled = true
-			o.onSky()
+			task.defer(o.onSky) -- builds the panel: not inside this frame
 		end
-		local since = t - INTRO - RUSH
+		since = t - INTRO - RUSH
 		-- 3. rise to the sky view
 		local base = if since < RISE then exitCf:Lerp(skyCf, smooth(since / RISE)) else skyCf
 		if since < RISE then
 			cam.FieldOfView = FOV_SKY
 		end
 		-- 4. stars flare, then settle (eyes adjusting)
-		local k = smooth(since / STAR_SETTLE)
-		stars.Brightness = 5 - 4 * k
-		starScale.Scale = 1.7 - 0.7 * k
-		Lighting.ExposureCompensation = baseExposure + 1.2 * (1 - k)
-		cc.Brightness = -0.1 - 0.08 * k
+		if not settled then
+			local k = smooth(since / STAR_SETTLE)
+			stars.Brightness = 5 - 4 * k
+			starScale.Scale = 1.7 - 0.7 * k
+			Lighting.ExposureCompensation = baseExposure + 1.2 * (1 - k)
+			cc.Brightness = -0.1 - 0.08 * k
+			settled = k >= 1
+		end
 		-- 5. look around (mouse offset from the centre, touch drag, right stick)
-		if since > RISE * 0.6 then
+		looking = since > RISE * 0.6
+		if looking then
 			local mouseYaw, mousePitch = 0, 0
 			-- the cursor steers on any PC (also right after the E key opened the panel); a phone or a
-			-- gamepad as the last input leaves it alone (a stray cursor would fight the drag/stick)
+			-- gamepad as the last input leaves it alone (a stray cursor would fight the drag/stick).
+			-- Over the panel it holds still, so reaching for a button doesn't swing the view.
 			local last = UserInputService:GetLastInputType()
-			local padOrTouch = last == Enum.UserInputType.Touch or string.sub(last.Name, 1, 7) == "Gamepad"
-			if UserInputService.MouseEnabled and not padOrTouch then
-				local vp = cam.ViewportSize
+			if UserInputService.MouseEnabled and last ~= Enum.UserInputType.Touch and not isGamepad(last) then
 				local m = UserInputService:GetMouseLocation()
-				local nx = (m.X - vp.X / 2) / math.max(vp.X / 2, 1)
-				local ny = (m.Y - vp.Y / 2) / math.max(vp.Y / 2, 1)
-				local function dz(v: number): number
-					local s = math.sign(v)
-					return s * math.clamp((math.abs(v) - DEAD) / (1 - DEAD), 0, 1)
+				local panel = o.panel and o.panel()
+				if not over(panel, m) then
+					local vp = cam.ViewportSize
+					local nx = (m.X - vp.X / 2) / math.max(vp.X / 2, 1)
+					local ny = (m.Y - vp.Y / 2) / math.max(vp.Y / 2, 1)
+					mouseYaw = -deadZone(nx) * LOOK_YAW
+					mousePitch = -deadZone(ny) * LOOK_PITCH
 				end
-				mouseYaw = -dz(nx) * LOOK_YAW
-				mousePitch = -dz(ny) * LOOK_PITCH
 			end
 			if stick.Magnitude > STICK_DEAD then
 				dragYaw = math.clamp(dragYaw - stick.X * STICK_RATE * dt, -LOOK_YAW, LOOK_YAW)
@@ -318,17 +375,46 @@ function TelescopeShot.play(o: Options)
 			pitch += (tp - pitch) * f
 		end
 		-- turn in the view's own frame (the view looks steeply up, so a world-Y turn would mostly roll)
-		local view = base * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
+		view = base * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
 		cam.CFrame = view
-		-- the star card faces the camera; the field slides against the turn (and sinks as we rise)
-		starCard.CFrame = view * CFrame.new(0, 0, -STAR_DISTANCE) * CFrame.Angles(0, math.pi, 0)
-		local rise = if since < RISE then 1 - smooth(since / RISE) else 0
-		starField.Position = UDim2.fromScale(
-			-- a left turn (yaw > 0) moves the sky right on screen; looking up (pitch > 0) moves it down
-			0.5 + math.tan(yaw) * STAR_DISTANCE / CARD_W,
-			0.5 + math.tan(pitch) * STAR_DISTANCE / CARD_H - RISE_DRIFT * rise
-		)
+		placeStars(if since < RISE then 1 - smooth(since / RISE) else 0)
 	end)
+
+	-- the close: the camera is the caller's again; the night card rides along and fades out with the
+	-- tint and the exposure, so the return opens onto the day instead of cutting to it
+	local released = false
+	return function(seconds: number)
+		if released then
+			return
+		end
+		released = true
+		renderConn:Disconnect()
+		inputConn:Disconnect()
+		iris.Visible = false
+		for _, l in lines do
+			l.frame.BackgroundTransparency = 1
+		end
+		local fromExposure = Lighting.ExposureCompensation
+		local fromCc, fromStars = cc.Brightness, stars.Brightness
+		local tintFrom = cc.TintColor
+		local fieldWasVisible = starField.Visible
+		local r = 0
+		trove:Connect(RunService.RenderStepped, function(dt: number)
+			r = math.min(1, r + dt / math.max(seconds, 0.05))
+			local k = smooth(r)
+			view = cam.CFrame
+			starCard.CFrame = view * CFrame.new(0, 0, -STAR_DISTANCE) * CFrame.Angles(0, math.pi, 0)
+			backdrop.BackgroundTransparency = k
+			starField.Visible = fieldWasVisible and k < 0.5
+			stars.Brightness = fromStars * (1 - k)
+			cc.Brightness = fromCc * (1 - k)
+			cc.TintColor = tintFrom:Lerp(Color3.new(1, 1, 1), k)
+			Lighting.ExposureCompensation = fromExposure + (baseExposure - fromExposure) * k
+			if r >= 1 then
+				trove:Clean()
+			end
+		end)
+	end
 end
 
 return TelescopeShot
