@@ -90,7 +90,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 - [x] Offline earnings + Welcome back (Stage 5), settings menu (Stage 3).
 - [x] Fusion gives essence (#294).
 - [x] Gate #303 (2026-11-30): playtest on merged main, PC screenshots. The phone check is with the humans.
-- [x] Creatures: Fable's Blender models (17; Dusk Manta not yet) replaced `Assets.Creatures` with the humans' approval (2026-11-30). The old models are kept in `ServerStorage.CreaturesOld` for a rollback. The Pebble rider reuses the model's own `Pebble` (PR #304). Checked: flight, Catch Card, aquarium, Collection Book and buddy.
+- [x] Creatures: Fable's Blender models (all 18; Dusk Manta on 2026-12-01, place v296) replaced `Assets.Creatures` with the humans' approval (2026-11-30). The old models are kept in `ServerStorage.CreaturesOld` for a rollback. The Pebble rider reuses the model's own `Pebble` (PR #304). Checked: flight, Catch Card, aquarium, Collection Book and buddy.
 - Phone performance: #299 merged (pooled lists); #301 (quality tiers) has changes requested.
 - Audits (2026-11-30): remotes/data (no high findings → #276/#277/#278); phone performance → drafts #279/#280/#281.
 - **Deploy note:** #274 changed the shape of `research.active`. Publish with "Migrate to Latest Update" so no old-version server loads (and wipes) the new shape.
@@ -102,10 +102,29 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 
 ## Stage 8 — Packs, Sky Events, Observatory (started 2026-11-30)
 - [x] Pure modules + specs: Sky Events schedule/rules (PR #275), creature packs (PR #282).
-- [x] Studio: Sky Event art + `Config/SkyEventArt` (PR #308). Observatory island and station (v283), plus an interior (v292) that players walk into: telescope with `TelescopeCam`, a sky-map wall, seats, lights and a starry ceiling. Names are on #286.
-- [ ] #286 Observatory code (cloud Claude). #284 event visuals/audio/HUD (code, Çağan's helper after #301). #283 sky events in runs, then #285 packs in SpawnGen + sim (both change `SpawnGen`, one after the other).
+- [x] Studio: Sky Event art + `Config/SkyEventArt` (PR #308). Observatory island and station (v283), plus an interior that players walk into: seats, lights, a starry ceiling, the sky-map wall (live calendar) and the Rare Sightings wall. The indoor telescope was removed on 2026-12-01; the camera shot uses the outer lens. Names are on #286.
+- [x] #286 Observatory code (PR #315, +#322):
+  - telescope camera shot;
+  - Sky Map panel with tappable zones;
+  - live wall calendar;
+  - Rare Sightings wall of the player's rarest catches.
+  Studio: the indoor telescope and the outside planet are removed; the wall prompt is "Sky Map" (v304).
+- [ ] #283 sky events in runs: PR #320, lead-approved, **human merge** (`ExpeditionService`).
+- [ ] #285 packs in SpawnGen + sim: starts after #320 merges (both change `SpawnGen`).
+- [ ] #284 event visuals/audio/HUD: code, Çağan's helper after #301.
 - [x] Preload creature assets so the Collection Book opens without pop-in (#312 → PR #313, Studio-tested).
 - [ ] DeepSeek trial #310 (SkyEventFormat): the first run did the work, but the copy-back skipped it (fix PR #311, human merge).
+- [x] Playtest fixes (humans, 2026-12-01):
+  - **Base layout** replanned (plan/03 §7, PR #318). Every station is visible from the spawn and the ramp, with ≥ 8 studs between stations; the scene check enforces both.
+  - **Audio** (PR #317):
+    - short SFX (≤ 2 s; celebrations ≤ 3 s) with maxDuration and fadeOut;
+    - one continuous flight track (the mood only lowers it);
+    - own claim sounds;
+    - no footsteps in zero-g.
+  - **Collection Book and Catch Card** use the flight pose, closer framing and brighter light (PR #319).
+  - **Island rims** (Observatory, expansions, plaza): even, same-size stones.
+  - **Standing rules** written for lead-loop (PR #316, still open: human merge).
+- [ ] Hardening #278: plot check on station remotes, best altitude bounded by server evidence (PR #323, lead-approved, **human merge**). The panel text for the new reason is merged (PR #325).
 - [ ] Pebble Surfer in flight: the model has one pebble, and the glow + embers sit on it (checked on the template with the rider code). A live rider wasn't caught on camera in two flights (they spawn at random x). A Studio dev hook that shows a rider by the drone would make this quick.
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
@@ -283,16 +302,19 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 
 ## Placeholders to replace (track greybox here)
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
-- `Config/Audio`: placeholder sound ids (empty keys filled by PR #144; launch keys PR #170, `LaunchRumble` empty); music slots hold temporary calm picks (PR #253) → the humans pick by ear in #118.
+- `Config/Audio`: placeholder sound ids (empty keys filled by PR #144; launch keys PR #170, `LaunchRumble` empty); music: see the **Music** line below.
 - `Config/Soundscape`: all zone call ids and `rareCall.id` are `""` → #118.
 - Station kiosks got a first polish pass (awnings, portholes, posters); a richer model can come with expansions (Stage 7).
 - `Config/Audio.ExpansionBuilt` reuses a lightning clip (PR #271) → the humans pick by ear (#118).
 - Fusion reveal is a status line in the panel, not an animation in the Evolution Lab `Chamber` (PR #287).
 - Research potion and Evolution potion stay `available = false` until their speed-up hooks are wired (Brewery has no recipes for them yet).
-- **Music:** every music slot in `Config/Audio` is a temporary pick (PR #253): base, flight per zone, mood layers. The humans choose by ear on #118.
-- **Sounds still to pick by ear (#118):** placeholder SFX ids in `Config/Audio`, `LaunchRumble` (empty), zone calls and `rareCall` in `Config/Soundscape` (empty), `ExpansionBuilt` (a lightning clip), celebration sounds (`Config/Celebrations`). Sky event stings and loops (#284) will be added here too.
-- **Dusk Manta** still uses the old model: Fable's batch has 17 of 18. The humans decide whether to regenerate it in Fable's style.
-- Observatory sky-map wall shows a static placeholder (`SkyMap` SurfaceGui with the three zone bands) until #286 fills it live.
+- **Music:** two temporary picks in `Config/Audio`: `base` and the one continuous `flight` track (PR #317 retired the per-mood tracks). The humans choose by ear on #118.
+- **Sounds still to pick by ear (#118):**
+  - the short bells picked by length and title on 2026-12-01 (catch tiers, TriumphSting, Evolution/Fusion/Brew claims, ExpansionBuilt, zero-g glide), with listen links on #118;
+  - `LaunchRumble` (empty);
+  - zone calls and `rareCall` in `Config/Soundscape` (empty).
+
+  Sky event stings and loops (#284) will be added here too.
 - Sky event visuals (#284) use first-pass sprites from `art/sky_events.py` (PR #308); they are tuned in flight once the code lands.
 
 ## Known issues
