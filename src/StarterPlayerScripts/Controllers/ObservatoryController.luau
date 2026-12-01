@@ -16,7 +16,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
@@ -75,8 +75,9 @@ local cameraTrove: any = nil
 local savedCamera: SavedCamera? = nil
 local shotRelease: ((number) -> ())? = nil -- fades the telescope shot out during the return
 local fadingTrove: any = nil -- a shot that is still fading out (cleaned at once on a re-open)
-local returnTween: Tween? = nil -- the 0.5 s camera return in progress...
+local returnConn: RBXScriptConnection? = nil -- the 0.5 s camera return in progress...
 local returning: SavedCamera? = nil -- ...and the camera state it is heading back to
+local returnVia: Vector3? = nil -- the telescope lens: the way back from the sky into the dome
 local RETURN_SECONDS = 0.5
 local panelView: any = nil
 local wallView: any = nil
@@ -586,21 +587,30 @@ local function restoreCamera(animated: boolean)
 		cam.FieldOfView = saved.fov
 	end
 	if tweened then
-		-- the FOV comes back with the position (no zoom pop at the end)
-		local tw = TweenService:Create(
-			cam,
-			TweenInfo.new(RETURN_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
-			{ CFrame = saved.cframe, FieldOfView = saved.fov }
-		)
-		returnTween, returning = tw, saved
-		tw.Completed:Once(function()
-			if returnTween ~= tw then
-				return -- cancelled by a re-open, which took over the camera
+		-- back the way the shot came: from the sky down to the lens, then to the player's view (a
+		-- straight line from the sky would cut through the dome's shell); the FOV comes back with it
+		local from, fromFov = cam.CFrame, cam.FieldOfView
+		local via = returnVia
+		local to = saved.cframe
+		local t = 0
+		local conn: RBXScriptConnection
+		conn = RunService.RenderStepped:Connect(function(dt: number)
+			t += dt
+			local u = math.clamp(t / RETURN_SECONDS, 0, 1)
+			local e = u * u * (3 - 2 * u)
+			local pos = if not via
+				then from.Position:Lerp(to.Position, e)
+				elseif e < 0.5 then from.Position:Lerp(via, e * 2)
+				else via:Lerp(to.Position, e * 2 - 1)
+			cam.CFrame = CFrame.new(pos) * from.Rotation:Lerp(to.Rotation, e)
+			cam.FieldOfView = fromFov + (saved.fov - fromFov) * e
+			if u >= 1 then
+				conn:Disconnect()
+				returnConn, returning = nil, nil
+				finish()
 			end
-			returnTween, returning = nil, nil
-			finish()
 		end)
-		tw:Play()
+		returnConn, returning = conn, saved
 	else
 		finish()
 	end
@@ -620,10 +630,10 @@ local function playTelescopeCamera(onSky: () -> ())
 		return
 	end
 	-- re-opened during the return: stop it and the fade, and keep the camera it was heading back to
-	local prior, tw = returning, returnTween
-	returnTween, returning = nil, nil -- before Cancel: Cancel fires Completed too
-	if tw then
-		tw:Cancel()
+	local prior, rc = returning, returnConn
+	returnConn, returning = nil, nil
+	if rc then
+		rc:Disconnect()
 	end
 	if fadingTrove then
 		fadingTrove:Clean()
@@ -635,6 +645,7 @@ local function playTelescopeCamera(onSky: () -> ())
 	cam.CameraType = Enum.CameraType.Scriptable
 
 	-- through the tube, out of the lens and up into the sky above the island (#354)
+	returnVia = lens.Position
 	local axis = lens.LookVector
 	local tube = obs:FindFirstChild("Telescope", true)
 	local tubeBack: Vector3? = nil
