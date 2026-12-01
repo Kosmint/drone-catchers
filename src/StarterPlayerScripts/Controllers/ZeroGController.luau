@@ -20,7 +20,8 @@
 -- Astronaut float (#352, 2026-12-01): while floating, the default `Animate` script is turned off and
 -- its tracks fade out (0.3 s), so the fall animation no longer fights the pose; it comes back on
 -- release. The pose is written to Motor6D.Transform in character space and turned into each joint's
--- own frame (C0 rotation), so the same pose works on R15 and R6: the body leans forward, elbows and
+-- own frame (Motor6D C0 or AnimationConstraint Attachment0 rotation), so the same pose works on R15,
+-- R6 and Roblox's newer AnimationConstraint joints: the body leans forward, elbows and
 -- knees stay soft, arms and legs paddle slowly (out of phase), and the body rolls a little when
 -- you turn. Speed/heading logic (ZeroGRules.pose, lean/yaw) is unchanged.
 --
@@ -216,7 +217,9 @@ local function scanDomes()
 end
 
 -- character state --------------------------------------------------------------
-type Joint = { m: Motor6D, rot: CFrame, inv: CFrame } -- rot = C0's rotation (character -> joint frame)
+-- m: a Motor6D (classic rigs) or an AnimationConstraint (Roblox's newer avatar joints); both have Transform.
+-- rot = the joint frame's rotation in Part0 space (Motor6D.C0 / AnimationConstraint.Attachment0.CFrame)
+type Joint = { m: Instance, rot: CFrame, inv: CFrame }
 type Rig = {
 	hum: Humanoid,
 	hrp: BasePart,
@@ -472,8 +475,14 @@ local function findJoints(char: Model): { [string]: Joint }
 	for key, where in map do
 		local part = char:FindFirstChild(where[1])
 		local m = part and part:FindFirstChild(where[2])
+		local rot: CFrame? = nil
 		if m and m:IsA("Motor6D") then
-			local rot = m.C0.Rotation
+			rot = m.C0.Rotation
+		elseif m and m:IsA("AnimationConstraint") then
+			local a0 = m.Attachment0
+			rot = if a0 then a0.CFrame.Rotation else CFrame.identity
+		end
+		if m and rot then
 			out[key] = { m = m, rot = rot, inv = rot:Inverse() }
 		end
 	end
@@ -483,7 +492,7 @@ end
 -- writes a character-space rotation (X right, Y up, -Z forward) into the joint's own frame
 local function setJoint(jt: Joint?, rx: number, ry: number, rz: number)
 	if jt then
-		jt.m.Transform = jt.inv * CFrame.Angles(rx, ry, rz) * jt.rot
+		(jt.m :: any).Transform = jt.inv * CFrame.Angles(rx, ry, rz) * jt.rot
 	end
 end
 
@@ -528,7 +537,7 @@ end
 local function clearPose(r: Rig)
 	for _, jt in r.joints do
 		if jt.m.Parent then
-			jt.m.Transform = CFrame.identity
+			(jt.m :: any).Transform = CFrame.identity
 		end
 	end
 	roll = 0
