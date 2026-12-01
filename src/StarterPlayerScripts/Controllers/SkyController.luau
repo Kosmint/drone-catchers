@@ -390,20 +390,22 @@ end
 -- Chapter 2 layers per frame (alt / cx in demo units; zones: Low Orbit 0-2000, Moon Approach
 -- 2000-4000, Asteroid Belt 4000-6000)
 local function updateCh2(alt: number, cx: number)
-	-- Low Orbit: the station and satellites drift past and fade out toward Moon Approach
-	local lo = clamp01((2100 - alt) / 600)
-	showSprite(ch2Station, lo, wUnits * 0.72 - cx * 0.04, VIEW_UNITS * 0.22 + alt * 0.04, 300)
+	-- Low Orbit (the drone is dropped at 1650): the station and satellites drift past and fade
+	-- out on the way into Moon Approach; positions are relative to the drop altitude
+	local lo = clamp01((2500 - alt) / 500)
+	local da0 = alt - 1650
+	showSprite(ch2Station, lo, wUnits * 0.62 - cx * 0.04, VIEW_UNITS * 0.22 + da0 * 0.04, 300)
 	local sats = ch2Satellites
 	if sats[1] then
-		showSprite(sats[1], lo, wUnits * 0.2 - cx * 0.06, VIEW_UNITS * 0.3 + alt * 0.06, 130)
+		showSprite(sats[1], lo, wUnits * 0.2 - cx * 0.06, VIEW_UNITS * 0.32 + da0 * 0.06, 130)
 	end
 	if sats[2] then
-		showSprite(sats[2], lo * 0.9, wUnits * 0.45 - cx * 0.03, VIEW_UNITS * 0.12 + alt * 0.03, 80)
+		showSprite(sats[2], lo * 0.9, wUnits * 0.42 - cx * 0.03, VIEW_UNITS * 0.12 + da0 * 0.03, 80)
 	end
 	-- Moon Approach: the Moon rises into view and grows; it sinks out at the Asteroid Belt
-	local mo = clamp01((alt - 1500) / 700) * clamp01((4700 - alt) / 700)
-	local mt = clamp01((alt - 1500) / 2500)
-	showSprite(ch2Moon, mo, wUnits * 0.8 - cx * 0.03, VIEW_UNITS * 0.55 + (alt - 3000) * 0.08, 480 + 500 * mt)
+	local mo = clamp01((alt - 2100) / 500) * clamp01((4700 - alt) / 600)
+	local mt = clamp01((alt - 2100) / 1900)
+	showSprite(ch2Moon, mo, wUnits * 0.82 - cx * 0.03, VIEW_UNITS * 0.55 + (alt - 3000) * 0.08, 480 + 500 * mt)
 	-- Asteroid Belt: the warm dust band
 	local da = clamp01((alt - 3700) / 600) * 0.9
 	showSprite(ch2Dust, da, wUnits / 2 - cx * 0.02, VIEW_UNITS * 0.55, wUnits * 1.4)
@@ -539,7 +541,7 @@ function SkyController.update(dt: number)
 	end
 
 	-- Earth curve with its blue rim: sinks and shrinks slightly as the drone climbs
-	local ea = if chapter == 2 then clamp01((2600 - alt) / 500) else clamp01((alt - 3700) / 900)
+	local ea = if chapter == 2 then clamp01((3000 - alt) / 500) else clamp01((alt - 3700) / 900)
 	if earthCard and #earthLabels > 0 then
 		local earthOn = ea > 0
 		if earthCard.gui.Enabled ~= earthOn then
@@ -552,9 +554,10 @@ function SkyController.update(dt: number)
 			local e = SkyArt.earth
 			local scale: number, fill: number
 			if chapter == 2 then
-				-- Low Orbit: the Earth fills the lower half and sinks away as the drone climbs
+				-- Low Orbit: the Earth fills the lower part (about a quarter at the drop altitude, more
+				-- lower down) and sinks away as the drone climbs into Moon Approach
 				scale = 1.5
-				fill = 0.45 - 0.55 * clamp01(alt / 2300)
+				fill = 0.55 - 0.55 * clamp01((alt - 200) / 2600)
 			else
 				local t = clamp01((alt - e.altStart) / (e.altEnd - e.altStart))
 				scale = e.scaleStart + (e.scaleEnd - e.scaleStart) * t
