@@ -8,7 +8,9 @@
 --   Quality.Changed -> Signal (fires with the new tier)
 --   Quality.isLow(), Quality.allowOptionalLights(), Quality.allowNearClouds(),
 --   Quality.allowAmbientHighlights(), Quality.particleRate(rate), Quality.particleBurst(n),
---   Quality.maxAquariumIdle()
+--   Quality.maxAquariumIdle(), Quality.highlightBudget(),
+--   Quality.reportHighlights(source, distSqs), Quality.highlightCutoff()
+--   Studio only: workspace attribute "QualityOverride" = "low" | "mid" | "high" forces a tier.
 
 local Shared = script.Parent
 local QualityRules = require(Shared.QualityRules)
@@ -61,20 +63,36 @@ if RunService then
 end
 
 local tracker: QualityRules.Tracker
+local override: Tier? = nil -- Studio-only test override (workspace attribute "QualityOverride")
+
+local function effectiveTier(): Tier
+	return override or tracker.tier
+end
+
+local lastTier: Tier
+local function announce()
+	local tier: Tier = effectiveTier()
+	if tier ~= lastTier then
+		lastTier = tier
+		print("[Quality] tier ->", tier)
+		Quality.Changed:Fire(tier)
+	end
+end
+
 if isClient and RunService then
 	local rs = RunService
-	local touchOnly = isTouchOnly()
 	local levelValue, gameSettings = readSavedLevel()
-	tracker = QualityRules.newTracker(levelValue, touchOnly)
+	tracker = QualityRules.newTracker(levelValue, isTouchOnly())
+	lastTier = tracker.tier
 
 	local stepConn: RBXScriptConnection? = nil
 	local function syncStepper()
-		local need = tracker.isAuto and tracker.tier ~= "low"
+		local need = QualityRules.needsStepper(tracker)
 		if need and not stepConn then
 			stepConn = rs.Heartbeat:Connect(function(dt: number)
 				if QualityRules.step(tracker, dt) then
 					syncStepper()
-					Quality.Changed:Fire(tracker.tier)
+					announce()
 				end
 			end)
 		elseif not need and stepConn then
@@ -92,49 +110,102 @@ if isClient and RunService then
 					return gameSettings.SavedQualityLevel
 				end)
 				if okLvl and lvl then
-					local changed = QualityRules.onSavedLevel(tracker, lvl.Value, isTouchOnly())
+					QualityRules.onSavedLevel(tracker, lvl.Value, isTouchOnly())
 					syncStepper()
-					if changed then
-						Quality.Changed:Fire(tracker.tier)
-					end
+					announce()
 				end
 			end)
 		end)
 	end
+
+	-- Studio-only: SavedQualityLevel can't be set from tests, so workspace:SetAttribute("QualityOverride",
+	-- "low" | "mid" | "high") forces a tier (any other value clears it).
+	local okStudio, studio = pcall(function(): boolean
+		return rs:IsStudio()
+	end)
+	if okStudio and studio then
+		local function readOverride()
+			override = QualityRules.parseOverride(workspace:GetAttribute("QualityOverride"))
+			announce()
+		end
+		workspace:GetAttributeChangedSignal("QualityOverride"):Connect(readOverride)
+		override = QualityRules.parseOverride(workspace:GetAttribute("QualityOverride"))
+		lastTier = effectiveTier()
+	end
+	print("[Quality] tier ->", lastTier)
 else
 	tracker = QualityRules.newTracker(10, false)
+	lastTier = tracker.tier
 end
 
 function Quality.tier(): Tier
-	return tracker.tier
+	return effectiveTier()
 end
 
 function Quality.isLow(): boolean
-	return tracker.tier == "low"
+	return effectiveTier() == "low"
 end
 
 function Quality.allowOptionalLights(): boolean
-	return QualityRules.allowOptionalLights(tracker.tier)
+	return QualityRules.allowOptionalLights(effectiveTier())
 end
 
 function Quality.allowNearClouds(): boolean
-	return QualityRules.allowNearClouds(tracker.tier)
+	return QualityRules.allowNearClouds(effectiveTier())
 end
 
 function Quality.allowAmbientHighlights(): boolean
-	return QualityRules.allowAmbientHighlights(tracker.tier)
+	return QualityRules.allowAmbientHighlights(effectiveTier())
 end
 
 function Quality.particleRate(baseRate: number): number
-	return QualityRules.particleRate(baseRate, tracker.tier)
+	return QualityRules.particleRate(baseRate, effectiveTier())
 end
 
 function Quality.particleBurst(baseCount: number): number
-	return QualityRules.particleBurst(baseCount, tracker.tier)
+	return QualityRules.particleBurst(baseCount, effectiveTier())
 end
 
 function Quality.maxAquariumIdle(): number?
-	return QualityRules.maxAquariumIdle(tracker.tier)
+	return QualityRules.maxAquariumIdle(effectiveTier())
+end
+
+-- Ambient outlines allowed in total (aquarium + base + flight), nearest first.
+function Quality.highlightBudget(): number
+	return QualityRules.highlightBudget(effectiveTier())
+end
+
+-- Shared outline budget (aquarium + base + flight). A source reports the squared distances of its
+-- outline candidates (an empty list when it has none); the catch target, intake and own
+-- companions in flight are outside the budget and are not reported. A source that stops
+-- reporting (e.g. flight after landing) drops out after HIGHLIGHT_STALE seconds.
+local HIGHLIGHT_STALE = 1
+local highlightSources: { [string]: { number } } = {}
+local highlightReportedAt: { [string]: number } = {}
+local freshSources: { [string]: { number } } = {}
+local cutoffScratch: { number } = {}
+
+function Quality.reportHighlights(source: string, distSqs: { number })
+	local list = highlightSources[source]
+	if not list then
+		list = {}
+		highlightSources[source] = list
+	end
+	table.clear(list)
+	table.move(distSqs, 1, #distSqs, 1, list)
+	highlightReportedAt[source] = os.clock()
+end
+
+-- Largest squared distance that is still outlined (compare with <=); -1 = none.
+function Quality.highlightCutoff(): number
+	local now = os.clock()
+	table.clear(freshSources)
+	for source, list in highlightSources do
+		if now - (highlightReportedAt[source] or 0) <= HIGHLIGHT_STALE then
+			freshSources[source] = list
+		end
+	end
+	return QualityRules.highlightCutoff(freshSources, Quality.highlightBudget(), cutoffScratch)
 end
 
 return Quality

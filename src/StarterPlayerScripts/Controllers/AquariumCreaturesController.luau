@@ -141,6 +141,8 @@ local activeEntries: { [string]: Entry } = {}
 local entryList: { Entry } = {}
 local boidList: { AquariumBoids.Boid } = {}
 local distOrder: { Entry } = {}
+local hlDists: { number } = {} -- reused: outline candidates' squared distances for Quality's budget
+local NO_DISTS: { number } = {}
 local modelPool: { [string]: { Model } } = {}
 local budgetAcc = BUDGET_INTERVAL
 
@@ -389,6 +391,7 @@ local function getRefPosition(): Vector3?
 end
 
 local function disableAllHighlights()
+	Quality.reportHighlights("aquarium", NO_DISTS)
 	for _, entry in entryList do
 		if entry.highlight and entry.highlight.Enabled then
 			entry.highlight.Enabled = false
@@ -409,9 +412,7 @@ local function applyQualityAndBudgets(refPos: Vector3?, near: boolean)
 	local maxIdle = Quality.maxAquariumIdle()
 	local centerPos = if activeCenter then activeCenter.Position else nil
 
-	local nearestHlEntry: Entry? = nil
-	local nearestHlDistSq = math.huge
-
+	table.clear(hlDists)
 	for _, entry in entryList do
 		if entry.light and entry.light.Enabled ~= allowLights then
 			entry.light.Enabled = allowLights
@@ -424,25 +425,19 @@ local function applyQualityAndBudgets(refPos: Vector3?, near: boolean)
 		else
 			entry.distSq = math.huge
 		end
-		if allowHighlights and entry.highlight and entry.distSq < nearestHlDistSq then
-			nearestHlDistSq = entry.distSq
-			nearestHlEntry = entry
+		if allowHighlights and entry.highlight then
+			table.insert(hlDists, entry.distSq)
 		end
 	end
 
-	-- Highlight budget: at most 1 Highlight (selected, else nearest); none on low tier.
-	local activeHlEntry: Entry? = nil
-	if allowHighlights then
-		local sel = if selectedUid then activeEntries[selectedUid] else nil
-		if sel and sel.highlight then
-			activeHlEntry = sel
-		else
-			activeHlEntry = nearestHlEntry
-		end
-	end
+	-- Highlight budget shared with companions and flight (Quality.highlightCutoff: nearest 24 on
+	-- high, 8 on mid, none on low). The creature whose card is open keeps its cyan selection outline.
+	Quality.reportHighlights("aquarium", hlDists)
+	local cutoff = Quality.highlightCutoff()
+	local sel = if near and selectedUid then activeEntries[selectedUid] else nil
 	for _, entry in entryList do
 		if entry.highlight then
-			local want = entry == activeHlEntry
+			local want = entry == sel or (allowHighlights and entry.distSq <= cutoff)
 			if entry.highlight.Enabled ~= want then
 				entry.highlight.Enabled = want
 			end

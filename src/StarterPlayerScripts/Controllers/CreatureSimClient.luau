@@ -2335,6 +2335,9 @@ if RunService:IsStudio() then
 	packEv.Parent = devHooks
 end
 
+local hlDists: { number } = {} -- reused: wild creatures' squared distances for Quality's outline budget
+local liveHlDist: { [Live]: number } = {} -- reused: outline candidates this frame (-1 = always on)
+
 function CreatureSimClient.update(
 	dt: number,
 	droneX: number,
@@ -2399,10 +2402,8 @@ function CreatureSimClient.update(
 	local ringUsed = 0
 	local allowLights = Quality.allowOptionalLights()
 	local allowAmbientHl = Quality.allowAmbientHighlights()
-	local beamedTarget: Live? = nil
-	local beamedDistSq = math.huge
-	local nearestWild: Live? = nil
-	local nearestWildDistSq = math.huge
+	table.clear(hlDists)
+	table.clear(liveHlDist)
 	local callUsed = 0
 	local bankUsed = 0
 	local anyChasing = false
@@ -2778,26 +2779,26 @@ function CreatureSimClient.update(
 				local dy = l.y - droneY
 				local dSq = dx * dx + dy * dy
 				if l.beamed or l.pending or l.caught then
-					if dSq < beamedDistSq then
-						beamedDistSq = dSq
-						beamedTarget = l
-					end
-				elseif allowAmbientHl and dSq < nearestWildDistSq then
-					nearestWildDistSq = dSq
-					nearestWild = l
+					liveHlDist[l] = -1 -- catch target / intake: always outlined, outside the budget
+				elseif allowAmbientHl then
+					liveHlDist[l] = dSq
+					table.insert(hlDists, dSq)
 				end
 			end
 		end
 		i += 1
 	end
-	-- Highlight budget: catch target in flight (always allowed), else single nearest creature on mid/high.
-	local activeHlTarget: Live? = if beamedTarget then beamedTarget elseif allowAmbientHl then nearestWild else nil
+	-- Highlight budget shared with the aquarium and companions (nearest 24 on high, 8 on mid, none on
+	-- low); every catch target / intake creature keeps its outline on every tier.
+	Quality.reportHighlights("flight", hlDists)
+	local hlCutoff = Quality.highlightCutoff()
 	for _, l in live do
 		local m = l.model
 		if m then
 			local meta = modelMeta[m]
 			if meta and meta.highlight then
-				local want = l == activeHlTarget
+				local dSq = liveHlDist[l]
+				local want = dSq ~= nil and (dSq < 0 or dSq <= hlCutoff)
 				if meta.highlight.Enabled ~= want then
 					meta.highlight.Enabled = want
 				end

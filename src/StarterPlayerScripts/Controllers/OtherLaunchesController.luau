@@ -35,7 +35,7 @@ local BASE_CLIMB = 260 -- studs climbed (matches AscentController; 221..299 acro
 local TOAST_COOLDOWN = 60 -- seconds per player between launch alerts
 local TOAST_DURATION = 2.8
 local MAX_TOASTS = 3
-local MAX_LAUNCH_DIST = 250 -- studs; skip cosmetic launches beyond this distance
+local LOW_MAX_LAUNCH_DIST = 250 -- studs, horizontal camera -> pad; low tier only (plots are 400 apart)
 local MAX_CONCURRENT_LAUNCHES = 2 -- at most 2 other-player launches animating at once
 
 local SMOKE_TEX = "rbxasset://textures/particles/smoke_main.dds"
@@ -757,23 +757,26 @@ local function rocketCFrame(startCF: CFrame, a: number, grade: string, look: Gra
 	return pose
 end
 
-local function isLaunchInRangeAndOnScreen(padPos: Vector3): boolean
+-- Should this launch animate? Low tier: pad within LOW_MAX_LAUNCH_DIST horizontally of the camera.
+-- Every tier: the pad or the top of the climb is on screen.
+local function shouldShowLaunch(padPos: Vector3): boolean
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return false
 	end
-	local char = localPlayer.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	local refPos = if hrp and hrp:IsA("BasePart") then hrp.Position else cam.CFrame.Position
-	if (padPos - refPos).Magnitude > MAX_LAUNCH_DIST then
-		return false
+	local camPos = cam.CFrame.Position
+	if Quality.isLow() then
+		local dx, dz = padPos.X - camPos.X, padPos.Z - camPos.Z
+		if dx * dx + dz * dz > LOW_MAX_LAUNCH_DIST * LOW_MAX_LAUNCH_DIST then
+			return false
+		end
 	end
 	local _, padOnScreen = cam:WorldToViewportPoint(padPos)
 	if padOnScreen then
 		return true
 	end
-	local _, bodyOnScreen = cam:WorldToViewportPoint(padPos + Vector3.new(0, 12, 0))
-	return bodyOnScreen
+	local _, topOnScreen = cam:WorldToViewportPoint(padPos + Vector3.new(0, BASE_CLIMB, 0))
+	return topOnScreen
 end
 
 local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel: number)
@@ -787,34 +790,46 @@ local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel
 		return
 	end
 
-	if not isLaunchInRangeAndOnScreen(startCF.Position) then
-		return
-	end
-
 	-- Clean up any prior cosmetic launch on this plot before starting a fresh one
 	local prevLaunch = entry.launchTrove
 	if prevLaunch then
 		prevLaunch:Clean()
 	end
 
-	if activeLaunches >= MAX_CONCURRENT_LAUNCHES then
-		return
-	end
+	local show = activeLaunches < MAX_CONCURRENT_LAUNCHES and shouldShowLaunch(startCF.Position)
 
+	-- The pad rocket hides for the launch's length whether or not the launch animates,
+	-- so a skipped launch doesn't leave a rocket sitting on the pad that then vanishes.
 	local launchTrove = Trove.new()
 	entry.launchTrove = launchTrove
 	entry.hiddenByLaunch = true
-	activeLaunches += 1
+	if show then
+		activeLaunches += 1
+	end
 	updatePadVisibility(entry)
 
 	launchTrove:Add(function()
-		activeLaunches = math.max(0, activeLaunches - 1)
+		if show then
+			activeLaunches = math.max(0, activeLaunches - 1)
+		end
 		if entry.launchTrove == launchTrove then
 			entry.launchTrove = nil
 			entry.hiddenByLaunch = false
 			updatePadVisibility(entry)
 		end
 	end)
+
+	local t0 = os.clock()
+	local totalSeconds = ASCENT_SECONDS + TRAIL_FADE_SECONDS
+
+	if not show then
+		launchTrove:Connect(RunService.Heartbeat, function()
+			if isLocalFlying() or os.clock() - t0 >= totalSeconds then
+				launchTrove:Clean()
+			end
+		end)
+		return
+	end
 
 	local folder = Instance.new("Folder")
 	folder.Name = "OtherLaunchRocket"
@@ -838,8 +853,6 @@ local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel
 		attachDistantRumble(clone.PrimaryPart)
 	end
 
-	local t0 = os.clock()
-	local totalSeconds = ASCENT_SECONDS + TRAIL_FADE_SECONDS
 	local fading = false
 	local coughsDone = 0
 

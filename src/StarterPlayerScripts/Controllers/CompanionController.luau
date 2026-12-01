@@ -476,6 +476,9 @@ local function rootOf(p: Player): BasePart?
 	return if r and r:IsA("BasePart") then r else nil
 end
 
+local hlDists: { number } = {} -- reused: base pets' squared distances for Quality's outline budget
+local petDistSq: { [Pet]: number } = {} -- reused: outline candidates this frame (-1 = always on)
+
 local function step(dt: number)
 	local t = os.clock()
 	local flying = FlightController.state.active == true
@@ -495,8 +498,8 @@ local function step(dt: number)
 	end
 
 	local allowHighlights = Quality.allowAmbientHighlights()
-	local nearestPet: Pet? = nil
-	local nearestDistSq = math.huge
+	table.clear(hlDists)
+	table.clear(petDistSq)
 
 	for _, p in Players:GetPlayers() do
 		local rec = records[p]
@@ -527,13 +530,9 @@ local function step(dt: number)
 			local drone = FlightController.dronePosition()
 			for i, pet in rec.pets do
 				placeInFlight(pet, i, drone, t, dt)
-				if allowHighlights and refPos then
-					local d = pet.pos - refPos
-					local dSq = d.X * d.X + d.Y * d.Y + d.Z * d.Z
-					if dSq < nearestDistSq then
-						nearestDistSq = dSq
-						nearestPet = pet
-					end
+				-- own buddies in flight: always outlined on mid/high ("this is mine"), outside the budget
+				if allowHighlights then
+					petDistSq[pet] = -1
 				end
 			end
 		elseif root then
@@ -542,19 +541,20 @@ local function step(dt: number)
 				if allowHighlights and pet.baseOutlineOn and refPos then
 					local d = pet.pos - refPos
 					local dSq = d.X * d.X + d.Y * d.Y + d.Z * d.Z
-					if dSq < nearestDistSq then
-						nearestDistSq = dSq
-						nearestPet = pet
-					end
+					petDistSq[pet] = dSq
+					table.insert(hlDists, dSq)
 				end
 			end
 		end
 	end
 
-	-- Highlight budget: enable only on the single nearest eligible pet; none on low tier.
+	-- Highlight budget shared with the aquarium and flight (nearest 24 on high, 8 on mid, none on low).
+	Quality.reportHighlights("companions", hlDists)
+	local cutoff = Quality.highlightCutoff()
 	for _, rec in records do
 		for _, pet in rec.pets do
-			local want = pet == nearestPet
+			local dSq = petDistSq[pet]
+			local want = dSq ~= nil and (dSq < 0 or dSq <= cutoff)
 			if pet.outline.Enabled ~= want then
 				pet.outline.Enabled = want
 			end

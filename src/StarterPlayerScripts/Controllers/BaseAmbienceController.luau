@@ -157,6 +157,7 @@ type BeaconEntry = {
 type LightTrack = {
 	light: Light,
 	baseBrightness: number,
+	baseEnabled: boolean, -- the Light's Enabled as set in Studio; a light turned off there stays off
 }
 
 type GlowEntry = {
@@ -615,10 +616,11 @@ local function hookGlow(part: BasePart, spec: StationSpec)
 	local allowLights = Quality.allowOptionalLights()
 	for _, child in part:GetChildren() do
 		if child:IsA("Light") then
+			local baseEnabled = child.Enabled
 			if not allowLights then
 				child.Enabled = false
 			end
-			table.insert(lights, { light = child, baseBrightness = child.Brightness })
+			table.insert(lights, { light = child, baseBrightness = child.Brightness, baseEnabled = baseEnabled })
 		end
 	end
 
@@ -1120,7 +1122,7 @@ local function setEffectsActive(active: boolean)
 	for _, g in glows do
 		for _, lt in g.lights do
 			if lt.light.Parent then
-				lt.light.Enabled = active and allowLights
+				lt.light.Enabled = active and allowLights and lt.baseEnabled
 			end
 		end
 	end
@@ -1210,10 +1212,11 @@ local function step(rawDt: number)
 			end
 			for _, lt in g.lights do
 				if lt.light.Parent then
-					if lt.light.Enabled ~= allowLights then
-						lt.light.Enabled = allowLights
+					local want = allowLights and lt.baseEnabled
+					if lt.light.Enabled ~= want then
+						lt.light.Enabled = want
 					end
-					if allowLights then
+					if want then
 						lt.light.Brightness = lt.baseBrightness * (0.55 + 0.45 * wave)
 					end
 				end

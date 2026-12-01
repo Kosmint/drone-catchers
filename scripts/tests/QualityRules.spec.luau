@@ -46,10 +46,11 @@ check(QualityRules.stepDown("low") == "low", "low stays low")
 check(QualityRules.minTier("high", "mid") == "mid", "minTier(high, mid) = mid")
 check(QualityRules.minTier("low", "high") == "low", "minTier(low, high) = low")
 
--- 3. Automatic frame-time drop: under 40 fps (dt > 0.025) for 10 s drops one tier
+-- 3. Automatic frame-time drop (touch-only): under 40 fps (dt > 0.025) for 10 s drops one tier
 do
-	local tr = QualityRules.newTracker(0, false) -- desktop Automatic -> starts high
-	check(tr.tier == "high", "desktop auto starts high")
+	local tr = QualityRules.newTracker(0, true) -- touch-only Automatic -> starts mid
+	check(tr.tier == "mid", "touch auto starts mid")
+	check(QualityRules.needsStepper(tr), "touch auto needs the stepper")
 
 	-- Steady 60 fps for 20 s: never drops
 	local dropped = false
@@ -58,7 +59,7 @@ do
 			dropped = true
 		end
 	end
-	check(not dropped and tr.tier == "high", "60 fps never drops")
+	check(not dropped and tr.tier == "mid", "60 fps never drops")
 
 	-- Brief 5 s dip to 25 fps, then recover to 60 fps: must not drop
 	for _ = 1, 125 do
@@ -66,38 +67,30 @@ do
 			dropped = true
 		end
 	end
-	check(not dropped and tr.tier == "high", "5 s dip does not drop")
+	check(not dropped and tr.tier == "mid", "5 s dip does not drop")
 	for _ = 1, 300 do
 		if QualityRules.step(tr, 1 / 60) then
 			dropped = true
 		end
 	end
-	check(not dropped and tr.tier == "high" and tr.slowSeconds == 0, "recovery resets slowSeconds")
+	check(not dropped and tr.tier == "mid" and tr.slowSeconds == 0, "recovery resets slowSeconds")
 
-	-- Sustained 30 fps (dt = 1/30 > 1/40) for 12 s: drops once from high -> mid
+	-- Sustained 30 fps for 12 s: drops once mid -> low
 	local drops = 0
 	for _ = 1, 360 do
 		if QualityRules.step(tr, 1 / 30) then
 			drops += 1
 		end
 	end
-	check(drops == 1 and tr.tier == "mid", "sustained 30 fps for ~10 s drops high -> mid once")
+	check(drops == 1 and tr.tier == "low", "sustained 30 fps for ~10 s drops mid -> low once")
+	check(not QualityRules.needsStepper(tr), "stepper stops at low")
 
-	-- Recover to 60 fps for 30 s: NEVER goes back up within session
+	-- Recover to 60 fps for 30 s: never goes back up within the session
 	for _ = 1, 1800 do
 		local ch = QualityRules.step(tr, 1 / 60)
 		check(not ch, "never changes when fps recovers")
 	end
-	check(tr.tier == "mid", "never goes back up to high within session")
-
-	-- Sustained 30 fps again for 12 s: drops mid -> low
-	drops = 0
-	for _ = 1, 360 do
-		if QualityRules.step(tr, 1 / 30) then
-			drops += 1
-		end
-	end
-	check(drops == 1 and tr.tier == "low", "second sustained dip drops mid -> low")
+	check(tr.tier == "low", "never goes back up within session")
 
 	-- Further slow frames at low: no more drops
 	for _ = 1, 600 do
@@ -105,6 +98,20 @@ do
 		check(not ch, "low never drops further")
 	end
 	check(tr.tier == "low", "stays at low")
+end
+
+-- 3b. A non-touch Automatic client at 30 fps for 60 s stays "high"
+do
+	local tr = QualityRules.newTracker(0, false)
+	check(tr.tier == "high" and tr.isAuto, "desktop auto starts high")
+	check(not QualityRules.needsStepper(tr), "desktop auto needs no stepper")
+	local changed = false
+	for _ = 1, 30 * 60 do
+		if QualityRules.step(tr, 1 / 30) then
+			changed = true
+		end
+	end
+	check(not changed and tr.tier == "high", "non-touch auto at 30 fps for 60 s stays high")
 end
 
 -- 4. Manual quality level ignores frame time
@@ -118,27 +125,35 @@ do
 	check(tr.tier == "high", "manual quality stays high")
 end
 
--- 5. onSavedLevel never goes back up within a session
+-- 5. A manual level sets the tier directly, up or down; automatic drops stay one-way
 do
-	local tr = QualityRules.newTracker(0, true) -- touch Automatic -> mid
-	check(tr.tier == "mid", "touch auto starts mid")
-	check(not QualityRules.onSavedLevel(tr, 10, true), "raising saved level does not raise session tier")
-	check(tr.tier == "mid", "still mid after saved level raised")
-	check(QualityRules.onSavedLevel(tr, 2, true), "lowering saved level drops to low")
-	check(tr.tier == "low", "now low")
-	check(not QualityRules.onSavedLevel(tr, 0, true), "returning to auto stays low")
-	check(tr.tier == "low", "still low")
+	local tr = QualityRules.newTracker(2, false)
+	check(tr.tier == "low", "manual 2 is low")
+	check(QualityRules.onSavedLevel(tr, 10, false), "level 2 -> 10 changes the tier")
+	check(tr.tier == "high", "level 2 -> 10 gives high")
+	check(QualityRules.onSavedLevel(tr, 5, false) and tr.tier == "mid", "level 10 -> 5 gives mid")
+	check(QualityRules.onSavedLevel(tr, 0, false) and tr.tier == "high", "back to Automatic on desktop: high")
+
+	-- touch Automatic drops to low, then a manual 10 gives high, then Automatic is low again
+	local tt = QualityRules.newTracker(0, true)
+	for _ = 1, 360 do
+		QualityRules.step(tt, 1 / 30)
+	end
+	check(tt.tier == "low", "touch auto dropped to low")
+	check(QualityRules.onSavedLevel(tt, 10, true) and tt.tier == "high", "manual 10 after auto drop gives high")
+	check(not QualityRules.needsStepper(tt), "manual level needs no stepper")
+	check(QualityRules.onSavedLevel(tt, 0, true) and tt.tier == "low", "back to Automatic keeps the auto drop")
 end
 
 -- 6. Bad dt inputs (NaN, 0, negative, huge spike) are handled safely
 do
-	local tr = QualityRules.newTracker(0, false)
+	local tr = QualityRules.newTracker(0, true)
 	check(not QualityRules.step(tr, 0), "dt=0 ignored")
 	check(not QualityRules.step(tr, -0.5), "negative dt ignored")
 	check(not QualityRules.step(tr, 0 / 0), "NaN dt ignored")
 	-- Single huge stall (5 s) is clamped to MAX_DT so it doesn't trigger a drop alone
 	check(not QualityRules.step(tr, 5.0), "single huge stall does not drop")
-	check(tr.tier == "high", "still high after single stall")
+	check(tr.tier == "mid", "still mid after single stall")
 end
 
 -- 7. Low-tier switch helpers
@@ -155,15 +170,65 @@ check(
 )
 check(not QualityRules.allowAmbientHighlights("low"), "ambient highlights off on low")
 check(QualityRules.particleRate(80, "high") == 80, "particleRate unchanged on high")
-check(QualityRules.particleRate(80, "mid") == 80, "particleRate unchanged on mid")
+check(QualityRules.particleRate(80, "mid") == 40, "particleRate halved on mid")
 check(QualityRules.particleRate(80, "low") == 40, "particleRate halved on low")
 check(QualityRules.particleBurst(14, "low") == 7, "particleBurst halved on low")
+check(QualityRules.particleBurst(14, "mid") == 7, "particleBurst halved on mid")
+check(QualityRules.particleBurst(14, "high") == 14, "particleBurst unchanged on high")
 check(QualityRules.particleBurst(1, "low") == 1, "particleBurst floor is 1")
-check(
-	QualityRules.maxAquariumIdle("high") == nil and QualityRules.maxAquariumIdle("mid") == nil,
-	"aquarium idle unlimited on mid/high"
-)
+check(QualityRules.maxAquariumIdle("high") == nil, "aquarium idle unlimited on high")
+check(QualityRules.maxAquariumIdle("mid") == 8, "aquarium idle capped at 8 on mid")
 check(QualityRules.maxAquariumIdle("low") == 4, "aquarium idle capped at 4 on low")
+
+-- 8. Highlight budget per tier: high 24, mid 8, low 0
+check(QualityRules.highlightBudget("high") == 24, "high: 24 outlines")
+check(QualityRules.highlightBudget("mid") == 8, "mid: 8 outlines")
+check(QualityRules.highlightBudget("low") == 0, "low: no ambient outlines")
+
+local function countWithin(sources: { [string]: { number } }, cutoff: number): number
+	local n = 0
+	for _, list in sources do
+		for _, d in list do
+			if d <= cutoff then
+				n += 1
+			end
+		end
+	end
+	return n
+end
+
+do
+	local scratch = {}
+	-- 20 aquarium + 6 pets + 15 flight = 41 candidates
+	local aquarium, pets, flight = {}, {}, {}
+	for i = 1, 20 do
+		table.insert(aquarium, i * 3)
+	end
+	for i = 1, 6 do
+		table.insert(pets, i * 3 + 1)
+	end
+	for i = 1, 15 do
+		table.insert(flight, i * 3 + 2)
+	end
+	local sources = { aquarium = aquarium, companions = pets, flight = flight }
+	local cHigh = QualityRules.highlightCutoff(sources, QualityRules.highlightBudget("high"), scratch)
+	check(countWithin(sources, cHigh) == 24, "high outlines the nearest 24 in total")
+	local cMid = QualityRules.highlightCutoff(sources, QualityRules.highlightBudget("mid"), scratch)
+	check(countWithin(sources, cMid) == 8, "mid outlines the nearest 8 in total")
+	check(cMid == 10, "mid cutoff is the 8th nearest")
+	local cLow = QualityRules.highlightCutoff(sources, QualityRules.highlightBudget("low"), scratch)
+	check(countWithin(sources, cLow) == 0, "low outlines none")
+	local few = { aquarium = { 5, 9 }, flight = {} }
+	check(QualityRules.highlightCutoff(few, 8, scratch) == math.huge, "fewer candidates than budget: all fit")
+	check(countWithin(few, QualityRules.highlightCutoff(few, 8, scratch)) == 2, "both outlined")
+end
+
+-- 9. Studio override parsing
+check(QualityRules.parseOverride("low") == "low", "override low")
+check(QualityRules.parseOverride("mid") == "mid", "override mid")
+check(QualityRules.parseOverride("high") == "high", "override high")
+check(QualityRules.parseOverride("ultra") == nil, "unknown override ignored")
+check(QualityRules.parseOverride(nil) == nil, "missing override ignored")
 
 if failures > 0 then
 	print(("QualityRules: %d failure(s), %d passed"):format(failures, passed))
