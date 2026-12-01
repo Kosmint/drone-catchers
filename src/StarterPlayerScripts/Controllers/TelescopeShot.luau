@@ -397,15 +397,17 @@ function TelescopeShot.play(o: Options): (number) -> ()
 		local fromExposure = Lighting.ExposureCompensation
 		local fromCc, fromStars = cc.Brightness, stars.Brightness
 		local tintFrom = cc.TintColor
-		local fieldWasVisible = starField.Visible
+		-- the night card draws over the world during the return: the straight path back crosses the
+		-- dome's shell near its end, so the sky holds until then and dissolves into the room
+		stars.AlwaysOnTop = true
 		local r = 0
 		trove:Connect(RunService.RenderStepped, function(dt: number)
 			r = math.min(1, r + dt / math.max(seconds, 0.05))
 			local k = smooth(r)
 			view = cam.CFrame
 			starCard.CFrame = view * CFrame.new(0, 0, -STAR_DISTANCE) * CFrame.Angles(0, math.pi, 0)
-			backdrop.BackgroundTransparency = k
-			starField.Visible = fieldWasVisible and k < 0.5
+			backdrop.BackgroundTransparency = smooth((r - 0.75) / 0.25)
+			starField.Visible = r < 0.75
 			stars.Brightness = fromStars * (1 - k)
 			cc.Brightness = fromCc * (1 - k)
 			cc.TintColor = tintFrom:Lerp(Color3.new(1, 1, 1), k)
