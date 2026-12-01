@@ -1397,7 +1397,7 @@ local function buildGui(): ScreenGui
 		ZIndex = 2,
 		Parent = sg,
 	}, {
-		sizeLimit,
+		sizeLimit :: Instance,
 		corner(12),
 		make("UIGradient", {
 			Rotation = 90,
