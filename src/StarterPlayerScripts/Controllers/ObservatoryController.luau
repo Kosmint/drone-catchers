@@ -1,8 +1,8 @@
 --!strict
 -- ObservatoryController (Stage 8 #286): the Observatory station (plan/00_GAME_DESIGN.md §4b).
 -- Walk into Workspace.Plots.<n>.Observatory and use the indoor Interior.SkyMapWall ("Sky Map"
--- prompt; observing happens only inside, there is no outdoor console) -> the camera tweens out of Lens.SkyCam and up into the
--- sky, and the sky map panel opens:
+-- prompt; observing happens only inside, there is no outdoor console) -> the telescope shot (TelescopeShot, #354: through
+-- the tube, out of Lens.SkyCam, up into a starry sky you can look around in), and the sky map panel opens:
 --   * the zones of the chapter stacked like the flight column (top = Edge of Space), the active
 --     Sky Event glows in its zone with the time left; tap a zone for its event detail
 --   * the next SkyEvents.upcomingCount events with countdowns
@@ -16,7 +16,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
@@ -40,6 +40,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
+local TelescopeShot = require(Controllers.TelescopeShot)
 
 local player = Players.LocalPlayer
 
@@ -69,8 +70,19 @@ local gui: ScreenGui? = nil
 local guiTrove: any = nil
 local isOpen = false
 local prompts: { ProximityPrompt } = {}
+type SavedCamera = { type: Enum.CameraType, cframe: CFrame, fov: number }
 local cameraTrove: any = nil
-local savedCamera: { type: Enum.CameraType, cframe: CFrame, fov: number }? = nil
+local savedCamera: SavedCamera? = nil
+local shotRelease: ((number) -> ())? = nil -- fades the telescope shot out during the return
+local fadingTrove: any = nil -- a shot that is still fading out (cleaned at once on a re-open)
+local returnConn: RBXScriptConnection? = nil -- the 0.5 s camera return in progress...
+local returning: SavedCamera? = nil -- ...and the camera state it is heading back to
+-- the way back from the sky into the dome: the lens, then the back of the tube (the shot in reverse)
+local returnVia: { Vector3 }? = nil
+local returnAxis: Vector3? = nil -- the lens axis (out of the telescope)
+-- eased progress at each point, by point count: (sky, lens, tube back, player), (tube, back, player)
+local RETURN_KNOTS = { [2] = { 0, 1 }, [3] = { 0, 0.4, 1 }, [4] = { 0, 0.35, 0.6, 1 } }
+local RETURN_SECONDS = 0.5
 local panelView: any = nil
 local wallView: any = nil
 local wallFor: SurfaceGui? = nil
@@ -555,24 +567,22 @@ local function attachmentCFrame(obs: Model, path: { string }): CFrame?
 	return nil
 end
 
-local function tweenCamera(cam: Camera, cf: CFrame, seconds: number, style: Enum.EasingStyle?): Tween
-	local tw = TweenService:Create(
-		cam,
-		TweenInfo.new(seconds, style or Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
-		{ CFrame = cf }
-	)
-	tw:Play()
-	return tw
-end
-
 local function restoreCamera(animated: boolean)
-	if cameraTrove then
-		cameraTrove:Clean()
-		cameraTrove = nil
-	end
+	local trove, release = cameraTrove, shotRelease
+	cameraTrove, shotRelease = nil, nil
 	local saved = savedCamera
 	savedCamera = nil
 	local cam = workspace.CurrentCamera
+	local tweened = animated and saved ~= nil and cam ~= nil and cam.CameraType == Enum.CameraType.Scriptable
+	if trove then
+		if tweened and release then
+			-- the night sky, tint and exposure fade out during the return (the shot cleans its trove)
+			fadingTrove = trove
+			release(RETURN_SECONDS)
+		else
+			trove:Clean()
+		end
+	end
 	if not (saved and cam) then
 		return
 	end
@@ -580,9 +590,46 @@ local function restoreCamera(animated: boolean)
 		cam.CameraType = saved.type
 		cam.FieldOfView = saved.fov
 	end
-	if animated and cam.CameraType == Enum.CameraType.Scriptable then
-		local tw = tweenCamera(cam, saved.cframe, 0.5)
-		tw.Completed:Once(finish)
+	if tweened then
+		-- back the way the shot came: sky -> lens -> tube back -> the player's view (a straight line
+		-- would cut through the dome's shell and the telescope); the FOV comes back with it
+		local from, fromFov = cam.CFrame, cam.FieldOfView
+		local to = saved.cframe
+		local pts: { Vector3 } = { from.Position }
+		local via, axis = returnVia, returnAxis
+		if via and axis then
+			for _, p in via do
+				-- only the points the camera already passed (closed mid-intro: straight back; mid-rush:
+				-- back down the tube only)
+				if (from.Position - p):Dot(axis) > 0 then
+					table.insert(pts, p)
+				end
+			end
+		end
+		table.insert(pts, to.Position)
+		local knots = RETURN_KNOTS[#pts]
+		local t = 0
+		local conn: RBXScriptConnection
+		conn = RunService.RenderStepped:Connect(function(dt: number)
+			t += dt
+			local u = math.clamp(t / RETURN_SECONDS, 0, 1)
+			local e = u * u * (3 - 2 * u)
+			local pos = pts[#pts]
+			for i = 1, #pts - 1 do
+				if e <= knots[i + 1] then
+					pos = pts[i]:Lerp(pts[i + 1], (e - knots[i]) / (knots[i + 1] - knots[i]))
+					break
+				end
+			end
+			cam.CFrame = CFrame.new(pos) * from.Rotation:Lerp(to.Rotation, e)
+			cam.FieldOfView = fromFov + (saved.fov - fromFov) * e
+			if u >= 1 then
+				conn:Disconnect()
+				returnConn, returning = nil, nil
+				finish()
+			end
+		end)
+		returnConn, returning = conn, saved
 	else
 		finish()
 	end
@@ -601,39 +648,71 @@ local function playTelescopeCamera(onSky: () -> ())
 		onSky()
 		return
 	end
+	-- re-opened during the return: stop it and the fade, and keep the camera it was heading back to
+	local prior, rc = returning, returnConn
+	returnConn, returning = nil, nil
+	if rc then
+		rc:Disconnect()
+	end
+	if fadingTrove then
+		fadingTrove:Clean()
+		fadingTrove = nil
+	end
 	local trove = Trove.new()
 	cameraTrove = trove
-	savedCamera = { type = cam.CameraType, cframe = cam.CFrame, fov = cam.FieldOfView }
+	savedCamera = prior or { type = cam.CameraType, cframe = cam.CFrame, fov = cam.FieldOfView }
 	cam.CameraType = Enum.CameraType.Scriptable
 
-	local cancelled = false
-	trove:Add(function()
-		cancelled = true
-	end)
-	task.spawn(function()
-		-- out along the lens, then up into the sky above the island
-		local tw1 = tweenCamera(cam, lens, 0.9)
-		trove:Add(function()
-			tw1:Cancel()
-		end)
-		tw1.Completed:Wait()
-		if cancelled then
-			return
+	-- through the tube, out of the lens and up into the sky above the island (#354)
+	local axis = lens.LookVector
+	local tube = obs:FindFirstChild("Telescope", true)
+	local tubeBack: Vector3? = nil
+	if tube and (tube:IsA("BasePart") or tube:IsA("Model")) then
+		-- the tube's farthest extent behind the lens, measured along the lens axis (whatever the
+		-- part's own axes or the model's shape): the shot starts on the axis at that point
+		local cf: CFrame, size: Vector3
+		if tube:IsA("Model") then
+			cf, size = tube:GetBoundingBox()
+		else
+			cf, size = (tube :: BasePart).CFrame, (tube :: BasePart).Size
 		end
-		local skyCf = lens * CFrame.new(0, 0, -6) * CFrame.Angles(math.rad(20), 0, 0) + Vector3.new(0, 24, 0)
-		local tw2 = tweenCamera(cam, skyCf, 1.4)
-		trove:Add(function()
-			tw2:Cancel()
-		end)
+		local extent = math.abs(cf.RightVector:Dot(axis)) * size.X / 2
+			+ math.abs(cf.UpVector:Dot(axis)) * size.Y / 2
+			+ math.abs(cf.LookVector:Dot(axis)) * size.Z / 2
+		local backAlong = (cf.Position - lens.Position):Dot(axis) - extent
+		if backAlong < -1 then
+			tubeBack = lens.Position + axis * backAlong
+		end
+	end
+	returnVia = { lens.Position, (tubeBack or (lens.Position - axis * 11)) - axis * 2.5 }
+	returnAxis = axis
+	local ok, result = pcall(TelescopeShot.play, {
+		cam = cam,
+		trove = trove,
+		lens = lens,
+		tubeBack = tubeBack,
+		skyCf = lens * CFrame.new(0, 0, -6) * CFrame.Angles(math.rad(20), 0, 0) + Vector3.new(0, 24, 0),
+		onSky = onSky,
+		panel = function(): GuiObject?
+			local g = gui
+			return if g then g:FindFirstChild("Panel") :: GuiObject? else nil
+		end,
+	})
+	if ok then
+		shotRelease = result
+	else
+		-- never leave the camera stuck (a phone has no X before the panel opens)
+		warn("[Observatory] telescope shot failed:", result)
+		restoreCamera(false)
 		onSky()
-		tw2.Completed:Wait()
-	end)
+	end
 end
 
 ----------------------------------------------------------------------------
 -- panel
 ----------------------------------------------------------------------------
-local function close()
+-- `animated` false = put the camera back at once (respawn); the X / Esc / B pass something else
+local function close(animated: any?)
 	if not isOpen then
 		return
 	end
@@ -645,7 +724,7 @@ local function close()
 		panelView.destroy()
 		panelView = nil
 	end
-	restoreCamera(true)
+	restoreCamera(animated ~= false)
 	BaseEvents.StationClosed:Fire(STATION_ID)
 end
 
@@ -669,6 +748,7 @@ local function buildGui(): ScreenGui
 	-- the camera is the backdrop: only a soft vignette strip behind the panel, no full dim
 	local panel = make("Frame", {
 		Name = "Panel",
+		Active = true, -- sinks touches: a drag on the panel doesn't turn the sky behind it
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.54), -- centred: clears the HUD on both sides
 		Size = UDim2.fromScale(0.46, 0.74),
@@ -719,6 +799,7 @@ local function buildGui(): ScreenGui
 
 	local body = make("Frame", {
 		Name = "Body",
+		Active = true,
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(0, 54),
 		Size = UDim2.new(1, 0, 1, -54),
@@ -1049,6 +1130,10 @@ function ObservatoryController.start()
 		end
 	end)
 	PlotLocator.Changed:Connect(scanPrompts)
+	-- a reset / death mid-shot: no tween back into the dome, the camera follows the new character
+	player.CharacterRemoving:Connect(function()
+		close(false)
+	end)
 
 	task.spawn(function()
 		local tick = 0
