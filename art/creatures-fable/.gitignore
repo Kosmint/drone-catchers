@@ -2,5 +2,7 @@
 out/render/
 out/*.png
 out/*.jpg
+# Blender writes bytecode when it imports the creature modules
+__pycache__/
 !out/roster_stage1.png
 !out/roster_stage3.png

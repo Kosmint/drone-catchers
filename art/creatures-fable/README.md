@@ -19,12 +19,18 @@ last (2026-12-01), replacing the lead's part-built model; it is delivered as its
 blender.exe --background --factory-startup --python art/creatures-fable/build_creatures.py -- [Ids...] [--no-render]
 blender.exe --background --factory-startup --python art/creatures-fable/build_creatures.py -- [Ids...] --verify
 blender.exe --background --factory-startup --python art/creatures-fable/build_creatures.py -- --all
-python art/creatures-fable/make_sheets.py [Ids...] [--batch N] [--breeze-compare] [--roster]
+python art/creatures-fable/make_sheets.py [Ids...] [--batch N] [--breeze-compare] [--roster] [--zone-check]
 ```
-No Ids = every creature. `--verify` re-imports each FBX and compares it, as Studio will show
+`build_creatures.py` with no Ids = every creature (`make_sheets.py` with no Ids makes no sheets).
+A flag the script does not know is ignored, so check the spelling: a typo in `--verify` rebuilds
+and overwrites the outputs. The preview renders come from `build_creatures.py` (without
+`--no-render`); `make_sheets.py` only puts them together. `--batch`, `--breeze-compare` and the
+DuskManta fallback read reference shots from the `origin/gate/stage-2-shots` branch. `--verify` re-imports each FBX and compares it, as Studio will show
 it, with its part table (ScaleRef 1×1×1, names, folders, positions, triangle counts, no part
 mirrored, no bones, no animation).
-`--all` writes `out/all_creatures.fbx` + `out/all.parts.json`.
+`--all` writes only `out/all_creatures.fbx` + `out/all.parts.json` (the per-creature files come
+from a run without `--all`). `--all` with Ids puts only those creatures in the all-in-one file and
+overwrites it, so run it with no Ids.
 
 ## What the build checks for every creature
 - every part is a closed mesh (manifold edges, positive volume);
@@ -67,7 +73,8 @@ still needs one look in Studio. After the next import, open BreezeFin and check:
   creature through `Root`, so `Root`'s own +X must point at the head.
 
 ## The all-in-one file
-`out/all_creatures.fbx` holds the first 17 creatures, each under a top-level node named by
+`out/all_creatures.fbx` holds 17 of the 18 creatures (all but `DuskManta`, the 13th in the build
+order), each under a top-level node named by
 its Id, on a 6-wide grid 16 studs apart, with one `ScaleRef`. Blender object names must be
 unique, so inside this file every object is named `<Id>__<Part>` (`CloudPuff__Body`,
 `CloudPuff__Stage2`, `CloudPuff__Root`). `out/all.parts.json` lists, per creature, `fbx_name`
@@ -91,13 +98,14 @@ The per-creature files `out/<Id>.fbx` have the plain names and no offset.
 - Body colours are the config colours or one step deeper (noted per creature in its module).
 - `DuskManta` is not in the committed all-in-one file: the other 17 were already imported from
   it, so the manta ships alone as `out/DuskManta.fbx` + `out/DuskManta.parts.json`. It is in
-  the build order, so the next `--all` run will include it as the 18th.
+  the build order (13th), so the next `--all` run includes it and moves PebbleSurfer…Skyhorn one
+  grid slot on: their `fbx_offset` values then differ from the models already in Studio.
 
 ## Design rules learned from the Studio test (2026-11-30)
 - Never two symmetric upright parts side by side under the body: they read as legs. Hanging
   extras go toward the tail, slanted, staggered and in different sizes (Cloud Puff's rain
   trail), or there is only one (Nimbus Wink's bolt).
 - Check each creature against its own zone sky, not only the neutral blue of the sheets:
-  Sunset Heights is a mid magenta-violet, Edge of Space a deep navy. `out/zone_check.png` shows
+  Sunset Heights is a mid magenta-violet, Edge of Space a deep navy. `make_sheets.py --zone-check` writes `out/zone_check.png` (not committed), which shows
   the weakest three (Dusk Moth, Ember Ray, Star Krill) on those colours.
 - A ring round a body has to be wider than the body by a clear margin, or it lies on it.

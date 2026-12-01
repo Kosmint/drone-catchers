@@ -1,5 +1,5 @@
 {
- "_note": "Crop rectangles (left, top, right, bottom as fractions of the source image) for make_sheets.py --compare. Sources are read with git show; nothing is copied into this folder.",
+ "_note": "Crop rectangles (left, top, right, bottom as fractions of the source image) for make_sheets.py --breeze-compare. Sources are read with git show; nothing is copied into this folder.",
  "old": [
   0.281,
   0.279,
