@@ -15,6 +15,7 @@
 -- Models are pooled per creature id and only exist near the camera.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
@@ -115,6 +116,7 @@ export type Live = {
 	emberLight: PointLight?,
 	emberBrightness: number, -- last Brightness written to EmberGlow
 	leaveAt: number?, -- Conditional (#142): hazard clock time it flies away (nil = normal spawn)
+	ghostLeft: number, -- Studio DevHooks.ShowRider: seconds until the visual-only rider is removed (0 = real creature)
 	leaving: number, -- seconds left of the fly-away after the server refused it for good (0 = not leaving)
 	scale: number,
 	appliedScale: number, -- last scale written via Model:ScaleTo
@@ -138,6 +140,9 @@ type ModelMeta = {
 }
 
 local live: { Live } = {}
+local ghostCount = 0 -- visual-only Studio riders (DevHooks.ShowRider) currently in `live`
+local lastDroneX = 0
+local lastDroneY = 0
 local groups: { [number]: Group } = {}
 local zoneQueues: { [string]: { queue: { SpawnGen.Spawn }, nextIndex: number, from: number, to: number } } = {}
 local pools: { [string]: { Model } } = {}
@@ -731,6 +736,7 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 		emberLight = nil,
 		emberBrightness = -1,
 		leaveAt = if es then es.leaveAt else nil,
+		ghostLeft = 0,
 		leaving = 0,
 		revealed = not (def.behavior == "Hidden" and Balance.scanner.hideHidden),
 		scale = scaleFor(rarity),
@@ -1044,6 +1050,7 @@ function CreatureSimClient.finish()
 		release(l)
 	end
 	table.clear(live)
+	ghostCount = 0
 	table.clear(groups)
 	table.clear(zoneQueues)
 	eventPlan = { list = {}, byId = {} }
@@ -1067,8 +1074,20 @@ function CreatureSimClient.finish()
 	-- keep pooled models (already parented to nil by release) across runs
 end
 
+local realList: { Live } = {}
+
+-- Real creatures only: the beam, scanner and soundscape never see DevHooks.ShowRider ghosts.
 function CreatureSimClient.list(): { Live }
-	return live
+	if ghostCount <= 0 then
+		return live
+	end
+	table.clear(realList)
+	for _, l in live do
+		if l.ghostLeft <= 0 then
+			table.insert(realList, l)
+		end
+	end
+	return realList
 end
 
 -- Can the beam (and auto-aim) target it right now?
@@ -1080,6 +1099,7 @@ function CreatureSimClient.isTargetable(l: Live): boolean
 		and not l.pending
 		and l.regrab <= 0
 		and l.leaving <= 0
+		and l.ghostLeft <= 0
 end
 
 -- Called by the beam after it adds progress. An Epic that crosses its next blink
@@ -1641,6 +1661,58 @@ local function stepBlinkFxList(list: { BlinkFx }, dt: number)
 end
 
 -- droneX/Y: flight-plane coords; nozzle: world position; camX/Y: camera centre (flight coords)
+-- Studio only: ReplicatedStorage.DevHooks.ShowRider:Fire(creatureId?) puts a visual-only
+-- meteor rider (default PebbleSurfer) ~12 studs beside the drone for 20 s, built by the
+-- same code path as a real Conditional spawn. Not catchable, nothing goes to the server.
+local GHOST_TIME = 20
+local GHOST_OFFSET = 12
+local nextGhostId = 0
+
+local function showRider(creatureId: string?)
+	local def = Creatures.byId[creatureId or "PebbleSurfer"]
+	if not def or not def.condition or not folder then
+		warn("[DevHooks.ShowRider] needs a Conditional creature id and a flight in progress")
+		return
+	end
+	nextGhostId += 1
+	local y = lastDroneY
+	local spawn: SpawnGen.Spawn = {
+		id = -nextGhostId, -- negative: never matches a server spawn id
+		creature = def.id,
+		zone = "DevHooks",
+		index = 0,
+		group = -nextGhostId,
+		slot = 0,
+		x = lastDroneX + GHOST_OFFSET,
+		y = y,
+		phase = nextGhostId * 1.7,
+	}
+	local es: EventSpawns.EventSpawn = {
+		spawn = spawn,
+		eventId = 0,
+		appearAt = 0,
+		leaveAt = math.huge,
+		from = y - 8,
+		to = y + 8,
+	}
+	local l = activate(spawn, es)
+	l.ghostLeft = GHOST_TIME
+	ghostCount += 1
+end
+
+if RunService:IsStudio() then
+	local devHooks = ReplicatedStorage:FindFirstChild("DevHooks")
+	if not devHooks then
+		devHooks = Instance.new("Folder")
+		devHooks.Name = "DevHooks"
+		devHooks.Parent = ReplicatedStorage
+	end
+	local ev = Instance.new("BindableEvent")
+	ev.Name = "ShowRider"
+	ev.Event:Connect(showRider)
+	ev.Parent = devHooks
+end
+
 function CreatureSimClient.update(
 	dt: number,
 	droneX: number,
@@ -1651,6 +1723,7 @@ function CreatureSimClient.update(
 	camY: number
 )
 	viewCamX, viewCamY = camX, camY
+	lastDroneX, lastDroneY = droneX, droneY
 	stepGroups(dt)
 	-- intake flash decay
 	if flashLeft > 0 and flashLight then
@@ -1795,6 +1868,13 @@ function CreatureSimClient.update(
 			stepBehaviour(l, dt, droneX, droneY, droneSpeed)
 		end
 
+		if l.ghostLeft > 0 then
+			l.ghostLeft -= dt
+			if l.ghostLeft <= 0 then
+				l.done = true
+				ghostCount -= 1
+			end
+		end
 		if l.done then
 			release(l)
 			live[i] = live[#live]
