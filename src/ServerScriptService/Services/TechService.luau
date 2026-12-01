@@ -9,7 +9,7 @@
 --   "engine", "collection", "coins".
 --   Rate limit: Net (1/s, burst 2) plus one buy in flight per player.
 --
--- Data: rocket.tech = the tech id; Stats.maxChapter(data) reads it, so ExpeditionService accepts
+-- Data: rocket.tech = the tech id and rocket.engine = 1 (TechRules.install);Stats.maxChapter(data) reads it, so ExpeditionService accepts
 -- launches up to that chapter. Debug: `tech <id|none>` (Studio/owner only, DebugService).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -55,10 +55,22 @@ local function buy(player: Player, techId: string): BuyResult
 		return { ok = false, reason = "coins", cost = q.cost }
 	end
 	local t = Tech.byId[techId]
-	data.rocket.tech = t.id
-	DataService.changed(player, "rocket")
-	BaseService.refreshEngine(player)
-	return { ok = true, tech = t.id, chapter = Stats.maxChapter(data), cost = q.cost }
+	TechRules.install(data, t.id) -- also resets the engine to Lv 1 for the new chapter
+	local result: BuyResult = { ok = true, tech = t.id, chapter = Stats.maxChapter(data), cost = q.cost }
+	-- coins are spent and the tech is set: a later error must not report a failed buy
+	local okChanged, errChanged = pcall(function()
+		DataService.changed(player, "rocket")
+	end)
+	if not okChanged then
+		warn("[TechService] changed(rocket) failed: " .. tostring(errChanged))
+	end
+	local okRefresh, errRefresh = pcall(function()
+		BaseService.refreshEngine(player)
+	end)
+	if not okRefresh then
+		warn("[TechService] refreshEngine failed: " .. tostring(errRefresh))
+	end
+	return result
 end
 
 local function onBuyTech(player: Player, techId: unknown): BuyResult
@@ -95,10 +107,10 @@ local function registerDebug()
 			end
 			return "unknown tech; use one of: " .. table.concat(ids, ", ")
 		end
-		data.rocket.tech = id
+		TechRules.install(data, id) -- engine back to Lv 1, like a real buy
 		DataService.changed(player, "rocket")
 		BaseService.refreshEngine(player)
-		return string.format("tech = %s (max chapter %d)", id, Stats.maxChapter(data))
+		return string.format("tech = %s, engine = 1 (max chapter %d)", id, Stats.maxChapter(data))
 	end
 end
 

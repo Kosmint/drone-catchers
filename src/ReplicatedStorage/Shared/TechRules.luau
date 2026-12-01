@@ -99,4 +99,18 @@ function TechRules.quote(data: any, techId: string): Quote
 	return q
 end
 
+-- Switch the player's propulsion tech (the caller has already checked and charged for it).
+-- Engine levels belong to the current tech (Stats.maxAltitude), so the engine goes back to Lv 1:
+-- the new chapter starts low, lower chapters stay fully open.
+function TechRules.install(data: any, techId: string)
+	if typeof(data) ~= "table" then
+		return
+	end
+	if typeof(data.rocket) ~= "table" then
+		data.rocket = {}
+	end
+	data.rocket.tech = techId
+	data.rocket.engine = 1
+end
+
 return TechRules

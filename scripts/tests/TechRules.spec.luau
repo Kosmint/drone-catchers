@@ -153,6 +153,27 @@ check(TechRules.nextTech(save({})) == OB, "Chemical -> Orbital Booster next")
 check(TechRules.nextTech({}) == OB, "no rocket -> starter -> Orbital Booster")
 check(TechRules.nextTech(save({ tech = "OrbitalBooster" })) == nil, "nothing after Orbital Booster yet")
 
+-- install: tech set, engine back to Lv 1; Chapter 1 stays at full altitude, Chapter 2 starts low
+do
+	local Balance = mock.require(mock.Shared.Config.Balance)
+	local r1, r2 = Balance.rocket.altitude[1], Balance.rocket.altitude[2]
+	local d = save({})
+	check(Stats.maxAltitude(d, 1) == r1.max, "before install: Chapter 1 at max altitude")
+	TechRules.install(d, "OrbitalBooster")
+	check(d.rocket.tech == "OrbitalBooster" and d.rocket.engine == 1, "install sets the tech and engine 1")
+	check(d.rocket.fuel == 1, "install keeps the other rocket fields")
+	check(Stats.maxChapter(d) == 2, "after install: max chapter 2")
+	check(Stats.maxAltitude(d, 1) == r1.max, "after install: Chapter 1 keeps full max altitude")
+	check(Stats.maxAltitude(d, 2) == r2.min, "after install: Chapter 2 starts at min altitude")
+	d.rocket.engine = ENGINE_MAX
+	check(Stats.maxAltitude(d, 2) == r2.max, "after install: Chapter 2 engine max = r2.max")
+	check(TechRules.quote(d, "OrbitalBooster").reason == "owned", "after install: owned")
+	local empty: any = {}
+	TechRules.install(empty, "OrbitalBooster")
+	check(empty.rocket.tech == "OrbitalBooster" and empty.rocket.engine == 1, "install creates a missing rocket")
+	check(pcall(TechRules.install, nil, "OrbitalBooster"), "install(nil) does not error")
+end
+
 -- rocket tiers: a tech's own tier (T3) beats the engine level; no tech = engine tiers only
 check(Rocket.tierFor(1, "OrbitalBooster").id == "T3", "Orbital Booster, engine 1 = T3")
 check(Rocket.tierFor(30, "OrbitalBooster").id == "T3", "Orbital Booster, engine 30 = T3")

@@ -75,6 +75,7 @@ local refs: { [string]: any } = {}
 local altMax = 600
 local chapterId = 1
 local launchPick = 1 -- the chapter the LAUNCH button launches (#337 picker; 1 until Chapter 2 opens)
+local launchHidden = false -- the tech unlock cinematic hides LAUNCH + the picker (setLaunchHidden)
 
 -- flight smoothing & cached state (no per-frame Instance.new)
 local lastUpdateT = 0
@@ -929,6 +930,7 @@ local function buildBase()
 		corner(6),
 		stroke(C.cyan, 0.72, 1),
 	})
+	refs.launchSubFrame = subBg
 	refs.launchSub = label({
 		Text = "CHAPTER 1  ·  EARTH",
 		Font = FONT,
@@ -990,7 +992,7 @@ function refreshChapterPicker()
 	end
 	local unlocked = Stats.maxChapter(DataController.get())
 	launchPick = math.clamp(launchPick, 1, unlocked)
-	picker.Visible = unlocked >= 2
+	picker.Visible = unlocked >= 2 and not launchHidden
 	for i, tab in tabs do
 		local open = i <= unlocked
 		local sel = i == launchPick
@@ -1003,6 +1005,18 @@ function refreshChapterPicker()
 	if sub and ch then
 		sub.Text = string.format("CHAPTER %d  ·  %s", launchPick, string.upper(ch.name))
 	end
+end
+
+-- Hide LAUNCH, its chapter line and the chapter picker (TechUnlockController, during the show).
+function HUDController.setLaunchHidden(hidden: boolean)
+	launchHidden = hidden
+	for _, key in { "launch", "launchSubFrame" } do
+		local g = refs[key] :: GuiObject?
+		if g then
+			g.Visible = not hidden
+		end
+	end
+	refreshChapterPicker()
 end
 
 -- The chapter the LAUNCH button should launch (the server checks it against maxChapter again).

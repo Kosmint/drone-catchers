@@ -633,12 +633,11 @@ function refreshTechCard(data: any, unlocked: boolean, atBase: boolean)
 		card.collectionLine,
 		q.missing.collection == 0,
 		string.format(
-			"%s collection %d / %d  (%d%% of %d)",
+			"%s: %d / %d caught  (need %d)",
 			if collectionChapter then collectionChapter.name else "Chapter",
 			q.caught,
-			q.need,
-			math.floor(nextTech.collectionPct * 100 + 0.5),
-			q.total
+			q.total,
+			q.need
 		)
 	)
 	requirementLine(

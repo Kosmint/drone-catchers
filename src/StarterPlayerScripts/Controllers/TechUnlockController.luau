@@ -23,6 +23,7 @@ local Trove = require(Shared.Util.Trove)
 local Controllers = script.Parent
 local AudioController = require(Controllers.AudioController)
 local PlotLocator = require(Controllers.PlotLocator)
+local HUDController = require(Controllers.HUDController)
 
 local TechUnlockController = {}
 
@@ -81,6 +82,29 @@ local function setHidden(m: Model, hidden: boolean)
 			d.LocalTransparencyModifier = if hidden then 1 else 0
 		end
 	end
+end
+
+-- Horizontal direction from the rocket to the launch tower (Studio scenery, no fixed name): the
+-- parts around the pad that reach above the rocket's middle, weighted by size. nil = none found.
+local function towerDir(display: Model, center: Vector3, height: number): Vector3?
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local exclude: { Instance } = { display }
+	local char = Players.LocalPlayer.Character
+	if char then
+		table.insert(exclude, char)
+	end
+	params.FilterDescendantsInstances = exclude
+	local sum = Vector3.zero
+	for _, p in workspace:GetPartBoundsInRadius(center, height * 1.2, params) do
+		local top = p.Position.Y + p.Size.Y * 0.5
+		local off = Vector3.new(p.Position.X - center.X, 0, p.Position.Z - center.Z)
+		-- any part above the rocket's middle would block the view (tower beams, a nearby station)
+		if top > center.Y and off.Magnitude > 1 then
+			sum += off.Unit * math.min(p.Size.X * p.Size.Y * p.Size.Z, 5000)
+		end
+	end
+	return if sum.Magnitude > 1e-3 then sum.Unit else nil
 end
 
 local function buildGui(t: Tech.Tech, trove: any): (Frame, TextLabel, TextLabel, Frame)
@@ -176,6 +200,7 @@ function TechUnlockController.play(techId: string)
 	local saved = { type = cam.CameraType, cf = cam.CFrame, fov = cam.FieldOfView, subject = cam.CameraSubject }
 
 	local display = padDisplay()
+	HUDController.setLaunchHidden(true)
 	-- the show runs in a pcall: whatever happens, the cleanup below restores camera + pad rocket
 	local showOk, showErr = pcall(function()
 		local tpl = rocketTemplate(t)
@@ -242,7 +267,12 @@ function TechUnlockController.play(techId: string)
 		if center then
 			cam.CameraType = Enum.CameraType.Scriptable
 			local radius0, radius1 = height * 2.2, height * 1.5
-			local yaw0 = math.atan2(saved.cf.Position.X - center.X, saved.cf.Position.Z - center.Z)
+			-- orbit on the side away from the launch tower so it never stands in front of the rocket;
+			-- no tower found: start from where the player's camera was
+			local tower = if display then towerDir(display, center, height) else nil
+			local yaw0 = if tower
+				then math.atan2(-tower.X, -tower.Z) - 0.45
+				else math.atan2(saved.cf.Position.X - center.X, saved.cf.Position.Z - center.Z)
 			trove:Connect(RunService.RenderStepped, function()
 				local k = (os.clock() - startedAt) / cfg.seconds
 				local e = smooth(k)
@@ -255,6 +285,8 @@ function TechUnlockController.play(techId: string)
 		end
 
 		local skipped = false
+		-- any press skips, movement keys (WASD) too, on purpose: a player who wants to move on is not
+		-- held in a cutscene (the result is shown for a moment anyway, see below)
 		trove:Connect(UserInputService.InputBegan, function(input: InputObject)
 			if os.clock() - startedAt < SKIP_AFTER then
 				return
@@ -290,8 +322,15 @@ function TechUnlockController.play(techId: string)
 	if display and display.Parent then
 		setHidden(display, false)
 	end
+	HUDController.setLaunchHidden(false)
 	cam.CameraType = saved.type
-	cam.CameraSubject = saved.subject
+	-- a respawn during the show destroys the saved Humanoid: follow the current character instead
+	local subject = saved.subject
+	if not subject or not subject:IsDescendantOf(game) then
+		local char = Players.LocalPlayer.Character
+		subject = char and char:FindFirstChildOfClass("Humanoid")
+	end
+	cam.CameraSubject = subject
 	cam.FieldOfView = saved.fov
 	if saved.type == Enum.CameraType.Scriptable then
 		cam.CFrame = saved.cf

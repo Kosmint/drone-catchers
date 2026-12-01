@@ -36,7 +36,7 @@ local DEFINITIONS: { [string]: Def } = {
 	UpdateSetting = { kind = "function", rate = 4, burst = 8 }, -- Stage 3 settings panel #139
 	SellCreatures = { kind = "function", rate = 2, burst = 4 }, -- Stage 5 Market (EconomyService)
 	BuyUpgrade = { kind = "function", rate = 4, burst = 8 }, -- Stage 5 Hangar/Workshop/Storage (UpgradeService)
-	-- Stage 9 Propulsion Tech (#337, TechService): BuyTech(techId: string) -> { ok, reason?, tech?, chapter? }
+	-- Stage 9 Propulsion Tech (#337, TechService): BuyTech(techId: string) -> { ok, reason?, tech?, chapter?, cost? }
 	BuyTech = { kind = "function", rate = 1, burst = 2 },
 	-- Stage 7 base expansions (#270, ExpansionService): BuyExpansion(id: string) -> { ok, reason?, id? }
 	BuyExpansion = { kind = "function", rate = 2, burst = 4 },
