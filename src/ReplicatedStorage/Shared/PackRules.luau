@@ -172,10 +172,9 @@ function PackRules.scoutSees(
 	dy: number,
 	params: { [string]: number }
 ): boolean
-	for _, v in { sx, sy, fx, fy, dx, dy } do
-		if not finite(v) then
-			return false
-		end
+	-- allocation-free: this runs per scout per frame on the client
+	if not (finite(sx) and finite(sy) and finite(fx) and finite(fy) and finite(dx) and finite(dy)) then
+		return false
 	end
 	local vx, vy = dx - sx, dy - sy
 	local dist = math.sqrt(vx * vx + vy * vy)

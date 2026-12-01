@@ -20,7 +20,8 @@ local function check(cond: boolean, msg: string)
 	end
 end
 
-local SPAWN_FIELDS = { "id", "creature", "zone", "index", "group", "slot", "x", "y", "phase" }
+local SPAWN_FIELDS =
+	{ "id", "creature", "zone", "index", "group", "slot", "x", "y", "phase", "pack", "packKind", "role" }
 
 -- true if two plans are identical in every field
 local function samePlan(a: any, b: any): boolean
@@ -97,15 +98,20 @@ do
 			expectedSlot += 1
 			check(s.slot == expectedSlot, ("group %d: slots count 1,2,3..."):format(s.group))
 		end
-		-- all members of a swarm share position and creature
+		-- all members of a swarm share position and creature (a pack shares position and pack)
 		local first: { [number]: any } = {}
 		for _, s in zp.queue do
 			local f = first[s.group]
 			if f == nil then
 				first[s.group] = s
+			elseif f.pack ~= nil then
+				check(
+					f.x == s.x and f.y == s.y and f.pack == s.pack and f.packKind == s.packKind,
+					("pack group %d shares position/pack"):format(s.group)
+				)
 			else
 				check(
-					f.x == s.x and f.y == s.y and f.creature == s.creature,
+					f.x == s.x and f.y == s.y and f.creature == s.creature and s.pack == nil,
 					("group %d shares position/creature"):format(s.group)
 				)
 			end
@@ -269,6 +275,96 @@ do
 			check(count({ [other] = { eventId = cond } }) == 0, c.id .. ": its event in another zone -> never")
 		end
 	end
+end
+
+-- packs (#285): same seed = same packs, counts within Config/Packs limits, roles from the def
+do
+	local Packs = mock.require(Shared.Config.Packs)
+	local Creatures = mock.require(Shared.Config.Creatures)
+	local function packKey(p: any): string
+		local parts = {}
+		for _, zp in p.zones do
+			for _, s in zp.queue do
+				if s.pack then
+					table.insert(parts, ("%d:%d:%s:%s:%s"):format(s.id, s.pack, s.packKind, s.role, s.creature))
+				end
+			end
+		end
+		return table.concat(parts, "|")
+	end
+	local totalPacks, seedsWithPacks = 0, 0
+	local kindsSeen: { [string]: boolean } = {}
+	for seed = 1, 200 do
+		local p = SpawnGen.build(seed, 1, MAX_ALT)
+		local key = packKey(p)
+		check(key == packKey(SpawnGen.build(seed, 1, MAX_ALT)), ("seed %d: same seed -> same packs"):format(seed))
+		if key ~= "" then
+			seedsWithPacks += 1
+		end
+		local packNums: { [number]: boolean } = {}
+		for _, zp in p.zones do
+			local perZone = Packs.perZone[zp.zone]
+			local packsInZone: { [number]: { any } } = {}
+			local zoneCount = 0
+			for _, s in zp.queue do
+				local n = s.pack
+				if n ~= nil then
+					if not packsInZone[n] then
+						packsInZone[n] = {}
+						zoneCount += 1
+						check(not packNums[n], ("seed %d: pack %d lives in one zone"):format(seed, n))
+						packNums[n] = true
+					end
+					table.insert(packsInZone[n], s)
+				else
+					check(s.packKind == nil and s.role == nil, "non-pack spawn has no packKind/role")
+				end
+			end
+			check(perZone ~= nil or zoneCount == 0, zp.zone .. ": no packs where Config/Packs has no entry")
+			check(
+				zoneCount <= (if perZone then perZone.max else 0),
+				("seed %d %s: %d packs <= max"):format(seed, zp.zone, zoneCount)
+			)
+			for n, members in packsInZone do
+				totalPacks += 1
+				local def = Packs.byId[members[1].packKind]
+				check(def ~= nil, ("pack %d: known kind"):format(n))
+				if def then
+					kindsSeen[def.id] = true
+					check(table.find(def.zones, zp.zone) ~= nil, def.id .. " only in its zones")
+					check(members[1].slot == 1 and members[1].role == def.core.role, def.id .. ": core first")
+					local others = #members - 1
+					check(
+						others >= 1 and others <= def.members.count.max,
+						("%s: %d members within count"):format(def.id, others)
+					)
+					local group = members[1].group
+					for i, s in members do
+						check(s.group == group and s.packKind == def.id, def.id .. ": one group, one kind")
+						local c = Creatures.byId[s.creature]
+						check(
+							c ~= nil and c.zone == zp.zone and c.condition == nil,
+							def.id .. ": zone creature, no event"
+						)
+						if i > 1 then
+							check(s.role == def.members.role, def.id .. ": members have the member role")
+						end
+					end
+				end
+			end
+		end
+	end
+	check(seedsWithPacks > 100, ("most runs have a pack (%d/200)"):format(seedsWithPacks))
+	for _, def in Packs.list do
+		check(kindsSeen[def.id] == true, def.id .. " appears in some run")
+	end
+	print(("SpawnGen packs: %d packs in 200 runs"):format(totalPacks))
+	-- a plan with zone inputs (#283) keeps its packs deterministic too
+	local ze = { EdgeOfSpace = { luck = 2 } }
+	check(
+		packKey(SpawnGen.build(99, 1, MAX_ALT, nil, nil, ze)) == packKey(SpawnGen.build(99, 1, MAX_ALT, nil, nil, ze)),
+		"zone inputs: same seed -> same packs"
+	)
 end
 
 if failures > 0 then
