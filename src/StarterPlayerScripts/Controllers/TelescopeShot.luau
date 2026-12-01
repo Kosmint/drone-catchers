@@ -286,8 +286,11 @@ function TelescopeShot.play(o: Options)
 		-- 5. look around (mouse offset from the centre, touch drag, right stick)
 		if since > RISE * 0.6 then
 			local mouseYaw, mousePitch = 0, 0
+			-- the cursor steers on any PC (also right after the E key opened the panel); a phone or a
+			-- gamepad as the last input leaves it alone (a stray cursor would fight the drag/stick)
 			local last = UserInputService:GetLastInputType()
-			if last == Enum.UserInputType.MouseMovement or last == Enum.UserInputType.MouseButton1 then
+			local padOrTouch = last == Enum.UserInputType.Touch or string.sub(last.Name, 1, 7) == "Gamepad"
+			if UserInputService.MouseEnabled and not padOrTouch then
 				local vp = cam.ViewportSize
 				local m = UserInputService:GetMouseLocation()
 				local nx = (m.X - vp.X / 2) / math.max(vp.X / 2, 1)
