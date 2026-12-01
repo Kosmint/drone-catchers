@@ -2723,37 +2723,37 @@ function CreatureSimClient.update(
 	for bIdx = bankUsed + 1, #burrowBanks do
 		hideBurrowBank(burrowBanks[bIdx])
 	end
-	-- symbiote tethers (#285): a glowing bar between the pair while both are in the sky
+	-- symbiote tethers (#285): a glowing bar between the pair while both are in the sky; once one
+	-- is caught, the survivor's tether reaches for the drone and pulses fast (catch it now!)
 	local tetherUsed = 0
 	for _, p in packs do
 		local a, b = p.core, p.members[1]
-		if
-			p.def.id == "Symbiotes"
-			and tetherUsed < #tethers
-			and a
-			and b
-			and a.root
-			and b.root
-			and inFormation(a)
-			and inFormation(b)
-		then
+		if p.def.id ~= "Symbiotes" or tetherUsed >= #tethers or not a or not b then
+			continue
+		end
+		local aIn, bIn = inFormation(a) and a.root ~= nil, inFormation(b) and b.root ~= nil
+		local status = PackRules.symbioteStatus(p.state, packClock, p.def.params)
+		local x1, y1, x2, y2
+		if aIn and bIn then
+			x1, y1, x2, y2 = a.x, a.y, b.x, b.y
+		elseif status == "waiting" and (aIn or bIn) then
+			local survivor = if aIn then a else b
+			x1, y1, x2, y2 = survivor.x, survivor.y, droneX, droneY
+		else
+			continue
+		end
+		local pa = Vector3.new(ORIGIN.X + x1, ORIGIN.Y + y1, ORIGIN.Z - 0.4)
+		local pb = Vector3.new(ORIGIN.X + x2, ORIGIN.Y + y2, ORIGIN.Z - 0.4)
+		local len = (pb - pa).Magnitude
+		if len > 0.05 then
 			tetherUsed += 1
 			local part = tethers[tetherUsed]
-			local pa = Vector3.new(ORIGIN.X + a.x, ORIGIN.Y + a.y, ORIGIN.Z - 0.4)
-			local pb = Vector3.new(ORIGIN.X + b.x, ORIGIN.Y + b.y, ORIGIN.Z - 0.4)
-			local len = (pb - pa).Magnitude
-			if len > 0.05 then
-				-- waiting on the pair: the tether pulses fast (catch the other one now!)
-				local status = PackRules.symbioteStatus(p.state, packClock, p.def.params)
-				local speed = if status == "waiting" then 14 else 3
-				local pulse = 0.5 + 0.5 * math.sin(packClock * speed)
-				part.Size = Vector3.new(TETHER_THICKNESS, TETHER_THICKNESS, len)
-				part.CFrame = CFrame.lookAt((pa + pb) * 0.5, pb)
-				part.Color = a.rarity.color:Lerp(WHITE, 0.35 + 0.3 * pulse)
-				part.Transparency = 0.25 + 0.3 * (1 - pulse)
-			else
-				tetherUsed -= 1
-			end
+			local speed = if status == "waiting" then 14 else 3
+			local pulse = 0.5 + 0.5 * math.sin(packClock * speed)
+			part.Size = Vector3.new(TETHER_THICKNESS, TETHER_THICKNESS, len)
+			part.CFrame = CFrame.lookAt((pa + pb) * 0.5, pb)
+			part.Color = a.rarity.color:Lerp(WHITE, 0.35 + 0.3 * pulse)
+			part.Transparency = 0.25 + 0.3 * (1 - pulse)
 		end
 	end
 	for tIdx = tetherUsed + 1, #tethers do
