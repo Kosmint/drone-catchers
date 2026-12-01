@@ -66,4 +66,32 @@ SkyArt.sky = {
 	{ a = 6000, top = Color3.fromRGB(8, 10, 30), bot = Color3.fromRGB(36, 38, 88) },
 }
 
+-- Chapter 2 (Near Space, #338): art from art/ch2_sky.py (ids in art/out/ch2/assets.json).
+-- SkyController uses it when the run's chapter is 2: a black-navy sky, no clouds or mountains,
+-- the Earth below Low Orbit, satellites and a station, the big Moon (Moon Approach), and a
+-- dust band with faceted rocks (Asteroid Belt).
+SkyArt.ch2 = {
+	sky = {
+		{ a = 0, top = Color3.fromRGB(6, 8, 22), bot = Color3.fromRGB(22, 34, 78) },
+		{ a = 2200, top = Color3.fromRGB(8, 6, 24), bot = Color3.fromRGB(34, 26, 66) },
+		{ a = 4200, top = Color3.fromRGB(10, 8, 20), bot = Color3.fromRGB(46, 30, 40) },
+		{ a = 6000, top = Color3.fromRGB(8, 6, 16), bot = Color3.fromRGB(40, 26, 34) },
+	},
+	moon = { image = "rbxassetid://127239789447897", pxW = 1000, pxH = 1000, radiusPx = 470.0 },
+	station = { image = "rbxassetid://124849816735178", pxW = 1024, pxH = 512 },
+	satellites = {
+		{ image = "rbxassetid://127164416946532", pxW = 512, pxH = 256 },
+		{ image = "rbxassetid://136097880712705", pxW = 512, pxH = 256 },
+	},
+	dustGlow = { image = "rbxassetid://84135858255191", pxW = 1024, pxH = 256 },
+	rocks = {
+		"rbxassetid://126670523997016",
+		"rbxassetid://115144095513936",
+		"rbxassetid://96915284802162",
+		"rbxassetid://94764351157427",
+		"rbxassetid://82000401989725",
+		"rbxassetid://80116469802479",
+	},
+}
+
 return SkyArt
