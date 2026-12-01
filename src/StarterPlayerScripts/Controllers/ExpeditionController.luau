@@ -449,7 +449,7 @@ local function endRun(reason: string)
 			end
 		end)
 	end
-	FlightController.startExit()
+	FlightController.startExit(CameraController.flightFocus())
 	local started = os.clock()
 	local function still(): boolean
 		return phaseIs("returning") and run == myRun

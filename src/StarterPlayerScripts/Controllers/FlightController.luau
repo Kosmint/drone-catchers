@@ -651,8 +651,10 @@ end
 -- their tension while state.diving is true (#134).
 local exitFocus: Vector3? = nil -- where the camera looked at Recall (held during the dive)
 
-function FlightController.startExit()
-	exitFocus = FlightController.cameraTarget()
+-- `focus` = where the camera looks right now (CameraController.flightFocus()): holding that, not
+-- the drone's lead target the smoothed camera hasn't reached yet, keeps the view from sliding on
+function FlightController.startExit(focus: Vector3?)
+	exitFocus = focus or FlightController.cameraTarget()
 	state.locked = true
 	state.diving = true
 	state.reentry = true
