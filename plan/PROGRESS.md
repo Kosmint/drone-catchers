@@ -1,6 +1,6 @@
 # PROGRESS
 
-**Current stage:** Stage 8 — Packs, Sky Events, Observatory, and Stage 7.5 — Gifts & Trading, both started 2026-11-30. **Stage 7:** gate #303 (2026-11-30); the humans still do the phone check. **Stage 6:** gate #261 (2026-11-30). Fable's 17 creature models replaced `Assets.Creatures` on 2026-11-30 (old ones in `ServerStorage.CreaturesOld`). DeepSeek is a new helper (PR #309).
+**Current stage:** Stage 9 — Chapter 2: Near Space (started 2026-12-01 after the Stage 8 gate #371; contract #336 first), and Stage 7.5 — Gifts & Trading (TradeService #307: two-player test on the evening of 2026-12-01). **Stage 8:** gate #371 (2026-12-01); the humans do the phone check. **Stage 7:** gate #303 (2026-11-30); the humans still do the phone check. **Stage 6:** gate #261 (2026-11-30). Fable's 17 creature models replaced `Assets.Creatures` on 2026-11-30 (old ones in `ServerStorage.CreaturesOld`). DeepSeek is a new helper (PR #309).
 
 **Stage 3:** closed 2026-11-29 (gate #183). **Stage 4:** closed 2026-11-29 (gate #186). **Stage 5:** closed 2026-11-29 (gate #204). Since 2026-11-29 the lead may merge PRs that touch no human files (AGENTS.md "Who merges", PR #182).
 
@@ -111,9 +111,8 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   Studio: the indoor telescope and the outside planet are removed; the wall prompt is "Sky Map" (v304).
 - [x] #283 sky events in runs (PR #320, merged by muhammet842 on 2026-12-01).
 - [x] #285 creature packs (PR #344, merged by muhammet842): SpawnGen packs, client roles (guards, herd, escort, ambush, symbiotes), server modifier chance from the server's plan. Studio-tested with `DevHooks.ShowPack`; the Guarded Giant core is ×1.5 and the symbiote tether glows. Catch reactions are for the humans to check in a real run.
-- [ ] #284 event visuals and audio in flight: Kosmint's Claude (PR #349). Re-test 2026-12-01: Star Shower, Crystal Hail and Aurora are good. Changes requested:
-  - whales, storm clouds and the bolt are 0×0 (`UIAspectRatioConstraint` FitWithinMaxSize on a one-axis size);
-  - the Rift sits behind a mountain peak.
+- [x] #284 event visuals and audio in flight (Kosmint's Claude, PR #349, merged by the lead after two review rounds): a scene per event in its zone only, start sting and storm loop (sound audit clean), whales, storm clouds and bolt, rift above the mountains.
+- [x] Music gain: the slider's 100% = the old 40%, ambience ungained (#351 → PR #370).
 - [x] Edge blips avoid the Sky Event chip (PR #346).
 - [x] #334 EVENT ACTIVE HUD chip + event toast (PR #335, Studio-tested): "Next: …" at the base, the active event in flight (top right), a tap card, a start toast and the Studio `SkyEventPreview` attribute.
 - [x] Fusion in the Evolution Lab Chamber: input orbs close in while it runs; on claim the panels close, the orbs merge and the new creature pops with a name card (PR #333).
@@ -163,7 +162,8 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - scene check: new checks g (path axis ≤ 0.1 stud, path reaches the entrance) and h (every path starts ≥ 0.3 stud inside the plaza), obstacles measured by their real shape. 0 errors.
   - Evolution and Fusion countdowns were checked in the code only; the live "open, wait, changed?" test needs a running job.
 
-## Stage 9 — Chapter 2: Near Space (drafts, 2026-12-01)
+## Stage 9 — Chapter 2: Near Space (started 2026-12-01)
+- [ ] Contract #336: Chapter 2 data behind the chapter gate (Kosmint's Claude, `model:guclu`; human merge).
 - Draft Issues #336–#342: contract (Ch2 data behind the chapter gate), Orbital Booster + Rocket T3, Ch2 sky + 3D Earth/Moon, Ch2 hazards, Ch2 creatures, Ch2 events, space music + Drone T2. They start after the Stage 8 gate.
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
@@ -277,8 +277,8 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 6 Creatures, Aquarium, Boosts, Modifiers | ✅ | gate #261 |
 | 7 Evolution/Fusion, Research, Potions, Persistence | ✅ | gate #303 (phone check: humans) |
 | 7.5 Gifts & Trading | 🔨 TradeRules merged, TradeService in review (#307) | — |
-| 8 Packs, Sky Events, Observatory | 🔨 started; Studio parts done, code Issues out | — |
-| 9 Chapter 2 | ⏳ | — |
+| 8 Packs, Sky Events, Observatory | ✅ | gate #371 (phone check: humans) |
+| 9 Chapter 2 | 🔨 started 2026-12-01; contract #336 (Kosmint's Claude, `model:guclu`) | — |
 | 10 Achievements, Quests, Tutorial, Balance | ⏳ | — |
 | 11 Luck & Rift Ladder | ⏳ | — |
 | 12 Monetization, Skins, Retention | ⏳ | — |
