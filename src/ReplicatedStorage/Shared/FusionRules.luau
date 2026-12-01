@@ -6,6 +6,8 @@
 --   * Odds tables (modifierOdds / sizeOdds) and roll(): the SERVER passes its own RNG; the rules only
 --     define the odds. The result is rolled at start and stored in the job (no reroll on rejoin).
 --   * remaining / isFinished / reconcile.
+--   * snapshotInputs / inputsOf: what went into a job (species, top modifier, size), stored at start so the
+--     panel can show the creatures being fused, also after a rejoin. Display only: the server never reads it.
 
 local Shared = script.Parent
 local Balance = require(Shared.Config.Balance)
@@ -19,6 +21,7 @@ local Rarities = require(Shared.Config.Rarities)
 local Stats = require(Shared.Stats)
 
 export type Result = { creatureId: string, modifiers: { string }, size: string }
+export type Input = { id: string, modifier: string?, size: string? }
 export type Job = {
 	id: string,
 	inputRarity: string,
@@ -26,6 +29,7 @@ export type Job = {
 	startedAt: number,
 	endsAt: number,
 	result: Result,
+	inputs: { Input }?, -- jobs started before 2026-12-01 have none
 }
 export type Odds = { { id: string, chance: number } }
 export type Rng = { NextNumber: (self: any) -> number }
@@ -426,6 +430,70 @@ end
 -- "in expedition" gate, which the UI handles separately), so the two cannot disagree.
 function FusionRules.preview(data: any, uids: { string }): StartValidation
 	return FusionRules.validateStart(data, uids, 0, false)
+end
+
+-- The creatures a job consumes, as small display records (call it before removing them from storage).
+-- Unknown uids or species are skipped; the result is at most #uids long.
+function FusionRules.snapshotInputs(creatures: any, uids: { string }): { Input }
+	local out: { Input } = {}
+	if typeof(creatures) ~= "table" then
+		return out
+	end
+	for _, uid in uids do
+		local owned = creatures[uid]
+		if typeof(owned) == "table" and typeof(owned.id) == "string" and Creatures.byId[owned.id] then
+			local mods = owned.modifiers
+			local top = if typeof(mods) == "table"
+					and typeof(mods[1]) == "string"
+					and Modifiers.byId[mods[1]]
+				then mods[1]
+				else nil
+			table.insert(out, {
+				id = owned.id,
+				modifier = top,
+				size = if typeof(owned.size) == "string" then owned.size else nil,
+			})
+		end
+	end
+	return out
+end
+
+-- A job's inputs, cleaned for display: known species only, at most `job.count` entries.
+-- Empty for old jobs (no `inputs`) or junk data; the panel then shows rarity placeholders.
+function FusionRules.inputsOf(job: any): { Input }
+	local out: { Input } = {}
+	if typeof(job) ~= "table" or typeof(job.inputs) ~= "table" then
+		return out
+	end
+	local limit = if typeof(job.count) == "number" then job.count else 0
+	for _, e in job.inputs do
+		if #out >= limit then
+			break
+		end
+		if typeof(e) == "table" and typeof(e.id) == "string" and Creatures.byId[e.id] then
+			table.insert(out, {
+				id = e.id,
+				modifier = if typeof(e.modifier) == "string" and Modifiers.byId[e.modifier] then e.modifier else nil,
+				size = if typeof(e.size) == "string" then e.size else nil,
+			})
+		end
+	end
+	return out
+end
+
+-- 0..1 progress of a job at `now` (1 when finished; 0 for junk).
+function FusionRules.progress(job: any, now: number): number
+	if typeof(job) ~= "table" then
+		return 0
+	end
+	local s, e, t = finiteNumber(job.startedAt), finiteNumber(job.endsAt), finiteNumber(now)
+	if not s or not e or not t then
+		return 0
+	end
+	if e <= s then
+		return 1
+	end
+	return math.clamp((t - s) / (e - s), 0, 1)
 end
 
 return FusionRules
