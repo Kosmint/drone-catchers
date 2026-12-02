@@ -33,6 +33,7 @@ local SkyEventArt = require(Shared.Config.SkyEventArt)
 local SkyEvents = require(Shared.Config.SkyEvents)
 local ObservatoryRules = require(Shared.ObservatoryRules)
 local SkyEventSchedule = require(Shared.SkyEventSchedule)
+local SkyEventPreview = require(Shared.SkyEventPreview)
 local StationRules = require(Shared.StationRules)
 local Stats = require(Shared.Stats)
 local Trove = require(Shared.Util.Trove)
@@ -42,6 +43,7 @@ local BaseEvents = require(Controllers.BaseEvents)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
+local HUDController = require(Controllers.HUDController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
 local TelescopeShot = require(Controllers.TelescopeShot)
@@ -141,6 +143,20 @@ local function eventName(id: string): string
 	return if e then e.name else id
 end
 
+-- the zone rows of a chapter, with the Studio-only SkyEventPreview fake in its zone (like the HUD chip)
+local function zoneRowsAt(ch: number, now: number): { ObservatoryRules.ZoneRow }
+	local rows = ObservatoryRules.zoneRows(ch, now)
+	local fake = SkyEventPreview.occurrence(now)
+	if fake and fake.chapter == ch then
+		for _, r in rows do
+			if r.zoneId == fake.zone then
+				r.active = fake
+			end
+		end
+	end
+	return rows
+end
+
 -- the highest chapter this player has opened (its tech's chapter)
 local function openChapter(): number
 	return Stats.maxChapter(DataController.get())
@@ -188,7 +204,7 @@ local function createView(parent: Instance, textScale: number, onSelect: ((strin
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = bands,
 	})
-	local zoneRows = ObservatoryRules.zoneRows(chapter, workspace:GetServerTimeNow())
+	local zoneRows = zoneRowsAt(chapter, workspace:GetServerTimeNow())
 	type Band = { frame: Frame, stroke: UIStroke, icon: ImageLabel, title: TextLabel, timer: TextLabel }
 	local bandOf: { [string]: Band } = {}
 	-- the panel observes a zone at once: the one with an event on, else the highest
@@ -356,7 +372,7 @@ local function createView(parent: Instance, textScale: number, onSelect: ((strin
 	local view: View
 	refresh = function(now: number)
 		do
-			local rows = ObservatoryRules.zoneRows(chapter, now)
+			local rows = zoneRowsAt(chapter, now)
 			for _, row in rows do
 				local b = bandOf[row.zoneId]
 				if b then
@@ -768,6 +784,7 @@ local function close(animated: any?)
 	if eyepiece then
 		eyepiece.hide()
 	end
+	pcall(HUDController.setLaunchHidden, false)
 	restoreCamera(animated ~= false)
 	BaseEvents.StationClosed:Fire(STATION_ID)
 end
@@ -909,6 +926,7 @@ function ObservatoryController.open()
 	gui = sg
 	isOpen = true
 	chapter = openChapter()
+	HUDController.setLaunchHidden(true) -- the panel sits right of centre: keep LAUNCH out from under it
 	BaseEvents.StationOpened:Fire(STATION_ID)
 	playTelescopeCamera(function()
 		if not isOpen then
