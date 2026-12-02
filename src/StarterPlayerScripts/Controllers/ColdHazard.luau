@@ -439,7 +439,8 @@ end
 
 local function step(rawDt: number)
 	local fs = FlightController.state
-	if not fs.active then
+	-- Chapter 1 only (#339): a Chapter 2 run reuses the same altitudes (Asteroid Belt 400-600)
+	if not fs.active or (fs.chapter or 1) ~= (if COLD then COLD.chapter or 1 else 1) then
 		if wasActive or exposure > 0 or moodActive or drainActive then
 			cleanup()
 		end
