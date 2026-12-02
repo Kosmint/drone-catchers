@@ -294,10 +294,11 @@ do
 	end
 	local totalPacks, seedsWithPacks = 0, 0
 	local kindsSeen: { [string]: boolean } = {}
-	for seed = 1, 200 do
-		local p = SpawnGen.build(seed, 1, MAX_ALT)
+	for run = 1, 400 do
+		local seed, chapter = (run - 1) % 200 + 1, if run <= 200 then 1 else 2
+		local p = SpawnGen.build(seed, chapter, MAX_ALT)
 		local key = packKey(p)
-		check(key == packKey(SpawnGen.build(seed, 1, MAX_ALT)), ("seed %d: same seed -> same packs"):format(seed))
+		check(key == packKey(SpawnGen.build(seed, chapter, MAX_ALT)), ("seed %d: same seed -> same packs"):format(seed))
 		if key ~= "" then
 			seedsWithPacks += 1
 		end
@@ -354,11 +355,11 @@ do
 			end
 		end
 	end
-	check(seedsWithPacks > 100, ("most runs have a pack (%d/200)"):format(seedsWithPacks))
+	check(seedsWithPacks > 200, ("most runs have a pack (%d/400)"):format(seedsWithPacks))
 	for _, def in Packs.list do
 		check(kindsSeen[def.id] == true, def.id .. " appears in some run")
 	end
-	print(("SpawnGen packs: %d packs in 200 runs"):format(totalPacks))
+	print(("SpawnGen packs: %d packs in 400 runs"):format(totalPacks))
 	-- a plan with zone inputs (#283) keeps its packs deterministic too
 	local ze = { EdgeOfSpace = { luck = 2 } }
 	check(

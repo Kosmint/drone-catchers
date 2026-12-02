@@ -182,6 +182,18 @@ do
 	check(not nearColor(c0, c1), "Prism body colour changes over its cycle")
 	check(not nearColor(c0, a0), "Prism body and accent colours stay distinct")
 
+	local nebula = ModifierFx.getPreset("Nebula")
+	local nb0, na0 = ModifierFx.sampleColor(nebula, 0)
+	local nb1, na1 = ModifierFx.sampleColor(nebula, nebula.anim.cyclePeriod / 3)
+	local nbP = ModifierFx.sampleColor(nebula, 0, 0.3)
+	check(nb0 ~= nil and na0 ~= nil and nb1 ~= nil and na1 ~= nil, "Nebula sampleColor returns body + accent colours")
+	check(not nearColor(nb0, nb1) and not nearColor(na0, na1), "Nebula colours drift over its cycle")
+	check(not nearColor(nb0, nbP), "Nebula body parts drift out of step (phase)")
+	check(nearColor(ModifierFx.nebulaColor(0, 1), ModifierFx.nebulaColor(1, 1)), "Nebula palette loops")
+	check(nearColor(ModifierFx.nebulaColor(0, 1), roblox.Color3.fromRGB(140, 90, 255)), "Nebula starts violet")
+	check(nearColor(ModifierFx.nebulaColor(1 / 3, 1), roblox.Color3.fromRGB(255, 110, 200)), "Nebula passes pink")
+	check(nearColor(ModifierFx.nebulaColor(2 / 3, 1), roblox.Color3.fromRGB(70, 220, 215)), "Nebula passes teal")
+
 	local glossy = ModifierFx.getPreset("Glossy")
 	local gc, ga = ModifierFx.sampleColor(glossy, 1.0)
 	check(gc == nil and ga == nil, "static preset returns nil from sampleColor")

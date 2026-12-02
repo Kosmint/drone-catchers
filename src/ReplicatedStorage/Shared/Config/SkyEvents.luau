@@ -159,7 +159,7 @@ local list: { SkyEvent } = {
 		weight = 1.5,
 		minutes = { min = 5, max = 10 },
 		modifiers = { Crimson = 5 },
-		packs = {}, -- #340: name the Chapter 2 pack kinds that form in MoonApproach
+		packs = { DustAmbush = 3, WardenGuard = 2 }, -- the aggressive Chapter 2 kinds that form in MoonApproach
 		blurb = "A red Moon rises! Crimson x5, fierce packs",
 	},
 }

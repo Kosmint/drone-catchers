@@ -735,11 +735,11 @@ local function joinPack(l: Live)
 	local p = packs[packNo]
 	if not p then
 		local params = def.params
-		local orbit: { [string]: number } = if def.id == "Escort"
+		local orbit: { [string]: number } = if def.template == "Escort"
 			then { orbitRadius = params.scoutDistance or 9, orbitSpeed = SCOUT_ORBIT_SPEED }
-			elseif def.id == "BaitAmbush" then { orbitRadius = LURK_RADIUS, orbitSpeed = 0.35 }
-			elseif def.id == "Symbiotes" then { orbitRadius = params.tether or 6, orbitSpeed = 0.5 }
-			elseif def.id == "GuardedGiant" then {
+			elseif def.template == "BaitAmbush" then { orbitRadius = LURK_RADIUS, orbitSpeed = 0.35 }
+			elseif def.template == "Symbiotes" then { orbitRadius = params.tether or 6, orbitSpeed = 0.5 }
+			elseif def.template == "GuardedGiant" then {
 				orbitRadius = (params.orbitRadius or 8) + GIANT_ORBIT_PAD,
 				orbitSpeed = params.orbitSpeed or 0.6,
 			}
@@ -1649,7 +1649,7 @@ local function stepPacks(dt: number, droneX: number, droneY: number)
 		p.alive = n
 		local def = p.def
 		local params = def.params
-		if def.id == "Escort" then
+		if def.template == "Escort" then
 			p.spotCooldown = math.max(0, p.spotCooldown - dt)
 			if p.state.phase == "fled" then
 				p.fleeLeft -= dt
@@ -1681,14 +1681,14 @@ local function stepPacks(dt: number, droneX: number, droneY: number)
 					end
 				end
 			end
-		elseif def.id == "BaitAmbush" then
+		elseif def.template == "BaitAmbush" then
 			if p.state.phase == "calm" and core and coreHere then
 				local dx, dy = core.x - droneX, core.y - droneY
 				if PackRules.ambushTriggered(math.sqrt(dx * dx + dy * dy), params) then
 					springAmbush(p)
 				end
 			end
-		elseif def.id == "Symbiotes" and not p.enraged then
+		elseif def.template == "Symbiotes" and not p.enraged then
 			if PackRules.symbioteStatus(p.state, packClock, params) == "enraged" then
 				p.enraged = true -- the window ran out: the one left goes wild
 				local pair: { Live } = table.clone(p.members)
@@ -2832,7 +2832,7 @@ function CreatureSimClient.update(
 	local tetherUsed = 0
 	for _, p in packs do
 		local a, b = p.core, p.members[1]
-		if p.def.id ~= "Symbiotes" or tetherUsed >= #tethers or not a or not b then
+		if p.def.template ~= "Symbiotes" or tetherUsed >= #tethers or not a or not b then
 			continue
 		end
 		local aIn, bIn = inFormation(a) and a.root ~= nil, inFormation(b) and b.root ~= nil
