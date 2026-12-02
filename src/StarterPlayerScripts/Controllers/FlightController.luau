@@ -328,7 +328,10 @@ end
 -- A hard knock (#398, debris): the drone spins on its roll toward `dir` (-1/1) and settles, and its
 -- outline flashes red. strength 1 = a debris hit. Visual only (the shove is FlightController.impulse).
 function FlightController.knock(dir: number, strength: number)
-	knockRollVel += (if dir < 0 then -1 else 1) * 7 * strength
+	if strength ~= strength then
+		return
+	end
+	knockRollVel += (if dir < 0 then -1 else 1) * 7 * math.clamp(strength, 0, 3)
 	knockFlash = 1
 end
 
@@ -602,6 +605,7 @@ function FlightController.finish()
 	table.clear(pushes)
 	table.clear(drainMults)
 	state.pvx, state.pvy = 0, 0
+	outline = nil
 	if model then
 		model:Destroy()
 	end

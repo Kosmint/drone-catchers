@@ -255,6 +255,7 @@ local function ensureWorld()
 	-- a short grey puff where it struck
 	local pf = Instance.new("ParticleEmitter")
 	pf.Name = "Puff"
+	pf.Texture = "rbxasset://textures/particles/smoke_main.dds"
 	pf.Color = ColorSequence.new(Color3.fromRGB(190, 194, 206), Color3.fromRGB(120, 124, 140))
 	pf.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.2), NumberSequenceKeypoint.new(1, 3.2) })
 	pf.Lifetime = NumberRange.new(0.5, 0.8)
