@@ -223,48 +223,12 @@ local function runMinigame(params: { speed: number, timeout: number }): number?
 	return pressAt
 end
 
-local function launch(chapterId: number?)
-	if not phaseIs("base") or TechUnlockController.isPlaying() then
-		return -- not during the Propulsion Tech unlock cinematic (#337) either
-	end
-	if os.clock() < cooldownUntil then
-		HUDController.toast("The rocket is still refuelling", PEACH)
-		return
-	end
-	phase = "launching"
-	-- the camera the player had before launch, put back when the exit clouds part (#357)
-	local cam = workspace.CurrentCamera
-	baseView = { cf = cam.CFrame, fov = cam.FieldOfView }
-	HUDController.setLaunch(false, "LAUNCHING...")
-	HUDController.setPickerLocked(true)
-	local ok, res = pcall(Net.invoke, "RequestLaunch", chapterId or 1)
-	if not ok or typeof(res) ~= "table" or not res.ok then
-		phase = "base"
-		if ok and typeof(res) == "table" and res.reason == "cooldown" then
-			cooldownUntil = os.clock() + (tonumber(res.wait) or 5)
-		elseif ok and typeof(res) == "table" and res.reason == "loading" then
-			HUDController.toast("Loading your save, try again in a moment", PEACH)
-		else
-			HUDController.toast("Launch failed, try again", DANGER)
-		end
-		refreshLaunchButton()
-		return
-	end
+-- forward declarations: defined below, needed by the launch error recovery
+local finishFlight: () -> ()
+local endRun: (reason: string) -> ()
 
-	run = res
-	forcedResults = nil
-	lowBatteryWarned = false
-	cargoColors = {}
-	-- the server's cooldown for this launch (aquarium launchCooldown boost, #208)
-	local cd = tonumber(res.cooldown)
-	cooldownUntil = os.clock()
-		+ (
-			if cd
-					and cd == cd
-					and cd >= 0
-				then math.min(cd, Balance.launch.cooldownSeconds)
-				else Balance.launch.cooldownSeconds
-		)
+-- Everything after a successful RequestLaunch reply (countdown, minigame, ascent, flight start).
+local function flyAfterReply(res: any)
 	local myRun = res
 	setCharacterControls(false)
 	InputController.setMode("none")
@@ -355,7 +319,98 @@ local function launch(chapterId: number?)
 	LaunchEvents.Deployed:Fire()
 end
 
-local function finishFlight()
+-- Something threw after the launch reply (#396): get back to the base, never stay "launching".
+local function recoverFromLaunchError(myRun: any)
+	if run == myRun and (phaseIs("flight") or loopConn ~= nil) then
+		-- the flight had started: leave through the normal path (EndRun, results card)
+		phase = "flight"
+		task.spawn(endRun, "recall")
+		HUDController.toast("Launch failed, try again", DANGER)
+		return
+	end
+	if phaseIs("launching") then
+		-- not flying yet: undo whatever begin() calls got through, close the server run
+		pcall(finishFlight)
+		pcall(CloudTransition.abort)
+		phase = "base"
+		local view = baseView
+		if view then
+			local cam = workspace.CurrentCamera
+			cam.CFrame = view.cf
+			cam.FieldOfView = view.fov
+		end
+		HUDController.setMode("base")
+		setPadDisplay(true)
+		setCharacterControls(true)
+		InputController.setMode("base")
+		refreshLaunchButton()
+		if run == myRun and myRun and myRun.runId ~= nil then
+			task.spawn(function()
+				pcall(Net.invoke, "EndRun", myRun.runId, "recall", 0)
+			end)
+		end
+		HUDController.toast("Launch failed, try again", DANGER)
+	end
+end
+
+local function launch(chapterId: number?)
+	if not phaseIs("base") or TechUnlockController.isPlaying() then
+		return -- not during the Propulsion Tech unlock cinematic (#337) either
+	end
+	if os.clock() < cooldownUntil then
+		HUDController.toast("The rocket is still refuelling", PEACH)
+		return
+	end
+	phase = "launching"
+	-- the camera the player had before launch, put back when the exit clouds part (#357)
+	local cam = workspace.CurrentCamera
+	baseView = { cf = cam.CFrame, fov = cam.FieldOfView }
+	HUDController.setLaunch(false, "LAUNCHING...")
+	HUDController.setPickerLocked(true)
+	local ok, res = pcall(Net.invoke, "RequestLaunch", chapterId or 1)
+	if not ok or typeof(res) ~= "table" or not res.ok then
+		phase = "base"
+		if ok and typeof(res) == "table" and res.reason == "cooldown" then
+			cooldownUntil = os.clock() + (tonumber(res.wait) or 5)
+		elseif ok and typeof(res) == "table" and res.reason == "loading" then
+			HUDController.toast("Loading your save, try again in a moment", PEACH)
+		else
+			HUDController.toast("Launch failed, try again", DANGER)
+		end
+		refreshLaunchButton()
+		return
+	end
+
+	run = res
+	forcedResults = nil
+	lowBatteryWarned = false
+	cargoColors = {}
+	-- the server's cooldown for this launch (aquarium launchCooldown boost, #208)
+	local cd = tonumber(res.cooldown)
+	cooldownUntil = os.clock()
+		+ (
+			if cd
+					and cd == cd
+					and cd >= 0
+				then math.min(cd, Balance.launch.cooldownSeconds)
+				else Balance.launch.cooldownSeconds
+		)
+	local err: string = ""
+	local okFly = xpcall(flyAfterReply, function(e: any)
+		err = debug.traceback(tostring(e), 2)
+		return nil
+	end, res)
+	if not okFly then
+		warn("[ExpeditionController] launch failed after the reply:\n" .. tostring(err))
+		recoverFromLaunchError(res)
+	end
+	if phaseIs("launching") then
+		phase = "base" -- never stay on LAUNCHING...
+		refreshLaunchButton()
+	end
+end
+
+function finishFlight()
 	if loopConn then
 		loopConn:Disconnect()
 	end
@@ -430,7 +485,7 @@ local function closeRun(reason: string, covered: boolean?)
 	end)
 end
 
-local function endRun(reason: string)
+function endRun(reason: string)
 	if not phaseIs("flight") then
 		return
 	end
