@@ -7,12 +7,17 @@
 --   right half of a touch screen) through our own sideways offset on top of AscentController's pose.
 --   A hit = red flash + camera shake + AscentDebrisHit(runId, index); the server lowers the max
 --   altitude (validated there). Nothing happens in Chapter 1 (no attributes).
+-- Hits (#399) are tested against the real rocket: at AscentStart the clone's parts are cut into
+-- 1-stud slices (lateral extent per height), so every tier (T1..T3, boosters and all) is exact. A hit
+-- knocks the rocket sideways and rocks it, throws sparks and smoke off the hull, breaks the rock
+-- into flying chunks and plays its own sound (Audio.sfx.AscentDebrisHit).
 -- Pieces are pooled and reused between launches; the per-frame work is a few CFrame writes.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
@@ -22,17 +27,23 @@ local Controllers = script.Parent
 local LaunchEvents = require(Controllers.LaunchEvents)
 local CameraController = require(Controllers.CameraController)
 local HUDController = require(Controllers.HUDController)
+local AudioController = require(Controllers.AudioController)
 
 local AscentDebris = {}
 
-local LANE = 9 -- studs the rocket can steer to each side
+local LANE = 13 -- studs the rocket can steer to each side (the real hull is ~11 wide, #399)
+local ROCK_LANE = 9 -- rocks spawn within this band
 local STEER_SPEED = 30 -- studs/s at full input
 local STEER_SMOOTH = 10 -- 1/s, how fast the offset velocity follows the input
 local MIN_HEIGHT, HEIGHT_STEP = 40, 30 -- first rock and spacing (studs above the pad); ends before the separation
 local MIN_SHIFT = 5.5 -- lateral distance between neighbouring rocks, so a dodge is always possible
 local ROCK_RADIUS = 2.4
-local ROCKET_RADIUS = 2.2
-local DEFAULT_ROCKET_HEIGHT = 14
+local rockHitRadius = ROCK_RADIUS -- measured from the rock model (core + chunks), see newPiece
+local SLICE = 1 -- studs per hull slice (#399)
+local KNOCK_SPEED = 26 -- studs/s sideways push on a hit
+local KNOCK_DECAY = 2.6 -- 1/s
+local TILT_KICK = 2.4 -- rad/s of rocking on a hit
+local TILT_SPRING, TILT_DAMP = 38, 5.5
 local BIND = "AscentDebris"
 local inflight = 0 -- AscentDebrisHit calls still waiting for a reply
 local pendingMax: number? = nil -- lowest max altitude the server accepted this ascent (nil = no hit)
@@ -40,6 +51,16 @@ local ROCK_COLOR = Color3.fromRGB(112, 98, 92)
 local ROCK_DARK = Color3.fromRGB(78, 68, 66)
 local WARN = Color3.fromRGB(255, 120, 70)
 local HIT_RED = Color3.fromRGB(255, 70, 60)
+local CORNERS = {
+	Vector3.new(1, 1, 1),
+	Vector3.new(1, 1, -1),
+	Vector3.new(1, -1, 1),
+	Vector3.new(1, -1, -1),
+	Vector3.new(-1, 1, 1),
+	Vector3.new(-1, 1, -1),
+	Vector3.new(-1, -1, 1),
+	Vector3.new(-1, -1, -1),
+}
 
 type Piece = {
 	model: Model,
@@ -67,9 +88,15 @@ local runId = 0
 local t0 = 0
 local offset = 0
 local velocity = 0
-local lastSet: CFrame? = nil
-local lastShift = Vector3.zero
-local rocketHeight = DEFAULT_ROCKET_HEIGHT
+local knock = 0 -- extra sideways velocity from hits (decays)
+local tilt, tiltVel = 0, 0 -- rocking around the camera's view axis (radians)
+local lastBase: CFrame? = nil -- AscentController's pose under our shift/tilt
+-- hull profile: slice k covers [bottom + (k-1)*SLICE, bottom + k*SLICE]; lo/hi = lateral extent
+-- relative to the rocket's pivot line along the camera right; part = a part in that slice (sparks)
+type Slice = { lo: number, hi: number, part: BasePart }
+local profile: { [number]: Slice } = {}
+local profileRight = Vector3.zero -- the camera right the profile was cut for (rebuilt when it turns)
+local rocketHeight = 0
 local bottomOffset = 0 -- rocket bottom relative to its pivot (world Y)
 local padOrigin = Vector3.zero -- the rocket's pivot at AscentStart (rocks hang off this)
 local padBottom = 0
@@ -129,6 +156,16 @@ local function newPiece(): Piece
 	puff.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) })
 	puff.Rate = 0
 	puff.Parent = att
+	-- the hit radius follows what you see: the farthest corner of the core and chunks (not the halo)
+	local far = 0
+	for _, d in m:GetChildren() do
+		if d:IsA("BasePart") and d ~= halo then
+			for _, c in CORNERS do
+				far = math.max(far, (d.CFrame:PointToWorldSpace(c * d.Size / 2) - core.Position).Magnitude)
+			end
+		end
+	end
+	rockHitRadius = math.max(ROCK_RADIUS, far * 0.92)
 	return {
 		model = m,
 		core = core,
@@ -172,10 +209,10 @@ local function buildList(seed: number)
 	local prevX: number? = nil
 	for i = 1, Rocket.debris.count do
 		local p = takePiece()
-		local x = rng:NextNumber(-LANE, LANE)
+		local x = rng:NextNumber(-ROCK_LANE, ROCK_LANE)
 		if prevX and math.abs(x - prevX) < MIN_SHIFT then
 			x = if prevX > 0 then prevX - MIN_SHIFT - rng:NextNumber(0, 3) else prevX + MIN_SHIFT + rng:NextNumber(0, 3)
-			x = math.clamp(x, -LANE, LANE)
+			x = math.clamp(x, -ROCK_LANE, ROCK_LANE)
 		end
 		prevX = x
 		p.x = x
@@ -304,6 +341,169 @@ local function connectInput()
 end
 
 ----------------------------------------------------------------------------
+-- hull profile + hit effects (#399)
+----------------------------------------------------------------------------
+
+-- The ascent camera's right, known up front: CameraController.enterAscent looks from yaw
+-- CameraYaw (rocket attribute, degrees), so its right is (cos, 0, -sin). The live camera only eases
+-- into that view, so following it would turn the rocks and the hull cut during the intro.
+local fixedRight: Vector3? = nil
+
+local function cameraRight(): Vector3
+	if fixedRight then
+		return fixedRight
+	end
+	local cam = workspace.CurrentCamera
+	if cam then
+		local r = cam.CFrame.RightVector
+		local flat = Vector3.new(r.X, 0, r.Z)
+		if flat.Magnitude > 0.01 then
+			return flat.Unit
+		end
+	end
+	return Vector3.xAxis
+end
+
+-- Cut the rocket's visible parts into horizontal slices (lateral extent per slice).
+local function buildProfile(m: Model, right: Vector3, pivotPos: Vector3, bottomY: number)
+	table.clear(profile)
+	profileRight = right
+	local top = 0
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") and d.Transparency < 0.9 then
+			local cf, half = d.CFrame, d.Size / 2
+			local minL, maxL, minY, maxY = math.huge, -math.huge, math.huge, -math.huge
+			for _, c in CORNERS do
+				local w = cf:PointToWorldSpace(c * half)
+				local l = (w - pivotPos):Dot(right)
+				minL, maxL = math.min(minL, l), math.max(maxL, l)
+				minY, maxY = math.min(minY, w.Y), math.max(maxY, w.Y)
+			end
+			local k0 = math.max(1, math.floor((minY - bottomY) / SLICE) + 1)
+			local k1 = math.floor((maxY - bottomY) / SLICE) + 1
+			for k = k0, k1 do
+				local sl = profile[k]
+				if not sl then
+					profile[k] = { lo = minL, hi = maxL, part = d }
+				else
+					if maxL - minL > sl.hi - sl.lo then
+						sl.part = d
+					end
+					sl.lo, sl.hi = math.min(sl.lo, minL), math.max(sl.hi, maxL)
+				end
+			end
+			top = math.max(top, maxY - bottomY)
+		end
+	end
+	rocketHeight = top
+end
+
+-- Circle (rock) against the hull slices: the closest contact point (world) and its slice, or nil.
+local function hullHit(
+	rocketX: number,
+	bottom: number,
+	rockX: number,
+	rockY: number,
+	right: Vector3,
+	pad: Vector3
+): (Vector3?, Slice?)
+	local r = rockHitRadius
+	local k0 = math.max(1, math.floor((rockY - r - bottom) / SLICE) + 1)
+	local k1 = math.floor((rockY + r - bottom) / SLICE) + 1
+	local best: Vector3? = nil
+	local bestSlice: Slice? = nil
+	local bestD = r * r
+	for k = k0, k1 do
+		local sl = profile[k]
+		if sl then
+			local y0, y1 = bottom + (k - 1) * SLICE, bottom + k * SLICE
+			local cx = math.clamp(rockX, rocketX + sl.lo, rocketX + sl.hi)
+			local cy = math.clamp(rockY, y0, y1)
+			local dx, dy = rockX - cx, rockY - cy
+			local d = dx * dx + dy * dy
+			if d < bestD then
+				bestD = d
+				best = Vector3.new(pad.X, cy, pad.Z) + right * cx
+				bestSlice = sl
+			end
+		end
+	end
+	return best, bestSlice
+end
+
+local function emitter(parent: Instance, props: { [string]: any }): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	e.Rate = 0
+	for k, v in props do
+		(e :: any)[k] = v
+	end
+	e.Parent = parent
+	return e
+end
+
+-- Sparks and smoke off the hull at the contact, riding with the rocket.
+local function hullBurst(part: BasePart, at: Vector3)
+	local att = Instance.new("Attachment")
+	att.Name = "DebrisHitFx"
+	att.Parent = part
+	att.WorldPosition = at
+	local sparks = emitter(att, {
+		Color = ColorSequence.new(Color3.fromRGB(255, 236, 170), Color3.fromRGB(255, 120, 40)),
+		LightEmission = 1,
+		Speed = NumberRange.new(22, 44),
+		SpreadAngle = Vector2.new(70, 70),
+		Lifetime = NumberRange.new(0.25, 0.55),
+		Acceleration = Vector3.new(0, -60, 0),
+		Drag = 2,
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 0) }),
+		Squash = NumberSequence.new(1.6),
+		Orientation = Enum.ParticleOrientation.VelocityParallel,
+	})
+	local smoke = emitter(att, {
+		Color = ColorSequence.new(Color3.fromRGB(120, 112, 108), Color3.fromRGB(70, 66, 66)),
+		LightEmission = 0,
+		Speed = NumberRange.new(3, 8),
+		SpreadAngle = Vector2.new(180, 180),
+		Lifetime = NumberRange.new(0.9, 1.5),
+		Drag = 1.5,
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.2), NumberSequenceKeypoint.new(1, 6) }),
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) }),
+		RotSpeed = NumberRange.new(-60, 60),
+		LockedToPart = false,
+	})
+	sparks:Emit(48)
+	smoke:Emit(20)
+	Debris:AddItem(att, 2.2)
+end
+
+-- The rock breaks: chunks fly off, spin and fade.
+local function shatter(parent: Instance, at: Vector3, away: Vector3)
+	for i = 1, 7 do
+		local s = 0.5 + math.random() * 0.9
+		local chunk = Instance.new("Part")
+		chunk.Name = "RockChunk"
+		chunk.Size = Vector3.new(s, s * (0.7 + math.random() * 0.5), s * (0.8 + math.random() * 0.4))
+		chunk.Color = if i % 2 == 0 then ROCK_DARK else ROCK_COLOR
+		chunk.Material = Enum.Material.Slate
+		chunk.Anchored, chunk.CanCollide, chunk.CanQuery, chunk.CanTouch = true, false, false, false
+		chunk.CastShadow = false
+		local jitter = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 1.5
+		chunk.CFrame = CFrame.new(at + jitter) * CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6)
+		chunk.Parent = parent
+		local dir = away * (0.6 + math.random())
+			+ Vector3.new(0, math.random() * 1.2 - 0.3, 0)
+			+ Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * 0.6
+		local goal = chunk.Position + dir.Unit * (7 + math.random() * 7) + Vector3.new(0, -3, 0)
+		local info = TweenInfo.new(0.9 + math.random() * 0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		TweenService:Create(chunk, info, {
+			CFrame = CFrame.new(goal) * CFrame.Angles(math.random() * 9, math.random() * 9, math.random() * 9),
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(chunk, 1.4)
+	end
+end
+
+----------------------------------------------------------------------------
 -- sequence
 ----------------------------------------------------------------------------
 local function stop()
@@ -319,7 +519,29 @@ local function stop()
 	if gui then
 		gui.Enabled = false
 	end
-	rocket, lastSet = nil, nil
+	rocket, lastBase = nil, nil
+	-- offset and tilt stay: AscentController keeps drawing the rocket until the flight blend ends,
+	-- and applyPose holds the last pose so it doesn't jump back (reset at the next AscentStart)
+	knock, tiltVel = 0, 0
+	table.clear(profile)
+end
+
+-- AscentController calls this with its pose every frame before drawing the rocket (#399): our
+-- sideways offset and the hit rocking go on top, and its base pose is kept for the hit test.
+function AscentDebris.applyPose(base: CFrame): CFrame
+	if not running then
+		-- after Deployed: hold the last dodge shift (no rocking) until the next AscentStart
+		return if offset ~= 0 then base + cameraRight() * offset else base
+	end
+	lastBase = base
+	local pose = base + cameraRight() * offset
+	if math.abs(tilt) > 1e-3 then
+		local cam = workspace.CurrentCamera
+		local axis = if cam then cam.CFrame.LookVector else Vector3.zAxis
+		local mid = pose.Position + Vector3.new(0, bottomOffset + rocketHeight * 0.5, 0)
+		pose = CFrame.new(mid) * CFrame.fromAxisAngle(axis, tilt) * CFrame.new(-mid) * pose
+	end
+	return pose
 end
 
 -- The server's max altitude after this ascent's hits (nil = no hit). Waits briefly for hit replies
@@ -333,12 +555,32 @@ function AscentDebris.settledMaxAltitude(): number?
 	return pendingMax
 end
 
-local function onHit(p: Piece, index: number, myRun: number)
+local function onHit(
+	p: Piece,
+	index: number,
+	myRun: number,
+	contact: Vector3,
+	slice: Slice?,
+	side: number,
+	right: Vector3
+)
 	p.hit = true
-	p.puff:Emit(20)
+	local rockPos = p.core.Position
+	p.puff:Emit(26)
 	setVisible(p, false)
 	hitFlash()
-	CameraController.shake(1.2)
+	CameraController.shake(1.8)
+	-- the rocket is shoved away from the rock and rocks on its base
+	knock += side * KNOCK_SPEED
+	tiltVel += -side * TILT_KICK
+	if slice then
+		hullBurst(slice.part, contact)
+	end
+	local folder = p.model.Parent
+	if folder then
+		shatter(folder, rockPos, -right * side)
+	end
+	AudioController.play("AscentDebrisHit", { position = contact })
 	task.spawn(function()
 		inflight += 1
 		local ok, res = pcall(Net.invoke, "AscentDebrisHit", myRun, index)
@@ -365,29 +607,25 @@ local function step(dt: number)
 	readKeys()
 	local target = steerInput() * STEER_SPEED
 	velocity += (target - velocity) * math.min(1, STEER_SMOOTH * dt)
-	offset = math.clamp(offset + velocity * dt, -LANE, LANE)
+	knock *= math.exp(-KNOCK_DECAY * dt)
+	offset = math.clamp(offset + (velocity + knock) * dt, -LANE, LANE)
 	if math.abs(offset) >= LANE then
-		velocity = 0
+		velocity, knock = 0, 0
 	end
+	-- rocking after a hit: a damped spring back to upright
+	tiltVel += (-TILT_SPRING * tilt - TILT_DAMP * tiltVel) * dt
+	tilt += tiltVel * dt
 
-	-- AscentController wrote this frame's base pose (or ours is still in place: take our shift back off)
-	local base = m:GetPivot()
-	if lastSet and base == lastSet then
-		base -= lastShift
+	-- AscentController hands us its pose every frame (applyPose) and draws ours: the camera
+	-- follows its unshifted pose, so the sideways offset and the rocking show on screen (#399)
+	local base = lastBase or m:GetPivot()
+	local right = cameraRight()
+	-- AscentStart cut the hull for the base camera; once the ascent camera takes over (another
+	-- yaw), cut it again so the fins and boosters match the side you see
+	if right:Dot(profileRight) < 0.9995 and math.abs(tilt) < 0.02 then
+		local pivot = m:GetPivot()
+		buildProfile(m, right, pivot.Position, pivot.Y + bottomOffset)
 	end
-	local cam = workspace.CurrentCamera
-	local right = Vector3.xAxis
-	if cam then
-		local r = cam.CFrame.RightVector
-		local flat = Vector3.new(r.X, 0, r.Z)
-		if flat.Magnitude > 0.01 then
-			right = flat.Unit
-		end
-	end
-	local shift = right * offset
-	local pose = base + shift
-	m:PivotTo(pose)
-	lastSet, lastShift = pose, shift
 
 	-- rocks are fixed in the pad's frame; the rocket's bottom is its pivot plus bottomOffset
 	local bottom = base.Y + bottomOffset
@@ -398,15 +636,15 @@ local function step(dt: number)
 		local pos = Vector3.new(pad.X, padBottom + p.y, pad.Z) + right * x
 		p.model:PivotTo(CFrame.new(pos) * CFrame.fromEulerAnglesXYZ(now * p.spin.X, now * p.spin.Y, now * p.spin.Z))
 		p.halo.CFrame = CFrame.new(pos)
-		p.halo.Transparency = 0.62 + 0.2 * math.sin(now * 7 + p.phase)
+		if not p.hit then -- a broken rock keeps its halo hidden (setVisible)
+			p.halo.Transparency = 0.62 + 0.2 * math.sin(now * 7 + p.phase)
+		end
 		if collide and not p.hit then
-			-- 2D check in the (right, up) plane: the rocket is a vertical segment of rocketHeight
-			local dx = (base.Position - pad):Dot(right) + offset - x
-			local lo, hi = bottom, bottom + rocketHeight
-			local py = math.clamp(pos.Y, lo, hi)
-			local dy = pos.Y - py
-			if dx * dx + dy * dy < (ROCK_RADIUS + ROCKET_RADIUS) ^ 2 then
-				onHit(p, i, runId)
+			-- 2D check in the (right, up) plane against the hull slices (#399)
+			local rocketX = (base.Position - pad):Dot(right) + offset
+			local contact, slice = hullHit(rocketX, bottom, x, pos.Y, right, pad)
+			if contact then
+				onHit(p, i, runId, contact, slice, if rocketX >= x then 1 else -1, right)
 			end
 		end
 	end
@@ -415,6 +653,8 @@ end
 local function onAscentStart()
 	stop()
 	pendingMax = nil
+	offset, velocity, knock, tilt, tiltVel = 0, 0, 0, 0, 0
+	fixedRight = nil
 	local player = Players.LocalPlayer
 	local id = player:GetAttribute("AscentRunId")
 	local seed = player:GetAttribute("AscentSeed")
@@ -439,13 +679,18 @@ local function onAscentStart()
 		running, rocket, runId = true, m, id
 		t0 = os.clock()
 		offset, velocity, collide = 0, 0, true
-		lastSet = nil
+		knock, tilt, tiltVel = 0, 0, 0
+		lastBase = nil
+		local yaw = m:GetAttribute("CameraYaw")
+		fixedRight = if typeof(yaw) == "number"
+			then Vector3.new(math.cos(math.rad(yaw)), 0, -math.sin(math.rad(yaw)))
+			else nil
 		local pivot = m:GetPivot()
 		local bbox, size = m:GetBoundingBox()
 		bottomOffset = bbox.Y - size.Y / 2 - pivot.Y
-		rocketHeight = math.max(8, size.Y * 0.85)
 		padOrigin = pivot.Position
 		padBottom = pivot.Y + bottomOffset
+		buildProfile(m, cameraRight(), pivot.Position, padBottom)
 		ensureGui()
 		if gui then
 			gui.Enabled = true
