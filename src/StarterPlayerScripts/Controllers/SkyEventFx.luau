@@ -57,6 +57,11 @@ local OFFSET = {
 	storm = 4,
 	streaks = 3,
 	rift = 8,
+	nebula = 12, -- Chapter 2: behind the Moon / planet art, over the stars
+	flare = 6,
+	comet = 11,
+	eclipse = 12.5,
+	moon = 11.5,
 	aurora = 14.5, -- behind the moon (13) and planet (10) art
 }
 
@@ -66,6 +71,10 @@ local LOOP_FOR: { [string]: string } = {
 	StarShower = "SkyEventHum",
 	AuroraNight = "SkyEventHum",
 	RiftStorm = "SkyEventHum",
+	NebulaBloom = "SkyEventHum",
+	CometPass = "SkyEventHum",
+	Eclipse = "SkyEventHum",
+	BloodMoon = "SkyEventHum",
 }
 
 local SkyEventFx = {}
@@ -586,6 +595,175 @@ local function buildRift(s: Scene)
 	end
 end
 
+-- a full-view colour wash (direct card: its transparency is faded by the scene)
+local function addTint(s: Scene, name: string, offset: number, color: Color3, transparency: number)
+	local card = newFullCard(s, name, offset, 1.6, true)
+	local f = Instance.new("Frame")
+	f.Size = UDim2.fromScale(1, 1)
+	f.BorderSizePixel = 0
+	f.BackgroundColor3 = color
+	f.BackgroundTransparency = 1
+	f.Parent = card.group
+	table.insert(card.fades, { inst = f :: Instance, prop = "BackgroundTransparency", base = transparency })
+end
+
+-- NEBULA BLOOM: 3-4 big pastel gas clouds sway slowly across the sky, sparkles in the gas
+local function buildNebulaBloom(s: Scene)
+	local art = SkyEventArt.sprites.nebula
+	local card = newFullCard(s, "Nebula", OFFSET.nebula, 1.2, lowDirect())
+	local n = if Quality.isLow() then 2 else rng:NextInteger(3, 4)
+	for i = 1, n do
+		local l = image(card.group, art)
+		l.AnchorPoint = Vector2.new(0.5, 0.5)
+		local x = (i - 0.5) / n + rng:NextNumber(-0.05, 0.05)
+		local y = rng:NextNumber(0.2, 0.7)
+		l.Position = UDim2.fromScale(x, y)
+		l.Size = UDim2.fromScale(rng:NextNumber(0.4, 0.55), 0)
+		aspectOf(l, art.pxW / art.pxH, Enum.DominantAxis.Width)
+		l.Rotation = rng:NextNumber(-12, 12)
+		fadeImage(card, l, 0.35)
+		playTween(
+			s,
+			l,
+			TweenInfo.new(rng:NextNumber(14, 20), Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Position = UDim2.fromScale(x + 0.06, y - 0.04) }
+		)
+	end
+	local p = newPart("NebulaSparks", Vector3.new(60, 30, 1))
+	local e = newEmitter(p, SkyEventArt.sprites.starSpark)
+	e.Shape = Enum.ParticleEmitterShape.Box
+	e.Lifetime = NumberRange.new(2, 3.2)
+	e.Speed = NumberRange.new(0.5, 2)
+	e.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.3, 1.6),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	e.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.25, 0.2),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	e.Color = ColorSequence.new(SkyEventArt.colors.NebulaBloom)
+	rated(s, e, 6)
+	table.insert(s.follows, { part = p, kind = "drone", depth = 0, sx = 0, sy = 0 })
+end
+
+-- SOLAR FLARE: a flare starburst in the upper right, turning slowly and pulsing, a warm wash
+local function buildSolarFlare(s: Scene)
+	local art = SkyEventArt.sprites.flare
+	local size = 330
+	local card = newCard(s, "Flare", OFFSET.flare, Vector2.new(art.pxW, art.pxH), {
+		sx = wUnits * 0.8,
+		sy = VIEW_UNITS * 0.2,
+		w = size,
+		h = size,
+	}, lowDirect())
+	local l = image(card.group, art)
+	l.Size = UDim2.fromScale(1, 1)
+	fadeImage(card, l, 0.1)
+	s.rift = card -- the card the step turns
+	addTint(s, "FlareTint", OFFSET.tint, Color3.fromRGB(255, 150, 60), 0.88)
+	s.t = 0
+	s.step = function(self: Scene, dt: number)
+		local c = self.rift
+		if c then
+			c.rot = (c.rot + 4 * dt) % 360
+			c.sx = wUnits * 0.8
+			local pulse = 1 + 0.08 * math.sin(self.t * 1.6) -- a gentle 4 s breathing
+			c.w, c.h = size * pulse, size * pulse
+		end
+	end
+end
+
+-- COMET PASS: a comet crosses the upper sky from the right to the lower left in about 30 s
+local function buildCometPass(s: Scene)
+	local art = SkyEventArt.sprites.comet
+	local card = newFullCard(s, "Comet", OFFSET.comet, 1.2, lowDirect())
+	local l = image(card.group, art)
+	l.AnchorPoint = Vector2.new(0.5, 0.5)
+	l.Size = UDim2.fromScale(0.42, 0)
+	aspectOf(l, art.pxW / art.pxH, Enum.DominantAxis.Width)
+	l.Rotation = 162 -- the art faces right; it flies to the lower left (tail trails up and right)
+	fadeImage(card, l, 0.05)
+	l.Position = UDim2.fromScale(1.3, 0.05)
+	playTween(
+		s,
+		l,
+		TweenInfo.new(30, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1, false, 2),
+		{ Position = UDim2.fromScale(-0.3, 0.6) }
+	)
+end
+
+-- ECLIPSE: the dark disc with its corona hangs in the sky, the whole sky darkens
+local function buildEclipse(s: Scene)
+	local art = SkyEventArt.sprites.eclipse
+	local size = 300
+	local card = newCard(s, "Eclipse", OFFSET.eclipse, Vector2.new(art.pxW, art.pxH), {
+		sx = wUnits * 0.62,
+		sy = VIEW_UNITS * 0.28,
+		w = size,
+		h = size,
+	}, lowDirect())
+	local l = image(card.group, art)
+	l.Size = UDim2.fromScale(1, 1)
+	fadeImage(card, l, 0.05)
+	s.rift = card
+	addTint(s, "EclipseTint", OFFSET.tint, Color3.fromRGB(8, 6, 24), 0.55)
+	s.step = function(self: Scene, _dt: number)
+		local c = self.rift
+		if c then
+			c.sx = wUnits * 0.62
+		end
+	end
+end
+
+-- BLOOD MOON: a big red Moon rises over the Moon Approach sky, a red wash, embers around the drone
+local function buildBloodMoon(s: Scene)
+	local art = SkyEventArt.sprites.bloodMoon
+	local size = 360
+	local card = newCard(s, "BloodMoon", OFFSET.moon, Vector2.new(art.pxW, art.pxH), {
+		sx = wUnits * 0.7,
+		sy = VIEW_UNITS * 0.3,
+		w = size,
+		h = size,
+	}, lowDirect())
+	local l = image(card.group, art)
+	l.Size = UDim2.fromScale(1, 1)
+	fadeImage(card, l, 0.02)
+	s.rift = card
+	addTint(s, "BloodTint", OFFSET.tint, Color3.fromRGB(120, 10, 30), 0.82)
+	if not Quality.isLow() then
+		local p = newPart("BloodEmbers", Vector3.new(50, 1, 1))
+		local e = newEmitter(p, SkyEventArt.sprites.starSpark)
+		e.EmissionDirection = Enum.NormalId.Top
+		e.Shape = Enum.ParticleEmitterShape.Box
+		e.Lifetime = NumberRange.new(2.5, 4)
+		e.Speed = NumberRange.new(3, 7)
+		e.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.3, 1.2),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		e.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.25, 0.25),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		e.Color = ColorSequence.new(SkyEventArt.colors.BloodMoon)
+		rated(s, e, 5)
+		table.insert(s.follows, { part = p, kind = "below", depth = 0, sx = 0, sy = 0 })
+	end
+	s.step = function(self: Scene, _dt: number)
+		local c = self.rift
+		if c then
+			c.sx = wUnits * 0.7
+			-- rises over the first 20 s of the scene
+			c.sy = VIEW_UNITS * (0.3 + 0.25 * math.max(0, 1 - self.t / 20))
+		end
+	end
+end
+
 local BUILDERS: { [string]: (Scene) -> () } = {
 	StarShower = buildStarShower,
 	AuroraNight = buildAurora,
@@ -593,6 +771,11 @@ local BUILDERS: { [string]: (Scene) -> () } = {
 	Thunderstorm = buildThunderstorm,
 	WhaleMigration = buildWhales,
 	RiftStorm = buildRift,
+	NebulaBloom = buildNebulaBloom,
+	SolarFlare = buildSolarFlare,
+	CometPass = buildCometPass,
+	Eclipse = buildEclipse,
+	BloodMoon = buildBloodMoon,
 }
 
 ----------------------------------------------------------------------------
@@ -721,7 +904,14 @@ local function wantedId(): (string?, SkyEventSchedule.Occurrence?)
 	end
 	local now = workspace:GetServerTimeNow()
 	local o = SkyEventPreview.occurrence(now) or SkyEventSchedule.active(fs.chapter, now)
-	if o and o.zone == fs.zoneId and now >= o.startsAt and now < o.endsAt and BUILDERS[o.id] then
+	if
+		o
+		and o.chapter == fs.chapter
+		and o.zone == fs.zoneId
+		and now >= o.startsAt
+		and now < o.endsAt
+		and BUILDERS[o.id]
+	then
 		return o.id, o
 	end
 	return nil, nil
@@ -771,6 +961,14 @@ local function followPart(f: Follow, s: Scene)
 		-- above the view, behind the flight plane, x = the camera
 		local cp = camCF.Position
 		f.part.CFrame = CFrame.new(cp.X, cp.Y + F.viewHeight / 2 + 6, ORIGIN.Z - 2)
+		local w = 2 * TAN * CAM_DIST * aspect * 1.2
+		if math.abs(f.part.Size.X - w) > 0.5 then
+			f.part.Size = Vector3.new(w, 1, 1)
+		end
+	elseif f.kind == "below" then
+		-- under the view, behind the flight plane, x = the camera (embers rise through the view)
+		local cp = camCF.Position
+		f.part.CFrame = CFrame.new(cp.X, cp.Y - F.viewHeight / 2 - 6, ORIGIN.Z - 2)
 		local w = 2 * TAN * CAM_DIST * aspect * 1.2
 		if math.abs(f.part.Size.X - w) > 0.5 then
 			f.part.Size = Vector3.new(w, 1, 1)

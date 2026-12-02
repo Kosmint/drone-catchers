@@ -13,8 +13,9 @@
 
 export type Sprite = { image: string, pxW: number, pxH: number }
 
+-- an empty id = not uploaded yet: the image stays "" (nothing to preload, nothing drawn)
 local function sprite(id: string, w: number, h: number): Sprite
-	return { image = "rbxassetid://" .. id, pxW = w, pxH = h }
+	return { image = if id == "" then "" else "rbxassetid://" .. id, pxW = w, pxH = h }
 end
 
 local SkyEventArt = {}
@@ -28,6 +29,17 @@ SkyEventArt.sprites = {
 	bolt = sprite("136330937348670", 96, 256),
 	whale = sprite("112192433445031", 900, 360), -- faces right
 	rift = sprite("139333025145442", 512, 512),
+	-- Chapter 2 (#341, art/sky_events.py); ids are filled in by the lead after the upload
+	--   NebulaBloom gas clouds drift over the sky (any Chapter 2 zone)
+	--   SolarFlare  a flare starburst low in a corner, pulsing, warm tint over the sky
+	--   CometPass   a comet crosses the sky slowly, head right
+	--   Eclipse     the dark disc + corona hangs in the sky, the sky darkens
+	--   BloodMoon   a big red Moon rises over the Moon Approach sky, red tint
+	nebula = sprite("", 512, 320),
+	flare = sprite("", 512, 512),
+	comet = sprite("", 640, 160), -- head on the right
+	eclipse = sprite("", 512, 512),
+	bloodMoon = sprite("", 512, 512),
 } :: { [string]: Sprite }
 
 -- 128 px round badges for the HUD "EVENT ACTIVE" chip and the Observatory, keyed by Config/SkyEvents id
@@ -38,6 +50,12 @@ SkyEventArt.icons = {
 	Thunderstorm = "rbxassetid://123379360628438",
 	WhaleMigration = "rbxassetid://136050897153765",
 	RiftStorm = "rbxassetid://128831152073070",
+	-- Chapter 2: ids pending the upload ("" = no badge yet)
+	NebulaBloom = "",
+	SolarFlare = "",
+	CometPass = "",
+	Eclipse = "",
+	BloodMoon = "",
 } :: { [string]: string }
 
 -- one accent colour per event (chip border, sky map glow), matching the art
@@ -48,6 +66,11 @@ SkyEventArt.colors = {
 	Thunderstorm = Color3.fromRGB(176, 150, 255), -- storm violet (StarShower keeps the gold)
 	WhaleMigration = Color3.fromRGB(127, 168, 232),
 	RiftStorm = Color3.fromRGB(164, 76, 255),
+	NebulaBloom = Color3.fromRGB(255, 122, 217),
+	SolarFlare = Color3.fromRGB(255, 154, 60),
+	CometPass = Color3.fromRGB(143, 216, 255),
+	Eclipse = Color3.fromRGB(255, 200, 74),
+	BloodMoon = Color3.fromRGB(229, 72, 63),
 } :: { [string]: Color3 }
 
 return SkyEventArt

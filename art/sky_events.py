@@ -9,6 +9,11 @@ Sprites (transparent PNG, art/out/sky_events/):
   bolt.png          lightning bolt (Thunderstorm flashes)
   whale.png         low-poly sky whale, facing right (Whale Migration)
   rift.png          jagged violet rift portal (Rift Storm)
+  nebula.png        faceted pastel gas cloud (Nebula Bloom, Chapter 2)
+  flare.png         sun flare: a faceted starburst of rays (Solar Flare, Chapter 2)
+  comet.png         comet, head on the right, long icy tail (Comet Pass, Chapter 2)
+  eclipse.png       dark disc with a golden corona (Eclipse, Chapter 2)
+  blood_moon.png    big faceted red Moon (Blood Moon, Chapter 2)
   icon_<EventId>.png  128 px round HUD / Observatory badges, one per Config/SkyEvents id
 Rendered at 4x and downsampled, like demo_sky.py.
 
@@ -267,6 +272,134 @@ def icons():
     badge("icon_RiftStorm.png", rf)
 
 
+# ------------------------------------------------------------------------ Chapter 2 events
+def nebula():
+    W, H = 512, 320
+    img, _ = canvas(W, H)
+    rnd = random.Random(21)
+    cols = ["#ff7ad9", "#b48cff", "#6fd8ff", "#ffa8e8", "#8f7bff"]
+    for i in range(22):
+        cx = 70 + rnd.uniform(0, W - 140)
+        cy = 60 + rnd.uniform(0, H - 120)
+        r = rnd.uniform(34, 80)
+        n = rnd.randint(6, 9)
+        pts = [(cx + math.cos(j / n * 2 * math.pi + rnd.uniform(-0.2, 0.2)) * r * rnd.uniform(0.7, 1.05),
+                cy + math.sin(j / n * 2 * math.pi) * r * 0.7 * rnd.uniform(0.7, 1.05)) for j in range(n)]
+        col = cols[i % len(cols)]
+        layer(img, lambda dd, pts=pts, col=col: poly(dd, pts, hexc(col, 70)), W, H)
+        inner = [(cx + (x - cx) * 0.55, cy + (y - cy) * 0.55) for x, y in pts]
+        layer(img, lambda dd, pts=inner, col=col: poly(dd, pts, hexc(col, 80)), W, H)
+    d = ImageDraw.Draw(img)
+    for _ in range(14):
+        poly(d, star_pts(rnd.uniform(30, W - 30), rnd.uniform(30, H - 30), 7, 2, n=4, rot=0), hexc("#ffffff", 220))
+    return finish(img, "nebula.png")
+
+
+def flare():
+    W = H = 512
+    img, _ = canvas(W, H)
+    c = W / 2
+    n = 16
+    for k in range(n):
+        a0 = k / n * 2 * math.pi
+        a1 = a0 + math.pi / n * 0.7
+        long = 250 if k % 2 == 0 else 170
+        pts = [(c, c), (c + math.cos(a0) * long, c + math.sin(a0) * long), (c + math.cos(a1) * long * 0.9, c + math.sin(a1) * long * 0.9)]
+        layer(img, lambda dd, pts=pts, k=k: poly(dd, pts, hexc("#ffb43c" if k % 2 == 0 else "#ff8a3c", 170)), W, H)
+    for r, col, a in ((110, "#ff9a3c", 230), (80, "#ffc84a", 255), (50, "#fff0a0", 255)):
+        pts = [(c + math.cos(j / 12 * 2 * math.pi) * r, c + math.sin(j / 12 * 2 * math.pi) * r) for j in range(12)]
+        layer(img, lambda dd, pts=pts, col=col, a=a: poly(dd, pts, hexc(col, a)), W, H)
+    return finish(img, "flare.png")
+
+
+def comet():
+    W, H = 640, 160
+    img, d = canvas(W, H)
+    cy = H / 2
+    head = W - 60
+    steps = 9
+    for i in range(steps):
+        x0 = head - (i + 1) * (head - 10) / steps
+        x1 = head - i * (head - 10) / steps
+        t0, t1 = 1 - (i + 1) / steps, 1 - i / steps
+        a = int(35 + 170 * t1)
+        top = [(x1, cy - 34 * t1), (x0, cy - 34 * t0), (x0, cy), (x1, cy)]
+        bot = [(x1, cy), (x0, cy), (x0, cy + 34 * t0), (x1, cy + 34 * t1)]
+        layer(img, lambda dd, top=top, a=a: poly(dd, top, hexc("#e6f8ff", a)), W, H)
+        layer(img, lambda dd, bot=bot, a=a: poly(dd, bot, hexc("#8fd8ff", int(a * 0.85))), W, H)
+    d = ImageDraw.Draw(img)
+    poly(d, star_pts(head, cy, 44, 34, n=7, rot=0.2), hexc("#9fb8d8"))
+    poly(d, star_pts(head + 4, cy - 3, 32, 24, n=7, rot=0.5), hexc("#dff1ff"))
+    poly(d, [(head - 10, cy - 14), (head + 12, cy - 14), (head + 2, cy + 6)], hexc("#ffffff"))
+    return finish(img, "comet.png")
+
+
+def eclipse():
+    W = H = 512
+    img, _ = canvas(W, H)
+    c = W / 2
+    for r, a in ((250, 60), (222, 110), (196, 170)):
+        n = 20
+        pts = [(c + math.cos(j / n * 2 * math.pi) * r * (1 if j % 2 == 0 else 0.93),
+                c + math.sin(j / n * 2 * math.pi) * r * (1 if j % 2 == 0 else 0.93)) for j in range(n)]
+        layer(img, lambda dd, pts=pts, a=a: poly(dd, pts, hexc("#ffc84a", a)), W, H)
+    d = ImageDraw.Draw(img)
+    r = 170
+    n = 24
+    poly(d, [(c + math.cos(j / n * 2 * math.pi) * r, c + math.sin(j / n * 2 * math.pi) * r) for j in range(n)], hexc("#0d0b1c"))
+    poly(d, [(c + math.cos(j / n * 2 * math.pi) * r * 0.82, c + math.sin(j / n * 2 * math.pi) * r * 0.82) for j in range(n)], hexc("#1a1633"))
+    return finish(img, "eclipse.png")
+
+
+def blood_moon():
+    W = H = 512
+    img, d = canvas(W, H)
+    c = W / 2
+    r = 220
+    n = 24
+    ring = [(c + math.cos(j / n * 2 * math.pi) * r, c + math.sin(j / n * 2 * math.pi) * r) for j in range(n)]
+    poly(d, ring, hexc("#b0262e"))
+    for j in range(0, n, 2):  # lit facets toward the upper right
+        a0, a1 = j / n * 2 * math.pi, (j + 1) / n * 2 * math.pi
+        lit = math.cos((a0 + a1) / 2 + math.pi / 4)
+        col = "#e5483f" if lit > 0 else "#8d1d2c"
+        poly(d, [(c, c), ring[j], ring[(j + 1) % n]], hexc(col))
+    rnd = random.Random(5)
+    for _ in range(7):
+        x, y, rr = c + rnd.uniform(-130, 130), c + rnd.uniform(-130, 130), rnd.uniform(16, 34)
+        poly(d, [(x + math.cos(k / 6 * 2 * math.pi) * rr, y + math.sin(k / 6 * 2 * math.pi) * rr * 0.8) for k in range(6)], hexc("#7a1626", 200))
+    return finish(img, "blood_moon.png")
+
+
+def icons_ch2():
+    def nb(d):
+        for x, y, r, col in ((50, 62, 26, "#ff7ad9"), (74, 56, 26, "#b48cff"), (64, 76, 22, "#6fd8ff")):
+            poly(d, [(x + math.cos(k / 7 * 2 * math.pi) * r, y + math.sin(k / 7 * 2 * math.pi) * r * 0.75) for k in range(7)], hexc(col, 230))
+    badge("icon_NebulaBloom.png", nb, ring="#ff7ad9")
+
+    def sf(d):
+        for k in range(12):
+            a = k / 12 * 2 * math.pi
+            poly(d, [(64, 64), (64 + math.cos(a) * 44, 64 + math.sin(a) * 44), (64 + math.cos(a + 0.25) * 36, 64 + math.sin(a + 0.25) * 36)], hexc("#ff9a3c"))
+        poly(d, [(64 + math.cos(j / 10 * 2 * math.pi) * 22, 64 + math.sin(j / 10 * 2 * math.pi) * 22) for j in range(10)], hexc("#fff0a0"))
+    badge("icon_SolarFlare.png", sf, ring="#ff9a3c")
+
+    def cm(d):
+        poly(d, [(20, 94), (70, 56), (76, 70)], hexc("#8fd8ff", 220))
+        poly(d, star_pts(80, 50, 20, 14, n=7, rot=0.2), hexc("#dff1ff"))
+    badge("icon_CometPass.png", cm, ring="#8fd8ff")
+
+    def ec(d):
+        poly(d, [(64 + math.cos(j / 16 * 2 * math.pi) * 40, 64 + math.sin(j / 16 * 2 * math.pi) * 40) for j in range(16)], hexc("#ffc84a"))
+        poly(d, [(64 + math.cos(j / 16 * 2 * math.pi) * 30, 64 + math.sin(j / 16 * 2 * math.pi) * 30) for j in range(16)], hexc("#0d0b1c"))
+    badge("icon_Eclipse.png", ec, ring="#ffc84a")
+
+    def bm(d):
+        poly(d, [(64 + math.cos(j / 16 * 2 * math.pi) * 38, 64 + math.sin(j / 16 * 2 * math.pi) * 38) for j in range(16)], hexc("#e5483f"))
+        poly(d, [(64, 64), (64 + 38, 64), (64 + math.cos(0.8) * 38, 64 + math.sin(0.8) * 38)], hexc("#8d1d2c"))
+    badge("icon_BloodMoon.png", bm, ring="#e5483f")
+
+
 if __name__ == "__main__":
     sizes = {
         "star_streak": star_streak(),
@@ -277,8 +410,14 @@ if __name__ == "__main__":
         "bolt": bolt(),
         "whale": whale(),
         "rift": rift(),
+        "nebula": nebula(),
+        "flare": flare(),
+        "comet": comet(),
+        "eclipse": eclipse(),
+        "blood_moon": blood_moon(),
     }
     icons()
+    icons_ch2()
     for k, v in sizes.items():
         print(k, v)
     print("written to", OUT)
