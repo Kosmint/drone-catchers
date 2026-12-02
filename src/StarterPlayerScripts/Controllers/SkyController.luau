@@ -373,6 +373,16 @@ function SkyController.finish()
 	skyKeys = SkyArt.sky
 end
 
+-- tints the Chapter 2 big Moon toward `color` by `amount` (0..1); nil or 0 restores it (Blood Moon event)
+function SkyController.setMoonTint(color: Color3?, amount: number)
+	local m = ch2Moon
+	if not m then
+		return
+	end
+	local a = if color then math.clamp(amount, 0, 1) else 0
+	m.label.ImageColor3 = if color and a > 0 then Color3.new(1, 1, 1):Lerp(color, a) else Color3.new(1, 1, 1)
+end
+
 -- show a Chapter 2 sprite at alpha `a` (0 hides it), centred at (sx, sy), `w` units wide
 local function showSprite(sp: Sprite?, a: number, sx: number, sy: number, w: number)
 	if not sp then
