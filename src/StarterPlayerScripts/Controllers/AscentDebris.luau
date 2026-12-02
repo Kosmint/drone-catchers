@@ -611,7 +611,7 @@ local function step(dt: number)
 	local right = cameraRight()
 	-- AscentStart cut the hull for the base camera; once the ascent camera takes over (another
 	-- yaw), cut it again so the fins and boosters match the side you see
-	if right:Dot(profileRight) < 0.9995 and math.abs(tilt) < 0.02 and math.abs(offset) < 0.05 then
+	if right:Dot(profileRight) < 0.9995 and math.abs(tilt) < 0.02 then
 		local pivot = m:GetPivot()
 		buildProfile(m, right, pivot.Position, pivot.Y + bottomOffset)
 	end
