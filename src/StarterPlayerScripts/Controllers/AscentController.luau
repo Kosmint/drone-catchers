@@ -29,6 +29,7 @@ local CameraController = require(Controllers.CameraController)
 local FlightController = require(Controllers.FlightController)
 local DataController = require(Controllers.DataController)
 local PlotLocator = require(Controllers.PlotLocator)
+local AscentDebris = require(Controllers.AscentDebris)
 
 local AscentController = {}
 
@@ -236,7 +237,14 @@ local function rocketTemplate(): Model?
 	if not rockets then
 		return nil
 	end
-	local m = rockets:FindFirstChild(Rocket.tierFor(engineLevel(), rocketTech()).model) or rockets:FindFirstChild("T1")
+	local name = Rocket.tierFor(engineLevel(), rocketTech()).model
+	-- QA (Studio only, visuals only): workspace:SetAttribute("ForceRocketTier", "T1" | "T2" | "T3")
+	-- flies that model, e.g. to check the ascent debris hits (#399) on every tier in a Chapter 2 run
+	local forced = if RunService:IsStudio() then workspace:GetAttribute("ForceRocketTier") else nil
+	if typeof(forced) == "string" and rockets:FindFirstChild(forced) then
+		name = forced
+	end
+	local m = rockets:FindFirstChild(name) or rockets:FindFirstChild("T1")
 	return if m and m:IsA("Model") and m.PrimaryPart then m else nil
 end
 
@@ -549,12 +557,15 @@ local function step(rawDt: number)
 
 	local a = t / seconds -- keeps climbing past 1 until the handover
 	local now = rocketCFrame(a)
+	-- Chapter 2+ debris (#399): the player's sideways dodge and the hit rocking ride on top; the
+	-- camera keeps following the unshifted pose (focus below), so both show on screen
+	local posed = AscentDebris.applyPose(now)
 	local m = rocket
 	if m then
-		m:PivotTo(now)
+		m:PivotTo(posed)
 	end
 	if separatedAt < 0 and a >= SEPARATE_AT then
-		separate(now)
+		separate(posed)
 	end
 	-- Bad: the engine coughs a few times (puff + a small shake; the flame itself never blinks)
 	local cough = coughEmitter

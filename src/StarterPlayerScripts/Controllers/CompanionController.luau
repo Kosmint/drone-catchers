@@ -161,8 +161,8 @@ function CompanionController.toggle(uid: string): (boolean, string)
 	if busy then
 		return false, "..."
 	end
-	busy = true
 	local equipping = not CompanionController.isEquipped(uid)
+	busy = true
 	local okInvoke, reply = pcall(Net.invoke, if equipping then "EquipCompanion" else "UnequipCompanion", uid)
 	busy = false
 	if not okInvoke or typeof(reply) ~= "table" then
