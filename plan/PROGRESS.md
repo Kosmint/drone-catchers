@@ -163,7 +163,9 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - Evolution and Fusion countdowns were checked in the code only; the live "open, wait, changed?" test needs a running job.
 
 ## Stage 9 — Chapter 2: Near Space (started 2026-12-01)
-- [ ] Contract #336: Chapter 2 data behind the chapter gate (Kosmint's Claude, `model:guclu`; human merge).
+- [x] Contract #336: Chapter 2 data behind the chapter gate (PR #373, Ch1 golden fixtures from main).
+- [x] Orbital Booster unlock, Rocket T3, cinematic, chapter picker (#337 → PR #374). Follow-up #376: reset warning + confirm step, charge after install.
+- [ ] #338 Chapter 2 sky: part 1 (2D, PR #375) merged; 3D Earth/Moon and the phone pass still to do.
 - Draft Issues #336–#342: contract (Ch2 data behind the chapter gate), Orbital Booster + Rocket T3, Ch2 sky + 3D Earth/Moon, Ch2 hazards, Ch2 creatures, Ch2 events, space music + Drone T2. They start after the Stage 8 gate.
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
@@ -286,6 +288,7 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 14 Polish & Release | ⏳ | — |
 
 ## Decisions log
+- 2026-12-02 (muhammet842): Orbital Booster price stays 2.5M for now. The real cost is about 6.8M, because the engine reset needs 4.32M to get back to Lv 30. Chapter 2 does not open to players before the reset warning and confirm step (#376). No new release until Chapter 2 content (#339–#342) and #376 are done; ask muhammet842 before any publish. Balance is revisited at the end of Stage 9.
 - 2026-12-01 (muhammet842, #357): Recall = a 3–4 s exit (dive out of frame + launch clouds + back at the base); no steering, hazards end at Recall, heat follows the dive. Replaces the steered re-entry and #54 decision 5. `plan/STAGES.md` Stage 3 "Re-entry descent" line is for the humans to update.
 - 2026-11-30 (humans, #277/#287/#270): potion ceiling 2 h / 10 runs; overall ×4 cap on income/sell boosts with High Demand on top; no self-boost on sale; evolving creatures may stay in the aquarium / be a buddy; Fusion output ≥ 1.25× the real input value (modifier escalates first, then size; "too_valuable" disables Fuse); the Research Station stays on the East Terrace (research opens with the terrace, a hologram/board shows it before).
 - 2026-11-30 (lead, reversible): Meteor Shower stays a per-run hazard (not a sky event); Thunderstorm happens in Sunset Heights (no Storm Layer); pack roles drive behaviour, members picked by rarity band (fitting behaviour 4× preferred); the Brewery unlocks at Edge of Space; Lab Wing at az 180, Sky Garden at az −45; expansion prices 15k / 60k / 200k.
@@ -341,6 +344,8 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Mood vignette: amber in Tension, pulsing red in Danger; rise fast (k=4), fall slow (k=1.2).
 
 ## Placeholders to replace (track greybox here)
+- Chapter 2 creatures spawn with the `Assets.Creatures.Placeholder` model until #340 builds them (first real Chapter 2 flight on 2026-12-02: no errors).
+- `Config/Boosts`: `sunlightRegen`, `ascentSpeed`, `researchTime`, `creaturesPerZone` are `live = false` (shown "(soon)") until a system reads them (#336).
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
 - `Config/Audio`: placeholder sound ids (empty keys filled by PR #144; launch keys PR #170, `LaunchRumble` empty); music: see the **Music** line below.
 - `Config/Soundscape`: all zone call ids and `rareCall.id` are `""` → #118.
