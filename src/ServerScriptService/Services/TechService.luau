@@ -8,8 +8,10 @@
 --   "locked" (the Workshop is not open yet), then TechRules: "unknown", "owned", "order",
 --   "engine", "collection", "coins".
 --   Rate limit: Net (1/s, burst 2) plus one buy in flight per player.
+--   Coins are taken only after the install is prepared; if the install still errors, the rocket
+--   is restored and the coins refunded (#376). The Workshop asks the player to confirm first.
 --
--- Data: rocket.tech = the tech id and rocket.engine = 1 (TechRules.install);Stats.maxChapter(data) reads it, so ExpeditionService accepts
+-- Data: rocket.tech = the tech id and rocket.engine = 1 (TechRules.install); Stats.maxChapter(data) reads it, so ExpeditionService accepts
 -- launches up to that chapter. Debug: `tech <id|none>` (Studio/owner only, DebugService).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -51,11 +53,30 @@ local function buy(player: Player, techId: string): BuyResult
 	if not q.ok then
 		return { ok = false, reason = q.reason, cost = q.cost }
 	end
+	-- prepare everything the install needs before any coins move (#376)
+	local t = Tech.byId[techId]
+	if not t then
+		return { ok = false, reason = "unknown" }
+	end
+	if typeof(data.rocket) ~= "table" then
+		return { ok = false, reason = "no_data" }
+	end
+	local prevTech, prevEngine = data.rocket.tech, data.rocket.engine
 	if not DataService.addCoins(player, -q.cost) then
 		return { ok = false, reason = "coins", cost = q.cost }
 	end
-	local t = Tech.byId[techId]
-	TechRules.install(data, t.id) -- also resets the engine to Lv 1 for the new chapter
+	local okInstall, errInstall = pcall(function()
+		TechRules.install(data, t.id) -- also resets the engine to Lv 1
+	end)
+	if not okInstall then
+		-- put the rocket back and refund directly (not addCoins: a refund is not coins earned)
+		data.rocket.tech, data.rocket.engine = prevTech, prevEngine
+		data.coins += q.cost
+		pcall(function()
+			DataService.changed(player, "coins")
+		end)
+		error(errInstall, 0) -- Net logs it; onBuyTech releases the lock
+	end
 	local result: BuyResult = { ok = true, tech = t.id, chapter = Stats.maxChapter(data), cost = q.cost }
 	-- coins are spent and the tech is set: a later error must not report a failed buy
 	local okChanged, errChanged = pcall(function()
