@@ -172,6 +172,7 @@ local function refreshLaunchButton()
 	if not (phaseIs("base") or phaseIs("results")) then
 		return
 	end
+	HUDController.setPickerLocked(false)
 	local left = cooldownUntil - os.clock()
 	if left > 0 then
 		HUDController.setLaunch(false, string.format("REFUELLING  %ds", math.ceil(left)))
@@ -235,6 +236,7 @@ local function launch(chapterId: number?)
 	local cam = workspace.CurrentCamera
 	baseView = { cf = cam.CFrame, fov = cam.FieldOfView }
 	HUDController.setLaunch(false, "LAUNCHING...")
+	HUDController.setPickerLocked(true)
 	local ok, res = pcall(Net.invoke, "RequestLaunch", chapterId or 1)
 	if not ok or typeof(res) ~= "table" or not res.ok then
 		phase = "base"
