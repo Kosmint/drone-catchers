@@ -88,7 +88,6 @@ local runId = 0
 local t0 = 0
 local offset = 0
 local velocity = 0
-local lastSet: CFrame? = nil
 local knock = 0 -- extra sideways velocity from hits (decays)
 local tilt, tiltVel = 0, 0 -- rocking around the camera's view axis (radians)
 local lastBase: CFrame? = nil -- AscentController's pose under our shift/tilt
@@ -510,9 +509,26 @@ local function stop()
 	if gui then
 		gui.Enabled = false
 	end
-	rocket, lastSet, lastBase = nil, nil, nil
+	rocket, lastBase = nil, nil
 	knock, tilt, tiltVel = 0, 0, 0
 	table.clear(profile)
+end
+
+-- AscentController calls this with its pose every frame before drawing the rocket (#399): our
+-- sideways offset and the hit rocking go on top, and its base pose is kept for the hit test.
+function AscentDebris.applyPose(base: CFrame): CFrame
+	if not running then
+		return base
+	end
+	lastBase = base
+	local pose = base + cameraRight() * offset
+	if math.abs(tilt) > 1e-3 then
+		local cam = workspace.CurrentCamera
+		local axis = if cam then cam.CFrame.LookVector else Vector3.zAxis
+		local mid = pose.Position + Vector3.new(0, bottomOffset + rocketHeight * 0.5, 0)
+		pose = CFrame.new(mid) * CFrame.fromAxisAngle(axis, tilt) * CFrame.new(-mid) * pose
+	end
+	return pose
 end
 
 -- The server's max altitude after this ascent's hits (nil = no hit). Waits briefly for hit replies
@@ -587,21 +603,10 @@ local function step(dt: number)
 	tiltVel += (-TILT_SPRING * tilt - TILT_DAMP * tiltVel) * dt
 	tilt += tiltVel * dt
 
-	-- AscentController wrote this frame's base pose (or ours is still in place: reuse its base)
-	local base = m:GetPivot()
-	if lastSet and lastBase and base == lastSet then
-		base = lastBase
-	end
+	-- AscentController hands us its pose every frame (applyPose) and draws ours: the camera
+	-- follows its unshifted pose, so the sideways offset and the rocking show on screen (#399)
+	local base = lastBase or m:GetPivot()
 	local right = cameraRight()
-	local pose = base + right * offset
-	if math.abs(tilt) > 1e-3 then
-		local cam = workspace.CurrentCamera
-		local axis = if cam then cam.CFrame.LookVector else Vector3.zAxis
-		local mid = pose.Position + Vector3.new(0, bottomOffset + rocketHeight * 0.5, 0)
-		pose = CFrame.new(mid) * CFrame.fromAxisAngle(axis, tilt) * CFrame.new(-mid) * pose
-	end
-	m:PivotTo(pose)
-	lastSet, lastBase = pose, base
 
 	-- rocks are fixed in the pad's frame; the rocket's bottom is its pivot plus bottomOffset
 	local bottom = base.Y + bottomOffset
@@ -654,7 +659,7 @@ local function onAscentStart()
 		t0 = os.clock()
 		offset, velocity, collide = 0, 0, true
 		knock, tilt, tiltVel = 0, 0, 0
-		lastSet, lastBase = nil, nil
+		lastBase = nil
 		local pivot = m:GetPivot()
 		local bbox, size = m:GetBoundingBox()
 		bottomOffset = bbox.Y - size.Y / 2 - pivot.Y

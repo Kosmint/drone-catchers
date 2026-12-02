@@ -28,6 +28,7 @@ local CameraController = require(Controllers.CameraController)
 local FlightController = require(Controllers.FlightController)
 local DataController = require(Controllers.DataController)
 local PlotLocator = require(Controllers.PlotLocator)
+local AscentDebris = require(Controllers.AscentDebris)
 
 local AscentController = {}
 
@@ -555,12 +556,15 @@ local function step(rawDt: number)
 
 	local a = t / seconds -- keeps climbing past 1 until the handover
 	local now = rocketCFrame(a)
+	-- Chapter 2+ debris (#399): the player's sideways dodge and the hit rocking ride on top; the
+	-- camera keeps following the unshifted pose (focus below), so both show on screen
+	local posed = AscentDebris.applyPose(now)
 	local m = rocket
 	if m then
-		m:PivotTo(now)
+		m:PivotTo(posed)
 	end
 	if separatedAt < 0 and a >= SEPARATE_AT then
-		separate(now)
+		separate(posed)
 	end
 	-- Bad: the engine coughs a few times (puff + a small shake; the flame itself never blinks)
 	local cough = coughEmitter
