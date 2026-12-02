@@ -344,7 +344,15 @@ end
 -- hull profile + hit effects (#399)
 ----------------------------------------------------------------------------
 
+-- The ascent camera's right, known up front: CameraController.enterAscent looks from yaw
+-- CameraYaw (rocket attribute, degrees), so its right is (cos, 0, -sin). The live camera only eases
+-- into that view, so following it would turn the rocks and the hull cut during the intro.
+local fixedRight: Vector3? = nil
+
 local function cameraRight(): Vector3
+	if fixedRight then
+		return fixedRight
+	end
 	local cam = workspace.CurrentCamera
 	if cam then
 		local r = cam.CFrame.RightVector
@@ -512,7 +520,9 @@ local function stop()
 		gui.Enabled = false
 	end
 	rocket, lastBase = nil, nil
-	knock, tilt, tiltVel = 0, 0, 0
+	-- offset and tilt stay: AscentController keeps drawing the rocket until the flight blend ends,
+	-- and applyPose holds the last pose so it doesn't jump back (reset at the next AscentStart)
+	knock, tiltVel = 0, 0
 	table.clear(profile)
 end
 
@@ -520,7 +530,8 @@ end
 -- sideways offset and the hit rocking go on top, and its base pose is kept for the hit test.
 function AscentDebris.applyPose(base: CFrame): CFrame
 	if not running then
-		return base
+		-- after Deployed: hold the last dodge shift (no rocking) until the next AscentStart
+		return if offset ~= 0 then base + cameraRight() * offset else base
 	end
 	lastBase = base
 	local pose = base + cameraRight() * offset
@@ -642,6 +653,8 @@ end
 local function onAscentStart()
 	stop()
 	pendingMax = nil
+	offset, velocity, knock, tilt, tiltVel = 0, 0, 0, 0, 0
+	fixedRight = nil
 	local player = Players.LocalPlayer
 	local id = player:GetAttribute("AscentRunId")
 	local seed = player:GetAttribute("AscentSeed")
@@ -668,6 +681,10 @@ local function onAscentStart()
 		offset, velocity, collide = 0, 0, true
 		knock, tilt, tiltVel = 0, 0, 0
 		lastBase = nil
+		local yaw = m:GetAttribute("CameraYaw")
+		fixedRight = if typeof(yaw) == "number"
+			then Vector3.new(math.cos(math.rad(yaw)), 0, -math.sin(math.rad(yaw)))
+			else nil
 		local pivot = m:GetPivot()
 		local bbox, size = m:GetBoundingBox()
 		bottomOffset = bbox.Y - size.Y / 2 - pivot.Y
