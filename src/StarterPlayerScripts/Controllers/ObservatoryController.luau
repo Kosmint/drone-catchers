@@ -979,9 +979,9 @@ function ObservatoryController.showChapter(ch: number)
 			if ep then
 				-- an eyepiece error must never stop the panel's countdowns
 				local show: (number, string, string?) -> () = ep.show
-				local ch = chapter
+				local shownCh = chapter
 				local ok, err = pcall(function()
-					show(ch, zoneId, eventId)
+					show(shownCh, zoneId, eventId)
 				end)
 				if not ok then
 					warn("[Observatory] eyepiece failed:", err)
