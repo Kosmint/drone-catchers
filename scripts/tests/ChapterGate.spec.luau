@@ -314,7 +314,7 @@ do
 end
 
 -- Packs: every pack forms only in zones of its own chapter, and a Chapter 2 run has no Chapter 1
--- pack (Ch2 packs come with #340)
+-- pack
 do
 	local Chapters = full.Chapters
 	for _, p in full.Packs.list do

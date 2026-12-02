@@ -231,6 +231,15 @@ do
 			)
 		end
 	end
+	-- Blood Moon names Chapter 2 packs that form in Moon Approach
+	do
+		local bm = SkyEvents.byId.BloodMoon
+		local n = 0
+		for _ in bm.packs or {} do
+			n += 1
+		end
+		check(n >= 1, "sky events: Blood Moon names at least one pack")
+	end
 	for zoneId, z in Packs.perZone do
 		check(Chapters.zoneById[zoneId] ~= nil, "packs: perZone " .. zoneId .. " is not a zone")
 		check(isNum(z.chance) and z.chance >= 0 and z.chance < 1, "packs: perZone " .. zoneId .. " chance")

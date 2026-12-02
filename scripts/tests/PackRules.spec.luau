@@ -152,7 +152,7 @@ end
 
 -- allowedIn / pickKind
 do
-	for _, z in { "LowSky", "SunsetHeights", "EdgeOfSpace" } do
+	for _, z in { "LowSky", "SunsetHeights", "EdgeOfSpace", "LowOrbit", "MoonApproach", "AsteroidBelt" } do
 		local allowed = PackRules.allowedIn(z)
 		check(#allowed > 0, z .. ": some packs allowed")
 		for seed = 1, 20 do
