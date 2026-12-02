@@ -33,6 +33,7 @@ local Trove = require(Shared.Util.Trove)
 local Controllers = script.Parent
 local AudioController = require(Controllers.AudioController)
 local FlightController = require(Controllers.FlightController)
+local SkyController = require(Controllers.SkyController)
 
 local F = Balance.flight
 local ORIGIN = F.origin
@@ -61,7 +62,6 @@ local OFFSET = {
 	flare = 6,
 	comet = 11,
 	eclipse = 12.5,
-	moon = 11.5,
 	aurora = 14.5, -- behind the moon (13) and planet (10) art
 }
 
@@ -118,6 +118,7 @@ type Scene = {
 	flash: Frame?,
 	boltLeft: number,
 	nextBolt: number,
+	moonTint: Color3?, -- Blood Moon: tints SkyController's big Moon by the scene alpha
 }
 
 local folder: Folder? = nil
@@ -658,7 +659,7 @@ local function buildSolarFlare(s: Scene)
 		sy = VIEW_UNITS * 0.2,
 		w = size,
 		h = size,
-	}, lowDirect())
+	}, true)
 	local l = image(card.group, art)
 	l.Size = UDim2.fromScale(1, 1)
 	fadeImage(card, l, 0.1)
@@ -700,38 +701,28 @@ local function buildEclipse(s: Scene)
 	local art = SkyEventArt.sprites.eclipse
 	local size = 300
 	local card = newCard(s, "Eclipse", OFFSET.eclipse, Vector2.new(art.pxW, art.pxH), {
-		sx = wUnits * 0.62,
-		sy = VIEW_UNITS * 0.28,
+		sx = wUnits * 0.32,
+		sy = VIEW_UNITS * 0.24,
 		w = size,
 		h = size,
-	}, lowDirect())
+	}, true)
 	local l = image(card.group, art)
 	l.Size = UDim2.fromScale(1, 1)
 	fadeImage(card, l, 0.05)
 	s.rift = card
-	addTint(s, "EclipseTint", OFFSET.tint, Color3.fromRGB(8, 6, 24), 0.55)
+	addTint(s, "EclipseTint", OFFSET.tint, Color3.fromRGB(4, 3, 16), 0.3)
 	s.step = function(self: Scene, _dt: number)
 		local c = self.rift
 		if c then
-			c.sx = wUnits * 0.62
+			c.sx = wUnits * 0.32
 		end
 	end
 end
 
--- BLOOD MOON: a big red Moon rises over the Moon Approach sky, a red wash, embers around the drone
+-- BLOOD MOON: SkyController's big Moon turns deep red (setScene lerps it with the scene alpha),
+-- a red wash, embers around the drone
 local function buildBloodMoon(s: Scene)
-	local art = SkyEventArt.sprites.bloodMoon
-	local size = 360
-	local card = newCard(s, "BloodMoon", OFFSET.moon, Vector2.new(art.pxW, art.pxH), {
-		sx = wUnits * 0.7,
-		sy = VIEW_UNITS * 0.3,
-		w = size,
-		h = size,
-	}, lowDirect())
-	local l = image(card.group, art)
-	l.Size = UDim2.fromScale(1, 1)
-	fadeImage(card, l, 0.02)
-	s.rift = card
+	s.moonTint = Color3.fromRGB(150, 14, 18)
 	addTint(s, "BloodTint", OFFSET.tint, Color3.fromRGB(120, 10, 30), 0.82)
 	if not Quality.isLow() then
 		local p = newPart("BloodEmbers", Vector3.new(50, 1, 1))
@@ -753,14 +744,6 @@ local function buildBloodMoon(s: Scene)
 		e.Color = ColorSequence.new(SkyEventArt.colors.BloodMoon)
 		rated(s, e, 5)
 		table.insert(s.follows, { part = p, kind = "below", depth = 0, sx = 0, sy = 0 })
-	end
-	s.step = function(self: Scene, _dt: number)
-		local c = self.rift
-		if c then
-			c.sx = wUnits * 0.7
-			-- rises over the first 20 s of the scene
-			c.sy = VIEW_UNITS * (0.3 + 0.25 * math.max(0, 1 - self.t / 20))
-		end
 	end
 end
 
@@ -826,6 +809,7 @@ local function newScene(id: string, sting: boolean): Scene?
 		flash = nil,
 		boltLeft = 0,
 		nextBolt = 0,
+		moonTint = nil,
 	}
 	local ok = xpcall(build, function(err: unknown)
 		warn("[SkyEventFx] build " .. id .. " failed: " .. tostring(err))
@@ -862,6 +846,9 @@ local function setScene(s: Scene, alpha: number)
 			(c.group :: CanvasGroup).GroupTransparency = g
 		end
 	end
+	if s.moonTint then
+		SkyController.setMoonTint(s.moonTint, alpha)
+	end
 	local loop = s.loop
 	if loop then
 		loop.Volume = s.loopVolume * alpha
@@ -885,6 +872,9 @@ local function revive(s: Scene)
 end
 
 local function destroyScene(s: Scene)
+	if s.moonTint then
+		SkyController.setMoonTint(nil, 0)
+	end
 	s.trove:Clean()
 	for _, c in s.cards do
 		c.part:Destroy()
