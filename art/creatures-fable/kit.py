@@ -88,6 +88,7 @@ BUDGETS = {  # rarity -> (Stage 1 triangles, with the stage extras)
     "Rare": (1800, 2400),
     "Epic": (1800, 2400),
     "Legendary": (2500, 3200),
+    "Mythic": (3000, 3800),
 }
 
 BASE_COLORS = {

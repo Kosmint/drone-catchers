@@ -33,6 +33,8 @@ ORDER = [
     "CloudPuff", "BreezeFin", "ChimeLark", "SkySkipper", "DewWing", "HaloGlider", "NimbusWink",
     "DuskMoth", "EmberRay", "PuffMole", "AmberKite", "CinderSnout", "DuskManta", "PebbleSurfer",
     "StarKrill", "AuroraWisp", "FrostDrifter", "Skyhorn",
+    # Chapter 2 (#340)
+    "OrbitMite", "SolarLeaf", "SatCrab", "CraterMoth", "LunarJelly", "DustSerpent", "GravityPearl", "RockNibbler", "CometFox", "BeltWarden", "VoidOrca",
 ]
 
 

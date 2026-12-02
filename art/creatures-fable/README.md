@@ -1,6 +1,6 @@
 # Creatures, built procedurally in Blender (Fable pipeline)
 
-The 18 Chapter 1 creatures as meshes, built headless in Blender 5.3. `DuskManta` was added
+The 18 Chapter 1 and 11 Chapter 2 (#340) creatures as meshes, built headless in Blender 5.3. `DuskManta` was added
 last (2026-12-01), replacing the lead's part-built model; it is delivered as its own file.
 
 ## Files

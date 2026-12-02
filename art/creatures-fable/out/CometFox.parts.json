@@ -1,0 +1,797 @@
+{
+ "model": "CometFox",
+ "rarity": "Rare",
+ "units": "1 file unit = 1 stud; check with ScaleRef (1x1x1), then delete ScaleRef",
+ "global_scale": 1.35,
+ "axes": "Positions are in Roblox space after Studio's import: +X = head, +Y = up, +Z = the creature's right side (camera side). Blender +X/+Z/-Y.",
+ "root": {
+  "name": "Root",
+  "note": "PrimaryPart at the origin: Transparency 1, Anchored, weld every part to it"
+ },
+ "triangles": {
+  "stage1": 1236,
+  "stage2_extra": 128,
+  "stage3_extra": 108,
+  "total": 1472,
+  "budget": [
+   1800,
+   2400
+  ]
+ },
+ "size_studs": {
+  "stage1": [
+   7.79,
+   3.04,
+   1.89
+  ],
+  "stage2": [
+   7.79,
+   3.04,
+   1.89
+  ],
+  "stage3": [
+   7.79,
+   3.04,
+   1.89
+  ]
+ },
+ "notes": [
+  "position = bounding-box centre of the part in Root space (Roblox axes), for checking the import.",
+  "Put the PointLight in the Stage3 part named Glow.",
+  "Neon parts are light: set CastShadow off on them.",
+  "Eye*, Pupil* are never recoloured; EyeShine* is Neon white.",
+  "idle.hinge = where CreatureIdleRunner.hingeOf puts the hinge (Root space), computed with its own rule."
+ ],
+ "parts": [
+  {
+   "name": "Body",
+   "fbx_name": "Body",
+   "color": [
+    110,
+    200,
+    255
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    0.405,
+    -0.135,
+    0.0
+   ],
+   "tris": 144,
+   "watertight": true,
+   "size": [
+    2.484,
+    1.579,
+    1.632
+   ],
+   "attached": true
+  },
+  {
+   "name": "Head",
+   "fbx_name": "Head",
+   "color": [
+    110,
+    200,
+    255
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    1.62,
+    0.351,
+    0.0
+   ],
+   "tris": 144,
+   "watertight": true,
+   "size": [
+    1.89,
+    1.632,
+    1.685
+   ],
+   "attached": true
+  },
+  {
+   "name": "Chest",
+   "fbx_name": "Chest",
+   "color": [
+    246,
+    252,
+    255
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    1.188,
+    -0.27,
+    0.0
+   ],
+   "tris": 100,
+   "watertight": true,
+   "size": [
+    1.35,
+    1.242,
+    1.284
+   ],
+   "attached": true
+  },
+  {
+   "name": "Snout",
+   "fbx_name": "Snout",
+   "color": [
+    246,
+    252,
+    255
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    2.376,
+    0.144,
+    -0.0
+   ],
+   "tris": 72,
+   "watertight": true,
+   "size": [
+    0.918,
+    0.598,
+    0.759
+   ],
+   "attached": true
+  },
+  {
+   "name": "Nose",
+   "fbx_name": "Nose",
+   "color": [
+    36,
+    52,
+    90
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    2.808,
+    0.189,
+    0.0
+   ],
+   "tris": 36,
+   "watertight": true,
+   "size": [
+    0.243,
+    0.216,
+    0.234
+   ],
+   "attached": true
+  },
+  {
+   "name": "EarR",
+   "fbx_name": "EarR",
+   "color": [
+    90,
+    176,
+    246
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    1.408,
+    1.369,
+    0.457
+   ],
+   "tris": 24,
+   "watertight": true,
+   "size": [
+    0.505,
+    1.158,
+    0.508
+   ],
+   "attached": true
+  },
+  {
+   "name": "EarInR",
+   "fbx_name": "EarInR",
+   "color": [
+    226,
+    244,
+    255
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    1.454,
+    1.335,
+    0.561
+   ],
+   "tris": 24,
+   "watertight": true,
+   "size": [
+    0.36,
+    0.771,
+    0.302
+   ],
+   "attached": true
+  },
+  {
+   "name": "EarL",
+   "fbx_name": "EarL",
+   "color": [
+    90,
+    176,
+    246
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    1.408,
+    1.369,
+    -0.457
+   ],
+   "tris": 24,
+   "watertight": true,
+   "size": [
+    0.505,
+    1.158,
+    0.508
+   ],
+   "attached": true
+  },
+  {
+   "name": "EarInL",
+   "fbx_name": "EarInL",
+   "color": [
+    226,
+    244,
+    255
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    1.454,
+    1.335,
+    -0.561
+   ],
+   "tris": 24,
+   "watertight": true,
+   "size": [
+    0.36,
+    0.771,
+    0.302
+   ],
+   "attached": true
+  },
+  {
+   "name": "Leg1R",
+   "fbx_name": "Leg1R",
+   "color": [
+    64,
+    132,
+    210
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    0.733,
+    -0.715,
+    0.393
+   ],
+   "tris": 30,
+   "watertight": true,
+   "size": [
+    0.925,
+    0.759,
+    0.299
+   ],
+   "attached": true
+  },
+  {
+   "name": "Leg1L",
+   "fbx_name": "Leg1L",
+   "color": [
+    64,
+    132,
+    210
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    0.737,
+    -0.715,
+    -0.418
+   ],
+   "tris": 30,
+   "watertight": true,
+   "size": [
+    0.933,
+    0.759,
+    0.299
+   ],
+   "attached": true
+  },
+  {
+   "name": "Leg2R",
+   "fbx_name": "Leg2R",
+   "color": [
+    64,
+    132,
+    210
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    -0.563,
+    -0.634,
+    0.393
+   ],
+   "tris": 30,
+   "watertight": true,
+   "size": [
+    0.925,
+    0.759,
+    0.299
+   ],
+   "attached": true
+  },
+  {
+   "name": "Leg2L",
+   "fbx_name": "Leg2L",
+   "color": [
+    64,
+    132,
+    210
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    -0.559,
+    -0.634,
+    -0.418
+   ],
+   "tris": 30,
+   "watertight": true,
+   "size": [
+    0.933,
+    0.759,
+    0.299
+   ],
+   "attached": true
+  },
+  {
+   "name": "CometTail",
+   "fbx_name": "CometTail",
+   "color": [
+    170,
+    230,
+    255
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "accent",
+   "position": [
+    -2.633,
+    0.216,
+    0.0
+   ],
+   "tris": 124,
+   "watertight": true,
+   "size": [
+    4.455,
+    1.836,
+    0.189
+   ],
+   "attached": true
+  },
+  {
+   "name": "EyeWhiteR",
+   "fbx_name": "EyeWhiteR",
+   "color": [
+    246,
+    248,
+    250
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "eye",
+   "position": [
+    1.917,
+    0.567,
+    0.748
+   ],
+   "tris": 64,
+   "watertight": true,
+   "size": [
+    0.563,
+    0.633,
+    0.332
+   ],
+   "attached": true
+  },
+  {
+   "name": "PupilR",
+   "fbx_name": "PupilR",
+   "color": [
+    26,
+    32,
+    46
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "eye",
+   "position": [
+    1.994,
+    0.596,
+    0.852
+   ],
+   "tris": 48,
+   "watertight": true,
+   "size": [
+    0.41,
+    0.475,
+    0.186
+   ],
+   "attached": true
+  },
+  {
+   "name": "EyeShineR",
+   "fbx_name": "EyeShineR",
+   "color": [
+    255,
+    255,
+    255
+   ],
+   "material": "Neon",
+   "folder": null,
+   "role": "eye",
+   "position": [
+    2.068,
+    0.694,
+    0.854
+   ],
+   "tris": 24,
+   "watertight": true,
+   "size": [
+    0.108,
+    0.1,
+    0.077
+   ],
+   "attached": true
+  },
+  {
+   "name": "CheekR",
+   "fbx_name": "CheekR",
+   "color": [
+    255,
+    176,
+    200
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    1.782,
+    0.083,
+    0.746
+   ],
+   "tris": 32,
+   "watertight": true,
+   "size": [
+    0.319,
+    0.203,
+    0.147
+   ],
+   "attached": true
+  },
+  {
+   "name": "MouthR",
+   "fbx_name": "MouthR",
+   "color": [
+    40,
+    70,
+    130
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    2.464,
+    -0.074,
+    0.261
+   ],
+   "tris": 32,
+   "watertight": true,
+   "size": [
+    0.423,
+    0.125,
+    0.272
+   ],
+   "attached": true
+  },
+  {
+   "name": "EyeWhiteL",
+   "fbx_name": "EyeWhiteL",
+   "color": [
+    246,
+    248,
+    250
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "eye",
+   "position": [
+    1.917,
+    0.567,
+    -0.748
+   ],
+   "tris": 64,
+   "watertight": true,
+   "size": [
+    0.563,
+    0.633,
+    0.332
+   ],
+   "attached": true
+  },
+  {
+   "name": "PupilL",
+   "fbx_name": "PupilL",
+   "color": [
+    26,
+    32,
+    46
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "eye",
+   "position": [
+    1.994,
+    0.596,
+    -0.852
+   ],
+   "tris": 48,
+   "watertight": true,
+   "size": [
+    0.41,
+    0.475,
+    0.186
+   ],
+   "attached": true
+  },
+  {
+   "name": "EyeShineL",
+   "fbx_name": "EyeShineL",
+   "color": [
+    255,
+    255,
+    255
+   ],
+   "material": "Neon",
+   "folder": null,
+   "role": "eye",
+   "position": [
+    2.068,
+    0.694,
+    -0.854
+   ],
+   "tris": 24,
+   "watertight": true,
+   "size": [
+    0.108,
+    0.1,
+    0.077
+   ],
+   "attached": true
+  },
+  {
+   "name": "CheekL",
+   "fbx_name": "CheekL",
+   "color": [
+    255,
+    176,
+    200
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    1.782,
+    0.083,
+    -0.746
+   ],
+   "tris": 32,
+   "watertight": true,
+   "size": [
+    0.319,
+    0.203,
+    0.147
+   ],
+   "attached": true
+  },
+  {
+   "name": "MouthL",
+   "fbx_name": "MouthL",
+   "color": [
+    40,
+    70,
+    130
+   ],
+   "material": "SmoothPlastic",
+   "folder": null,
+   "role": "body",
+   "position": [
+    2.464,
+    -0.074,
+    -0.261
+   ],
+   "tris": 32,
+   "watertight": true,
+   "size": [
+    0.423,
+    0.125,
+    0.272
+   ],
+   "attached": true
+  },
+  {
+   "name": "CometStreak",
+   "fbx_name": "CometStreak",
+   "color": [
+    226,
+    246,
+    255
+   ],
+   "material": "SmoothPlastic",
+   "folder": "Stage2",
+   "role": "body",
+   "position": [
+    -2.835,
+    0.203,
+    0.0
+   ],
+   "tris": 56,
+   "watertight": true,
+   "size": [
+    2.97,
+    0.675,
+    0.27
+   ],
+   "attached": true
+  },
+  {
+   "name": "TuftR",
+   "fbx_name": "TuftR",
+   "color": [
+    246,
+    252,
+    255
+   ],
+   "material": "SmoothPlastic",
+   "folder": "Stage2",
+   "role": "accent",
+   "position": [
+    1.377,
+    1.08,
+    0.486
+   ],
+   "tris": 36,
+   "watertight": true,
+   "size": [
+    0.324,
+    0.378,
+    0.234
+   ],
+   "attached": true
+  },
+  {
+   "name": "TuftL",
+   "fbx_name": "TuftL",
+   "color": [
+    246,
+    252,
+    255
+   ],
+   "material": "SmoothPlastic",
+   "folder": "Stage2",
+   "role": "accent",
+   "position": [
+    1.377,
+    1.08,
+    -0.486
+   ],
+   "tris": 36,
+   "watertight": true,
+   "size": [
+    0.324,
+    0.378,
+    0.234
+   ],
+   "attached": true
+  },
+  {
+   "name": "Spark1",
+   "fbx_name": "Spark1",
+   "color": [
+    200,
+    245,
+    255
+   ],
+   "material": "Neon",
+   "folder": "Stage3",
+   "role": "accent",
+   "position": [
+    -1.755,
+    0.405,
+    0.0
+   ],
+   "tris": 36,
+   "watertight": true,
+   "size": [
+    0.918,
+    0.918,
+    0.405
+   ],
+   "attached": true
+  },
+  {
+   "name": "Glow",
+   "fbx_name": "Glow",
+   "color": [
+    200,
+    245,
+    255
+   ],
+   "material": "Neon",
+   "folder": "Stage3",
+   "role": "accent",
+   "position": [
+    -2.97,
+    -0.243,
+    0.0
+   ],
+   "tris": 36,
+   "watertight": true,
+   "size": [
+    1.134,
+    1.134,
+    0.405
+   ],
+   "attached": true
+  },
+  {
+   "name": "Spark3",
+   "fbx_name": "Spark3",
+   "color": [
+    200,
+    245,
+    255
+   ],
+   "material": "Neon",
+   "folder": "Stage3",
+   "role": "accent",
+   "position": [
+    -4.05,
+    0.702,
+    0.0
+   ],
+   "tris": 36,
+   "watertight": true,
+   "size": [
+    0.864,
+    0.864,
+    0.405
+   ],
+   "attached": true
+  }
+ ]
+}
