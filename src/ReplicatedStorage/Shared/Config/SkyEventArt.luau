@@ -35,11 +35,11 @@ SkyEventArt.sprites = {
 	--   CometPass   a comet crosses the sky slowly, head right
 	--   Eclipse     the dark disc + corona hangs in the sky, the sky darkens
 	--   BloodMoon   a big red Moon rises over the Moon Approach sky, red tint
-	nebula = sprite("", 512, 320),
-	flare = sprite("", 512, 512),
-	comet = sprite("", 640, 160), -- head on the right
-	eclipse = sprite("", 512, 512),
-	bloodMoon = sprite("", 512, 512),
+	nebula = sprite("103100195266638", 512, 320),
+	flare = sprite("120475698614086", 512, 512),
+	comet = sprite("132707435437827", 640, 160), -- head on the right
+	eclipse = sprite("131314193299789", 512, 512),
+	bloodMoon = sprite("80176756218880", 512, 512),
 } :: { [string]: Sprite }
 
 -- 128 px round badges for the HUD "EVENT ACTIVE" chip and the Observatory, keyed by Config/SkyEvents id
@@ -50,12 +50,12 @@ SkyEventArt.icons = {
 	Thunderstorm = "rbxassetid://123379360628438",
 	WhaleMigration = "rbxassetid://136050897153765",
 	RiftStorm = "rbxassetid://128831152073070",
-	-- Chapter 2: ids pending the upload ("" = no badge yet)
-	NebulaBloom = "",
-	SolarFlare = "",
-	CometPass = "",
-	Eclipse = "",
-	BloodMoon = "",
+	-- Chapter 2 (uploaded by the lead, 2026-12-02)
+	NebulaBloom = "rbxassetid://96535994870724",
+	SolarFlare = "rbxassetid://112335012885954",
+	CometPass = "rbxassetid://137271782021692",
+	Eclipse = "rbxassetid://115348274429477",
+	BloodMoon = "rbxassetid://95627725314520",
 } :: { [string]: string }
 
 -- one accent colour per event (chip border, sky map glow), matching the art
