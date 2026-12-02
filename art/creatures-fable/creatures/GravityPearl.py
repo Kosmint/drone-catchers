@@ -4,7 +4,7 @@ A big round lilac-white pearl with a sleepy, content face, a pearly sheen patch,
 flippers and a gold three-prong setting on top (a pearl in its clasp). A thin, diagonal Saturn-like
 lilac ring circles it, carrying a tiny grey moonlet.
 Stage 2: a gold crown band with gems and a gold tail fan. Stage 3: the ring and the moonlet glow
-(Neon), and a gem shines in the crown.
+(Neon), and a gem shines on the clasp.
 Unlike the Orbit Mite (small cyan bug, flat white ring) it is big, round, pearly and gold.
 """
 
@@ -88,6 +88,6 @@ def build(c):
     c.fin("TailFan", FAN, FAN_SPINE, color="gold", stage=2, mid=0.16, tip=0.10)
 
     # Stage 3: the ring and the moonlet glow, and a gem shines on the clasp
-    c.add("RingGlow", torus_bmesh(RING_C, (a, b, n), 1.62, 0.075, segs=30, tube=5), "glow", stage=3, material="Neon", sharp=80)
+    c.add("Glow", torus_bmesh(RING_C, (a, b, n), 1.62, 0.075, segs=30, tube=5), "glow", stage=3, material="Neon", sharp=80)
     c.blob("MoonGlow", tuple(moon), (0.30, 0.30, 0.30), "glow", stage=3, material="Neon", segs=10, rings=6, core=False)
     c.blob("GemGlow", (0.0, 0.0, 1.46), (0.10, 0.10, 0.10), "gem", stage=3, material="Neon", segs=6, rings=4, core=False)

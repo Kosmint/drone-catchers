@@ -1,4 +1,4 @@
-"""Sat Crab (Rare, Low Orbit, Skittish): "Wears an old satellite dish as a shell."
+"""Sat Crab (Rare, Low Orbit, Skittish): "Wears an old satellite dish as a shell and hides behind space junk."
 
 A round little crab whose shell is a silver satellite dish (a wide shallow bowl tipped toward
 the camera) with one antenna and a blinking tip; orange claws and legs so it separates from the
@@ -17,9 +17,9 @@ RARITY = "Rare"
 ROOT_X = 0.0
 
 COLORS = {
-    "body": (236, 140, 72),  # orange body so it reads against grey debris
+    "body": (230, 230, 240),  # config 230,230,240: the dish shell is the Body
+    "torso": (236, 140, 72),  # orange so it reads against grey debris
     "belly": (250, 206, 160),
-    "shell": (230, 230, 240),  # config 230,230,240
     "shellin": (196, 200, 216),
     "claw": (240, 118, 54),
     "leg": (214, 104, 50),
@@ -42,15 +42,15 @@ def dish_axes():
 
 
 def build(c):
-    c.blob("Body", (0.0, 0.0, -0.05), (1.00, 0.78, 0.60), "body", segs=14, rings=8)
+    c.blob("Torso", (0.0, 0.0, -0.05), (1.00, 0.78, 0.60), "torso", segs=14, rings=8)
     c.blob("Belly", (0.10, 0.0, -0.34), (0.82, 0.62, 0.34), "belly", segs=12, rings=6)
 
     # the dish shell: an outer lens (convex back) and a lighter inner face, plus the rim
     a, b, n = dish_axes()
     centre = Vector((-0.38, 0.12, 0.72))
-    c.add("Shell", lens_bmesh(centre, (a, b, n), (0.98, 0.92, 0.22), 18, back=1.6), "shell", sharp=80, core=True)
+    c.add("Body", lens_bmesh(centre, (a, b, n), (0.98, 0.92, 0.22), 18, back=1.6), "body", sharp=80, core=True)
     c.add("ShellInner", lens_bmesh(centre + n * 0.08, (a, b, n), (0.82, 0.76, 0.06), 18, back=0.3), "shellin", sharp=80)
-    c.add("Rim", torus_bmesh(tuple(centre + n * 0.06), (a, b, n), 0.92, 0.06, segs=24, tube=5), "shell", sharp=80)
+    c.add("Rim", torus_bmesh(tuple(centre + n * 0.06), (a, b, n), 0.92, 0.06, segs=24, tube=5), "body", sharp=80)
     # the antenna from the dish centre, with a round tip
     tip = centre + n * 0.95
     c.add("Mast", tube_bmesh([tuple(centre + n * 0.05), tuple(centre + n * 0.55), tuple(tip)], [0.07, 0.06, 0.05], segs=5), "mast", sharp=80)
@@ -76,4 +76,4 @@ def build(c):
         c.add("PanelArm" + tag, tube_bmesh([tuple(p - a * side * 0.10), tuple(p + a * side * 0.10)], [0.05, 0.05], segs=5), "mast", stage=2, sharp=80)
 
     # Stage 3: the dish rim lights up
-    c.add("RimGlow", torus_bmesh(tuple(centre + n * 0.07), (a, b, n), 0.92, 0.085, segs=24, tube=5), "glow", stage=3, material="Neon", sharp=80)
+    c.add("Glow", torus_bmesh(tuple(centre + n * 0.07), (a, b, n), 0.92, 0.085, segs=24, tube=5), "glow", stage=3, material="Neon", sharp=80)

@@ -3,7 +3,7 @@
 A big, calm turtle-like guardian: a slate-blue dome shell covered in fitted asteroid plates with
 purple crystal studs in the seams, a round wise head with a stern little brow, a pale beak-like
 muzzle and four broad flippers. Slate-blue so it reads as a creature, not a rock.
-Stage 2: purple crystal spires rise from the shell. Stage 3: the crystals glow (Neon).
+Stage 2: purple crystal spires rise from the shell. Stage 3: the crystal spires glow (Neon).
 """
 
 from math import cos, radians, sin
@@ -19,9 +19,8 @@ ROOT_X = -0.2
 COLORS = {
     "body": (130, 140, 165),  # config 130,140,165
     "belly": (196, 202, 220),
-    "shell": (104, 114, 142),
-    "plate": (148, 158, 186),
-    "plate2": (122, 132, 160),
+    "plate": (162, 172, 200),
+    "plate2": (108, 118, 146),
     "crystal": (186, 120, 250),  # purple crystal seams
     "fin": (110, 122, 150),
     "mouth": (52, 58, 86),
@@ -63,7 +62,7 @@ def axes_for(n):
 
 
 def build(c):
-    c.blob("Body", tuple(SHELL_C), SHELL_R, "shell", segs=14, rings=8)
+    c.blob("Body", tuple(SHELL_C), SHELL_R, "body", segs=14, rings=8)
     c.blob("Belly", (-0.20, 0.0, -0.46), (1.24, 1.00, 0.46), "belly", segs=12, rings=5)
     c.blob("Head", (1.28, 0.0, 0.10), (0.62, 0.56, 0.56), "body", segs=12, rings=7)
     c.blob("Muzzle", (1.70, 0.0, -0.06), (0.30, 0.38, 0.26), "belly", segs=9, rings=5)
@@ -93,4 +92,4 @@ def build(c):
     for i, (az, el, h, r) in enumerate(SPIRES):
         p, n = shell_point(az, el, -0.08)
         tip = p + (n + Vector((-0.2, 0, 0))).normalized() * (h + 0.12)
-        c.add("Glow%d" % (i + 1), tube_bmesh([tuple(p), tuple((p + tip) / 2), tuple(tip)], [r * 0.7, r * 0.6, r * 0.1], segs=5), "glow", stage=3, material="Neon", sharp=20)
+        c.add("Glow" if i == 0 else "Glow%d" % (i + 1), tube_bmesh([tuple(p), tuple((p + tip) / 2), tuple(tip)], [r * 0.7, r * 0.6, r * 0.1], segs=5), "glow", stage=3, material="Neon", sharp=20)

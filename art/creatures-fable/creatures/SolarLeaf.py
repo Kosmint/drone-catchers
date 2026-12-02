@@ -1,4 +1,4 @@
-"""Solar Leaf (Uncommon, Low Orbit, Drifter): "Soaks up sunlight between orbits."
+"""Solar Leaf (Uncommon, Low Orbit, Drifter): "Unfolds its leafy panels to soak up sunshine above the clouds."
 
 A round lime seed-pod body with two big leaf wings whose blades are solar-panel blue (a leaf
 that learned to be a solar panel), a curly stem for a tail and a sprout on its head.

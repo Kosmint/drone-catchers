@@ -58,11 +58,11 @@ def build(c):
     c.face(c.surf_ray, (1.02, 0.42), (0.22, 0.24, 0.10), (0.16, 0.18, 0.05), cheek=(0.92, 0.06),
            mouth=[(1.56, -0.04), (1.48, -0.08), (1.38, -0.08), (1.30, -0.04)])
 
-    # Stage 2: a white tail tip and white ear tufts
-    c.fin("CometTip", TAIL2, TAIL2_SPINE, MID_PLANE, color="tail2", stage=2, mid=0.20, tip=0.12)
+    # Stage 2: a white streak down the tail and white ear tufts
+    c.fin("CometStreak", TAIL2, TAIL2_SPINE, MID_PLANE, color="tail2", stage=2, mid=0.20, tip=0.12)
     for side, tag in ((-1.0, "R"), (1.0, "L")):
         c.blob("Tuft" + tag, (0.62, side * 0.36, 0.80), (0.12, 0.10, 0.14), "belly", stage=2, segs=6, rings=4, core=False)
 
     # Stage 3: Neon sparkles in the comet tail
     for i, (x, z, r) in enumerate([(-1.70, 0.30, 0.34), (-2.60, -0.18, 0.42), (-3.40, 0.52, 0.32)]):
-        c.fin("Spark%d" % (i + 1), star_outline(x, z, r, r * 0.42, 4, 0.0), [(x - r * 0.3, z), (x + r * 0.3, z)], MID_PLANE, color="glow", stage=3, material="Neon", mid=0.30, tip=0.26, smooth=False)
+        c.fin("Glow" if i == 1 else "Spark%d" % (i + 1), star_outline(x, z, r, r * 0.42, 4, 0.0), [(x - r * 0.3, z), (x + r * 0.3, z)], MID_PLANE, color="glow", stage=3, material="Neon", mid=0.30, tip=0.26, smooth=False)

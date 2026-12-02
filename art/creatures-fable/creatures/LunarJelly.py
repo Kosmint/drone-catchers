@@ -9,7 +9,7 @@ Unlike the Frost Drifter (a wide, heavy ice bell) it is tall, light and round, w
 
 from math import cos, radians, sin
 
-from kit import C, MID_PLANE, X, Y, Z, crescent_outline, round_path, torus_bmesh, tube_bmesh
+from kit import MID_PLANE, X, Y, Z, crescent_outline, round_path, torus_bmesh, tube_bmesh
 
 ID = "LunarJelly"
 RARITY = "Uncommon"
@@ -41,7 +41,7 @@ def build(c):
     c.add("Belly", tube_bmesh([(0, 0, z) for z in heights], radii, segs=14), "belly", core=True, sharp=50)
     c.add("RimBand", torus_bmesh((0, 0, 0.02), (X, Y, Z), 1.04, 0.08, segs=18, tube=5), "rim", sharp=80)
     # the glowing moon-core hangs just under the bell
-    c.blob("Glow", (0.0, 0.0, -0.52), (0.46, 0.46, 0.42), "glow", material="Neon", segs=10, rings=6, core=False)
+    c.blob("CoreLight", (0.0, 0.0, -0.52), (0.46, 0.46, 0.42), "glow", material="Neon", segs=10, rings=6, core=False)
 
     # five short wavy tentacles (they sway: "Tendril")
     for i, (x, y) in enumerate(TENDRILS):
@@ -56,6 +56,6 @@ def build(c):
         a = radians(ang)
         c.blob("Skirt%d" % (i + 1), (1.02 * cos(a), 1.02 * sin(a), -0.10), (0.26, 0.26, 0.16), "skirt", stage=2, segs=6, rings=4, core=False)
 
-    # Stage 3: a crescent moon stands on the bell, and the tentacle tips glow
+    # Stage 3: a crescent moon stands on the bell, and a glowing ring under the bell
     c.fin("CrestMoon", crescent_outline(-0.10, 2.06, 0.52, 0.36, 105, 285, 8), [(-0.32, 1.63), (-0.53, 2.00)], MID_PLANE, color="moon", stage=3, material="Neon", mid=0.13, tip=0.11, smooth=False)
-    c.add("GlowRing", torus_bmesh((0, 0, -0.52), (X, Y, Z), 0.46, 0.08, segs=18, tube=5), "glow", stage=3, material="Neon", sharp=80)
+    c.add("Glow", torus_bmesh((0, 0, -0.52), (X, Y, Z), 0.46, 0.08, segs=18, tube=5), "glow", stage=3, material="Neon", sharp=80)

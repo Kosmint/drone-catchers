@@ -66,4 +66,4 @@ def build(c):
     for i, (x, r) in enumerate(SEGS):
         if i % 2 == 1:
             c.blob("StripeGlow%d" % (i + 1), (x, 0.0, seg_z(x)), (0.08, r * 1.05, r * 1.05), "glow", stage=3, material="Neon", segs=10, rings=5, core=False)
-    c.blob("DustGlow", (x_end - 0.66, 0.0, seg_z(x_end) + 0.12), (0.13, 0.13, 0.13), "glow", stage=3, material="Neon", segs=6, rings=4, core=False)
+    c.blob("Glow", (x_end - 0.66, 0.0, seg_z(x_end) + 0.12), (0.13, 0.13, 0.13), "glow", stage=3, material="Neon", segs=6, rings=4, core=False)

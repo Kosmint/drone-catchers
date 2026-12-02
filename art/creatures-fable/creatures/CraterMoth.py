@@ -83,6 +83,6 @@ def build(c):
 
     # Stage 3: the craters light up and the antenna tips glow
     for i, (x, z, r) in enumerate(CRATERS[:2]):
-        crater(c, "CraterGlow%d" % (i + 1), x, z, r * 0.6, "glow", stage=3, material="Neon", lift=0.05)
+        crater(c, "Glow" if i == 0 else "CraterGlow%d" % (i + 1), x, z, r * 0.6, "glow", stage=3, material="Neon", lift=0.05)
     for side, tag in ((-1.0, "R"), (1.0, "L")):
         c.blob("TipGlow" + tag, (1.04, side * 0.41, 1.38), (0.18, 0.16, 0.16), "glow", stage=3, material="Neon", segs=8, rings=5, core=False)

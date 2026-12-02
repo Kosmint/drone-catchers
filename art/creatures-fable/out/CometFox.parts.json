@@ -644,8 +644,8 @@
    "attached": true
   },
   {
-   "name": "CometTip",
-   "fbx_name": "CometTip",
+   "name": "CometStreak",
+   "fbx_name": "CometStreak",
    "color": [
     226,
     246,
@@ -744,8 +744,8 @@
    "attached": true
   },
   {
-   "name": "Spark2",
-   "fbx_name": "Spark2",
+   "name": "Glow",
+   "fbx_name": "Glow",
    "color": [
     200,
     245,

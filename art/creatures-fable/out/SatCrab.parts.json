@@ -44,8 +44,8 @@
  ],
  "parts": [
   {
-   "name": "Body",
-   "fbx_name": "Body",
+   "name": "Torso",
+   "fbx_name": "Torso",
    "color": [
     236,
     140,
@@ -94,8 +94,8 @@
    "attached": true
   },
   {
-   "name": "Shell",
-   "fbx_name": "Shell",
+   "name": "Body",
+   "fbx_name": "Body",
    "color": [
     230,
     230,
@@ -869,8 +869,8 @@
    "attached": true
   },
   {
-   "name": "RimGlow",
-   "fbx_name": "RimGlow",
+   "name": "Glow",
+   "fbx_name": "Glow",
    "color": [
     130,
     230,

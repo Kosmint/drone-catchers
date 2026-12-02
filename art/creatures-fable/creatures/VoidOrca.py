@@ -1,15 +1,13 @@
 """Void Orca (Mythic, Asteroid Belt, Aggressive): "A star-speckled orca that swims through space and splashes back."
 
 A chunky deep-indigo space orca: a round head, a tall straight orca dorsal fin, paddle flippers
-and wide flukes; the classic orca patches are glowing violet (belly and an eye patch), the body is
+and wide flukes; the classic orca patches are violet (the belly, and a Neon patch behind the eye), the body is
 dotted with tiny white star specks, and a red-orange star crest on its head is the Mythic accent.
 Stage 2: a red-orange stripe along its back.
 Stage 3: a Neon violet glow outline round the whole body and Neon star specks.
 """
 
-from mathutils import Vector
-
-from kit import C, MID_PLANE, X, Z, Profile, star_outline
+from kit import C, MID_PLANE, Profile, star_outline
 
 ID = "VoidOrca"
 RARITY = "Mythic"
@@ -64,7 +62,6 @@ STRIPE = [(1.70, 0.96, C), (1.20, 1.16), (0.60, 1.20), (0.00, 1.16, C), (0.00, 1
 STRIPE_SPINE = [(1.20, 1.04), (0.40, 1.08)]
 
 
-
 def outline_from(prof, xs, grow):
     """A closed side outline of the body (mid plane), pushed out by `grow`."""
     top = [(x, prof.ZC(x) + prof.HT(x) + grow) for x in xs]
@@ -80,7 +77,7 @@ def build(c):
     c.fin("SternFluke", FLUKE, FLUKE_SPINE, mid=0.22, tip=0.12)
     for side, tag in ((-1.0, "R"), (1.0, "L")):
         (px, pz), r = P["eye_patch"]
-        c.spot("EyePatch" + tag, prof.surf, (px, pz), r, "patch", side, material="Neon")
+        c.spot("FacePatch" + tag, prof.surf, (px, pz), r, "patch", side, material="Neon")
         for i, (x, z, rr) in enumerate(P["specks"]):
             c.spot("Speck%d%s" % (i + 1, tag), prof.surf, (x, z), rr, "speck", side, segs=6)
     # the Mythic accent: a red-orange star crest on the head
@@ -98,4 +95,7 @@ def build(c):
     ol[len(xs) - 1] = ol[len(xs) - 1] + (C,)
     ol[len(xs)] = ol[len(xs)] + (C,)
     ol[-1] = ol[-1] + (C,)
-    c.fin("GlowOutline", ol, [(2.00, 0.0), (0.00, 0.0), (-1.80, 0.10)], MID_PLANE, color="glow", stage=3, material="Neon", mid=0.10, tip=0.08, smooth=False)
+    c.fin("Glow", ol, [(2.00, 0.0), (0.00, 0.0), (-1.80, 0.10)], MID_PLANE, color="glow", stage=3, material="Neon", mid=0.10, tip=0.08, smooth=False)
+    for side, tag in ((-1.0, "R"), (1.0, "L")):
+        for i, (x, z, rr) in enumerate(P["specks"][:4]):
+            c.spot("StarLight%d%s" % (i + 1, tag), prof.surf, (x, z), rr * 1.6, "glow", side, stage=3, material="Neon", segs=6)

@@ -705,8 +705,8 @@
    }
   },
   {
-   "name": "RingGlow",
-   "fbx_name": "RingGlow",
+   "name": "Glow",
+   "fbx_name": "Glow",
    "color": [
     226,
     200,

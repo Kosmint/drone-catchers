@@ -11,8 +11,8 @@
  "triangles": {
   "stage1": 1828,
   "stage2_extra": 36,
-  "stage3_extra": 104,
-  "total": 1968,
+  "stage3_extra": 296,
+  "total": 2160,
   "budget": [
    3000,
    3800
@@ -230,8 +230,8 @@
    "attached": true
   },
   {
-   "name": "EyePatchR",
-   "fbx_name": "EyePatchR",
+   "name": "FacePatchR",
+   "fbx_name": "FacePatchR",
    "color": [
     190,
     140,
@@ -239,7 +239,7 @@
    ],
    "material": "Neon",
    "folder": null,
-   "role": "eye",
+   "role": "accent",
    "position": [
     1.619,
     0.7,
@@ -455,8 +455,8 @@
    "attached": true
   },
   {
-   "name": "EyePatchL",
-   "fbx_name": "EyePatchL",
+   "name": "FacePatchL",
+   "fbx_name": "FacePatchL",
    "color": [
     190,
     140,
@@ -464,7 +464,7 @@
    ],
    "material": "Neon",
    "folder": null,
-   "role": "eye",
+   "role": "accent",
    "position": [
     1.619,
     0.7,
@@ -980,8 +980,8 @@
    "attached": true
   },
   {
-   "name": "GlowOutline",
-   "fbx_name": "GlowOutline",
+   "name": "Glow",
+   "fbx_name": "Glow",
    "color": [
     178,
     120,
@@ -1001,6 +1001,206 @@
     7.101,
     3.181,
     0.135
+   ],
+   "attached": true
+  },
+  {
+   "name": "StarLight1R",
+   "fbx_name": "StarLight1R",
+   "color": [
+    178,
+    120,
+    255
+   ],
+   "material": "Neon",
+   "folder": "Stage3",
+   "role": "accent",
+   "position": [
+    0.945,
+    0.834,
+    1.113
+   ],
+   "tris": 24,
+   "watertight": true,
+   "size": [
+    0.259,
+    0.19,
+    0.133
+   ],
+   "attached": true
+  },
+  {
+   "name": "StarLight2R",
+   "fbx_name": "StarLight2R",
+   "color": [
+    178,
+    120,
+    255
+   ],
+   "material": "Neon",
+   "folder": "Stage3",
+   "role": "accent",
+   "position": [
+    0.27,
+    1.049,
+    0.914
+   ],
+   "tris": 24,
+   "watertight": true,
+   "size": [
+    0.302,
+    0.191,
+    0.188
+   ],
+   "attached": true
+  },
+  {
+   "name": "StarLight3R",
+   "fbx_name": "StarLight3R",
+   "color": [
+    178,
+    120,
+    255
+   ],
+   "material": "Neon",
+   "folder": "Stage3",
+   "role": "accent",
+   "position": [
+    -0.404,
+    0.807,
+    1.024
+   ],
+   "tris": 24,
+   "watertight": true,
+   "size": [
+    0.255,
+    0.199,
+    0.147
+   ],
+   "attached": true
+  },
+  {
+   "name": "StarLight4R",
+   "fbx_name": "StarLight4R",
+   "color": [
+    178,
+    120,
+    255
+   ],
+   "material": "Neon",
+   "folder": "Stage3",
+   "role": "accent",
+   "position": [
+    -1.079,
+    0.887,
+    0.776
+   ],
+   "tris": 24,
+   "watertight": true,
+   "size": [
+    0.293,
+    0.211,
+    0.211
+   ],
+   "attached": true
+  },
+  {
+   "name": "StarLight1L",
+   "fbx_name": "StarLight1L",
+   "color": [
+    178,
+    120,
+    255
+   ],
+   "material": "Neon",
+   "folder": "Stage3",
+   "role": "accent",
+   "position": [
+    0.945,
+    0.834,
+    -1.113
+   ],
+   "tris": 24,
+   "watertight": true,
+   "size": [
+    0.259,
+    0.19,
+    0.133
+   ],
+   "attached": true
+  },
+  {
+   "name": "StarLight2L",
+   "fbx_name": "StarLight2L",
+   "color": [
+    178,
+    120,
+    255
+   ],
+   "material": "Neon",
+   "folder": "Stage3",
+   "role": "accent",
+   "position": [
+    0.27,
+    1.049,
+    -0.914
+   ],
+   "tris": 24,
+   "watertight": true,
+   "size": [
+    0.302,
+    0.191,
+    0.188
+   ],
+   "attached": true
+  },
+  {
+   "name": "StarLight3L",
+   "fbx_name": "StarLight3L",
+   "color": [
+    178,
+    120,
+    255
+   ],
+   "material": "Neon",
+   "folder": "Stage3",
+   "role": "accent",
+   "position": [
+    -0.404,
+    0.807,
+    -1.024
+   ],
+   "tris": 24,
+   "watertight": true,
+   "size": [
+    0.255,
+    0.199,
+    0.147
+   ],
+   "attached": true
+  },
+  {
+   "name": "StarLight4L",
+   "fbx_name": "StarLight4L",
+   "color": [
+    178,
+    120,
+    255
+   ],
+   "material": "Neon",
+   "folder": "Stage3",
+   "role": "accent",
+   "position": [
+    -1.079,
+    0.887,
+    -0.776
+   ],
+   "tris": 24,
+   "watertight": true,
+   "size": [
+    0.293,
+    0.211,
+    0.211
    ],
    "attached": true
   }

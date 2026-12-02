@@ -119,8 +119,8 @@
    "attached": true
   },
   {
-   "name": "Glow",
-   "fbx_name": "Glow",
+   "name": "CoreLight",
+   "fbx_name": "CoreLight",
    "color": [
     214,
     238,
@@ -804,8 +804,8 @@
    "attached": true
   },
   {
-   "name": "GlowRing",
-   "fbx_name": "GlowRing",
+   "name": "Glow",
+   "fbx_name": "Glow",
    "color": [
     214,
     238,

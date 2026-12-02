@@ -792,8 +792,8 @@
    "attached": true
   },
   {
-   "name": "CraterGlow1",
-   "fbx_name": "CraterGlow1",
+   "name": "Glow",
+   "fbx_name": "Glow",
    "color": [
     255,
     220,

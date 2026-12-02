@@ -47,9 +47,9 @@
    "name": "Body",
    "fbx_name": "Body",
    "color": [
-    104,
-    114,
-    142
+    130,
+    140,
+    165
    ],
    "material": "SmoothPlastic",
    "folder": null,
@@ -147,9 +147,9 @@
    "name": "Plate1",
    "fbx_name": "Plate1",
    "color": [
-    148,
-    158,
-    186
+    162,
+    172,
+    200
    ],
    "material": "SmoothPlastic",
    "folder": null,
@@ -172,9 +172,9 @@
    "name": "Plate2",
    "fbx_name": "Plate2",
    "color": [
-    122,
-    132,
-    160
+    108,
+    118,
+    146
    ],
    "material": "SmoothPlastic",
    "folder": null,
@@ -197,9 +197,9 @@
    "name": "Plate3",
    "fbx_name": "Plate3",
    "color": [
-    148,
-    158,
-    186
+    162,
+    172,
+    200
    ],
    "material": "SmoothPlastic",
    "folder": null,
@@ -222,9 +222,9 @@
    "name": "Plate4",
    "fbx_name": "Plate4",
    "color": [
-    122,
-    132,
-    160
+    108,
+    118,
+    146
    ],
    "material": "SmoothPlastic",
    "folder": null,
@@ -247,9 +247,9 @@
    "name": "Plate5",
    "fbx_name": "Plate5",
    "color": [
-    148,
-    158,
-    186
+    162,
+    172,
+    200
    ],
    "material": "SmoothPlastic",
    "folder": null,
@@ -272,9 +272,9 @@
    "name": "Plate6",
    "fbx_name": "Plate6",
    "color": [
-    122,
-    132,
-    160
+    108,
+    118,
+    146
    ],
    "material": "SmoothPlastic",
    "folder": null,
@@ -297,9 +297,9 @@
    "name": "Plate7",
    "fbx_name": "Plate7",
    "color": [
-    122,
-    132,
-    160
+    108,
+    118,
+    146
    ],
    "material": "SmoothPlastic",
    "folder": null,
@@ -322,9 +322,9 @@
    "name": "Plate8",
    "fbx_name": "Plate8",
    "color": [
-    148,
-    158,
-    186
+    162,
+    172,
+    200
    ],
    "material": "SmoothPlastic",
    "folder": null,
@@ -347,9 +347,9 @@
    "name": "Plate9",
    "fbx_name": "Plate9",
    "color": [
-    148,
-    158,
-    186
+    162,
+    172,
+    200
    ],
    "material": "SmoothPlastic",
    "folder": null,
@@ -372,9 +372,9 @@
    "name": "Plate10",
    "fbx_name": "Plate10",
    "color": [
-    122,
-    132,
-    160
+    108,
+    118,
+    146
    ],
    "material": "SmoothPlastic",
    "folder": null,
@@ -397,9 +397,9 @@
    "name": "Plate11",
    "fbx_name": "Plate11",
    "color": [
-    122,
-    132,
-    160
+    108,
+    118,
+    146
    ],
    "material": "SmoothPlastic",
    "folder": null,
@@ -422,9 +422,9 @@
    "name": "Plate12",
    "fbx_name": "Plate12",
    "color": [
-    148,
-    158,
-    186
+    162,
+    172,
+    200
    ],
    "material": "SmoothPlastic",
    "folder": null,
@@ -447,9 +447,9 @@
    "name": "Plate13",
    "fbx_name": "Plate13",
    "color": [
-    122,
-    132,
-    160
+    108,
+    118,
+    146
    ],
    "material": "SmoothPlastic",
    "folder": null,
@@ -1142,8 +1142,8 @@
    "attached": true
   },
   {
-   "name": "Glow1",
-   "fbx_name": "Glow1",
+   "name": "Glow",
+   "fbx_name": "Glow",
    "color": [
     214,
     160,

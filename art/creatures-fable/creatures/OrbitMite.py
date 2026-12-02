@@ -1,4 +1,4 @@
-"""Orbit Mite (Common, Low Orbit, Swarm): "Tiny space bugs that ride the satellites."
+"""Orbit Mite (Common, Low Orbit, Swarm): "Tiny mites that circle the Earth in neat little rings."
 
 A round beetle-bot with a thin ring around it like a mini planet: a cyan dome body on a paler
 belly, a white ring held by two struts, six little legs, two antennae with blinking tips.
@@ -71,5 +71,5 @@ def build(c):
     c.add("DishMast", tube_bmesh([(-0.25, 0.0, 0.70), (-0.25, 0.0, 0.90)], [0.06, 0.06], segs=5), "panel", stage=2, sharp=80)
 
     # Stage 3: the ring lights up
-    c.add("RingGlow", torus_bmesh((0.0, 0.0, 0.0), (a, b, n), 1.34, 0.095, segs=28, tube=6), "glow", stage=3, material="Neon", sharp=80)
+    c.add("Glow", torus_bmesh((0.0, 0.0, 0.0), (a, b, n), 1.34, 0.095, segs=28, tube=6), "glow", stage=3, material="Neon", sharp=80)
     c.blob("GlowCore", (-0.25, 0.0, 0.98), (0.14, 0.14, 0.14), "glow", stage=3, material="Neon", segs=6, rings=4, core=False)

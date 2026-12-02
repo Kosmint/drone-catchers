@@ -58,7 +58,7 @@ def build(c):
     for i, (base, tip, r) in enumerate(CRYSTALS2):
         c.add("Crystal%d" % (i + 4), crystal(base, tip, r), "crystal", stage=2, sharp=20)
 
-    # Stage 3: the big crystal glows from inside
+    # Stage 3: the two big crystals glow from inside
     base, tip, r = CRYSTALS[0]
     c.add("Glow", crystal(base, (tip[0] - 0.02, tip[1], tip[2] + 0.10), r * 1.12), "glow", stage=3, material="Neon", sharp=20)
     base, tip, r = CRYSTALS[1]

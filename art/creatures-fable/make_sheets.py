@@ -33,6 +33,8 @@ STAGE_SCALE = {1: 1.0, 2: 1.15, 3: 1.3}
 ORDER = [
     "CloudPuff", "BreezeFin", "ChimeLark", "SkySkipper", "DewWing", "HaloGlider", "NimbusWink", "DuskMoth", "EmberRay",
     "PuffMole", "AmberKite", "CinderSnout", "DuskManta", "PebbleSurfer", "StarKrill", "AuroraWisp", "FrostDrifter", "Skyhorn",
+    # Chapter 2 (#340)
+    "OrbitMite", "SolarLeaf", "SatCrab", "CraterMoth", "LunarJelly", "DustSerpent", "GravityPearl", "RockNibbler", "CometFox", "BeltWarden", "VoidOrca",
 ]
 OLD_S1 = "origin/gate/stage-2-shots:gate/stage-6/236-roster-stage1.jpg"
 OLD_S3 = "origin/gate/stage-2-shots:gate/stage-6/236-roster-stage3.jpg"
@@ -272,7 +274,7 @@ def roster():
         img = Image.new("RGB", (12 + 6 * (tw + 12), 60 + 3 * (th + 44) + 30), PAPER)
         d = ImageDraw.Draw(img)
         label(d, (12, 12), "Chapter 1 roster, Stage %d" % stage, 30, True)
-        for i, cid in enumerate(ORDER):
+        for i, cid in enumerate(ORDER[:18]):
             x = 12 + (i % 6) * (tw + 12)
             y = 60 + (i // 6) * (th + 44)
             if os.path.exists(os.path.join(RENDER, cid, "s%d_card.png" % stage)):
