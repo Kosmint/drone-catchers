@@ -133,8 +133,10 @@ local function landmarks(layer: Frame, zoneId: string, movers: { Mover }, rng: R
 		end)
 	elseif zoneId == "LowOrbit" then
 		local e = SkyArt.earth
-		image(layer, e.images[1], 0.25, 0.92, 1.1, (e.pxW / 2) / e.pxH)
-		image(layer, e.images[2], 0.95, 0.92, 1.1, (e.pxW / 2) / e.pxH)
+		-- the two cap tiles side by side (each half of the globe's width), the seam in the middle
+		local tileW = 0.9
+		image(layer, e.images[1], 0.5 - tileW / 2, 0.9, tileW, (e.pxW / 2) / e.pxH)
+		image(layer, e.images[2], 0.5 + tileW / 2, 0.9, tileW, (e.pxW / 2) / e.pxH)
 		local st = SkyArt.ch2.station
 		local station = image(layer, st.image, 0.5, 0.32, 0.55, st.pxW / st.pxH)
 		local sat = SkyArt.ch2.satellites[1]
