@@ -629,7 +629,10 @@ local function restoreCamera(animated: boolean)
 			-- the night sky, tint and exposure fade out during the return (the shot cleans its trove);
 			-- if the fade can't start, drop everything at once and put the camera straight back
 			fadingTrove = trove
-			local ok, err = pcall(release, RETURN_SECONDS)
+			local rel: (number) -> () = release
+			local ok, err = pcall(function()
+				rel(RETURN_SECONDS)
+			end)
 			if not ok then
 				warn("[Observatory] return fade failed:", err)
 				fadingTrove = nil
