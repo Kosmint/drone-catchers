@@ -415,7 +415,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		nextIndex[zp.zone] = SpawnWindow.initial(zp.queue, zp.active)
 	end
 	local minigame = LaunchRules.params(chapter)
-	local hazards = HazardSchedule.build(seed, maxAltitude)
+	local hazards = HazardSchedule.forRun({ seed = seed, maxAltitude = maxAltitude, chapter = chapter })
 	local run: Run = {
 		id = nextRunId,
 		seed = seed,
@@ -477,7 +477,7 @@ local function rebuildWorld(run: Run)
 	for _, zp in run.plan.zones do
 		run.nextIndex[zp.zone] = SpawnWindow.initial(zp.queue, zp.active)
 	end
-	run.hazards = HazardSchedule.build(run.seed, run.maxAltitude)
+	run.hazards = HazardSchedule.forRun(run)
 	run.events = EventSpawns.build(run.plan, run.hazards) -- meteor riders follow the new schedule (#142)
 end
 
