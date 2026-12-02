@@ -79,6 +79,16 @@ function HazardSchedule.build(seed: number, maxAltitude: number, chapter: number
 	return events
 end
 
+-- The one way both sides build a run's schedule (#339): the server from its Run record
+-- (ExpeditionService) and the client from the launch reply (HazardClient.begin). Taking the
+-- whole run keeps the chapter from being dropped on one side only, which would split the two
+-- schedules and break HazardHit validation (scripts/tests/HazardSchedule.spec.luau).
+export type RunInfo = { seed: number, maxAltitude: number, chapter: number }
+
+function HazardSchedule.forRun(run: RunInfo): { Event }
+	return HazardSchedule.build(run.seed, run.maxAltitude, run.chapter)
+end
+
 -- Events whose dangerous window [t0, t1] contains time t (optionally one kind only).
 function HazardSchedule.activeAt(events: { Event }, t: number, kind: string?): { Event }
 	local out: { Event } = {}

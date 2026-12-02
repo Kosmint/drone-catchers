@@ -33,9 +33,16 @@ for _, h in Hazards.list do
 	maxTelegraph = math.max(maxTelegraph, h.telegraph)
 end
 
-function HazardClient.begin(run: { runId: number, seed: number, maxAltitude: number, stats: { armor: number } })
+-- run = the launch reply; its chapter must reach the schedule exactly as on the server (#339)
+function HazardClient.begin(run: {
+	runId: number,
+	seed: number,
+	chapter: number,
+	maxAltitude: number,
+	stats: { armor: number },
+})
 	runId = run.runId
-	events = HazardSchedule.build(run.seed, run.maxAltitude)
+	events = HazardSchedule.forRun(run)
 	table.clear(phase)
 	table.clear(pendingHit)
 	table.clear(pendingPredatorHit)
