@@ -9,6 +9,9 @@
 -- Server is authoritative: UI shows EconomyRules quotes, invokes BuyUpgrade("rocket", id),
 -- fires BaseEvents.UpgradeBought on ok, and refreshes from DataController.Changed.
 -- The pad rocket updates on its own via PadRocketController (#172).
+-- Stage 9 #337: a "Propulsion Tech" card at the end of the list shows what the next tech still
+-- needs (TechRules.quote: engine / collection % / coins); its BUY button exists only when the quote
+-- is ok. BuyTech -> on ok the panel closes and TechUnlockController plays the unlock cinematic.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -22,6 +25,8 @@ local Chapters = require(Shared.Config.Chapters)
 local Rocket = require(Shared.Config.Rocket)
 local Upgrades = require(Shared.Config.Upgrades)
 local EconomyRules = require(Shared.EconomyRules)
+local Tech = require(Shared.Config.Tech)
+local TechRules = require(Shared.TechRules)
 local Net = require(Shared.Net)
 local Stats = require(Shared.Stats)
 local NumberFormat = require(Shared.Util.NumberFormat)
@@ -33,7 +38,9 @@ local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local PadRocketController = require(Controllers.PadRocketController)
 local PlotLocator = require(Controllers.PlotLocator)
+local TechUnlockController = require(Controllers.TechUnlockController)
 
 local player = Players.LocalPlayer
 
@@ -95,6 +102,17 @@ type RowWidgets = {
 	buyButton: TextButton,
 }
 
+type TechCardWidgets = {
+	frame: Frame,
+	stroke: UIStroke,
+	title: TextLabel,
+	subtitle: TextLabel,
+	engineLine: TextLabel,
+	collectionLine: TextLabel,
+	coinsLine: TextLabel,
+	buyButton: TextButton,
+}
+
 type StationHook = {
 	part: BasePart,
 	model: Model,
@@ -136,12 +154,20 @@ local statusLabel: TextLabel? = nil
 local viewportFrame: ViewportFrame? = nil
 
 local rows: { RowWidgets } = {}
+local techCard: TechCardWidgets? = nil
+local buyingTech = false
 local stationHooks: { StationHook } = {}
 local buying: { [string]: boolean } = {}
 local isOpen = false
 local statusGen = 0
 local shownPreviewModel: string? = nil
 local shownPreviewStage: number? = nil
+
+-- forward declarations (the tech card buys -> closes the panel and refreshes)
+local refresh: () -> ()
+local close: () -> ()
+local refreshTechCard: (data: any, unlocked: boolean, atBase: boolean) -> ()
+local buildTechCard: (list: ScrollingFrame, trove: any) -> TechCardWidgets
 
 ----------------------------------------------------------------------------
 -- Helpers
@@ -390,13 +416,13 @@ end
 
 -- Find the next rocket visual look (next engine level that changes tier model or visualStage).
 -- Falls back to the current look once all visual milestones are unlocked.
-local function nextPreviewTarget(curLevel: number): PreviewTarget
-	local curTier = Rocket.tierFor(curLevel)
+local function nextPreviewTarget(curLevel: number, tech: string?): PreviewTarget
+	local curTier = Rocket.tierFor(curLevel, tech)
 	local curStage = Rocket.visualStage(curLevel)
 	local maxLevel = Upgrades.rocket.engine.maxLevel
 
 	for lvl = curLevel + 1, maxLevel do
-		local t = Rocket.tierFor(lvl)
+		local t = Rocket.tierFor(lvl, tech)
 		local s = Rocket.visualStage(lvl)
 		if t.model ~= curTier.model or s > curStage then
 			return { level = lvl, tier = t, stage = s, isMaxLook = false }
@@ -546,9 +572,142 @@ local function updatePreview(target: PreviewTarget)
 end
 
 ----------------------------------------------------------------------------
+-- Propulsion Tech card (#337)
+----------------------------------------------------------------------------
+local function requirementLine(lbl: TextLabel, met: boolean, text: string)
+	lbl.Text = (if met then "DONE  " else "NEED  ") .. text
+	lbl.TextColor3 = if met then C.success else C.amber
+end
+
+local function techReasonText(reason: string?): string
+	if reason == "engine" then
+		return "Max the Engine first"
+	elseif reason == "collection" then
+		return "Catch more Chapter 1 creatures"
+	elseif reason == "coins" then
+		return "Not enough coins"
+	end
+	return friendlyReason(reason)
+end
+
+function refreshTechCard(data: any, unlocked: boolean, atBase: boolean)
+	local card = techCard
+	if not card then
+		return
+	end
+	local nextTech = if data then TechRules.nextTech(data) else nil
+	if not data or not nextTech then
+		-- every tech we have is bought (or loading): show the current one, no button
+		local tech = if data and data.rocket and typeof(data.rocket.tech) == "string" then data.rocket.tech else nil
+		local owned = if tech then Tech.byId[tech] else nil
+		card.title.Text = if owned then "PROPULSION TECH: " .. string.upper(owned.name) else "PROPULSION TECH"
+		card.subtitle.Text = if owned
+			then string.format("Installed. Chapter %d is open on the LAUNCH button.", owned.chapter)
+			else "Loading..."
+		card.subtitle.TextColor3 = if owned then C.success else C.muted
+		card.engineLine.Visible = false
+		card.collectionLine.Visible = false
+		card.coinsLine.Visible = false
+		card.buyButton.Visible = false
+		card.stroke.Color = if owned then C.success else C.disabled
+		return
+	end
+
+	local chapter = Chapters.list[nextTech.chapter]
+	local q = TechRules.quote(data, nextTech.id)
+	local engineMax = Upgrades.rocket.engine.maxLevel
+	card.title.Text = "PROPULSION TECH: " .. string.upper(nextTech.name)
+	card.subtitle.Text =
+		string.format("Opens Chapter %d  ·  %s", nextTech.chapter, if chapter then chapter.name else "?")
+	card.subtitle.TextColor3 = C.cyan
+	card.engineLine.Visible = true
+	card.collectionLine.Visible = true
+	card.coinsLine.Visible = true
+	requirementLine(
+		card.engineLine,
+		q.missing.engine == 0,
+		string.format("Engine Lv %d / %d", engineMax - q.missing.engine, engineMax)
+	)
+	local collectionChapter = Chapters.list[nextTech.collectionChapter]
+	requirementLine(
+		card.collectionLine,
+		q.missing.collection == 0,
+		string.format(
+			"%s: %d / %d caught  (need %d)",
+			if collectionChapter then collectionChapter.name else "Chapter",
+			q.caught,
+			q.total,
+			q.need
+		)
+	)
+	requirementLine(
+		card.coinsLine,
+		q.missing.coins == 0,
+		string.format(
+			"%s / %s coins",
+			NumberFormat.short(math.max(0, q.cost - q.missing.coins)),
+			NumberFormat.short(q.cost)
+		)
+	)
+	card.stroke.Color = if q.ok then C.amber else C.disabled
+
+	-- no fake buttons: the BUY button exists only when the quote is ok (#337)
+	local canBuy = q.ok and unlocked and atBase
+	card.buyButton.Visible = canBuy or buyingTech
+	card.buyButton.Text = if buyingTech then "..." else "INSTALL"
+	card.buyButton.AutoButtonColor = canBuy and not buyingTech
+	card.buyButton.BackgroundColor3 = if buyingTech then C.disabled else C.amber
+end
+
+local function onBuyTechClicked()
+	if buyingTech then
+		return
+	end
+	local data = DataController.get()
+	local nextTech = if data then TechRules.nextTech(data) else nil
+	if not data or not nextTech then
+		return
+	end
+	if not isAtBase() then
+		setStatus(friendlyReason("busy"), C.amber, 2.5)
+		return
+	end
+	local q = TechRules.quote(data, nextTech.id)
+	if not q.ok then
+		setStatus(techReasonText(q.reason), C.amber, 2.5)
+		refresh()
+		return
+	end
+	buyingTech = true
+	refresh()
+	-- keep the old pad rocket until the cinematic swaps it (the data sync may land first)
+	PadRocketController.hold(true)
+	task.spawn(function()
+		local callOk, res = pcall(Net.invoke, "BuyTech", nextTech.id)
+		buyingTech = false
+		local bought = callOk and typeof(res) == "table" and res.ok == true
+		if bought then
+			close()
+			pcall(TechUnlockController.play, nextTech.id)
+		end
+		PadRocketController.hold(false) -- after the show: the pad rebuilds as the new tier
+		if bought then
+			refresh() -- the cinematic was the feedback
+			return
+		end
+		if callOk and typeof(res) == "table" then
+			setStatus(techReasonText(res.reason), C.danger, 3)
+		else
+			setStatus("Install failed, try again", C.danger, 3)
+		end
+		refresh()
+	end)
+end
+
+----------------------------------------------------------------------------
 -- State -> UI refresh
 ----------------------------------------------------------------------------
-local function refresh()
+function refresh()
 	local data = DataController.get()
 	local atBase = isAtBase()
 	local unlocked = isStationUnlocked(data)
@@ -561,12 +720,12 @@ local function refresh()
 	-- Rocket tier, stage, next-level summary, and next-look preview
 	local engineMax = Upgrades.rocket.engine.maxLevel
 	local curEngine = engineLevelOf(data)
-	local curTier = Rocket.tierFor(curEngine)
+	local tech = if data and data.rocket and typeof(data.rocket.tech) == "string" then data.rocket.tech else "Chemical"
+	local curTier = Rocket.tierFor(curEngine, tech)
 	local curStage = Rocket.visualStage(curEngine)
 	local maxStages = #Rocket.engineVisuals
 	local curKm = altitudeKmForEngine(data, curEngine)
-	local tech = if data and data.rocket and typeof(data.rocket.tech) == "string" then data.rocket.tech else "Chemical"
-	local preview = nextPreviewTarget(curEngine)
+	local preview = nextPreviewTarget(curEngine, tech)
 
 	if tierTitleLabel then
 		tierTitleLabel.Text = string.format("ROCKET TIER %s  |  STAGE %d / %d", curTier.id, curStage, maxStages)
@@ -585,7 +744,7 @@ local function refresh()
 			nextAddLabel.TextColor3 = C.success
 		else
 			local nextLvl = curEngine + 1
-			local nextTier = Rocket.tierFor(nextLvl)
+			local nextTier = Rocket.tierFor(nextLvl, tech)
 			local nextStage = Rocket.visualStage(nextLvl)
 			local nextKm = altitudeKmForEngine(data, nextLvl)
 			if nextTier.id ~= curTier.id then
@@ -728,6 +887,8 @@ local function refresh()
 			row.buyButton.AutoButtonColor = true
 		end
 	end
+
+	refreshTechCard(data, unlocked, atBase)
 end
 
 local function onBuyClicked(row: RowWidgets)
@@ -755,7 +916,8 @@ local function onBuyClicked(row: RowWidgets)
 	end
 
 	local prevLevel = if row.id == "engine" then engineLevelOf(data) else 0
-	local prevTierId = if row.id == "engine" then Rocket.tierFor(prevLevel).id else ""
+	local rocketTech = if data and data.rocket and typeof(data.rocket.tech) == "string" then data.rocket.tech else nil
+	local prevTierId = if row.id == "engine" then Rocket.tierFor(prevLevel, rocketTech).id else ""
 	local prevStage = if row.id == "engine" then Rocket.visualStage(prevLevel) else 0
 
 	buying[row.id] = true
@@ -770,7 +932,7 @@ local function onBuyClicked(row: RowWidgets)
 				local newLevel = r.level or 1
 				flashRow(row)
 				if row.id == "engine" then
-					local newTier = Rocket.tierFor(newLevel)
+					local newTier = Rocket.tierFor(newLevel, rocketTech)
 					local newStage = Rocket.visualStage(newLevel)
 					if newTier.id ~= prevTierId then
 						setStatus(
@@ -805,7 +967,7 @@ end
 ----------------------------------------------------------------------------
 -- Open / Close & GUI builder
 ----------------------------------------------------------------------------
-local function close()
+function close()
 	if not isOpen then
 		return
 	end
@@ -817,6 +979,106 @@ local function close()
 	BaseEvents.StationClosed:Fire(STATION_ID)
 end
 
+-- the Propulsion Tech card: last in the upgrades list (#337)
+function buildTechCard(list: ScrollingFrame, trove: any): TechCardWidgets
+	local frame: Frame = make("Frame", {
+		Name = "PropulsionTech",
+		LayoutOrder = 1000,
+		Size = UDim2.new(1, 0, 0, 132),
+		BackgroundColor3 = Color3.fromRGB(26, 24, 40),
+		BorderSizePixel = 0,
+		ZIndex = 4,
+		Parent = list,
+	}, {
+		corner(10),
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 8),
+			PaddingBottom = UDim.new(0, 8),
+			PaddingLeft = UDim.new(0, 14),
+			PaddingRight = UDim.new(0, 10),
+		}),
+	})
+	local cardStroke: UIStroke = make("UIStroke", {
+		Color = C.disabled,
+		Transparency = 0.15,
+		Thickness = 1.6,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = frame,
+	})
+	local title = makeLabel({
+		Name = "Title",
+		Text = "PROPULSION TECH",
+		Font = FONT_HEAVY,
+		TextSize = 18,
+		TextColor3 = C.amber,
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(1, -182, 0, 24),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 5,
+		Parent = frame,
+	})
+	local subtitle = makeLabel({
+		Name = "Subtitle",
+		Text = "",
+		Font = FONT,
+		TextSize = 13,
+		TextColor3 = C.cyan,
+		Position = UDim2.fromOffset(0, 25),
+		Size = UDim2.new(1, -182, 0, 18),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 5,
+		Parent = frame,
+	})
+	local function line(name: string, y: number): TextLabel
+		return makeLabel({
+			Name = name,
+			Text = "",
+			Font = FONT_BODY,
+			TextSize = 14,
+			TextColor3 = C.muted,
+			Position = UDim2.fromOffset(0, y),
+			Size = UDim2.new(1, -182, 0, 20),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = 5,
+			Parent = frame,
+		})
+	end
+	local engineLine = line("Engine", 48)
+	local collectionLine = line("Collection", 70)
+	local coinsLine = line("Coins", 92)
+
+	-- shown only when TechRules.quote is ok (168x68 like the row buttons: >= 44 px on phones)
+	local buyBtn: TextButton = make("TextButton", {
+		Name = "Buy",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(168, 68),
+		BackgroundColor3 = C.amber,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		Text = "INSTALL",
+		TextColor3 = C.cyanDark,
+		TextSize = 18,
+		Visible = false,
+		ZIndex = 5,
+		Parent = frame,
+	}, {
+		corner(10),
+	})
+	trove:Connect(buyBtn.Activated, onBuyTechClicked)
+
+	return {
+		frame = frame,
+		stroke = cardStroke,
+		title = title,
+		subtitle = subtitle,
+		engineLine = engineLine,
+		collectionLine = collectionLine,
+		coinsLine = coinsLine,
+		buyButton = buyBtn,
+	}
+end
+
 local function buildGui(): ScreenGui
 	if guiTrove then
 		guiTrove:Clean()
@@ -824,6 +1086,7 @@ local function buildGui(): ScreenGui
 	local trove = Trove.new()
 	guiTrove = trove
 	table.clear(rows)
+	techCard = nil
 
 	local pg = player:WaitForChild("PlayerGui")
 	local sg: ScreenGui = make("ScreenGui", {
@@ -1317,6 +1580,8 @@ local function buildGui(): ScreenGui
 		end)
 	end
 
+	techCard = buildTechCard(list, trove)
+
 	sg.Parent = pg
 	return sg
 end
@@ -1568,7 +1833,7 @@ function WorkshopController.start()
 		if key == "stats" then
 			syncStationState()
 		end
-		if isOpen and (key == "rocket" or key == "coins" or key == "stats") then
+		if isOpen and (key == "rocket" or key == "coins" or key == "stats" or key == "collection") then
 			refresh()
 		end
 	end)

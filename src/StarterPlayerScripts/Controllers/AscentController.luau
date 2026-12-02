@@ -222,13 +222,20 @@ local function engineLevel(): number
 	return if typeof(lvl) == "number" then lvl else 1
 end
 
+-- Propulsion Tech (#337): a tech with its own rocket tier (Orbital Booster = T3) shows that model
+local function rocketTech(): string?
+	local data = DataController.get()
+	local tech = data and data.rocket and data.rocket.tech
+	return if typeof(tech) == "string" then tech else nil
+end
+
 local function rocketTemplate(): Model?
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local rockets = assets and assets:FindFirstChild("Rockets")
 	if not rockets then
 		return nil
 	end
-	local m = rockets:FindFirstChild(Rocket.tierFor(engineLevel()).model) or rockets:FindFirstChild("T1")
+	local m = rockets:FindFirstChild(Rocket.tierFor(engineLevel(), rocketTech()).model) or rockets:FindFirstChild("T1")
 	return if m and m:IsA("Model") and m.PrimaryPart then m else nil
 end
 
