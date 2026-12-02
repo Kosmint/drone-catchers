@@ -165,7 +165,11 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 ## Stage 9 — Chapter 2: Near Space (started 2026-12-01)
 - [x] Contract #336: Chapter 2 data behind the chapter gate (PR #373, Ch1 golden fixtures from main).
 - [x] Orbital Booster unlock, Rocket T3, cinematic, chapter picker (#337 → PR #374). Follow-up #376: reset warning + confirm step, charge after install.
-- [ ] #338 Chapter 2 sky: part 1 (2D, PR #375) merged; 3D Earth/Moon and the phone pass still to do.
+- [ ] #338 Chapter 2 sky: part 1 (2D, PR #375) merged; PC + phone screenshots posted on #338 (2026-12-02). Open: whether to build a 3D Earth/Moon (humans decide after the shots), and a real-phone check of the CH 2 tab.
+- [x] Chapter 2 events: art + visuals (#341 → PR #380), Ch2 pack kinds + Nebula drift (#381 → PR #383).
+- [x] Chapter 2 hazards (#339 → PR #379).
+- [x] #340 Chapter 2 creatures: 11 Fable meshes (PR #387). Imported through Open Cloud by the lead (2026-12-02, Model assets on muhammet842's account) and set up in `Assets.Creatures`; place v384.
+- [ ] #342 space music + soundscape + Drone T2 (sound picks need the humans).
 - Draft Issues #336–#342: contract (Ch2 data behind the chapter gate), Orbital Booster + Rocket T3, Ch2 sky + 3D Earth/Moon, Ch2 hazards, Ch2 creatures, Ch2 events, space music + Drone T2. They start after the Stage 8 gate.
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
@@ -344,7 +348,7 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Mood vignette: amber in Tension, pulsing red in Danger; rise fast (k=4), fall slow (k=1.2).
 
 ## Placeholders to replace (track greybox here)
-- Chapter 2 creatures spawn with the `Assets.Creatures.Placeholder` model until #340 builds them (first real Chapter 2 flight on 2026-12-02: no errors).
+- ~~Chapter 2 creatures spawn with the Placeholder model~~: replaced by the 11 Fable models (#387, 2026-12-02).
 - `Config/Boosts`: `sunlightRegen`, `ascentSpeed`, `researchTime`, `creaturesPerZone` are `live = false` (shown "(soon)") until a system reads them (#336).
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
 - `Config/Audio`: placeholder sound ids (empty keys filled by PR #144; launch keys PR #170, `LaunchRumble` empty); music: see the **Music** line below.
