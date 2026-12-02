@@ -48,6 +48,7 @@ local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
 local TelescopeShot = require(Controllers.TelescopeShot)
 local TelescopeView = require(Controllers.TelescopeView)
+local TechUnlockController = require(Controllers.TechUnlockController)
 
 local player = Players.LocalPlayer
 
@@ -910,7 +911,10 @@ local function buildGui(): ScreenGui
 		while sg.Parent and guiTrove == trove do
 			task.wait(0.25)
 			if isOpen and panelView then
-				panelView.update(workspace:GetServerTimeNow())
+				local ok, err = pcall(panelView.update, workspace:GetServerTimeNow())
+				if not ok then
+					warn("[Observatory] panel update failed:", err)
+				end
 			end
 		end
 	end)
@@ -918,8 +922,8 @@ local function buildGui(): ScreenGui
 end
 
 function ObservatoryController.open()
-	if isOpen or not isAtBase() then
-		return
+	if isOpen or not isAtBase() or TechUnlockController.isPlaying() then
+		return -- not during the Propulsion Tech show (it owns the camera and LAUNCH)
 	end
 	if not StationRules.unlocked(DataController.get(), STATION_ID) then
 		return
@@ -929,7 +933,7 @@ function ObservatoryController.open()
 	gui = sg
 	isOpen = true
 	chapter = openChapter()
-	HUDController.setLaunchHidden(true) -- the panel sits right of centre: keep LAUNCH out from under it
+	pcall(HUDController.setLaunchHidden, true) -- the panel sits right of centre: keep LAUNCH out from under it
 	BaseEvents.StationOpened:Fire(STATION_ID)
 	playTelescopeCamera(function()
 		if not isOpen then
@@ -966,7 +970,11 @@ function ObservatoryController.showChapter(ch: number)
 		local ep = eyepiece
 		panelView = createView(body, 1, function(zoneId: string, eventId: string?)
 			if ep then
-				ep.show(chapter, zoneId, eventId)
+				-- an eyepiece error must never stop the panel's countdowns
+				local ok, err = pcall(ep.show, chapter, zoneId, eventId)
+				if not ok then
+					warn("[Observatory] eyepiece failed:", err)
+				end
 			end
 		end)
 	end

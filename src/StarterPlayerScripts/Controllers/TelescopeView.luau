@@ -369,7 +369,11 @@ function TelescopeView.new(parent: Instance): View
 			}, lens)
 			make("UIGradient", { Rotation = 90, Color = ColorSequence.new(top, bot) }, s)
 			scene = s
-			local rng = Random.new(#key * 977 + chapter)
+			local seed = chapter
+			for i = 1, #key do
+				seed = (seed * 31 + string.byte(key, i)) % 2147483647
+			end
+			local rng = Random.new(seed)
 			local movers: { Mover } = {}
 			-- a few stars when the sky is dark enough
 			if luminance(top) < 0.35 then
