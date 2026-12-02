@@ -117,6 +117,10 @@ local heatLight: PointLight? = nil
 local heatEmitter: ParticleEmitter? = nil
 local heatLevel = 0 -- 0..1 smoothed re-entry glow
 local deployLeft = 0
+-- a hard knock (#398): the drone rolls on a damped spring and its outline fills red for a moment
+local knockRoll, knockRollVel, knockFlash = 0, 0, 0
+local outline: Highlight? = nil
+local KNOCK_FLASH = Color3.fromRGB(255, 70, 60)
 local navT = 0
 
 local POSE = CFrame.Angles(math.rad(14), 0, 0) * CFrame.Angles(0, math.rad(-20), 0) -- tilted toward the camera
@@ -321,6 +325,16 @@ function FlightController.bounce()
 	state.bounce = 1
 end
 
+-- A hard knock (#398, debris): the drone spins on its roll toward `dir` (-1/1) and settles, and its
+-- outline flashes red. strength 1 = a debris hit. Visual only (the shove is FlightController.impulse).
+function FlightController.knock(dir: number, strength: number)
+	if strength ~= strength then
+		return
+	end
+	knockRollVel += (if dir < 0 then -1 else 1) * 7 * math.clamp(strength, 0, 3)
+	knockFlash = 1
+end
+
 local function spawnModel()
 	local tpl = ReplicatedStorage.Assets.Drones:FindFirstChild("Tier1") :: Model?
 	assert(tpl, "[FlightController] missing Assets.Drones.Tier1")
@@ -353,6 +367,7 @@ local function spawnModel()
 	hl.DepthMode = Enum.HighlightDepthMode.Occluded
 	hl.Adornee = m
 	hl.Parent = m
+	outline = hl
 
 	-- thruster glow under the body (light + soft particles pointing down)
 	local ta = Instance.new("Attachment")
@@ -468,8 +483,19 @@ local function updateModel(dt: number)
 	end
 	-- the exit dive: a light rattle while it's hot (no steering, so no lean)
 	local shake = if state.reentry then math.sin(state.t * 31) * 0.05 * heatLevel else 0
+	-- a knock (FlightController.knock): damped roll + a red flash on the outline
+	knockRollVel += (-70 * knockRoll - 7 * knockRollVel) * dt
+	knockRoll += knockRollVel * dt
+	if knockFlash > 0 then
+		knockFlash = math.max(0, knockFlash - dt / 0.4)
+		local hl = outline
+		if hl then
+			hl.FillColor = KNOCK_FLASH
+			hl.FillTransparency = 1 - 0.55 * knockFlash
+		end
+	end
 	local cf = CFrame.new(FlightController.dronePosition() + Vector3.new(0, bounceY, 0))
-		* CFrame.Angles(0, 0, -state.tilt + bounceTilt + shake)
+		* CFrame.Angles(0, 0, -state.tilt + bounceTilt + shake + knockRoll)
 		* POSE
 	root.CFrame = cf
 	-- deploy: rotors spin up from rest, glow and nav lights come on
@@ -553,6 +579,7 @@ function FlightController.begin(run: any)
 	state.ceilingWarned, state.batteryFired = false, false
 	state.zoneId = ""
 	state.bounce = 0
+	knockRoll, knockRollVel, knockFlash = 0, 0, 0
 	state.hull, state.hullMax = run.stats.armor, run.stats.armor
 	state.pvx, state.pvy = 0, 0
 	table.clear(pushes)
@@ -578,6 +605,7 @@ function FlightController.finish()
 	table.clear(pushes)
 	table.clear(drainMults)
 	state.pvx, state.pvy = 0, 0
+	outline = nil
 	if model then
 		model:Destroy()
 	end

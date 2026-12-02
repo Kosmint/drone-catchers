@@ -64,6 +64,8 @@ Audio.sfx = {
 	LightningStrike = { id = "rbxassetid://9119594928", maxDuration = 1.5, fadeOut = 0.4 }, -- Static Zap Impact Buzz Twice, 2.3 s
 	MeteorWhoosh = { id = "rbxassetid://9119379409", maxDuration = 2, fadeOut = 0.5 }, -- Solar Whoosh Short 2, 4.5 s
 	MeteorImpact = { id = "rbxassetid://9119380378", maxDuration = 1.6, fadeOut = 0.5 }, -- Solar Whoosh Short 3, 4.7 s
+	-- the drone hits Low Orbit junk (#398): a metal clang, so it never sounds like a meteor
+	DebrisHit = { id = "rbxassetid://9125819208", volume = 0.9, maxDuration = 1.2, fadeOut = 0.3 }, -- Robot Impact Miscellaneous Metal Clangs Clunks 2, 1.6 s
 	-- the rocket hits an ascent rock (#399): a rock smash, not the meteor's whoosh
 	AscentDebrisHit = { id = "rbxassetid://9125869505", volume = 0.8, maxDuration = 1.6, fadeOut = 0.4 }, -- Rock Drops Smashes Impacts Hits Some Rocking 1, 2.0 s
 	HullHit = { id = "rbxassetid://9113100017", maxDuration = 1.2, fadeOut = 0.3 }, -- Aluminum Pipe Rubber Mallet Hit, 1.75 s
