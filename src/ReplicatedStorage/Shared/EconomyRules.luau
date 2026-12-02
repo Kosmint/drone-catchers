@@ -287,6 +287,27 @@ function EconomyRules.quote(data: any, category: string, id: string): Quote
 	return { ok = true, level = level, maxLevel = u.maxLevel, cost = cost }
 end
 
+-- Coins to buy every level step from `fromLevel` up to `toLevel`, priced exactly like quote()
+-- (#376: the Propulsion Tech confirm shows what re-buying the engine costs). Bad input -> 0;
+-- the range is clamped to [start level, maxLevel].
+function EconomyRules.upgradeTotal(category: string, id: string, fromLevel: number, toLevel: number): number
+	local u = EconomyRules.upgradeDef(category, id)
+	if not u or type(fromLevel) ~= "number" or type(toLevel) ~= "number" then
+		return 0
+	end
+	if fromLevel ~= fromLevel or toLevel ~= toLevel or math.abs(fromLevel) == math.huge then
+		return 0
+	end
+	local start = EconomyRules.startLevel(category :: Category, id)
+	local from = math.max(start, math.floor(fromLevel))
+	local to = math.min(u.maxLevel, math.floor(toLevel))
+	local total = 0
+	for level = from, to - 1 do
+		total += Upgrades.cost(u, math.max(1, level - start + 1))
+	end
+	return total
+end
+
 ----------------------------------------------------------------------------
 -- storage
 ----------------------------------------------------------------------------

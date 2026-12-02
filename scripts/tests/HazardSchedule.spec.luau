@@ -140,6 +140,103 @@ do
 	check(HazardRules.canHit(events, shower.id, t + 6, hits) == "spent", "shower max 3 hits")
 end
 
+-- #339: server and client build the same schedule for a Chapter 2 run. The server passes its
+-- Run record (ExpeditionService: launch and rebuildWorld), the client the launch reply
+-- (HazardClient.begin); both go through HazardSchedule.forRun, so the chapter can't be
+-- dropped on one side only.
+do
+	local function sameFull(a: { any }, b: { any }): boolean
+		if #a ~= #b then
+			return false
+		end
+		for i = 1, #a do
+			local x, y = a[i], b[i]
+			for _, k in { "id", "kind", "t0", "t1", "warnAt", "x", "y", "dirX", "dirY", "damage" } do
+				if x[k] ~= y[k] then
+					return false
+				end
+			end
+		end
+		return true
+	end
+	local ch2Kinds = { DebrisField = true, SatelliteSweep = true, Micrometeoroids = true, AsteroidCollision = true }
+	for seed = 1, 40 do
+		local maxAlt = if seed % 4 == 0 then 350 else 600
+		-- server: the Run record (extra fields are ignored)
+		local serverRun = {
+			id = 7,
+			seed = seed,
+			chapter = 2,
+			maxAltitude = maxAlt,
+			stats = { armor = 3 },
+			hull = 3,
+			hazardHits = {},
+		}
+		local server = HazardSchedule.forRun(serverRun)
+		-- client: the launch reply, after AscentDebris lowered maxAltitude the same way
+		local reply = { ok = true, runId = 7, seed = seed, chapter = 2, maxAltitude = maxAlt, stats = { armor = 3 } }
+		local client = HazardSchedule.forRun(reply)
+		check(#server > 0, ("ch2 seed %d: the run has hazards"):format(seed))
+		check(sameFull(server, client), ("ch2 seed %d: server and client schedules are identical"):format(seed))
+		check(
+			sameFull(server, HazardSchedule.build(seed, maxAlt, 2)),
+			("ch2 seed %d: forRun = build(seed, maxAltitude, chapter)"):format(seed)
+		)
+		-- the old call without a chapter builds Chapter 1: a one-sided change would be caught
+		check(
+			not sameFull(server, HazardSchedule.build(seed, maxAlt)),
+			("ch2 seed %d: a schedule without the chapter differs"):format(seed)
+		)
+		for _, e in server do
+			check(ch2Kinds[e.kind] == true, ("ch2 seed %d: only Chapter 2 kinds, got %s"):format(seed, e.kind))
+			check(e.y <= maxAlt, ("ch2 seed %d: below the rocket limit"):format(seed))
+		end
+	end
+	-- a Chapter 1 run through forRun = the old Chapter 1 schedule
+	check(
+		sameFull(
+			HazardSchedule.forRun({ seed = 4242, maxAltitude = 600, chapter = 1 }),
+			HazardSchedule.build(4242, 600)
+		),
+		"ch1 forRun = build without a chapter"
+	)
+end
+
+-- #339: HazardRules validates Chapter 2 hits the same way (maxHits / hitGap from Config/Hazards)
+do
+	local events = HazardSchedule.build(9, 600, 2)
+	local byKind: { [string]: any } = {}
+	for _, e in events do
+		if not byKind[e.kind] then
+			byKind[e.kind] = e
+		end
+	end
+	for _, kind in { "DebrisField", "SatelliteSweep", "Micrometeoroids", "AsteroidCollision" } do
+		local e = byKind[kind]
+		check(e ~= nil, "ch2 seed 9 has a " .. kind)
+		if e then
+			local h = Hazards.byId[kind]
+			local hits = {}
+			check(HazardRules.canHit(events, e.id, e.t0 - 2, hits) == "early", kind .. ": too early")
+			check(HazardRules.canHit(events, e.id, e.t1 + 10, hits) == "late", kind .. ": too late")
+			local t = e.t0 + 0.05
+			for n = 1, h.maxHits or 1 do
+				check(HazardRules.canHit(events, e.id, t, hits) == "ok", ("%s: hit %d accepted"):format(kind, n))
+				HazardRules.record(hits, e.id, t)
+				if (h.hitGap or 0) > 0 then
+					check(HazardRules.canHit(events, e.id, t + h.hitGap / 2, hits) ~= "ok", kind .. ": hit gap")
+				end
+				t += (h.hitGap or 0) + 0.01
+			end
+			check(HazardRules.canHit(events, e.id, t, hits) == "spent", kind .. ": no more than maxHits")
+		end
+	end
+	-- the radiation belt is continuous: never in the schedule, so never a hit
+	for _, e in events do
+		check(e.kind ~= "RadiationBelt", "the radiation belt is not scheduled")
+	end
+end
+
 if failures > 0 then
 	print(("%d test(s) failed"):format(failures))
 	process.exit(1)

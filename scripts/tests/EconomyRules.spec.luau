@@ -136,6 +136,35 @@ local maxed = { coins = 1e12, drone = { battery = Upgrades.drone.battery.maxLeve
 check(EconomyRules.quote(maxed, "drone", "battery").reason == "max", "max level")
 check(EconomyRules.levelOf(data, "base", "storage") == 0, "base levels live in data.upgrades")
 
+-- upgradeTotal (#376): the engine re-buy shown in the Propulsion Tech confirm
+local engineMax = Upgrades.rocket.engine.maxLevel
+local engineTotal = EconomyRules.upgradeTotal("rocket", "engine", 1, engineMax)
+check(engineTotal == 4321420, "engine 1 -> 30 costs 4,321,420 (got " .. tostring(engineTotal) .. ")")
+local stepSum = 0
+for l = 1, engineMax - 1 do
+	stepSum += EconomyRules.quote({ coins = 1e12, rocket = { engine = l } }, "rocket", "engine").cost
+end
+check(engineTotal == stepSum, "upgradeTotal = the sum of the quotes paid level by level")
+check(EconomyRules.upgradeTotal("rocket", "engine", 5, 5) == 0, "from = to -> 0")
+check(EconomyRules.upgradeTotal("rocket", "engine", 10, 5) == 0, "from > to -> 0")
+check(
+	EconomyRules.upgradeTotal("rocket", "engine", 1, 2) == Upgrades.cost(Upgrades.rocket.engine, 1),
+	"one step = one quote"
+)
+check(EconomyRules.upgradeTotal("rocket", "engine", 1, 999) == engineTotal, "toLevel clamped to maxLevel")
+check(
+	EconomyRules.upgradeTotal("base", "storage", 0, 2)
+		== Upgrades.base.storage.baseCost
+			+ EconomyRules.quote({ coins = 1e12, upgrades = { storage = 1 } }, "base", "storage").cost,
+	"0-start upgrades priced like quote"
+)
+check(EconomyRules.upgradeTotal("rocket", "nope", 1, 30) == 0, "unknown id -> 0")
+check(EconomyRules.upgradeTotal("weird", "engine", 1, 30) == 0, "unknown category -> 0")
+check(EconomyRules.upgradeTotal("rocket", "engine", 0 / 0, 30) == 0, "NaN -> 0")
+check(EconomyRules.upgradeTotal("rocket", "engine", -math.huge, 30) == 0, "-inf -> 0")
+check(EconomyRules.upgradeTotal("rocket", "engine", nil :: any, 30) == 0, "nil -> 0")
+check(EconomyRules.upgradeTotal("rocket", "engine", 1, "30" :: any) == 0, "string -> 0")
+
 -- storage
 check(EconomyRules.storageCap(data) == Upgrades.base.storage.value(0), "storage cap at level 0")
 check(EconomyRules.storageCap({ upgrades = { storage = 30 } }) == 500, "storage cap at max = 500")

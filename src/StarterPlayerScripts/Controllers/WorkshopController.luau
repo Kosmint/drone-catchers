@@ -12,6 +12,9 @@
 -- Stage 9 #337: a "Propulsion Tech" card at the end of the list shows what the next tech still
 -- needs (TechRules.quote: engine / collection % / coins); its BUY button exists only when the quote
 -- is ok. BuyTech -> on ok the panel closes and TechUnlockController plays the unlock cinematic.
+-- #376: the card says up front that installing resets the Engine to Lv 1, and INSTALL opens a
+-- confirm step (price, the reset, the engine re-buy total from EconomyRules.upgradeTotal; same
+-- look and flow as the Market's Epic+ sell confirm). Only CONFIRM sends BuyTech.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -33,6 +36,7 @@ local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
+local AudioController = require(Controllers.AudioController)
 local BaseEvents = require(Controllers.BaseEvents)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
@@ -110,6 +114,7 @@ type TechCardWidgets = {
 	engineLine: TextLabel,
 	collectionLine: TextLabel,
 	coinsLine: TextLabel,
+	resetLine: TextLabel,
 	buyButton: TextButton,
 }
 
@@ -156,6 +161,9 @@ local viewportFrame: ViewportFrame? = nil
 local rows: { RowWidgets } = {}
 local techCard: TechCardWidgets? = nil
 local buyingTech = false
+local confirmOverlay: Frame? = nil
+local confirmBodyLabel: TextLabel? = nil
+local confirmTechId: string? = nil -- the tech the open confirm step is about
 local stationHooks: { StationHook } = {}
 local buying: { [string]: boolean } = {}
 local isOpen = false
@@ -167,6 +175,7 @@ local shownPreviewStage: number? = nil
 local refresh: () -> ()
 local close: () -> ()
 local refreshTechCard: (data: any, unlocked: boolean, atBase: boolean) -> ()
+local lowerChaptersText: (chapter: number) -> string
 local buildTechCard: (list: ScrollingFrame, trove: any) -> TechCardWidgets
 
 ----------------------------------------------------------------------------
@@ -590,6 +599,21 @@ local function techReasonText(reason: string?): string
 	return friendlyReason(reason)
 end
 
+-- "Chapter 1 stays fully open." / "Chapters 1-2 stay fully open."
+function lowerChaptersText(chapter: number): string
+	if chapter <= 2 then
+		return "Chapter 1 stays fully open."
+	end
+	return string.format("Chapters 1-%d stay fully open.", chapter - 1)
+end
+
+local function hideTechConfirm()
+	confirmTechId = nil
+	if confirmOverlay then
+		confirmOverlay.Visible = false
+	end
+end
+
 function refreshTechCard(data: any, unlocked: boolean, atBase: boolean)
 	local card = techCard
 	if not card then
@@ -608,6 +632,7 @@ function refreshTechCard(data: any, unlocked: boolean, atBase: boolean)
 		card.engineLine.Visible = false
 		card.collectionLine.Visible = false
 		card.coinsLine.Visible = false
+		card.resetLine.Visible = false
 		card.buyButton.Visible = false
 		card.stroke.Color = if owned then C.success else C.disabled
 		return
@@ -623,6 +648,13 @@ function refreshTechCard(data: any, unlocked: boolean, atBase: boolean)
 	card.engineLine.Visible = true
 	card.collectionLine.Visible = true
 	card.coinsLine.Visible = true
+	-- said before buying, not only in the confirm step (#376)
+	card.resetLine.Visible = true
+	card.resetLine.Text = string.format(
+		"Installing resets your Engine to Lv 1 (Chapter %d starts low). %s",
+		nextTech.chapter,
+		lowerChaptersText(nextTech.chapter)
+	)
 	requirementLine(
 		card.engineLine,
 		q.missing.engine == 0,
@@ -659,23 +691,35 @@ function refreshTechCard(data: any, unlocked: boolean, atBase: boolean)
 	card.buyButton.BackgroundColor3 = if buyingTech then C.disabled else C.amber
 end
 
-local function onBuyTechClicked()
-	if buyingTech then
-		return
-	end
+-- the tech the player can install right now, or nil (with a status message)
+local function installableTech(): Tech.Tech?
 	local data = DataController.get()
 	local nextTech = if data then TechRules.nextTech(data) else nil
 	if not data or not nextTech then
-		return
+		return nil
 	end
 	if not isAtBase() then
 		setStatus(friendlyReason("busy"), C.amber, 2.5)
-		return
+		return nil
 	end
 	local q = TechRules.quote(data, nextTech.id)
 	if not q.ok then
 		setStatus(techReasonText(q.reason), C.amber, 2.5)
 		refresh()
+		return nil
+	end
+	return nextTech
+end
+
+-- CONFIRM in the confirm step: the only place that sends BuyTech (#376)
+local function executeTechBuy()
+	local wanted = confirmTechId
+	hideTechConfirm()
+	if buyingTech or not wanted then
+		return
+	end
+	local nextTech = installableTech()
+	if not nextTech or nextTech.id ~= wanted then
 		return
 	end
 	buyingTech = true
@@ -702,6 +746,33 @@ local function onBuyTechClicked()
 		end
 		refresh()
 	end)
+end
+
+-- INSTALL: open the confirm step; nothing is bought until CONFIRM (#376)
+local function onBuyTechClicked()
+	if buyingTech then
+		return
+	end
+	local nextTech = installableTech()
+	local overlay, body = confirmOverlay, confirmBodyLabel
+	if not nextTech or not overlay or not body then
+		return
+	end
+	local engine = Upgrades.rocket.engine
+	local rebuy = EconomyRules.upgradeTotal("rocket", "engine", 1, engine.maxLevel)
+	body.Text = string.format(
+		"Install %s for %s coins?\nYour Engine goes back to Lv 1: Chapter %d starts low. %s\n"
+			.. "Bringing the Engine back to Lv %d costs %s coins.",
+		nextTech.name,
+		NumberFormat.commas(nextTech.cost),
+		nextTech.chapter,
+		lowerChaptersText(nextTech.chapter),
+		engine.maxLevel,
+		NumberFormat.commas(rebuy)
+	)
+	confirmTechId = nextTech.id
+	overlay.Visible = true
+	AudioController.play("Click")
 end
 
 ----------------------------------------------------------------------------
@@ -968,6 +1039,7 @@ end
 -- Open / Close & GUI builder
 ----------------------------------------------------------------------------
 function close()
+	hideTechConfirm()
 	if not isOpen then
 		return
 	end
@@ -984,7 +1056,7 @@ function buildTechCard(list: ScrollingFrame, trove: any): TechCardWidgets
 	local frame: Frame = make("Frame", {
 		Name = "PropulsionTech",
 		LayoutOrder = 1000,
-		Size = UDim2.new(1, 0, 0, 132),
+		Size = UDim2.new(1, 0, 0, 158),
 		BackgroundColor3 = Color3.fromRGB(26, 24, 40),
 		BorderSizePixel = 0,
 		ZIndex = 4,
@@ -1046,6 +1118,21 @@ function buildTechCard(list: ScrollingFrame, trove: any): TechCardWidgets
 	local engineLine = line("Engine", 48)
 	local collectionLine = line("Collection", 70)
 	local coinsLine = line("Coins", 92)
+	-- the engine reset, in plain words before buying (#376); two lines on narrow panels
+	local resetLine = makeLabel({
+		Name = "EngineReset",
+		Text = "",
+		Font = FONT,
+		TextSize = 13,
+		TextColor3 = C.danger,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Position = UDim2.fromOffset(0, 114),
+		Size = UDim2.new(1, -182, 0, 30),
+		Visible = false,
+		ZIndex = 5,
+		Parent = frame,
+	})
 
 	-- shown only when TechRules.quote is ok (168x68 like the row buttons: >= 44 px on phones)
 	local buyBtn: TextButton = make("TextButton", {
@@ -1075,8 +1162,112 @@ function buildTechCard(list: ScrollingFrame, trove: any): TechCardWidgets
 		engineLine = engineLine,
 		collectionLine = collectionLine,
 		coinsLine = coinsLine,
+		resetLine = resetLine,
 		buyButton = buyBtn,
 	}
+end
+
+-- the INSTALL confirm step: same look and flow as the Market's Epic+ sell confirm (#376)
+local function buildTechConfirm(panel: Frame, trove: any)
+	local overlay: Frame = make("Frame", {
+		Name = "ConfirmOverlay",
+		BackgroundColor3 = Color3.fromRGB(4, 8, 16),
+		BackgroundTransparency = 0.3,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		Active = true,
+		Visible = false,
+		ZIndex = 20,
+		Parent = panel,
+	}, { corner(12) })
+	confirmOverlay = overlay
+
+	local dialog: Frame = make("Frame", {
+		Name = "ConfirmDialog",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -8, 0, 270),
+		BackgroundColor3 = C.panel,
+		BorderSizePixel = 0,
+		ZIndex = 21,
+		Parent = overlay,
+	}, {
+		make("UISizeConstraint", { MaxSize = Vector2.new(500, 270) }),
+		corner(12),
+		stroke(C.danger, 0.25, 2),
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 16),
+			PaddingBottom = UDim.new(0, 16),
+			PaddingLeft = UDim.new(0, 18),
+			PaddingRight = UDim.new(0, 18),
+		}),
+	})
+	makeLabel({
+		Name = "Title",
+		Text = "ARE YOU SURE?",
+		Font = FONT_HEAVY,
+		TextSize = 22,
+		TextColor3 = C.danger,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Size = UDim2.new(1, 0, 0, 28),
+		ZIndex = 22,
+		Parent = dialog,
+	})
+	confirmBodyLabel = makeLabel({
+		Name = "Body",
+		Text = "",
+		Font = FONT_BODY,
+		TextSize = 15,
+		TextColor3 = C.fg,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextWrapped = true,
+		Position = UDim2.fromOffset(0, 34),
+		Size = UDim2.new(1, 0, 0, 124),
+		ZIndex = 22,
+		Parent = dialog,
+	})
+
+	local cancelBtn: TextButton = make("TextButton", {
+		Name = "Cancel",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(0.47, 0, 0, 68),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		Text = "CANCEL",
+		TextColor3 = C.fg,
+		TextSize = 17,
+		ZIndex = 22,
+		Parent = dialog,
+	}, {
+		corner(10),
+		stroke(C.cyan, 0.55, 1.2),
+	})
+	trove:Connect(cancelBtn.Activated, function()
+		AudioController.play("Click")
+		hideTechConfirm()
+	end)
+
+	local confirmBtn: TextButton = make("TextButton", {
+		Name = "ConfirmInstall",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.new(0.47, 0, 0, 68),
+		BackgroundColor3 = C.danger,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		Text = "INSTALL",
+		TextColor3 = C.fg,
+		TextSize = 17,
+		ZIndex = 22,
+		Parent = dialog,
+	}, {
+		corner(10),
+		stroke(C.amber, 0.4, 1.2),
+	})
+	trove:Connect(confirmBtn.Activated, executeTechBuy)
 end
 
 local function buildGui(): ScreenGui
@@ -1087,6 +1278,9 @@ local function buildGui(): ScreenGui
 	guiTrove = trove
 	table.clear(rows)
 	techCard = nil
+	confirmOverlay = nil
+	confirmBodyLabel = nil
+	confirmTechId = nil
 
 	local pg = player:WaitForChild("PlayerGui")
 	local sg: ScreenGui = make("ScreenGui", {
@@ -1581,6 +1775,7 @@ local function buildGui(): ScreenGui
 	end
 
 	techCard = buildTechCard(list, trove)
+	buildTechConfirm(panel, trove)
 
 	sg.Parent = pg
 	return sg
