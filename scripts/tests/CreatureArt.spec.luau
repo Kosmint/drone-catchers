@@ -9,13 +9,11 @@ local MockShared = require("./lib/MockShared")
 
 local mock = MockShared.create()
 local Creatures = mock.require(mock.Shared.Config.Creatures)
-local Chapters = mock.require(mock.Shared.Config.Chapters)
 
 local PY_DIR = "art/creatures-fable/creatures"
 local OUT_DIR = "art/creatures-fable/out"
 
 local failures = 0
-local skips = 0
 
 local function check(cond: boolean, msg: string)
 	if not cond then
@@ -24,28 +22,17 @@ local function check(cond: boolean, msg: string)
 	end
 end
 
-local function skip(msg: string)
-	skips += 1
-	print("skip: " .. msg)
-end
-
 -- The <name> field on its own line, e.g. `ID = "CloudPuff"`.
 local function fieldValue(source: string, name: string): string?
 	return string.match(source, "[\r\n][ \t]*" .. name .. '[ \t]*=[ \t]*"([^"]*)"')
 end
 
--- A missing art file is a skip for Chapter 2 (its art lands with #387), a failure otherwise.
-local function requireFile(path: string, chapter: number, missingMsg: string): boolean
+-- A missing art file is a failure.
+local function requireFile(path: string, missingMsg: string): boolean
 	if fs.isFile(path) then
 		return true
 	end
-	-- TODO(#387): Chapter 2 creature art lands with PR #387. Once it merges, delete the skip
-	-- below so a missing file always fails.
-	if chapter == 2 then
-		skip(missingMsg .. " (Chapter 2, waiting for #387)")
-	else
-		check(false, missingMsg)
-	end
+	check(false, missingMsg)
 	return false
 end
 
@@ -55,11 +42,10 @@ for _, c in Creatures.list do
 	if c.condition ~= nil then
 		continue
 	end
-	local chapter = Chapters.zoneChapter[c.zone] or 0
 	local pyPath = PY_DIR .. "/" .. c.id .. ".py"
 	local partsPath = OUT_DIR .. "/" .. c.id .. ".parts.json"
 
-	if requireFile(pyPath, chapter, c.id .. ": missing " .. pyPath) then
+	if requireFile(pyPath, c.id .. ": missing " .. pyPath) then
 		local source = fs.readFile(pyPath)
 		local idVal = fieldValue(source, "ID")
 		check(idVal == c.id, c.id .. ': ID line is "' .. tostring(idVal) .. '", expected "' .. c.id .. '"')
@@ -69,7 +55,7 @@ for _, c in Creatures.list do
 			c.id .. ': RARITY line is "' .. tostring(rarityVal) .. '", expected "' .. c.rarity .. '"'
 		)
 	end
-	requireFile(partsPath, chapter, c.id .. ": missing " .. partsPath)
+	requireFile(partsPath, c.id .. ": missing " .. partsPath)
 end
 
 -- the other way round: every art script names a creature in the roster
@@ -81,7 +67,7 @@ for _, entry in fs.readDir(PY_DIR) do
 end
 
 if failures > 0 then
-	print(("%d test(s) failed, %d skipped"):format(failures, skips))
+	print(("%d test(s) failed"):format(failures))
 	process.exit(1)
 end
-print(("CreatureArt: all tests passed (%d skipped)"):format(skips))
+print("CreatureArt: all tests passed")
