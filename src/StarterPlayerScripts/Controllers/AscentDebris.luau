@@ -434,7 +434,7 @@ local function hullBurst(part: BasePart, at: Vector3)
 		Lifetime = NumberRange.new(0.25, 0.55),
 		Acceleration = Vector3.new(0, -60, 0),
 		Drag = 2,
-		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 0) }),
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 0) }),
 		Squash = NumberSequence.new(1.6),
 		Orientation = Enum.ParticleOrientation.VelocityParallel,
 	})
@@ -445,13 +445,13 @@ local function hullBurst(part: BasePart, at: Vector3)
 		SpreadAngle = Vector2.new(180, 180),
 		Lifetime = NumberRange.new(0.9, 1.5),
 		Drag = 1.5,
-		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.4), NumberSequenceKeypoint.new(1, 4.5) }),
-		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 1) }),
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.2), NumberSequenceKeypoint.new(1, 6) }),
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) }),
 		RotSpeed = NumberRange.new(-60, 60),
 		LockedToPart = false,
 	})
-	sparks:Emit(34)
-	smoke:Emit(14)
+	sparks:Emit(48)
+	smoke:Emit(20)
 	Debris:AddItem(att, 2.2)
 end
 
@@ -600,7 +600,9 @@ local function step(dt: number)
 		local pos = Vector3.new(pad.X, padBottom + p.y, pad.Z) + right * x
 		p.model:PivotTo(CFrame.new(pos) * CFrame.fromEulerAnglesXYZ(now * p.spin.X, now * p.spin.Y, now * p.spin.Z))
 		p.halo.CFrame = CFrame.new(pos)
-		p.halo.Transparency = 0.62 + 0.2 * math.sin(now * 7 + p.phase)
+		if not p.hit then -- a broken rock keeps its halo hidden (setVisible)
+			p.halo.Transparency = 0.62 + 0.2 * math.sin(now * 7 + p.phase)
+		end
 		if collide and not p.hit then
 			-- 2D check in the (right, up) plane against the hull slices (#399)
 			local rocketX = (base.Position - pad):Dot(right) + offset
