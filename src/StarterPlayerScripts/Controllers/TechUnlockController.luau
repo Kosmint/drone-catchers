@@ -199,10 +199,11 @@ function TechUnlockController.play(techId: string)
 	local cam = workspace.CurrentCamera
 	local saved = { type = cam.CameraType, cf = cam.CFrame, fov = cam.FieldOfView, subject = cam.CameraSubject }
 
-	local display = padDisplay()
-	HUDController.setLaunchHidden(true)
+	local display: Model? = nil
 	-- the show runs in a pcall: whatever happens, the cleanup below restores camera + pad rocket
 	local showOk, showErr = pcall(function()
+		display = padDisplay()
+		HUDController.setLaunchHidden(true)
 		local tpl = rocketTemplate(t)
 		local pivot: CFrame? = if display then display:GetPivot() else nil
 		local size = if display then display:GetExtentsSize() else Vector3.new(10, 30, 10)
@@ -317,24 +318,39 @@ function TechUnlockController.play(techId: string)
 		warn("[TechUnlock] cinematic failed:", showErr)
 	end
 
-	-- put everything back: camera, pad rocket (PadRocketController rebuilds it from the data)
-	trove:Clean()
-	if display and display.Parent then
-		setHidden(display, false)
+	-- put everything back: camera, pad rocket (PadRocketController rebuilds it from the data).
+	-- Each step is protected so one error can't leave `playing` stuck or the camera Scriptable.
+	local function step(fn: () -> ())
+		local ok = pcall(fn)
+		if not ok then
+			warn("[TechUnlock] restore step failed")
+		end
 	end
-	HUDController.setLaunchHidden(false)
-	cam.CameraType = saved.type
-	-- a respawn during the show destroys the saved Humanoid: follow the current character instead
-	local subject = saved.subject
-	if not subject or not subject:IsDescendantOf(game) then
-		local char = Players.LocalPlayer.Character
-		subject = char and char:FindFirstChildOfClass("Humanoid")
-	end
-	cam.CameraSubject = subject
-	cam.FieldOfView = saved.fov
-	if saved.type == Enum.CameraType.Scriptable then
-		cam.CFrame = saved.cf
-	end
+	step(function()
+		trove:Clean()
+	end)
+	step(function()
+		if display and display.Parent then
+			setHidden(display, false)
+		end
+	end)
+	step(function()
+		HUDController.setLaunchHidden(false)
+	end)
+	step(function()
+		cam.CameraType = saved.type
+		-- a respawn during the show destroys the saved Humanoid: follow the current character instead
+		local subject = saved.subject
+		if not subject or not subject:IsDescendantOf(game) then
+			local char = Players.LocalPlayer.Character
+			subject = char and char:FindFirstChildOfClass("Humanoid")
+		end
+		cam.CameraSubject = subject
+		cam.FieldOfView = saved.fov
+		if saved.type == Enum.CameraType.Scriptable then
+			cam.CFrame = saved.cf
+		end
+	end)
 	playing = false
 end
 

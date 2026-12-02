@@ -984,7 +984,7 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 			local bonus = CompanionController.bonusText(uid)
 			pendingBuddyUids[uid] = true
 			if creatureGrid then
-				creatureGrid:refreshVisible()
+				pcall(creatureGrid.refreshVisible, creatureGrid)
 			end
 			local callOk, ok, msg = pcall(CompanionController.toggle, uid)
 			pendingBuddyUids[uid] = nil

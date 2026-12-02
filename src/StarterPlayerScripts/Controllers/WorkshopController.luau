@@ -731,7 +731,7 @@ local function executeTechBuy()
 		buyingTech = false
 		local bought = callOk and typeof(res) == "table" and res.ok == true
 		if bought then
-			close()
+			pcall(close) -- a throw here must not skip hold(false) below
 			pcall(TechUnlockController.play, nextTech.id)
 		end
 		PadRocketController.hold(false) -- after the show: the pad rebuilds as the new tier
