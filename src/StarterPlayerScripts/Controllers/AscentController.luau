@@ -235,7 +235,14 @@ local function rocketTemplate(): Model?
 	if not rockets then
 		return nil
 	end
-	local m = rockets:FindFirstChild(Rocket.tierFor(engineLevel(), rocketTech()).model) or rockets:FindFirstChild("T1")
+	local name = Rocket.tierFor(engineLevel(), rocketTech()).model
+	-- QA (Studio only, visuals only): workspace:SetAttribute("ForceRocketTier", "T1" | "T2" | "T3")
+	-- flies that model, e.g. to check the ascent debris hits (#399) on every tier in a Chapter 2 run
+	local forced = if RunService:IsStudio() then workspace:GetAttribute("ForceRocketTier") else nil
+	if typeof(forced) == "string" and rockets:FindFirstChild(forced) then
+		name = forced
+	end
+	local m = rockets:FindFirstChild(name) or rockets:FindFirstChild("T1")
 	return if m and m:IsA("Model") and m.PrimaryPart then m else nil
 end
 
