@@ -20,6 +20,7 @@ local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Balance = require(ReplicatedStorage.Shared.Config.Balance)
+local Drone = require(ReplicatedStorage.Shared.Config.Drone)
 local Rocket = require(ReplicatedStorage.Shared.Config.Rocket)
 
 local Controllers = script.Parent
@@ -329,7 +330,7 @@ end
 local function spawnDrone(parent: Instance, at: CFrame)
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local drones = assets and assets:FindFirstChild("Drones")
-	local tpl = drones and drones:FindFirstChild("Tier1")
+	local tpl = Drone.resolveModel(drones, Drone.tierFor(rocketTech()))
 	if not (tpl and tpl:IsA("Model") and tpl.PrimaryPart) then
 		return
 	end
