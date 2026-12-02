@@ -95,6 +95,7 @@ local lastBase: CFrame? = nil -- AscentController's pose under our shift/tilt
 -- relative to the rocket's pivot line along the camera right; part = a part in that slice (sparks)
 type Slice = { lo: number, hi: number, part: BasePart }
 local profile: { [number]: Slice } = {}
+local profileRight = Vector3.zero -- the camera right the profile was cut for (rebuilt when it turns)
 local rocketHeight = 0
 local bottomOffset = 0 -- rocket bottom relative to its pivot (world Y)
 local padOrigin = Vector3.zero -- the rocket's pivot at AscentStart (rocks hang off this)
@@ -358,6 +359,7 @@ end
 -- Cut the rocket's visible parts into horizontal slices (lateral extent per slice).
 local function buildProfile(m: Model, right: Vector3, pivotPos: Vector3, bottomY: number)
 	table.clear(profile)
+	profileRight = right
 	local top = 0
 	for _, d in m:GetDescendants() do
 		if d:IsA("BasePart") and d.Transparency < 0.9 then
@@ -607,6 +609,12 @@ local function step(dt: number)
 	-- follows its unshifted pose, so the sideways offset and the rocking show on screen (#399)
 	local base = lastBase or m:GetPivot()
 	local right = cameraRight()
+	-- AscentStart cut the hull for the base camera; once the ascent camera takes over (another
+	-- yaw), cut it again so the fins and boosters match the side you see
+	if right:Dot(profileRight) < 0.9995 and math.abs(tilt) < 0.02 and math.abs(offset) < 0.05 then
+		local pivot = m:GetPivot()
+		buildProfile(m, right, pivot.Position, pivot.Y + bottomOffset)
+	end
 
 	-- rocks are fixed in the pad's frame; the rocket's bottom is its pivot plus bottomOffset
 	local bottom = base.Y + bottomOffset
