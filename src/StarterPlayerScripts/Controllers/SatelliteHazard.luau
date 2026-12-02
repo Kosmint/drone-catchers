@@ -169,13 +169,14 @@ local function onTelegraph(e: HazardEvents.Event)
 	local fs = FlightController.state
 	local ordinal = HazardArt.ordinal(KIND, e.id)
 	local rng = Random.new(e.id * 7151 + 3)
-	local centre = fs.y
-	if ordinal % 2 == 0 then
-		centre = fs.y + (if e.dirY >= 0 then 1 else -1) * rng:NextNumber(OFFSET_MIN, OFFSET_MAX)
-	end
 	local lo = math.max(DEF.bandFrom, Balance.flight.floor) + 1
 	local hi = math.min(DEF.bandTo, fs.maxAltitude) - 1
-	laneY = math.clamp(centre, lo, math.max(lo, hi))
+	if ordinal % 2 == 0 then
+		local side = if e.dirY >= 0 then 1 else -1
+		laneY = HazardArt.sideLane(fs.y, rng:NextNumber(OFFSET_MIN, OFFSET_MAX), side, lo, hi, OFFSET_MIN)
+	else
+		laneY = math.clamp(fs.y, lo, math.max(lo, hi))
+	end
 	fromSide = if e.dirX >= 0 then 1 else -1
 	local arts = SkyArt.ch2.satellites
 	if satImage then

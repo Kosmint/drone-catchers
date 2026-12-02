@@ -202,10 +202,20 @@ local function onTelegraph(e: HazardEvents.Event)
 	local rng = Random.new(e.id * 6007 + 11)
 	local ang = math.atan2(e.dirY, e.dirX)
 	local dist = if ordinal % 3 == 0 then rng:NextNumber(0, AIM_JITTER) else rng:NextNumber(SIDE_MIN, SIDE_MAX)
-	px = fs.x + math.cos(ang) * dist
-	py = fs.y + math.sin(ang) * dist
 	local top = math.min(DEF.bandTo, fs.maxAltitude)
-	py = math.clamp(py, DEF.bandFrom, top)
+	-- a side crash must stay beside the drone: near the band edge or the rocket ceiling, mirror
+	-- the angle (up <-> down), and if that doesn't fit either, put it level with the drone
+	if ordinal % 3 ~= 0 then
+		local function fits(a: number): boolean
+			local y = fs.y + math.sin(a) * dist
+			return y >= DEF.bandFrom and y <= top
+		end
+		if not fits(ang) then
+			ang = if fits(-ang) then -ang elseif math.cos(ang) >= 0 then 0 else math.pi
+		end
+	end
+	px = fs.x + math.cos(ang) * dist
+	py = math.clamp(fs.y + math.sin(ang) * dist, DEF.bandFrom, top)
 	-- the rocks approach roughly sideways (easy to read), tilted up to ~35 degrees
 	local tilt = rng:NextNumber(-0.6, 0.6)
 	axisX, axisY = math.cos(tilt), math.sin(tilt)

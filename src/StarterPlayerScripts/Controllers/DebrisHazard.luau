@@ -70,6 +70,7 @@ type Piece = {
 	rot: number,
 	state: "wait" | "fly" | "gone",
 	x: number,
+	prevX: number, -- last frame's x: hits test the swept segment (no tunnelling at low fps)
 	y: number,
 	vx: number,
 	near: boolean,
@@ -152,6 +153,7 @@ local function buildPiece(i: number, f: Folder): Piece
 		state = "gone",
 		x = 0,
 		y = 0,
+		prevX = 0,
 		vx = 0,
 		near = false,
 		done = false,
@@ -279,14 +281,14 @@ local function plan(e: HazardEvents.Event)
 	local ordinal = HazardArt.ordinal(KIND, e.id)
 	local rng = Random.new(e.id * 4099 + 17)
 	fromSide = if e.dirX >= 0 then 1 else -1
-	local centre = fs.y
-	if ordinal % 2 == 0 then
-		local side = if e.dirY >= 0 then 1 else -1
-		centre = fs.y + side * rng:NextNumber(OFFSET_MIN, OFFSET_MAX)
-	end
 	local lo = math.max(DEF.bandFrom, Balance.flight.floor) + 2
 	local hi = math.min(DEF.bandTo, fs.maxAltitude) - 2
-	laneY = math.clamp(centre, lo, math.max(lo, hi))
+	if ordinal % 2 == 0 then
+		local side = if e.dirY >= 0 then 1 else -1
+		laneY = HazardArt.sideLane(fs.y, rng:NextNumber(OFFSET_MIN, OFFSET_MAX), side, lo, hi, OFFSET_MIN)
+	else
+		laneY = math.clamp(fs.y, lo, math.max(lo, hi))
+	end
 	for i, p in pieces do
 		p.delay = (i - 1) / PIECES * ENTRY_SPREAD + rng:NextNumber(0, 0.25)
 		p.yOff = rng:NextNumber(-LANE_HALF + 0.8, LANE_HALF - 0.8)
@@ -426,6 +428,7 @@ local function step(rawDt: number)
 			continue
 		end
 		anyFlying = true
+		p.prevX = p.x
 		p.x += p.vx * moveDt
 		p.rot += p.spin * moveDt
 		local w, h = p.sizeW * p.r, p.sizeH * p.r
@@ -436,7 +439,9 @@ local function step(rawDt: number)
 			continue
 		end
 		if live and not p.done and phase == "strike" then
-			local dx, dy = fs.x - p.x, fs.y - p.y
+			-- closest point of this frame's path (pieces move straight sideways)
+			local cx = math.clamp(fs.x, math.min(p.prevX, p.x), math.max(p.prevX, p.x))
+			local dx, dy = fs.x - cx, fs.y - p.y
 			local d = math.sqrt(dx * dx + dy * dy)
 			local reach = DRONE_R + p.r * 0.75
 			if d <= reach then

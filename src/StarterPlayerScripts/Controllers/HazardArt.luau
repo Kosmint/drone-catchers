@@ -126,6 +126,22 @@ function HazardArt.ordinal(kind: string, eventId: number): number
 	return map[eventId] or eventId
 end
 
+-- the centre of a lane meant to pass beside the drone: `offset` studs to `side` (+1 up, -1 down),
+-- kept inside [lo, hi]. If the clamp would bring it closer than `minClear` (band edge, floor,
+-- rocket ceiling), it goes to the other side instead; if neither side fits, the roomier one.
+function HazardArt.sideLane(y: number, offset: number, side: number, lo: number, hi: number, minClear: number): number
+	hi = math.max(lo, hi)
+	local a = math.clamp(y + side * offset, lo, hi)
+	if math.abs(a - y) >= minClear then
+		return a
+	end
+	local b = math.clamp(y - side * offset, lo, hi)
+	if math.abs(b - y) >= minClear or math.abs(b - y) > math.abs(a - y) then
+		return b
+	end
+	return a
+end
+
 -- the flight-plane rectangle the camera shows: centre x, y and width, height (studs)
 function HazardArt.view(): (number, number, number, number)
 	local fs = FlightController.state
