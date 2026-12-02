@@ -76,6 +76,7 @@ local altMax = 600
 local chapterId = 1
 local launchPick = 1 -- the chapter the LAUNCH button launches (#337 picker; 1 until Chapter 2 opens)
 local launchHidden = false -- the tech unlock cinematic hides LAUNCH + the picker (setLaunchHidden)
+local pickerLocked = false -- a launch is under way: the chapter can no longer change (setPickerLocked)
 
 -- flight smoothing & cached state (no per-frame Instance.new)
 local lastUpdateT = 0
@@ -992,7 +993,7 @@ function refreshChapterPicker()
 	end
 	local unlocked = Stats.maxChapter(DataController.get())
 	launchPick = math.clamp(launchPick, 1, unlocked)
-	picker.Visible = unlocked >= 2 and not launchHidden
+	picker.Visible = unlocked >= 2 and not launchHidden and not pickerLocked
 	for i, tab in tabs do
 		local open = i <= unlocked
 		local sel = i == launchPick
@@ -1016,6 +1017,13 @@ function HUDController.setLaunchHidden(hidden: boolean)
 			g.Visible = not hidden
 		end
 	end
+	refreshChapterPicker()
+end
+
+-- Hide the chapter picker while a launch is under way (ExpeditionController: from LAUNCH until
+-- the player is back at base), so the tabs don't sit over the launch show.
+function HUDController.setPickerLocked(locked: boolean)
+	pickerLocked = locked
 	refreshChapterPicker()
 end
 
