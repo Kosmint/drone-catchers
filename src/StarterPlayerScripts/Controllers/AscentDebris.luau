@@ -31,12 +31,14 @@ local AudioController = require(Controllers.AudioController)
 
 local AscentDebris = {}
 
-local LANE = 9 -- studs the rocket can steer to each side
+local LANE = 13 -- studs the rocket can steer to each side (the real hull is ~11 wide, #399)
+local ROCK_LANE = 9 -- rocks spawn within this band
 local STEER_SPEED = 30 -- studs/s at full input
 local STEER_SMOOTH = 10 -- 1/s, how fast the offset velocity follows the input
 local MIN_HEIGHT, HEIGHT_STEP = 40, 30 -- first rock and spacing (studs above the pad); ends before the separation
 local MIN_SHIFT = 5.5 -- lateral distance between neighbouring rocks, so a dodge is always possible
 local ROCK_RADIUS = 2.4
+local rockHitRadius = ROCK_RADIUS -- measured from the rock model (core + chunks), see newPiece
 local SLICE = 1 -- studs per hull slice (#399)
 local KNOCK_SPEED = 26 -- studs/s sideways push on a hit
 local KNOCK_DECAY = 2.6 -- 1/s
@@ -49,6 +51,16 @@ local ROCK_COLOR = Color3.fromRGB(112, 98, 92)
 local ROCK_DARK = Color3.fromRGB(78, 68, 66)
 local WARN = Color3.fromRGB(255, 120, 70)
 local HIT_RED = Color3.fromRGB(255, 70, 60)
+local CORNERS = {
+	Vector3.new(1, 1, 1),
+	Vector3.new(1, 1, -1),
+	Vector3.new(1, -1, 1),
+	Vector3.new(1, -1, -1),
+	Vector3.new(-1, 1, 1),
+	Vector3.new(-1, 1, -1),
+	Vector3.new(-1, -1, 1),
+	Vector3.new(-1, -1, -1),
+}
 
 type Piece = {
 	model: Model,
@@ -144,6 +156,16 @@ local function newPiece(): Piece
 	puff.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) })
 	puff.Rate = 0
 	puff.Parent = att
+	-- the hit radius follows what you see: the farthest corner of the core and chunks (not the halo)
+	local far = 0
+	for _, d in m:GetChildren() do
+		if d:IsA("BasePart") and d ~= halo then
+			for _, c in CORNERS do
+				far = math.max(far, (d.CFrame:PointToWorldSpace(c * d.Size / 2) - core.Position).Magnitude)
+			end
+		end
+	end
+	rockHitRadius = math.max(ROCK_RADIUS, far * 0.92)
 	return {
 		model = m,
 		core = core,
@@ -187,10 +209,10 @@ local function buildList(seed: number)
 	local prevX: number? = nil
 	for i = 1, Rocket.debris.count do
 		local p = takePiece()
-		local x = rng:NextNumber(-LANE, LANE)
+		local x = rng:NextNumber(-ROCK_LANE, ROCK_LANE)
 		if prevX and math.abs(x - prevX) < MIN_SHIFT then
 			x = if prevX > 0 then prevX - MIN_SHIFT - rng:NextNumber(0, 3) else prevX + MIN_SHIFT + rng:NextNumber(0, 3)
-			x = math.clamp(x, -LANE, LANE)
+			x = math.clamp(x, -ROCK_LANE, ROCK_LANE)
 		end
 		prevX = x
 		p.x = x
@@ -321,16 +343,6 @@ end
 ----------------------------------------------------------------------------
 -- hull profile + hit effects (#399)
 ----------------------------------------------------------------------------
-local CORNERS = {
-	Vector3.new(1, 1, 1),
-	Vector3.new(1, 1, -1),
-	Vector3.new(1, -1, 1),
-	Vector3.new(1, -1, -1),
-	Vector3.new(-1, 1, 1),
-	Vector3.new(-1, 1, -1),
-	Vector3.new(-1, -1, 1),
-	Vector3.new(-1, -1, -1),
-}
 
 local function cameraRight(): Vector3
 	local cam = workspace.CurrentCamera
@@ -386,7 +398,7 @@ local function hullHit(
 	right: Vector3,
 	pad: Vector3
 ): (Vector3?, Slice?)
-	local r = ROCK_RADIUS
+	local r = rockHitRadius
 	local k0 = math.max(1, math.floor((rockY - r - bottom) / SLICE) + 1)
 	local k1 = math.floor((rockY + r - bottom) / SLICE) + 1
 	local best: Vector3? = nil
