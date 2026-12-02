@@ -699,7 +699,8 @@ local function onAction()
 	local job = activeJob(data)
 	task.spawn(function()
 		if job then
-			if not FusionRules.isFinished(job, workspace:GetServerTimeNow()) then
+			local finOk, finished = pcall(FusionRules.isFinished, job, workspace:GetServerTimeNow())
+			if not finOk or not finished then
 				busy = false
 				return
 			end

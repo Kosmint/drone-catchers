@@ -1071,47 +1071,54 @@ local function executeSale()
 	end
 
 	isSelling = true
-	refreshSelectionUI()
-
 	local chunkSize = math.max(1, Market.maxPerSale)
 	local totalChunks = math.ceil(#uids / chunkSize)
 	local totalSold = 0
 	local totalCoins = 0
 	local failMessage: string? = nil
 
-	for chunkIdx = 1, totalChunks do
-		if chunkIdx > 1 then
-			task.wait(CHUNK_DELAY_SEC)
-		end
-		if totalChunks > 1 then
-			setStatus(string.format("Selling batch %d / %d...", chunkIdx, totalChunks), C.cyan)
-		else
-			setStatus("Selling...", C.cyan)
-		end
+	-- anything throwing after isSelling is set must not leave Sell dead for the session
+	local runOk, runErr = pcall(function()
+		refreshSelectionUI()
 
-		local startIdx = (chunkIdx - 1) * chunkSize + 1
-		local endIdx = math.min(#uids, chunkIdx * chunkSize)
-		local chunk: { string } = {}
-		for i = startIdx, endIdx do
-			table.insert(chunk, uids[i])
-		end
-
-		local okInvoke, rawReply = pcall(Net.invoke, "SellCreatures", chunk)
-		if not okInvoke or type(rawReply) ~= "table" then
-			failMessage = "Too fast — please try again"
-			break
-		end
-		local reply = rawReply :: SellResult
-		if reply.ok then
-			totalSold += if type(reply.sold) == "number" then reply.sold else #chunk
-			totalCoins += if type(reply.coins) == "number" then reply.coins else 0
-			for _, uid in chunk do
-				selected[uid] = nil
+		for chunkIdx = 1, totalChunks do
+			if chunkIdx > 1 then
+				task.wait(CHUNK_DELAY_SEC)
 			end
-		else
-			failMessage = friendlyReason(reply.reason)
-			break
+			if totalChunks > 1 then
+				setStatus(string.format("Selling batch %d / %d...", chunkIdx, totalChunks), C.cyan)
+			else
+				setStatus("Selling...", C.cyan)
+			end
+
+			local startIdx = (chunkIdx - 1) * chunkSize + 1
+			local endIdx = math.min(#uids, chunkIdx * chunkSize)
+			local chunk: { string } = {}
+			for i = startIdx, endIdx do
+				table.insert(chunk, uids[i])
+			end
+
+			local okInvoke, rawReply = pcall(Net.invoke, "SellCreatures", chunk)
+			if not okInvoke or type(rawReply) ~= "table" then
+				failMessage = "Too fast — please try again"
+				break
+			end
+			local reply = rawReply :: SellResult
+			if reply.ok then
+				totalSold += if type(reply.sold) == "number" then reply.sold else #chunk
+				totalCoins += if type(reply.coins) == "number" then reply.coins else 0
+				for _, uid in chunk do
+					selected[uid] = nil
+				end
+			else
+				failMessage = friendlyReason(reply.reason)
+				break
+			end
 		end
+	end)
+	if not runOk then
+		warn("[Market] sell failed:", runErr)
+		failMessage = failMessage or "Sell failed, try again"
 	end
 
 	isSelling = false
@@ -1224,6 +1231,7 @@ local function close()
 		return
 	end
 	isOpen = false
+	isSelling = false
 	if gui then
 		gui.Enabled = false
 	end
