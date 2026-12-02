@@ -788,7 +788,9 @@ local function close(animated: any?)
 	if eyepiece then
 		eyepiece.hide()
 	end
-	pcall(HUDController.setLaunchHidden, false)
+	pcall(function()
+		HUDController.setLaunchHidden(false)
+	end)
 	restoreCamera(animated ~= false)
 	BaseEvents.StationClosed:Fire(STATION_ID)
 end
@@ -911,7 +913,10 @@ local function buildGui(): ScreenGui
 		while sg.Parent and guiTrove == trove do
 			task.wait(0.25)
 			if isOpen and panelView then
-				local ok, err = pcall(panelView.update, workspace:GetServerTimeNow())
+				local view = panelView
+				local ok, err = pcall(function()
+					view.update(workspace:GetServerTimeNow())
+				end)
 				if not ok then
 					warn("[Observatory] panel update failed:", err)
 				end
@@ -933,7 +938,9 @@ function ObservatoryController.open()
 	gui = sg
 	isOpen = true
 	chapter = openChapter()
-	pcall(HUDController.setLaunchHidden, true) -- the panel sits right of centre: keep LAUNCH out from under it
+	pcall(function()
+		HUDController.setLaunchHidden(true)
+	end) -- the panel sits right of centre: keep LAUNCH out from under it
 	BaseEvents.StationOpened:Fire(STATION_ID)
 	playTelescopeCamera(function()
 		if not isOpen then
@@ -971,7 +978,11 @@ function ObservatoryController.showChapter(ch: number)
 		panelView = createView(body, 1, function(zoneId: string, eventId: string?)
 			if ep then
 				-- an eyepiece error must never stop the panel's countdowns
-				local ok, err = pcall(ep.show, chapter, zoneId, eventId)
+				local show: (number, string, string?) -> () = ep.show
+				local ch = chapter
+				local ok, err = pcall(function()
+					show(ch, zoneId, eventId)
+				end)
 				if not ok then
 					warn("[Observatory] eyepiece failed:", err)
 				end
