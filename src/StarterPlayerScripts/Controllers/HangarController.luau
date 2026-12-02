@@ -13,6 +13,8 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
 local Base = require(Shared.Config.Base)
+local Drone = require(Shared.Config.Drone)
+local Tech = require(Shared.Config.Tech)
 local Upgrades = require(Shared.Config.Upgrades)
 local EconomyRules = require(Shared.EconomyRules)
 local Net = require(Shared.Net)
@@ -98,6 +100,8 @@ local viewportTrove: any = nil
 local cardScale: UIScale? = nil
 local coinsLabel: TextLabel? = nil
 local totalLevelLabel: TextLabel? = nil
+local headerLabel: TextLabel? = nil
+local tierLabel: TextLabel? = nil
 local summaryLine1: TextLabel? = nil
 local summaryLine2: TextLabel? = nil
 local statusLabel: TextLabel? = nil
@@ -318,6 +322,17 @@ local function stopPreview()
 	end
 end
 
+local function currentDroneTier(): Drone.Tier
+	local data = DataController.get()
+	local tech = data and data.rocket and data.rocket.tech
+	return Drone.tierFor(if typeof(tech) == "string" then tech else nil)
+end
+
+local function techName(id: string): string
+	local t = Tech.byId[id]
+	return if t then t.name else id
+end
+
 local function startPreview()
 	stopPreview()
 	local vp = viewportFrame
@@ -326,8 +341,8 @@ local function startPreview()
 	end
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local drones = assets and assets:FindFirstChild("Drones")
-	local tpl = drones and drones:FindFirstChild("Tier1")
-	if not (tpl and tpl:IsA("Model")) then
+	local tpl = Drone.resolveModel(drones, currentDroneTier())
+	if not tpl then
 		return
 	end
 
@@ -448,6 +463,13 @@ local function refresh()
 		end
 	end
 
+	local droneTier = currentDroneTier()
+	if headerLabel then
+		headerLabel.Text = "YOUR DRONE: " .. string.upper(droneTier.name)
+	end
+	if tierLabel then
+		tierLabel.Text = Drone.unlockText(droneTier, techName) or "Top drone tier"
+	end
 	if totalLevelLabel then
 		totalLevelLabel.Text = string.format("TOTAL LV %d / %d", totalLvl, totalMax)
 	end
@@ -745,7 +767,7 @@ local function buildGui(): ScreenGui
 		ZIndex = 4,
 		Parent = preview,
 	})
-	makeLabel({
+	headerLabel = makeLabel({
 		Name = "Header",
 		Text = "YOUR DRONE",
 		Font = FONT_HEAVY,
@@ -775,7 +797,7 @@ local function buildGui(): ScreenGui
 		Font = FONT_BODY,
 		TextSize = 13,
 		TextColor3 = C.fg,
-		Position = UDim2.fromOffset(0, 26),
+		Position = UDim2.fromOffset(0, 22),
 		Size = UDim2.new(1, 0, 0, 20),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 5,
@@ -787,8 +809,20 @@ local function buildGui(): ScreenGui
 		Font = FONT_BODY,
 		TextSize = 13,
 		TextColor3 = C.muted,
-		Position = UDim2.fromOffset(0, 48),
+		Position = UDim2.fromOffset(0, 40),
 		Size = UDim2.new(1, 0, 0, 20),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 5,
+		Parent = infoBox,
+	})
+	tierLabel = makeLabel({
+		Name = "TierUnlock",
+		Text = "",
+		Font = FONT,
+		TextSize = 12,
+		TextColor3 = C.amber,
+		Position = UDim2.fromOffset(0, 58),
+		Size = UDim2.new(1, 0, 0, 14),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 5,
 		Parent = infoBox,
