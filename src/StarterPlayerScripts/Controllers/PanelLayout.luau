@@ -13,6 +13,8 @@
 --     invisible touch area of at least minSize logical px (68 -> 44 real px at the 0.65 floor).
 -- Both follow viewport changes (rotation, window resize) until the trove is cleaned.
 
+local GuiService = game:GetService("GuiService")
+
 local PanelLayout = {}
 
 PanelLayout.DESIGN = Vector2.new(1280, 720)
@@ -175,6 +177,28 @@ function PanelLayout.padHit(button: GuiButton, onActivated: (...any) -> (), minS
 	pad.Parent = button
 	pad.Activated:Connect(onActivated)
 	return pad
+end
+
+-- Named screen areas (phone test E5): each has exactly one owner, so nothing else is placed there
+-- later. Add a row here before putting something new in one of these places.
+PanelLayout.AREAS = {
+	-- the free part of Roblox's top bar (GuiService.TopbarInset): never over the menu / chat / mic
+	TopbarFree = "SkyEventChip",
+}
+
+function PanelLayout.claimArea(area: string, owner: string)
+	local o = PanelLayout.AREAS[area]
+	if o ~= owner then
+		warn(string.format("[PanelLayout] %s wants area %s, which belongs to %s", owner, area, tostring(o)))
+	end
+end
+
+-- The free part of Roblox's top bar in screen pixels (a ScreenGui with IgnoreGuiInset = true and
+-- ScreenInsets = None), shrunk by `marginX` / `marginY`. Changes with the visible Roblox buttons:
+-- listen to GuiService:GetPropertyChangedSignal("TopbarInset").
+function PanelLayout.topbarFree(marginX: number, marginY: number): Rect
+	local r = GuiService.TopbarInset
+	return Rect.new(r.Min.X + marginX, r.Min.Y + marginY, r.Max.X - marginX, r.Max.Y - marginY)
 end
 
 return PanelLayout

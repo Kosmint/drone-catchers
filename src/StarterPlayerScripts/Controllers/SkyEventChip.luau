@@ -11,13 +11,18 @@
 --     minimum length, starting now); clear it to end it. #284 reuses the attribute for the visuals.
 -- Chapter: in flight FlightController.state.chapter; at the base the chapter the LAUNCH button shows,
 -- i.e. the last LaunchEvents.ChapterChosen (Chapter 1 until the player launches another).
--- Placement (logical px, the HUD's UIScale rule): base = top centre, y 12 (clear of Wallet / Storage /
--- Buddy chips on the right, left buttons, LAUNCH and the toasts at the bottom); flight = top right,
--- y 12 (status + altimeter are top left, warnings + zone banner top centre, cargo / RECALL / BEAM bottom).
+-- Placement (phone test 2026-12-03, E5): in the free part of Roblox's top bar (GuiService.TopbarInset,
+-- PanelLayout area "TopbarFree"), 5 px from the top, centred when it fits, never over the Roblox menu /
+-- chat / mic buttons. Too narrow: the short text ("<event> · 3:12"); still too narrow: just under the
+-- top bar (base: centre; flight: right, clear of the warnings + zone banner at top centre).
+-- The chip's own ScreenGui ignores the GUI inset (TopbarInset is in screen pixels); the info card
+-- stays in a safe-area ScreenGui of its own. Both use the HUD's UIScale rule.
 -- Pure logic: Shared/SkyEventWatch (spec: scripts/tests/SkyEventWatch.spec.luau).
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
 
 local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
@@ -34,6 +39,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local PanelLayout = require(Controllers.PanelLayout)
 local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
@@ -48,12 +54,19 @@ local C = {
 	cyan = Color3.fromRGB(57, 213, 255),
 }
 
-local CHIP_SIZE = Vector2.new(360, 44)
+local CHIP_SIZE = Vector2.new(360, 44) -- logical: the widest chip, and its size under the top bar
+local CHIP_TEXT = 16
+local TOP_GAP = 5 -- screen px between the top of the screen (or the top bar) and the chip
+local SIDE_GAP = 6 -- screen px kept free next to the Roblox buttons
+local MAX_BAR_H = 44 -- screen px: the chip's height inside the top bar at most
 
 local trove: any = nil
 local cardTrove: any = nil
 local gui: ScreenGui? = nil
+local cardGui: ScreenGui? = nil
+local chipScale: UIScale? = nil
 local chip: TextButton? = nil
+local fullText, shortText = "", ""
 local chipStroke: UIStroke? = nil
 local chipIcon: ImageLabel? = nil
 local chipText: TextLabel? = nil
@@ -261,16 +274,8 @@ local function buildCard(parent: ScreenGui)
 	card = c
 end
 
-local function buildChip(): ScreenGui
-	local sg = make("ScreenGui", {
-		Name = "SkyEventChipUI",
-		ResetOnSpawn = false,
-		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = UiLayers.SkyEventChip,
-		Enabled = true,
-	})
-	-- same global scale rule as the HUD (UIScale 0.65 .. 1.25), so layout matches on PC and phone
+-- same global scale rule as the HUD (UIScale 0.65 .. 1.25), so layout matches on PC and phone
+local function bindScale(sg: ScreenGui): UIScale
 	local scale = make("UIScale", { Parent = sg })
 	local function rescale()
 		local cam = workspace.CurrentCamera
@@ -284,11 +289,87 @@ local function buildChip(): ScreenGui
 	if cam then
 		trove:Connect(cam:GetPropertyChangedSignal("ViewportSize"), rescale)
 	end
+	return scale
+end
+
+local function textWidth(text: string): number
+	local ok, size = pcall(function()
+		return TextService:GetTextSize(text, CHIP_TEXT, Enum.Font.GothamBold, Vector2.new(4000, 100))
+	end)
+	return if ok then size.X else #text * CHIP_TEXT * 0.6
+end
+
+-- Put the chip in the free part of the top bar, or just under it (see the header).
+local function placeChip()
+	local b, sg, sc, icon, txt = chip, gui, chipScale, chipIcon, chipText
+	if not (b and sg and sc and icon and txt) then
+		return
+	end
+	local s = math.max(sc.Scale, 0.01)
+	local screenW = sg.AbsoluteSize.X
+	local free = PanelLayout.topbarFree(SIDE_GAP, TOP_GAP)
+	local barH = math.min(free.Height, MAX_BAR_H) / s -- logical
+	local function widthFor(t: string, h: number): number
+		return math.min(CHIP_SIZE.X, h + textWidth(t) + 14)
+	end
+	local function setLayout(h: number)
+		icon.Position = UDim2.fromOffset(4, 4)
+		icon.Size = UDim2.fromOffset(h - 8, h - 8)
+		txt.Position = UDim2.fromOffset(h + 2, 0)
+		txt.Size = UDim2.new(1, -(h + 8), 1, 0)
+	end
+
+	-- 1) in the top bar: the full text, else the short one
+	if barH * s >= 24 then
+		local minX, maxX = free.Min.X / s, free.Max.X / s
+		for _, t in { fullText, shortText } do
+			local w = widthFor(t, barH)
+			if t ~= "" and w <= maxX - minX then
+				local cx = math.clamp(screenW / 2 / s, minX + w / 2, maxX - w / 2)
+				b.AnchorPoint = Vector2.new(0.5, 0)
+				b.Position = UDim2.fromOffset(cx, free.Min.Y / s)
+				b.Size = UDim2.fromOffset(w, barH)
+				txt.Text = t
+				setLayout(barH)
+				b:SetAttribute("Place", if t == fullText then "topbar" else "topbar-short")
+				return
+			end
+		end
+	end
+
+	-- 2) just under the top bar at the design size (the text truncates if it must)
+	local y = (GuiService.TopbarInset.Max.Y + TOP_GAP) / s
+	b.Size = UDim2.fromOffset(widthFor(fullText, CHIP_SIZE.Y), CHIP_SIZE.Y)
+	txt.Text = fullText
+	setLayout(CHIP_SIZE.Y)
+	if inFlight() then
+		b.AnchorPoint = Vector2.new(1, 0)
+		b.Position = UDim2.new(1, -16, 0, y)
+	else
+		b.AnchorPoint = Vector2.new(0.5, 0)
+		b.Position = UDim2.new(0.5, 0, 0, y)
+	end
+	b:SetAttribute("Place", "below")
+end
+
+local function buildChip(): ScreenGui
+	PanelLayout.claimArea("TopbarFree", "SkyEventChip")
+	-- the chip: screen pixels, the same space as GuiService.TopbarInset
+	local sg = make("ScreenGui", {
+		Name = "SkyEventChipUI",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		ScreenInsets = Enum.ScreenInsets.None,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = UiLayers.SkyEventChip,
+		Enabled = true,
+	})
+	chipScale = bindScale(sg)
 
 	local b = make("TextButton", {
 		Name = "SkyEventChip",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 12),
+		Position = UDim2.fromOffset(0, TOP_GAP),
 		Size = UDim2.fromOffset(CHIP_SIZE.X, CHIP_SIZE.Y),
 		BackgroundColor3 = C.panel,
 		BackgroundTransparency = 0.14,
@@ -307,19 +388,32 @@ local function buildChip(): ScreenGui
 	})
 	chipIcon = make("ImageLabel", {
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(6, 4),
+		Position = UDim2.fromOffset(4, 4),
 		Size = UDim2.fromOffset(36, 36),
 		Parent = b,
 	})
 	chipText = label({
-		TextSize = 16,
-		Position = UDim2.fromOffset(48, 0),
-		Size = UDim2.new(1, -56, 1, 0),
+		TextSize = CHIP_TEXT,
+		Position = UDim2.fromOffset(46, 0),
+		Size = UDim2.new(1, -52, 1, 0),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = b,
 	})
-	buildCard(sg)
 	chip = b
+
+	-- the info card: a safe-area ScreenGui of its own (centred under the top bar)
+	local cg = make("ScreenGui", {
+		Name = "SkyEventCardUI",
+		ResetOnSpawn = false,
+		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = UiLayers.SkyEventChip,
+		Enabled = true,
+	})
+	bindScale(cg)
+	buildCard(cg)
+	cardGui = cg
+
 	trove:Connect(b.Activated, function()
 		if card and card.Visible then
 			closeCard()
@@ -327,22 +421,14 @@ local function buildChip(): ScreenGui
 			openCard()
 		end
 	end)
-	sg.Parent = player:WaitForChild("PlayerGui")
+	-- the free top bar changes with the Roblox buttons, the screen and the scale
+	trove:Connect(GuiService:GetPropertyChangedSignal("TopbarInset"), placeChip)
+	trove:Connect(sg:GetPropertyChangedSignal("AbsoluteSize"), placeChip)
+	trove:Connect((chipScale :: UIScale):GetPropertyChangedSignal("Scale"), placeChip)
+	local pg = player:WaitForChild("PlayerGui")
+	sg.Parent = pg
+	cg.Parent = pg
 	return sg
-end
-
-local function placeChip()
-	local b = chip
-	if not b then
-		return
-	end
-	if inFlight() then
-		b.AnchorPoint = Vector2.new(1, 0)
-		b.Position = UDim2.new(1, -16, 0, 12)
-	else
-		b.AnchorPoint = Vector2.new(0.5, 0)
-		b.Position = UDim2.new(0.5, 0, 0, 12)
-	end
 end
 
 ----------------------------------------------------------------------------
@@ -378,11 +464,13 @@ local function poll()
 	if mode == "active" and active then
 		shown = active
 		shownIsNext = false
-		chipText.Text = SkyEventFormat.activeText(active, now) or ""
+		fullText = SkyEventFormat.activeText(active, now) or ""
+		shortText = SkyEventFormat.shortActiveText(active, now) or ""
 	elseif mode == "next" and nextO then
 		shown = nextO
 		shownIsNext = true
-		chipText.Text = SkyEventFormat.nextText(nextO, now) or ""
+		fullText = SkyEventFormat.nextText(nextO, now) or ""
+		shortText = SkyEventFormat.shortNextText(nextO, now) or ""
 	else
 		shown = nil
 		closeCard()
@@ -403,6 +491,7 @@ function SkyEventChip.start()
 	trove = Trove.new()
 	gui = buildChip()
 	trove:Add(gui)
+	trove:Add(cardGui)
 	trove:Connect(LaunchEvents.ChapterChosen, function(chapterId: unknown)
 		if typeof(chapterId) == "number" then
 			baseChapter = chapterId
