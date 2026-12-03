@@ -49,6 +49,7 @@ local Base = require(Shared.Config.Base)
 local EconomyRules = require(Shared.EconomyRules)
 local BoostRules = require(Shared.BoostRules)
 local ExpansionRules = require(Shared.ExpansionRules)
+local Expansions = require(Shared.Config.Expansions)
 local PotionRules = require(Shared.PotionRules)
 local ResearchRules = require(Shared.ResearchRules)
 local NumberFormat = require(Shared.Util.NumberFormat)
@@ -245,6 +246,16 @@ function EconomyService.enforceStorage(player: Player): number
 	end
 	local extra = EconomyRules.creatureCount(data.creatures) - EconomyRules.storageCap(data)
 	if extra <= 0 then
+		return 0
+	end
+	-- #430 fail safe: a Sky Garden owner's kept storage is not worked out yet (ExpansionService
+	-- settles it on load); sell nothing rather than sell what the old +25 storage covered
+	local base = (data :: any).base
+	if
+		ExpansionRules.owned(data, Expansions.keptStorageId)
+		and type(base) == "table"
+		and base.skyGardenStorageKept == nil
+	then
 		return 0
 	end
 	local inHabitat: { [string]: boolean } = {}

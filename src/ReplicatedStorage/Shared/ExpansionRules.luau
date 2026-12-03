@@ -11,6 +11,7 @@
 --   * storageBonus(data) (includes keptStorage), researchSlots(data), offlineCapBonus(data)
 --   * keptStorage(data): the Sky Garden storage an owner from before #430 keeps (0..25)
 --   * keepOnLoad(count, capWithoutKept): how much of it to keep, worked out once (#430)
+--   * pendingCreatures(data): creatures on their way back (fusion results not claimed yet)
 
 local Shared = script.Parent
 local Boosts = require(Shared.Config.Boosts)
@@ -95,6 +96,23 @@ end
 -- How much of the old +25 to keep: just enough that `count` creatures fit (never more than 25).
 function ExpansionRules.keepOnLoad(count: number, capWithoutKept: number): number
 	return math.clamp(math.floor(num(count) - num(capWithoutKept)), 0, Expansions.keptStorageMax)
+end
+
+-- A running or finished fusion has taken its inputs out of storage and gives one creature back on
+-- claim (FusionService); count those so the kept storage covers them too (#430 review H1).
+function ExpansionRules.pendingCreatures(data: any): number
+	local lab = if type(data) == "table" then data.lab else nil
+	local jobs = if type(lab) == "table" then lab.fusions else nil
+	if type(jobs) ~= "table" then
+		return 0
+	end
+	local n = 0
+	for _, job in jobs do
+		if type(job) == "table" then
+			n += 1
+		end
+	end
+	return math.min(n, Expansions.keptStorageMax)
 end
 
 function ExpansionRules.storageBonus(data: any): number

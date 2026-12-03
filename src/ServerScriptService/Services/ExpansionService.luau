@@ -17,7 +17,11 @@
 -- the first load after that change an owner gets data.base.skyGardenStorageKept = just enough of the
 -- old 25 that every creature they have still fits (ExpansionRules.keepOnLoad), so overflow never
 -- sells a creature because of the change. Worked out once (the field is nil until then); a player
--- who buys Sky Garden later gets 0.
+-- who buys Sky Garden later gets 0. EconomyService.enforceStorage sells nothing for an owner whose
+-- field is still nil (fail safe if this service never ran).
+-- Deploy note: publish with "Shut down all servers" (not migrate): a player who settles on a new
+-- server and then fills up to the old cap on an old one would lose the extra on return. If this is
+-- ever reverted and shipped again, rename the field so it is worked out again.
 --
 -- Plot visuals: Workspace.Base.Expansions.<id> (Model, built in Studio) is cloned into every plot.
 -- New plots start with every expansion moved to a per-plot holder in ServerStorage; the owned ones
@@ -161,8 +165,9 @@ local function settleKeptStorage(player: Player, data: any)
 	if not ExpansionRules.owned(data, Expansions.keptStorageId) then
 		return -- not an owner: nothing to keep (a later purchase sets 0)
 	end
-	-- the field is nil here, so storageCap counts none of the kept storage yet
-	local count = EconomyRules.creatureCount(data.creatures)
+	-- the field is nil here, so storageCap counts none of the kept storage yet; unclaimed fusion
+	-- results count too (their inputs already left storage)
+	local count = EconomyRules.creatureCount(data.creatures) + ExpansionRules.pendingCreatures(data)
 	local keep = ExpansionRules.keepOnLoad(count, EconomyRules.storageCap(data))
 	base.skyGardenStorageKept = keep
 	if keep > 0 then
@@ -224,6 +229,13 @@ function ExpansionService.init()
 		settleKeptStorage(player, data)
 		showOwned(player, data)
 	end)
+	-- profiles that loaded before this service connected (settle is once-only, so this is safe)
+	for _, player in Players:GetPlayers() do
+		local data = DataService.get(player)
+		if data then
+			settleKeptStorage(player, data)
+		end
+	end
 	Players.PlayerRemoving:Connect(function(player: Player)
 		plotOf[player] = nil
 		local h = holders[player]

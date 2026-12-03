@@ -113,6 +113,20 @@ check(ExpansionRules.keepOnLoad(75, 75) == 0, "exactly at the cap: keep 0")
 check(ExpansionRules.keepOnLoad(10, 75) == 0, "under the cap: keep 0")
 check(ExpansionRules.keepOnLoad(140, 75) == 25, "far over: keep at most 25")
 check(ExpansionRules.keepOnLoad(0 / 0, 75) == 0, "NaN count: keep 0")
+-- unclaimed fusion results count as creatures (review H1)
+check(ExpansionRules.pendingCreatures(nil) == 0, "pending: nil data")
+check(ExpansionRules.pendingCreatures({ lab = { fusions = {} } }) == 0, "pending: none")
+check(ExpansionRules.pendingCreatures({ lab = { fusions = { { id = "a" } } } }) == 1, "pending: one fusion")
+check(
+	ExpansionRules.pendingCreatures({ lab = { fusions = { { id = "a" }, "junk", 5 } } }) == 1,
+	"pending: junk ignored"
+)
+check(ExpansionRules.pendingCreatures({ lab = "x" }) == 0, "pending: bad lab")
+do
+	-- 80 creatures + 1 fusion running, cap without kept 75 -> keep 6, so the claimed result fits
+	local count = 80 + ExpansionRules.pendingCreatures({ lab = { fusions = { { id = "f" } } } })
+	check(ExpansionRules.keepOnLoad(count, 75) == 6, "a running fusion is kept room for")
+end
 -- every creature an owner had under the old +25 still fits after the change
 for count = 0, 120 do
 	local d = kept(garden, nil)
