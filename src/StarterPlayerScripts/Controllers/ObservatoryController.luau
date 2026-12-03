@@ -914,7 +914,7 @@ local function buildGui(): ScreenGui
 		BorderSizePixel = 0,
 		Position = UDim2.fromOffset(0, BODY_Y),
 		Size = UDim2.new(1, 0, 1, -BODY_Y),
-		CanvasSize = UDim2.fromScale(0, 1),
+		CanvasSize = UDim2.fromOffset(0, VIEW_MIN_H),
 		ScrollBarThickness = 6,
 		ScrollBarImageColor3 = C.cyan,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
@@ -926,7 +926,8 @@ local function buildGui(): ScreenGui
 		local s = PanelLayout.logicalSize(sg)
 		local scale = if s.Y > 0 then sg.AbsoluteSize.Y / s.Y else 1
 		local h = body.AbsoluteSize.Y / math.max(scale, 0.01)
-		body.CanvasSize = if h >= VIEW_MIN_H then UDim2.fromScale(0, 1) else UDim2.fromOffset(0, VIEW_MIN_H)
+		-- offsets only: a scale CanvasSize under the UIScale is scaled twice (measured: 547 px window, 665 px canvas)
+		body.CanvasSize = UDim2.fromOffset(0, math.max(math.floor(h), VIEW_MIN_H))
 	end
 	trove:Connect(body:GetPropertyChangedSignal("AbsoluteSize"), fitCanvas)
 	fitCanvas()
