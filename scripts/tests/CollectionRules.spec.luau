@@ -109,6 +109,7 @@ local st, sf, sl = CollectionRules.boostLine({ family = "Speed", stat = "ascentS
 check(st == "+5% ascent speed (soon)" and sf == "Speed" and sl == false, "boostLine soon: " .. st)
 local nt = CollectionRules.boostLine(nil)
 check(nt == "", "boostLine nil")
+check(CollectionRules.familyIcon("Money") ~= "" and CollectionRules.familyIcon("Nope") == "•", "familyIcon")
 
 -- conditionHint
 check(CollectionRules.conditionHint(nil) == nil, "nil condition -> nil")

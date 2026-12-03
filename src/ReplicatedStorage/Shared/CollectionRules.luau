@@ -132,6 +132,19 @@ function CollectionRules.formatBoost(boost: Creatures.Boost?): (string, string)
 	return boost.family, string.format("%s%d%% %s", sign, pct, label)
 end
 
+-- One short glyph per boost family, shown in front of the boost text on cards.
+local FAMILY_ICONS: { [string]: string } = {
+	Money = "💰",
+	Protection = "🛡",
+	Speed = "⚡",
+	Time = "⏱",
+	Luck = "🍀",
+}
+
+function CollectionRules.familyIcon(family: string): string
+	return FAMILY_ICONS[family] or "•"
+end
+
 -- Card line for a creature's boost: (text, family, live). Text carries " (soon)" while no system
 -- reads the stat yet (Boosts.stats[stat].live == false); the UI dims the line then.
 function CollectionRules.boostLine(boost: Creatures.Boost?): (string, string, boolean)

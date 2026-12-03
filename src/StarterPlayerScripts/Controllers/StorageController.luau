@@ -66,7 +66,7 @@ local WIDE_PANEL = 820 -- inner width from which capacity + upgrade sit side by 
 -- creature cards: a 96 px creature thumbnail left; right of it three text lines (name, rarity +
 -- tags, value) and under them the BUDDY row. The BUDDY hit area is that whole row and nothing else:
 -- 68 logical px tall (44 px at the 0.65 phone scale), below the text, beside the thumbnail.
-local CARD_H = 152
+local CARD_H = 188 -- text lines are 16 logical px = 10.4 px at the 0.65 phone floor
 local THUMB = 96
 local TEXT_X = 116 -- left edge of the text column
 local BUDDY_H = 68
@@ -845,27 +845,27 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		Name = "Name",
 		Text = "",
 		Font = FONT_HEAVY,
-		TextSize = 15,
+		TextSize = 17,
 		TextColor3 = C.fg,
 		TextScaled = true, -- shrinks instead of an ellipsis
-		Position = UDim2.fromOffset(TEXT_X, 7),
-		Size = UDim2.new(1, -(TEXT_X + 8), 0, 19),
+		Position = UDim2.fromOffset(TEXT_X, 6),
+		Size = UDim2.new(1, -(TEXT_X + 8), 0, 24),
 		ZIndex = 6,
 		Parent = card,
-	}, { make("UITextSizeConstraint", { MaxTextSize = 15, MinTextSize = 8 }) })
+	}, { make("UITextSizeConstraint", { MaxTextSize = 17, MinTextSize = 12 }) })
 
 	-- Rarity (in its colour) + modifiers / size / stage / habitat / buddy tags, one line
 	local rarityLbl = makeLabel({
 		Name = "Rarity",
 		Text = "",
 		Font = FONT,
-		TextSize = 12,
+		TextSize = 16,
 		TextColor3 = C.muted,
 		RichText = true,
 		TextWrapped = true,
 		TextYAlignment = Enum.TextYAlignment.Top,
-		Position = UDim2.fromOffset(TEXT_X, 26),
-		Size = UDim2.new(1, -(TEXT_X + 8), 0, 30),
+		Position = UDim2.fromOffset(TEXT_X, 31),
+		Size = UDim2.new(1, -(TEXT_X + 8), 0, 36),
 		ZIndex = 6,
 		Parent = card,
 	})
@@ -875,12 +875,12 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		Name = "Boost",
 		Text = "",
 		Font = FONT_HEAVY,
-		TextSize = 12,
+		TextSize = 16,
 		TextColor3 = C.muted,
 		TextWrapped = true,
 		TextYAlignment = Enum.TextYAlignment.Top,
-		Position = UDim2.fromOffset(TEXT_X, 58),
-		Size = UDim2.new(1, -(TEXT_X + 8), 0, 15),
+		Position = UDim2.fromOffset(TEXT_X, 68),
+		Size = UDim2.new(1, -(TEXT_X + 8), 0, 36),
 		ZIndex = 6,
 		Parent = card,
 	})
@@ -893,7 +893,7 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		TextSize = 14,
 		TextColor3 = C.amber,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(TEXT_X, 74),
+		Position = UDim2.fromOffset(TEXT_X, 106),
 		Size = UDim2.new(1, -(TEXT_X + 8), 0, 15),
 		ZIndex = 6,
 		Parent = card,
@@ -1075,7 +1075,7 @@ local function bindCreatureSlot(slot: CreatureCardSlot, entry: CreatureEntry, _i
 	slot.valueLabel.Text = NumberFormat.short(entry.value) .. " coins"
 	local boostText, boostFamily, boostLive = CollectionRules.boostLine(entry.boost)
 	local familyColors: { [string]: Color3 } = Boosts.familyColors :: any
-	slot.boostLabel.Text = boostText
+	slot.boostLabel.Text = if boostText ~= "" then CollectionRules.familyIcon(boostFamily) .. " " .. boostText else ""
 	slot.boostLabel.TextColor3 = familyColors[boostFamily] or C.muted
 	slot.boostLabel.TextTransparency = if boostLive then 0 else 0.5
 
