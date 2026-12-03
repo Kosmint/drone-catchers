@@ -31,6 +31,7 @@ local SkyEventFormat = require(Shared.SkyEventFormat)
 local SkyEventPreview = require(Shared.SkyEventPreview)
 local SkyEventSchedule = require(Shared.SkyEventSchedule)
 local SkyEventWatch = require(Shared.SkyEventWatch)
+local TopbarFit = require(Shared.TopbarFit)
 local SkyEvents = require(Shared.Config.SkyEvents)
 local Trove = require(Shared.Util.Trove)
 
@@ -275,6 +276,7 @@ local function buildCard(parent: ScreenGui)
 		ZIndex = 7,
 		Parent = c,
 	}, { corner(8) })
+	PanelLayout.padHit(cardRefs.close, closeCard) -- a 44 px touch area on phones, look unchanged
 	card = c
 end
 
@@ -323,21 +325,24 @@ local function placeChip()
 		txt.Size = UDim2.new(1, -(h + 8), 1, 0)
 	end
 
-	-- 1) in the top bar: the full text, else the short one
+	-- 1) in the top bar: the full text, else the short one (never truncated up here: a text wider
+	-- than the design chip counts as not fitting)
 	if barH * s >= 24 then
-		local minX, maxX = free.Min.X / s, free.Max.X / s
-		for _, t in { fullText, shortText } do
-			local w = widthFor(t, barH)
-			if t ~= "" and w <= maxX - minX then
-				local cx = math.clamp(screenW / 2 / s, minX + w / 2, maxX - w / 2)
-				b.AnchorPoint = Vector2.new(0.5, 0)
-				b.Position = UDim2.fromOffset(cx, free.Min.Y / s)
-				b.Size = UDim2.fromOffset(w, barH)
-				txt.Text = t
-				setLayout(barH)
-				b:SetAttribute("Place", if t == fullText then "topbar" else "topbar-short")
-				return
-			end
+		local options = { fullText, shortText }
+		local widths = {}
+		for i, t in options do
+			local w = barH + textWidth(t) + 14
+			widths[i] = if t ~= "" and w <= CHIP_SIZE.X then w else math.huge
+		end
+		local pick, cx = TopbarFit.choose(free.Min.X / s, free.Max.X / s, screenW / 2 / s, widths)
+		if pick and cx then
+			b.AnchorPoint = Vector2.new(0.5, 0)
+			b.Position = UDim2.fromOffset(cx, free.Min.Y / s)
+			b.Size = UDim2.fromOffset(widths[pick], barH)
+			txt.Text = options[pick]
+			setLayout(barH)
+			b:SetAttribute("Place", if pick == 1 then "topbar" else "topbar-short")
+			return
 		end
 	end
 
