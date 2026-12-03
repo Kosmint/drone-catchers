@@ -309,15 +309,14 @@ local function refreshChips(def: StationDef, p: Panel, data: any)
 		}, { corner(8), stroke(if cell.found then cell.color else C.muted, if cell.found then 0.15 else 0.7, 1.4) })
 		if cell.found then
 			make("Frame", {
-				Name = "Dot",
-				AnchorPoint = Vector2.new(0, 0.5),
-				Position = UDim2.new(0, 8, 0.5, 0),
-				Size = UDim2.fromOffset(10, 10),
+				Name = "Bar",
+				Position = UDim2.fromOffset(0, 0),
+				Size = UDim2.new(1, 0, 0, 3),
 				BackgroundColor3 = cell.color,
 				BorderSizePixel = 0,
 				ZIndex = 6,
 				Parent = chip,
-			}, { make("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+			})
 		end
 		label({
 			Name = "Name",
@@ -325,9 +324,9 @@ local function refreshChips(def: StationDef, p: Panel, data: any)
 			Font = FONT,
 			TextSize = 12,
 			TextColor3 = if cell.found then C.fg else C.muted,
-			TextXAlignment = if cell.found then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center,
-			Position = if cell.found then UDim2.fromOffset(22, 0) else UDim2.fromOffset(0, 0),
-			Size = if cell.found then UDim2.new(1, -26, 1, 0) else UDim2.fromScale(1, 1),
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Position = UDim2.fromOffset(3, 0),
+			Size = UDim2.new(1, -6, 1, 0),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			ZIndex = 6,
 			Parent = chip,
