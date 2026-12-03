@@ -24,7 +24,7 @@ local ACCENT = Color3.fromRGB(57, 213, 255)
 local TEXT = Color3.fromRGB(237, 244, 255)
 local MUTED = Color3.fromRGB(170, 190, 222)
 
-local BOARD_W, BOARD_H = 5, 2.6 -- studs
+local BOARD_W, BOARD_H = 6, 3.1 -- studs
 local TILT = 22 -- degrees the board leans back, like a museum plaque
 local PEDESTAL_H = 2.4
 local MAX_DISTANCE = 70 -- the text is hidden beyond this (it is small; far away it is noise)
@@ -111,7 +111,7 @@ local function build(plot: Instance, id: string): Model?
 	-- the board leans back on top of the column
 	local boardCf = frame
 		* CFrame.new(0, PEDESTAL_H + 0.1, 0)
-		* CFrame.Angles(math.rad(-TILT), 0, 0)
+		* CFrame.Angles(math.rad(TILT), 0, 0) -- top edge away from the reader, text tilts up to them
 		* CFrame.new(0, BOARD_H / 2, 0)
 	local rim = part({
 		Name = "Rim",
@@ -167,7 +167,7 @@ local function build(plot: Instance, id: string): Model?
 		Position = UDim2.fromScale(0, 0.42),
 		Size = UDim2.fromScale(1, 0.58),
 		Parent = sg,
-	}, 40)
+	}, 46)
 
 	m.PrimaryPart = board
 	return m
@@ -187,6 +187,9 @@ end
 
 -- (re)build the plaques of one plot to match the land models it shows
 local function sync(plot: Instance)
+	if not plot:IsDescendantOf(workspace) then
+		return -- a plot being torn down: dropPlot owns its plaques
+	end
 	local folder = plot:FindFirstChild(Expansions.folderName)
 	local mine = built[plot] or {}
 	built[plot] = mine

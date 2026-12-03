@@ -374,16 +374,9 @@ local function buildJobRows(jobs: { ResearchRules.Job }, total: number)
 			Parent = scroll,
 		}, { corner(10) })
 		label({
-			Text = string.format(
-				'%s  <font color="#8EA4C8" size="13">%s</font>',
-				string.gsub(
-					if node then node.name else j.id,
-					"[&<>]",
-					{ ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;" }
-				),
-				slotTitle(i)
-			),
-			RichText = true,
+			-- no slot name here: jobs are a plain list on the server, so a running job has no fixed
+			-- bench; the Free/Locked cards below say which slot the Lab Wing adds
+			Text = if node then node.name else j.id,
 			TextSize = 16,
 			Position = UDim2.fromOffset(14, 6),
 			Size = UDim2.new(1, -170, 0, 20),
@@ -735,7 +728,8 @@ function ResearchController.start()
 			for i = #prompts, 1, -1 do
 				local p = prompts[i]
 				local parent = p.Parent
-				if not parent then
+				if not parent or not parent:IsDescendantOf(workspace) then
+					p.Enabled = false
 					table.remove(prompts, i)
 				else
 					local valid = atBase and container ~= nil and parent:IsDescendantOf(container)
