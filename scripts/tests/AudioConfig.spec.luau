@@ -70,7 +70,7 @@ end
 -- loop ends: only for music tracks, positive seconds
 for id, t in Audio.musicLoopEnd do
 	check(musicIds[id] == true, "musicLoopEnd " .. id .. " is a music track")
-	check(type(t) == "number" and t > 10, "musicLoopEnd " .. id .. " is a time in seconds")
+	check(type(t) == "number" and t > 10 and t < 600, "musicLoopEnd " .. id .. " is a time in seconds (10..600)")
 end
 
 -- 4. the mood only scales the music

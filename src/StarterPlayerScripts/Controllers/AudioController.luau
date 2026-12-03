@@ -5,7 +5,7 @@
 --   AudioController.play("CatchT3")                                    -- 2D on the SFX group
 --   AudioController.play("WindGust", { position = v, volume = 0.8, pitch = 1.1 }) -- 3D
 --
--- Music: not in flight -> Audio.music.base; in flight -> Audio.music.flight, one continuous track.
+-- Music: not in flight -> Audio.music.base; in flight -> Audio.music.flight (flight<N> in chapter N), one continuous track.
 -- The mood never swaps tracks: it only scales the music volume (Audio.musicMood), easing over
 -- Audio.musicMoodFade s. A level holds at least Audio.musicMoodHold s before the music comes back up.
 -- A track that comes back (base after a run) resumes where it stopped.
@@ -110,11 +110,12 @@ local function setLayer(layer: Layer, id: string, gain: number?)
 		pick.id = id
 		pick.vol = 0
 		pick.sound.Volume = 0
-		pick.sound.TimePosition = resumeAt[id] or 0 -- a track that comes back goes on where it was
 		-- a track that ends in silence loops before it (Audio.musicLoopEnd, #118)
 		local loopEnd = Audio.musicLoopEnd[id]
 		pick.sound.PlaybackRegionsEnabled = loopEnd ~= nil
 		pick.sound.LoopRegion = if loopEnd then NumberRange.new(0, loopEnd) else NumberRange.new(0, 60000)
+		-- a track that comes back goes on where it was (never past its loop end)
+		pick.sound.TimePosition = math.min(resumeAt[id] or 0, loopEnd or math.huge)
 	end
 	pick.target = gain or 1
 	if not pick.sound.IsPlaying then
@@ -351,8 +352,8 @@ local function tick(dt: number)
 		local zoneId = if state.zoneId ~= "" then state.zoneId else "LowSky"
 		-- one track for the whole run: never swapped by mood or zone; a chapter may have its own (#118)
 		local key = "flight" .. tostring(state.chapter)
-		local track = (Audio.music :: any)[key] or Audio.music.flight
-		setLayer(music, track, (Audio.musicGain :: any)[key] or Audio.musicGain.flight)
+		local track = Audio.music[key] or Audio.music.flight
+		setLayer(music, track, Audio.musicGain[key] or Audio.musicGain.flight)
 		setLayer(ambience, (Audio.ambience :: any)[zoneId] or "")
 		wanted = (Audio.musicMood :: any)[currentMood()] or 1
 	else
