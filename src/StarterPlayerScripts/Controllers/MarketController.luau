@@ -20,6 +20,8 @@ local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
 local Base = require(Shared.Config.Base)
 local BoostRules = require(Shared.BoostRules)
+local Boosts = require(Shared.Config.Boosts)
+local CollectionRules = require(Shared.CollectionRules)
 local ExpansionRules = require(Shared.ExpansionRules)
 local SellPick = require(Shared.SellPick)
 local Creatures = require(Shared.Config.Creatures)
@@ -52,7 +54,7 @@ local STATION_ID = "Market"
 local STATION = Base.stationById[STATION_ID]
 
 local COLS = 3
-local ROW_HEIGHT = 96
+local ROW_HEIGHT = 108
 local ROW_GAP = 8
 local ROW_STRIDE = ROW_HEIGHT + ROW_GAP
 local CHUNK_DELAY_SEC = 0.55 -- Net.SellCreatures rate = 2/s (1 token per 0.5s)
@@ -106,6 +108,9 @@ type CreatureItem = {
 	size: string,
 	modifiers: { string },
 	modSummary: string,
+	boostText: string, -- family icon + boost line, "" when the creature has no boost
+	boostFamily: string,
+	boostLive: boolean,
 	price: number,
 	demandBonus: number,
 	inHabitat: boolean,
@@ -131,6 +136,7 @@ type CardSlotWidgets = {
 	checkMark: TextLabel,
 	nameLabel: TextLabel,
 	metaLabel: TextLabel,
+	boostLabel: TextLabel,
 	demandTag: Frame,
 	demandText: TextLabel,
 	habitatTag: Frame,
@@ -435,6 +441,11 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 				local mult = if inHabitat[uid] then EconomyRules.sellMultFor(data, { [uid] = true }, now) else baseMult
 				local price = EconomyRules.sellPrice(owned, board, mult)
 
+				local boostText, boostFamily, boostLive = CollectionRules.boostLine(def.boost)
+				if boostText ~= "" then
+					boostText = CollectionRules.familyIcon(boostFamily) .. " " .. boostText
+				end
+
 				local item: CreatureItem = {
 					uid = uid,
 					id = owned.id,
@@ -447,6 +458,9 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 					size = sizeStr,
 					modifiers = mods,
 					modSummary = table.concat(tags, " · "),
+					boostText = boostText,
+					boostFamily = boostFamily,
+					boostLive = boostLive,
 					price = price,
 					demandBonus = bonus,
 					inHabitat = inHabitat[uid] == true,
@@ -537,6 +551,9 @@ local function applyCardWidget(card: CardSlotWidgets, item: CreatureItem?)
 	card.nameLabel.Text = if item.stage > 1 then string.format("%s S%d", item.name, item.stage) else item.name
 	card.metaLabel.Text = item.modSummary
 	card.metaLabel.TextColor3 = item.rarityColor
+	local familyColors: { [string]: Color3 } = Boosts.familyColors :: any
+	card.boostLabel.Text = item.boostText
+	card.boostLabel.TextColor3 = familyColors[item.boostFamily] or C.muted
 
 	if item.demandBonus > 0 then
 		card.demandTag.Visible = true
@@ -559,6 +576,7 @@ local function applyCardWidget(card: CardSlotWidgets, item: CreatureItem?)
 	card.checkMark.TextSize = if locked then 12 else 14
 	card.nameLabel.TextTransparency = if locked then 0.45 else 0
 	card.metaLabel.TextTransparency = if locked then 0.45 else 0
+	card.boostLabel.TextTransparency = if not item.boostLive then 0.5 elseif locked then 0.45 else 0
 	card.rarityBar.BackgroundTransparency = if locked then 0.6 else 0
 
 	card.priceLabel.Text = NumberFormat.short(item.price) .. " c"
@@ -654,6 +672,19 @@ local function createCardSlot(parent: Frame, colIndex: number): CardSlotWidgets
 		ZIndex = 6,
 		Parent = btn,
 	})
+	-- scaled between 10 and 14 px so "+12% income (soon)" is never cut off in a narrow card
+	local boostLbl = makeLabel({
+		Name = "Boost",
+		Text = "",
+		TextSize = 14,
+		TextScaled = true,
+		TextColor3 = C.muted,
+		Position = UDim2.fromOffset(12, 52),
+		Size = UDim2.new(1, -22, 0, 18),
+		ZIndex = 6,
+		Parent = btn,
+	})
+	make("UITextSizeConstraint", { MinTextSize = 10, MaxTextSize = 14, Parent = boostLbl })
 
 	local demandTag: Frame = make("Frame", {
 		Name = "DemandTag",
@@ -755,6 +786,7 @@ local function createCardSlot(parent: Frame, colIndex: number): CardSlotWidgets
 		checkMark = checkMark,
 		nameLabel = nameLbl,
 		metaLabel = metaLbl,
+		boostLabel = boostLbl,
 		demandTag = demandTag,
 		demandText = demandText,
 		habitatTag = habitatTag,

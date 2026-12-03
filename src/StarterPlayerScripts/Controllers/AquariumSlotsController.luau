@@ -19,6 +19,7 @@ local PanelClose = require(Shared.Util.PanelClose)
 local BoostRules = require(Shared.BoostRules)
 local Base = require(Shared.Config.Base)
 local Boosts = require(Shared.Config.Boosts)
+local CollectionRules = require(Shared.CollectionRules)
 local ExpansionRules = require(Shared.ExpansionRules)
 local CreatureLook = require(Shared.CreatureLook)
 local Creatures = require(Shared.Config.Creatures)
@@ -103,6 +104,7 @@ type CandidateEntry = {
 	familyColor: Color3,
 	boostAmount: number,
 	boostText: string,
+	boostLive: boolean,
 	stage: number,
 }
 
@@ -224,12 +226,12 @@ local function stroke(color: Color3, transp: number, thickness: number?): UIStro
 	})
 end
 
-local function makeLabel(props: { [string]: any }): TextLabel
+local function makeLabel(props: { [string]: any }, children: { Instance }?): TextLabel
 	props.BackgroundTransparency = 1
 	props.Font = props.Font or FONT
 	props.TextColor3 = props.TextColor3 or C.fg
 	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
-	return make("TextLabel", props)
+	return make("TextLabel", props, children)
 end
 
 local function textOn(bg: Color3): Color3
@@ -402,6 +404,7 @@ local function collectCandidates(creatures: { [string]: Types.OwnedCreature }, p
 					familyColor = familyColor,
 					boostAmount = amount,
 					boostText = describeSingleBoost(uid, owned),
+					boostLive = not (statDef and statDef.live == false),
 					stage = stage,
 				})
 			end
@@ -1164,37 +1167,38 @@ local function createCandidateSlot(parent: Frame): CandidateCardSlot
 		Name = "Name",
 		Text = "",
 		Font = FONT_HEAVY,
-		TextSize = 14,
+		TextSize = 16,
 		TextColor3 = C.fg,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(38, 8),
-		Size = UDim2.new(1, -130, 0, 18),
+		TextScaled = true, -- shrinks instead of an ellipsis
+		Position = UDim2.fromOffset(38, 6),
+		Size = UDim2.new(1, -130, 0, 22),
 		ZIndex = 6,
 		Parent = card,
-	})
+	}, { make("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 11 }) })
 
 	local subLabel = makeLabel({
 		Name = "Sub",
 		Text = "",
 		Font = FONT_BODY,
-		TextSize = 11,
+		TextSize = 15,
 		TextColor3 = C.muted,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(38, 26),
-		Size = UDim2.new(1, -130, 0, 15),
+		TextScaled = true,
+		Position = UDim2.fromOffset(38, 28),
+		Size = UDim2.new(1, -130, 0, 20),
 		ZIndex = 6,
 		Parent = card,
-	})
+	}, { make("UITextSizeConstraint", { MaxTextSize = 15, MinTextSize = 11 }) })
 
 	local boostLabel = makeLabel({
 		Name = "Boost",
 		Text = "",
 		Font = FONT,
-		TextSize = 12,
+		TextSize = 16,
 		TextColor3 = C.cyan,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(12, 47),
-		Size = UDim2.new(1, -104, 0, 16),
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Position = UDim2.fromOffset(12, 50),
+		Size = UDim2.new(1, -104, 0, 38),
 		ZIndex = 6,
 		Parent = card,
 	})
@@ -1206,7 +1210,7 @@ local function createCandidateSlot(parent: Frame): CandidateCardSlot
 		TextSize = 11,
 		TextColor3 = C.amber,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(12, 66),
+		Position = UDim2.fromOffset(12, 90),
 		Size = UDim2.new(1, -104, 0, 14),
 		ZIndex = 6,
 		Parent = card,
@@ -1271,8 +1275,9 @@ local function bindCandidateSlot(slot: CandidateCardSlot, entry: CandidateEntry,
 	slot.nameLabel.Text = displayName
 	slot.subLabel.Text = string.format("%s · %s", entry.rarity.name, entry.family)
 	slot.subLabel.TextColor3 = entry.rarity.color
-	slot.boostLabel.Text = entry.boostText
+	slot.boostLabel.Text = CollectionRules.familyIcon(entry.family) .. " " .. entry.boostText
 	slot.boostLabel.TextColor3 = entry.familyColor
+	slot.boostLabel.TextTransparency = if entry.boostLive then 0 else 0.5
 
 	local canPlace = not currentSlotsFull and not busy
 	slot.placeBtn.BackgroundColor3 = if canPlace then C.cyan else C.disabled
@@ -1705,7 +1710,7 @@ local function buildPanel(): ScreenGui
 	candidateGrid = VirtualGrid.new({
 		scroll = gScroll,
 		trove = trove,
-		rowHeight = 86,
+		rowHeight = 112,
 		rowGap = 8,
 		colGap = 8,
 		minCellWidth = 200,

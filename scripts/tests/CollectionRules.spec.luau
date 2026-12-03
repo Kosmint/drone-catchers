@@ -102,6 +102,15 @@ check(fam2 == "Speed" and eff2 == "-3% launch cooldown", "formatBoost less stat:
 local fam3, eff3 = CollectionRules.formatBoost(Creatures.byId.DuskMoth.boost)
 check(fam3 == "Protection" and eff3 == "+3% hull", "formatBoost hits stat: " .. fam3 .. " / " .. eff3)
 
+-- boostLine: live stat has no suffix, a not-yet-live stat gets " (soon)" and live = false
+local bt, _, bl = CollectionRules.boostLine(Creatures.byId.CloudPuff.boost)
+check(bt == "+2% income" and bl == true, "boostLine live: " .. bt)
+local st, sf, sl = CollectionRules.boostLine({ family = "Speed", stat = "ascentSpeed", amount = 0.05 })
+check(st == "+5% ascent speed (soon)" and sf == "Speed" and sl == false, "boostLine soon: " .. st)
+local nt = CollectionRules.boostLine(nil)
+check(nt == "", "boostLine nil")
+check(CollectionRules.familyIcon("Money") ~= "" and CollectionRules.familyIcon("Nope") == "•", "familyIcon")
+
 -- conditionHint
 check(CollectionRules.conditionHint(nil) == nil, "nil condition -> nil")
 check(CollectionRules.conditionHint("") == nil, "empty condition -> nil")
