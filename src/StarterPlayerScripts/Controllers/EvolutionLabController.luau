@@ -51,6 +51,7 @@ local ModifierFx = require(Controllers.ModifierFx)
 local PlotLocator = require(Controllers.PlotLocator)
 local StationBillboard = require(Controllers.StationBillboard)
 local VirtualGrid = require(Controllers.VirtualGrid)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -2067,7 +2068,7 @@ local function buildGui(): ScreenGui
 		IgnoreGuiInset = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 15,
+		DisplayOrder = UiLayers.Panel,
 		Enabled = false,
 	})
 	trove:Add(sg)

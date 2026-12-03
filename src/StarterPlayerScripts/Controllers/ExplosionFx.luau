@@ -9,6 +9,7 @@ local TweenService = game:GetService("TweenService")
 local Debris = game:GetService("Debris")
 
 local CameraController = require(script.Parent.CameraController)
+local UiLayers = require(script.Parent.UiLayers)
 
 local ExplosionFx = {}
 
@@ -62,7 +63,7 @@ local function screenFlash()
 	local sg = Instance.new("ScreenGui")
 	sg.Name = "ExplosionFlash"
 	sg.IgnoreGuiInset = true
-	sg.DisplayOrder = 50
+	sg.DisplayOrder = UiLayers.CinematicTop
 	sg.ResetOnSpawn = false
 	local f = Instance.new("Frame")
 	f.BackgroundColor3 = WHITE

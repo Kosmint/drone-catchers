@@ -28,6 +28,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -491,7 +492,7 @@ local function buildGui(): ScreenGui
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 15,
+		DisplayOrder = UiLayers.Panel,
 		Enabled = false,
 	})
 	trove:Add(sg)

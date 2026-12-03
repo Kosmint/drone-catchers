@@ -21,6 +21,8 @@ local Stats = require(Shared.Stats)
 local BreweryConfig = require(Shared.Config.Brewery)
 local DataController = require(script.Parent.DataController)
 local InputController = require(script.Parent.InputController)
+local ModalState = require(script.Parent.ModalState)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -75,7 +77,7 @@ local refs: { [string]: any } = {}
 local altMax = 600
 local chapterId = 1
 local launchPick = 1 -- the chapter the LAUNCH button launches (#337 picker; 1 until Chapter 2 opens)
-local launchHidden = false -- the tech unlock cinematic hides LAUNCH + the picker (setLaunchHidden)
+local launchHidden = false -- a window covers the base (ModalState): LAUNCH, its line and the picker hide
 local pickerLocked = false -- a launch is under way: the chapter can no longer change (setPickerLocked)
 
 -- flight smoothing & cached state (no per-frame Instance.new)
@@ -1008,8 +1010,9 @@ function refreshChapterPicker()
 	end
 end
 
--- Hide LAUNCH, its chapter line and the chapter picker (TechUnlockController, during the show).
-function HUDController.setLaunchHidden(hidden: boolean)
+-- Hide LAUNCH, its chapter line and the chapter picker while any window covers the base
+-- (ModalState, phone test 2026-12-03 K2). The wallet stays; it draws under the panels (UiLayers).
+local function applyCovered(hidden: boolean)
 	launchHidden = hidden
 	for _, key in { "launch", "launchSubFrame" } do
 		local g = refs[key] :: GuiObject?
@@ -1963,7 +1966,7 @@ function HUDController.init()
 		IgnoreGuiInset = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 10,
+		DisplayOrder = UiLayers.Hud,
 	})
 
 	-- Global scale: keeps layout identical on PC (16:9) and landscape phones,
@@ -2015,6 +2018,8 @@ function HUDController.init()
 	gui.Parent = player:WaitForChild("PlayerGui")
 
 	InputController.bindButton("Launch", refs.launch)
+	ModalState.Changed:Connect(applyCovered)
+	applyCovered(ModalState.isCovered())
 	InputController.bindButton("Recall", refs.recall)
 	InputController.bindButton("Beam", refs.beam)
 

@@ -22,6 +22,7 @@ local CloudTransition = require(Controllers.CloudTransition)
 local FlightController = require(Controllers.FlightController)
 local PlotLocator = require(Controllers.PlotLocator)
 local SettingsController = require(Controllers.SettingsController)
+local UiLayers = require(script.Parent.UiLayers)
 
 local localPlayer = Players.LocalPlayer
 
@@ -384,7 +385,7 @@ local function buildToastGui()
 	gui.IgnoreGuiInset = false
 	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.DisplayOrder = 11
+	gui.DisplayOrder = UiLayers.HudFeed
 	lifecycleTrove:Add(gui)
 
 	local uiScale = Instance.new("UIScale")

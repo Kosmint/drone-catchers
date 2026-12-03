@@ -38,6 +38,7 @@ local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -1254,7 +1255,7 @@ local function buildGui(): ScreenGui
 		IgnoreGuiInset = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 12,
+		DisplayOrder = UiLayers.Panel,
 		Enabled = false,
 	})
 	bindUiScale(sg, trove)

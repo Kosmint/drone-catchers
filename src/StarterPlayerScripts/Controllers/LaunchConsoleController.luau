@@ -16,8 +16,11 @@ local Controllers = script.Parent
 local DataController = require(Controllers.DataController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local BaseEvents = require(Controllers.BaseEvents)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local PlotLocator = require(Controllers.PlotLocator)
+local ModalState = require(script.Parent.ModalState)
+local UiLayers = require(script.Parent.UiLayers)
 
 local LaunchConsoleController = {}
 
@@ -62,6 +65,7 @@ local function close()
 	if gui then
 		gui.Enabled = false
 	end
+	ModalState.uncover("launchConsole")
 end
 
 local function engineLevel(): number
@@ -106,7 +110,7 @@ local function build(): ScreenGui
 		ResetOnSpawn = false,
 		IgnoreGuiInset = true,
 		Enabled = false,
-		DisplayOrder = 5,
+		DisplayOrder = UiLayers.Panel,
 	}, pg)
 	local panel = make("Frame", {
 		Name = "Panel",
@@ -240,6 +244,7 @@ local function open()
 	gui = sg
 	refresh()
 	sg.Enabled = true
+	ModalState.cover("launchConsole") -- the HUD's own LAUNCH + CH picker hide under the console
 	LaunchEvents.ConsoleOpened:Fire()
 end
 
@@ -306,6 +311,7 @@ function LaunchConsoleController.start()
 	end)
 	-- a launch (from anywhere) closes the panel; data changes refresh an open panel
 	LaunchEvents.ChapterChosen:Connect(close)
+	BaseEvents.StationOpened:Connect(close) -- one window at a time
 	DataController.Changed:Connect(function()
 		if gui and gui.Enabled then
 			refresh()

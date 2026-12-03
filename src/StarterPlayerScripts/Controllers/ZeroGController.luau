@@ -44,6 +44,7 @@ local Controllers = script.Parent
 local BaseEvents = require(Controllers.BaseEvents)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -319,7 +320,7 @@ local function buildButtons(): ScreenGui
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "ZeroGButtons"
 	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 6
+	gui.DisplayOrder = UiLayers.ScreenFx
 	gui.Enabled = false
 	local up = makeButton("Up", "▲")
 	up.Parent = gui

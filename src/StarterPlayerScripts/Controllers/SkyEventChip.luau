@@ -34,6 +34,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -266,7 +267,7 @@ local function buildChip(): ScreenGui
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 5,
+		DisplayOrder = UiLayers.SkyEventChip,
 		Enabled = true,
 	})
 	-- same global scale rule as the HUD (UIScale 0.65 .. 1.25), so layout matches on PC and phone

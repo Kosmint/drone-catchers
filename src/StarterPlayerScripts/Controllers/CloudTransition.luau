@@ -27,6 +27,7 @@ local SkyArt = require(Shared.Config.SkyArt)
 local ZoneLighting = require(Shared.Config.ZoneLighting)
 
 local LaunchEvents = require(script.Parent.LaunchEvents)
+local UiLayers = require(script.Parent.UiLayers)
 
 local CloudTransition = {}
 
@@ -36,7 +37,7 @@ local WISP_FROM, COVER_FROM, COVER_AT = 0.86, 0.92, 0.99
 local REVEAL_SECONDS = 0.3
 local ABORT_SECONDS = 4 -- after alpha 1 without Deployed
 local CARD_COUNT = 12
-local DISPLAY_ORDER = 5 -- above the world, under the HUD panels and toasts
+local DISPLAY_ORDER = UiLayers.CloudTransition -- above the world, under the HUD panels and toasts
 local CENTRE = Vector2.new(0.5, 0.5)
 
 type Card = { label: ImageLabel, home: Vector2, from: Vector2, size: number, wisp: boolean }

@@ -40,6 +40,8 @@ local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
 local VirtualGrid = require(Controllers.VirtualGrid)
+local ModalState = require(script.Parent.ModalState)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -423,7 +425,7 @@ local function buildChipGui(): ScreenGui
 		IgnoreGuiInset = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 4,
+		DisplayOrder = UiLayers.HudChips,
 		Enabled = false,
 	})
 	trove:Add(sg)
@@ -492,7 +494,7 @@ local function refreshChip()
 	local data = DataController.get()
 	local count, cap = storageCounts(data)
 	local ratio = count / cap
-	local show = isAtBase() and data ~= nil and ratio >= WARN_RATIO
+	local show = isAtBase() and data ~= nil and ratio >= WARN_RATIO and not ModalState.isCovered()
 
 	if not show then
 		if chipGui then
@@ -1360,7 +1362,7 @@ local function buildGui(): ScreenGui
 		IgnoreGuiInset = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 15,
+		DisplayOrder = UiLayers.Panel,
 		Enabled = false,
 	})
 	trove:Add(sg)
@@ -1939,6 +1941,7 @@ end
 function StorageController.start()
 	scanPrompts()
 	refreshChip()
+	ModalState.Changed:Connect(refreshChip) -- hidden under any open window (phone test K2)
 
 	workspace.DescendantAdded:Connect(function(d: Instance)
 		if isStoragePromptPart(d) then

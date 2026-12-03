@@ -13,6 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Balance = require(ReplicatedStorage.Shared.Config.Balance)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -40,7 +41,7 @@ local function buildTouchStick()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "TouchStick"
 	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 5
+	gui.DisplayOrder = UiLayers.TouchControls
 	gui.Enabled = false
 
 	-- invisible capture zone: left 45% of the screen, lower 75%

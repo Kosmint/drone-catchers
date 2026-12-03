@@ -40,6 +40,7 @@ local SilhouetteController = require(Controllers.SilhouetteController)
 local SkyEventFx = require(Controllers.SkyEventFx)
 local PlotLocator = require(Controllers.PlotLocator)
 local TechUnlockController = require(Controllers.TechUnlockController)
+local ModalState = require(Controllers.ModalState)
 
 local player = Players.LocalPlayer
 local ORIGIN = Balance.flight.origin
@@ -314,6 +315,9 @@ local function flyAfterReply(res: any)
 	connectLoop()
 
 	phase = "flight"
+	-- every window closed for the launch: drop any reason a broken close left behind, so LAUNCH
+	-- and its key can never stay dead after this run
+	ModalState.clear()
 	InputController.setMode("flight")
 	HUDController.toast("Drone deployed", CYAN)
 	LaunchEvents.Deployed:Fire()
@@ -582,6 +586,9 @@ end
 
 function ExpeditionController.init()
 	InputController.action("Launch").Pressed:Connect(function()
+		if ModalState.isCovered() then
+			return -- LAUNCH is hidden under an open window: its key must not launch from behind it
+		end
 		task.spawn(launch, HUDController.launchChapter()) -- the HUD chapter picker (#337)
 	end)
 	-- the launch console (#156) picks the chapter

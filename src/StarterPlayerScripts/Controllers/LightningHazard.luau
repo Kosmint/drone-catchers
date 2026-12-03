@@ -30,6 +30,7 @@ local CameraController = require(Controllers.CameraController)
 local FlightController = require(Controllers.FlightController)
 local HazardClient = require(Controllers.HazardClient)
 local HazardEvents = require(Controllers.HazardEvents)
+local UiLayers = require(script.Parent.UiLayers)
 
 local DEF = Hazards.byId.Lightning
 local BAND_FROM = if DEF then DEF.bandFrom else 300
@@ -194,7 +195,7 @@ local function ensureGui()
 	sg.Name = "LightningFlash"
 	sg.IgnoreGuiInset = true
 	sg.ResetOnSpawn = false
-	sg.DisplayOrder = 2 -- above the mood vignette, below the HUD
+	sg.DisplayOrder = UiLayers.WorldFx
 	local fr = Instance.new("Frame")
 	fr.Size = UDim2.fromScale(1, 1)
 	fr.BackgroundColor3 = Color3.new(1, 1, 1)

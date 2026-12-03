@@ -13,6 +13,7 @@ local CameraController = require(script.Parent.CameraController)
 local AudioController = require(script.Parent.AudioController)
 local PlotLocator = require(script.Parent.PlotLocator)
 local Balance = require(ReplicatedStorage.Shared.Config.Balance)
+local UiLayers = require(script.Parent.UiLayers)
 
 local LaunchFx = {}
 
@@ -164,7 +165,7 @@ local function getLabel(): TextLabel?
 	local sg = Instance.new("ScreenGui")
 	sg.Name = "LaunchFx"
 	sg.IgnoreGuiInset = true
-	sg.DisplayOrder = 40
+	sg.DisplayOrder = UiLayers.Cinematic
 	sg.ResetOnSpawn = false
 	local l = Instance.new("TextLabel")
 	l.AnchorPoint = Vector2.new(0.5, 0.5)
