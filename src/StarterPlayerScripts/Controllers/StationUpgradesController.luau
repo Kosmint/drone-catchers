@@ -275,9 +275,7 @@ end
 -- panel refresh
 ----------------------------------------------------------------------------
 local function refreshChips(def: StationDef, p: Panel, data: any)
-	local found: { string } = if def.id == "ModifierInfuser"
-		then StationRules.foundModifiers(data and data.creatures)
-		else {}
+	local found: { string } = if def.id == "ModifierInfuser" then StationRules.foundModifiers(data) else {}
 	local key = table.concat(found, ",")
 	if shownChips[def.id] == key then
 		return
@@ -986,7 +984,7 @@ local function runInfuserCycle()
 	local index = 0
 	while true do
 		local data = DataController.get()
-		local found = StationRules.foundModifiers(data and data.creatures)
+		local found = StationRules.foundModifiers(data)
 		local colour = IDLE_COLOUR
 		if #found > 0 then
 			index = index % #found + 1
@@ -1062,7 +1060,14 @@ function StationUpgradesController.start()
 	end
 	DataController.Loaded:Connect(onData)
 	DataController.Changed:Connect(function(key: string)
-		if key == "upgrades" or key == "coins" or key == "stats" or key == "creatures" or key == "habitat" then
+		if
+			key == "upgrades"
+			or key == "coins"
+			or key == "stats"
+			or key == "creatures"
+			or key == "habitat"
+			or key == "modifiersFound"
+		then
 			onData()
 		end
 	end)

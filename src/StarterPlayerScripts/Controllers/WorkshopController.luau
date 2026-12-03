@@ -1730,18 +1730,18 @@ local function buildGui(): ScreenGui
 			TextColor3 = C.amber,
 			TextXAlignment = Enum.TextXAlignment.Right,
 			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -244, 0.5, 0),
-			Size = UDim2.fromOffset(140, 30),
+			Position = UDim2.new(1, -268, 0.5, 0),
+			Size = UDim2.fromOffset(120, 30),
 			ZIndex = 5,
 			Parent = rowFrame,
 		})
 
-		-- BUY button: 168x68 logical px -> 109x44.2 physical px at 0.65 UIScale
+		-- BUY button: 112x68 logical px -> 73x44.2 physical px at 0.65 UIScale
 		local buyBtn: TextButton = make("TextButton", {
 			Name = "Buy",
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.fromScale(1, 0.5),
-			Size = UDim2.fromOffset(168, 68),
+			Size = UDim2.fromOffset(112, 68),
 			BackgroundColor3 = C.cyan,
 			BorderSizePixel = 0,
 			Font = FONT_HEAVY,
@@ -1756,14 +1756,14 @@ local function buildGui(): ScreenGui
 			make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) }),
 		})
 
-		-- x10 / MAX bulk buttons (#400), stacked left of the BUY button
+		-- x10 / MAX bulk buttons (#400), side by side left of the BUY button (68 tall = 44 px at 0.65 UIScale)
 		local bulkButtons: { TextButton } = {}
 		for i, def in { { text = "x10" }, { text = "MAX" } } do
 			local b: TextButton = make("TextButton", {
 				Name = "Bulk_" .. def.text,
 				AnchorPoint = Vector2.new(1, 0.5),
-				Position = UDim2.new(1, -176, 0.5, if i == 1 then -18 else 18),
-				Size = UDim2.fromOffset(56, 32),
+				Position = UDim2.new(1, if i == 1 then -190 else -120, 0.5, 0),
+				Size = UDim2.fromOffset(64, 68),
 				BackgroundColor3 = C.cyan,
 				BorderSizePixel = 0,
 				Font = FONT_HEAVY,
