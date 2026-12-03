@@ -1674,7 +1674,7 @@ local function buildGui(): ScreenGui
 		Name = "ConfirmDialog",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(480, 230),
+		Size = UDim2.fromOffset(500, 300),
 		BackgroundColor3 = C.panel,
 		BorderSizePixel = 0,
 		ZIndex = 21,
@@ -1704,12 +1704,12 @@ local function buildGui(): ScreenGui
 		Name = "Body",
 		Text = "",
 		Font = FONT_BODY,
-		TextSize = 15,
+		TextSize = 20, -- phone panel scale ~0.6: 12 px+ on screen (#446)
 		TextColor3 = C.fg,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextWrapped = true,
 		Position = UDim2.fromOffset(0, 34),
-		Size = UDim2.new(1, 0, 0, 86),
+		Size = UDim2.new(1, 0, 0, 150),
 		ZIndex = 22,
 		Parent = dialog,
 	})
