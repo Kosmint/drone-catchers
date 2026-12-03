@@ -419,6 +419,8 @@ local function launch(chapterId: number?)
 end
 
 function finishFlight()
+	-- first: an error in a finish() below must never leave the player frozen without touch controls
+	setCharacterControls(true)
 	if loopConn then
 		loopConn:Disconnect()
 	end
@@ -432,7 +434,6 @@ function finishFlight()
 	HazardClient.finish()
 	FlightController.finish()
 	CameraController.exitFlight()
-	setCharacterControls(true)
 end
 
 -- Ask the server for the results (unless it already sent them), back to the base. `covered` =

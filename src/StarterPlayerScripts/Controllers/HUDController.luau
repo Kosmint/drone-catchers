@@ -7,6 +7,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
@@ -108,7 +109,7 @@ local hudScale: UIScale? = nil
 local CARGO_SLOT = 28 -- design slot size
 local CARGO_MIN_PX = 14 -- smallest slot on the real screen (physical px); below it the bar takes over
 local CARGO_BAR_H = 20 -- segmented bar height
-local CARGO_BAR_GAP = 2 -- gap between bar slices
+local CARGO_BAR_GAP = 3 -- gap between bar slices (wider than two slice borders)
 local CARGO_PANEL_H = 58
 local CARGO_BOTTOM = 12 -- panel's distance from the bottom edge
 local CARGO_EDGE = 16 -- kept free at the screen edges
@@ -1475,7 +1476,7 @@ local function layoutCargo()
 		end
 	end
 
-	local width
+	local width: number
 	if slot > 0 then
 		cargoMode, cargoSlot = "slots", slot
 		width = n * slot + (n - 1) * pad
@@ -1483,6 +1484,7 @@ local function layoutCargo()
 		for i, el in cargoSlots do
 			el.Size = UDim2.fromOffset(slot, slot)
 			cargoCorners[i].CornerRadius = UDim.new(0, math.max(3, math.floor(slot * 0.22)))
+			cargoStrokes[i].Thickness = 1.3
 		end
 	else
 		-- 3) one row of slices across the room
@@ -1494,6 +1496,7 @@ local function layoutCargo()
 		for i, el in cargoSlots do
 			el.Size = UDim2.fromOffset(w, CARGO_BAR_H)
 			cargoCorners[i].CornerRadius = UDim.new(0, 3)
+			cargoStrokes[i].Thickness = 0.8 -- thin borders: neighbouring slices stay apart
 		end
 	end
 	local list = holder:FindFirstChildOfClass("UIListLayout")
@@ -1517,6 +1520,21 @@ local function layoutCargo()
 	for i in cargoSlots do
 		paintCargoSlot(i, cargoColorsShown[i]) -- dot sizes follow the slot size
 	end
+end
+
+-- Re-measure after the engine's layout pass: when the screen or the scale changes, RECALL's and the
+-- panels' AbsolutePosition / AbsoluteSize only settle on the next frame. Triggers in one frame run once.
+local cargoLayoutQueued = false
+local function queueCargoLayout()
+	if cargoLayoutQueued then
+		return
+	end
+	cargoLayoutQueued = true
+	task.defer(function()
+		RunService.Heartbeat:Wait()
+		cargoLayoutQueued = false
+		layoutCargo()
+	end)
 end
 
 function HUDController.setCargo(colors: { Color3 }, max: number)
@@ -1879,6 +1897,9 @@ function HUDController.setMode(m: string)
 	flightFrame.Visible = m == "flight"
 	baseFrame.Visible = m == "base"
 	refs.beam.Visible = m == "flight" and InputController.hasTouchControls()
+	if m == "flight" then
+		queueCargoLayout() -- a resize may have happened while the flight HUD was hidden
+	end
 end
 
 function HUDController.fade(to: number, duration: number)
@@ -2139,11 +2160,17 @@ function HUDController.init()
 		}),
 	})
 
-	-- the cargo bay re-measures its room when the screen, the scale or BEAM's visibility changes
-	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutCargo)
-	uiScale:GetPropertyChangedSignal("Scale"):Connect(layoutCargo)
-	if refs.beam then
-		(refs.beam :: GuiObject):GetPropertyChangedSignal("Visible"):Connect(layoutCargo)
+	-- the cargo bay re-measures its room when the screen, the scale or an obstacle changes (BEAM sits
+	-- above the bay's band today; it is watched in case the layout moves)
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(queueCargoLayout)
+	uiScale:GetPropertyChangedSignal("Scale"):Connect(queueCargoLayout)
+	for _, key in { "statusPanel", "altPanel", "recall", "beam" } do
+		local o = refs[key] :: GuiObject?
+		if o then
+			o:GetPropertyChangedSignal("AbsolutePosition"):Connect(queueCargoLayout)
+			o:GetPropertyChangedSignal("AbsoluteSize"):Connect(queueCargoLayout)
+			o:GetPropertyChangedSignal("Visible"):Connect(queueCargoLayout)
+		end
 	end
 
 	-- Keep exact path HUD.Fade
