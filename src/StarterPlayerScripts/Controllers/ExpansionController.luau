@@ -30,6 +30,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local PlotLocator = require(Controllers.PlotLocator)
 local ModalState = require(script.Parent.ModalState)
+local PanelLayout = require(script.Parent.PanelLayout)
 local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
@@ -340,6 +341,7 @@ local function buildGui(): ScreenGui
 		Enabled = false,
 	}, player:WaitForChild("PlayerGui"))
 	trove:Add(sg)
+	PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
 	PanelClose.bind(trove, close)
 	local panel = make("Frame", {
 		Name = "Panel",
@@ -353,7 +355,7 @@ local function buildGui(): ScreenGui
 	make("UICorner", { CornerRadius = UDim.new(0, 14) }, panel)
 	make("UIStroke", { Color = C.cyan, Thickness = 2, Transparency = 0.4 }, panel)
 	make("UIScale", {}, panel)
-	make("UISizeConstraint", { MaxSize = Vector2.new(420, 300) }, panel)
+	PanelLayout.fit(panel, Vector2.zero, Vector2.new(420, 300)) -- always inside the safe area (phone test K3)
 	make("TextLabel", {
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(20, 12),
@@ -434,6 +436,7 @@ local function buildGui(): ScreenGui
 	}, panel)
 	make("UICorner", { CornerRadius = UDim.new(1, 0) }, x)
 	trove:Connect(x.Activated, close)
+	PanelLayout.padHit(x, close) -- a 44 px touch area on phones, look unchanged
 	return sg
 end
 

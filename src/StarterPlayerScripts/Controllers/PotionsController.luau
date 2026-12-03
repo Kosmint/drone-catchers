@@ -25,6 +25,7 @@ local DataController = require(Controllers.DataController)
 local FlightController = require(Controllers.FlightController)
 local AudioController = require(Controllers.AudioController)
 local ModalState = require(script.Parent.ModalState)
+local PanelLayout = require(script.Parent.PanelLayout)
 local UiLayers = require(script.Parent.UiLayers)
 
 local PotionsController = {}
@@ -383,16 +384,7 @@ local function build()
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		DisplayOrder = UiLayers.HudMenus,
 	})
-	local uiScale = make("UIScale", {}, sg)
-	local function rescale()
-		local cam = workspace.CurrentCamera
-		if cam then
-			local vp = cam.ViewportSize
-			uiScale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
-		end
-	end
-	rescale()
-	trove:Connect(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), rescale)
+	PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
 
 	-- flask button under the settings gear (70 px logical: >= 44 px at the 0.65 phone scale)
 	local btn = make("TextButton", {

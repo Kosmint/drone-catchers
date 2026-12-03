@@ -51,6 +51,7 @@ local ModifierFx = require(Controllers.ModifierFx)
 local PlotLocator = require(Controllers.PlotLocator)
 local StationBillboard = require(Controllers.StationBillboard)
 local VirtualGrid = require(Controllers.VirtualGrid)
+local PanelLayout = require(script.Parent.PanelLayout)
 local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
@@ -2074,36 +2075,8 @@ local function buildGui(): ScreenGui
 	trove:Add(sg)
 	gui = sg
 
-	-- Match HUDController UIScale (0.65 on landscape phones, 1.0 on 1280x720 PC)
-	local uiScale: UIScale = make("UIScale", { Parent = sg })
-	local camConn: RBXScriptConnection? = nil
-	local function rescale()
-		local cam = workspace.CurrentCamera
-		if not cam then
-			return
-		end
-		local vp = cam.ViewportSize
-		uiScale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
-	end
-	local function bindCamera()
-		if camConn then
-			camConn:Disconnect()
-			camConn = nil
-		end
-		local cam = workspace.CurrentCamera
-		if cam then
-			camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
-		end
-		rescale()
-	end
-	trove:Add(function()
-		if camConn then
-			camConn:Disconnect()
-			camConn = nil
-		end
-	end)
-	trove:Connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
-	bindCamera()
+	-- the panel scale rule + safe area (PanelLayout, phone test K3)
+	PanelLayout.bindScale(sg, trove)
 
 	-- Dimmed backdrop (PanelClose closes via X, Esc or B; never clicking the backdrop)
 	make("TextButton", {
@@ -2146,6 +2119,7 @@ local function buildGui(): ScreenGui
 			PaddingRight = UDim.new(0, 16),
 		}),
 	})
+	PanelLayout.fit(panel, Vector2.new(460, 340), Vector2.new(820, 540)) -- always inside the safe area (phone test K3)
 	addTopSheen(panel, C.violet, 3)
 	addCornerTicks(panel, C.cyan, 3)
 	cardScale = make("UIScale", { Scale = 1, Parent = panel })
