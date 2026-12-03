@@ -44,7 +44,7 @@ local C_NEUTRAL_DIM = Color3.fromRGB(142, 164, 200)
 local FONT = Enum.Font.GothamBold
 
 local AVOID_PANEL_NAMES = { "Status", "Altimeter", "CargoBay", "Recall", "Beam" }
--- the Sky Event chip (SkyEventChip, own ScreenGui with the same CoreUISafeInsets as the HUD) sits top right
+-- the Sky Event chip (SkyEventChip, own ScreenGui) sits in the top bar, or just under it (top right)
 -- in flight: edge blips must not land on it. Looked up lazily (it is built in its own start()).
 local SKY_CHIP_GUI, SKY_CHIP_NAME = "SkyEventChipUI", "SkyEventChip"
 local SKY_CHIP_RETRY = 1 -- seconds between lookups while the chip is missing

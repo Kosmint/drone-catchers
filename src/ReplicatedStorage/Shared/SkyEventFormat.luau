@@ -7,6 +7,8 @@
 --   zoneName(chapter, zoneId)      -> the zone's display name, or the id when unknown
 --   activeText(o, now)             -> "<event> · <zone> · <time left>" while the event is on
 --   nextText(o, now)               -> "Next: <event> in <time left>" before it starts
+--   shortActiveText(o, now)        -> "<event> · <time left>" (no zone: a narrow top bar)
+--   shortNextText(o, now)          -> "<event> in <time left>"
 --
 -- Covered by scripts/tests/SkyEventFormat.spec.luau.
 
@@ -89,6 +91,24 @@ function SkyEventFormat.nextText(o: Occurrence?, now: number): string?
 		return nil
 	end
 	return "Next: " .. event.name .. " in " .. SkyEventFormat.clock(o.startsAt - now)
+end
+
+-- The same as activeText without the zone, for a chip that has little room.
+function SkyEventFormat.shortActiveText(o: Occurrence?, now: number): string?
+	if not SkyEventFormat.activeText(o, now) then
+		return nil
+	end
+	local occ = o :: Occurrence
+	return SkyEvents.byId[occ.id].name .. SEPARATOR .. SkyEventFormat.clock(occ.endsAt - now)
+end
+
+-- The same as nextText without "Next:", for a chip that has little room.
+function SkyEventFormat.shortNextText(o: Occurrence?, now: number): string?
+	if not SkyEventFormat.nextText(o, now) then
+		return nil
+	end
+	local occ = o :: Occurrence
+	return SkyEvents.byId[occ.id].name .. " in " .. SkyEventFormat.clock(occ.startsAt - now)
 end
 
 return SkyEventFormat

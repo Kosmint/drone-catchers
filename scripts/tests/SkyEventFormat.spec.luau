@@ -113,6 +113,22 @@ do
 	eq(Format.nextText(unknown, startsAt - 90), nil, "next: unknown event id -> nil")
 end
 
+-- short texts (the top bar chip when room is tight)
+do
+	local name = event.name
+	eq(Format.shortActiveText(o, startsAt), name .. " · 6:40", "short active: name and time, no zone")
+	eq(Format.shortActiveText(o, startsAt - 1), nil, "short active: nil before the start")
+	eq(Format.shortActiveText(o, endsAt), nil, "short active: nil at endsAt")
+	eq(Format.shortNextText(o, startsAt - 90), name .. " in 1:30", "short next: name and time, no 'Next:'")
+	eq(Format.shortNextText(o, startsAt), nil, "short next: nil at startsAt")
+	eq(Format.shortActiveText(nil, startsAt), nil, "short active: nil input -> nil")
+	eq(Format.shortNextText(nil, startsAt - 90), nil, "short next: nil input -> nil")
+	local unknown = table.clone(o)
+	unknown.id = "NoSuchEvent"
+	eq(Format.shortActiveText(unknown, startsAt), nil, "short active: unknown event id -> nil")
+	eq(Format.shortNextText(unknown, startsAt - 90), nil, "short next: unknown event id -> nil")
+end
+
 print(("SkyEventFormat: %d passed, %d failed"):format(passes, failures))
 if failures > 0 then
 	process.exit(1)
