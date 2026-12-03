@@ -40,7 +40,7 @@ local DEFINITIONS: { [string]: Def } = {
 	BuyTech = { kind = "function", rate = 1, burst = 2 },
 	-- Stage 7 base expansions (#270, ExpansionService): BuyExpansion(id: string) -> { ok, reason?, id? }
 	BuyExpansion = { kind = "function", rate = 2, burst = 4 },
-	OfflineEarnings = { kind = "event" }, -- Stage 5: server -> client "Welcome back" (coins, seconds)
+	OfflineEarnings = { kind = "event" }, -- Stage 5: server -> client "Welcome back" (coins, seconds, capSeconds)
 	PlaceInHabitat = { kind = "function", rate = 4, burst = 8 }, -- Stage 6 aquarium boost slots (CreatureService)
 	RemoveFromHabitat = { kind = "function", rate = 4, burst = 8 }, -- Stage 6 aquarium boost slots (CreatureService)
 	EquipCompanion = { kind = "function", rate = 2, burst = 4 }, -- Stage 6 companions #229 (CreatureService)

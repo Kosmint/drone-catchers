@@ -132,6 +132,34 @@ function CollectionRules.formatBoost(boost: Creatures.Boost?): (string, string)
 	return boost.family, string.format("%s%d%% %s", sign, pct, label)
 end
 
+-- One short glyph per boost family, shown in front of the boost text on cards.
+local FAMILY_ICONS: { [string]: string } = {
+	Money = "💰",
+	Protection = "🛡",
+	Speed = "⚡",
+	Time = "⏱",
+	Luck = "🍀",
+}
+
+function CollectionRules.familyIcon(family: string): string
+	return FAMILY_ICONS[family] or "•"
+end
+
+-- Card line for a creature's boost: (text, family, live). Text carries " (soon)" while no system
+-- reads the stat yet (Boosts.stats[stat].live == false); the UI dims the line then.
+function CollectionRules.boostLine(boost: Creatures.Boost?): (string, string, boolean)
+	if not boost then
+		return "", "", true
+	end
+	local family, text = CollectionRules.formatBoost(boost)
+	local def = Boosts.stats[boost.stat]
+	local live = not (def and def.live == false)
+	if not live then
+		text ..= " (soon)"
+	end
+	return text, family, live
+end
+
 -- Short sky-event hint for conditional creatures when not yet caught, or nil if unconditional.
 function CollectionRules.conditionHint(condition: string?): string?
 	if not condition or condition == "" then

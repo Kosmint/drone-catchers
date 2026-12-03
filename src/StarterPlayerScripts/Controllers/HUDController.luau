@@ -643,11 +643,13 @@ local function buildFlight()
 		Size = UDim2.fromOffset(480, 76),
 		BackgroundTransparency = 1,
 		GroupTransparency = 1,
+		ZIndex = 10, -- over every other flight HUD element (#429 B2)
 		Parent = flightFrame,
 	})
+	-- a near-opaque backing (#429 B2): the banner must read over any sky art (ISS, nebula, flare)
 	local bannerBg = make("Frame", {
 		BackgroundColor3 = C.panel,
-		BackgroundTransparency = 0.25,
+		BackgroundTransparency = 0.08,
 		BorderSizePixel = 0,
 		Size = UDim2.fromScale(1, 1),
 		Parent = bannerFrame,
@@ -655,8 +657,8 @@ local function buildFlight()
 	make("UIGradient", {
 		Transparency = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(0.18, 0.15),
-			NumberSequenceKeypoint.new(0.82, 0.15),
+			NumberSequenceKeypoint.new(0.14, 0.04),
+			NumberSequenceKeypoint.new(0.86, 0.04),
 			NumberSequenceKeypoint.new(1, 1),
 		}),
 		Parent = bannerBg,
@@ -709,7 +711,7 @@ local function buildFlight()
 		TextXAlignment = Enum.TextXAlignment.Center,
 		Position = UDim2.fromOffset(0, 30),
 		Size = UDim2.new(1, 0, 0, 40),
-		TextStrokeTransparency = 0.65,
+		TextStrokeTransparency = 0.3,
 		Parent = bannerFrame,
 	})
 
@@ -888,6 +890,7 @@ local function buildBase()
 		Size = UDim2.fromOffset(272, 88),
 		Parent = baseFrame,
 	}, C.cyan, true)
+	refs.wallet = wallet
 	label({
 		Text = "CREDITS",
 		TextSize = 16,
@@ -1036,8 +1039,33 @@ function refreshChapterPicker()
 	end
 end
 
+-- Windows about the launch and the sky, not money: the wallet hides under them (#443). Shops,
+-- Welcome Back and every other window keep it (it draws under the panels, UiLayers).
+-- The Observatory's reason is ModalState.stationReason(ObservatoryController's STATION_ID).
+local WALLET_HIDING_REASONS: { [string]: boolean } = {
+	launchConsole = true,
+	[ModalState.stationReason("Observatory")] = true,
+}
+
+-- The wallet follows the open reasons, not just "covered": the Launch Console can open while a
+-- shop is already up (covered stays true), so this runs on every reason change.
+local function applyWallet()
+	local wallet = refs.wallet :: GuiObject?
+	if not wallet then
+		return
+	end
+	local hide = false
+	for _, reason in ModalState.reasons() do
+		if WALLET_HIDING_REASONS[reason] then
+			hide = true
+			break
+		end
+	end
+	wallet.Visible = not hide
+end
+
 -- Hide LAUNCH, its chapter line and the chapter picker while any window covers the base
--- (ModalState, phone test 2026-12-03 K2). The wallet stays; it draws under the panels (UiLayers).
+-- (ModalState, phone test 2026-12-03 K2). The wallet: applyWallet above.
 local function applyCovered(hidden: boolean)
 	launchHidden = hidden
 	for _, key in { "launch", "launchSubFrame" } do
@@ -2203,6 +2231,8 @@ function HUDController.init()
 	InputController.bindButton("Launch", refs.launch)
 	ModalState.Changed:Connect(applyCovered)
 	applyCovered(ModalState.isCovered())
+	ModalState.ReasonsChanged:Connect(applyWallet)
+	applyWallet()
 	InputController.bindButton("Recall", refs.recall)
 	InputController.bindButton("Beam", refs.beam)
 

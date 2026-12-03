@@ -8,7 +8,7 @@
 --     name, rarity colour, modifiers, EconomyRules.sellPrice, HIGH DEMAND badge, HABITAT tag,
 --     BUDDY tag (equipped companions, #229: never selected or sold).
 --   * Quick filters ("Common / Uncommon", "Select All", "Clear") and tap-to-select cards.
---   * SELL (n) for X coins: confirms Epic+ (Market.confirmFromRank), warns about Habitat
+--   * SELL (n) for X coins: confirms Epic+ (Market.confirmFromRank).
 --     creatures, invokes SellCreatures in chunks of Market.maxPerSale (respecting rate limit),
 --     fires BaseEvents.CreaturesSold, plays coin burst + toast.
 
@@ -19,6 +19,11 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
 local Base = require(Shared.Config.Base)
+local BoostRules = require(Shared.BoostRules)
+local Boosts = require(Shared.Config.Boosts)
+local CollectionRules = require(Shared.CollectionRules)
+local ExpansionRules = require(Shared.ExpansionRules)
+local SellPick = require(Shared.SellPick)
 local Creatures = require(Shared.Config.Creatures)
 local Market = require(Shared.Config.Market)
 local Modifiers = require(Shared.Config.Modifiers)
@@ -49,7 +54,7 @@ local STATION_ID = "Market"
 local STATION = Base.stationById[STATION_ID]
 
 local COLS = 3
-local ROW_HEIGHT = 96
+local ROW_HEIGHT = 108
 local ROW_GAP = 8
 local ROW_STRIDE = ROW_HEIGHT + ROW_GAP
 local CHUNK_DELAY_SEC = 0.55 -- Net.SellCreatures rate = 2/s (1 token per 0.5s)
@@ -103,10 +108,14 @@ type CreatureItem = {
 	size: string,
 	modifiers: { string },
 	modSummary: string,
+	boostText: string, -- family icon + boost line, "" when the creature has no boost
+	boostFamily: string,
+	boostLive: boolean,
 	price: number,
 	demandBonus: number,
 	inHabitat: boolean,
 	buddy: boolean, -- equipped companion: never selected or sold (#229)
+	evolving: boolean?, -- never set here (evolving creatures are not listed); SellPick.Item field
 }
 
 type DemandCardWidgets = {
@@ -127,6 +136,7 @@ type CardSlotWidgets = {
 	checkMark: TextLabel,
 	nameLabel: TextLabel,
 	metaLabel: TextLabel,
+	boostLabel: TextLabel,
 	demandTag: Frame,
 	demandText: TextLabel,
 	habitatTag: Frame,
@@ -314,6 +324,8 @@ local function friendlyReason(reason: string?): string
 		return "A creature is evolving in the Lab"
 	elseif reason == "equipped" then
 		return "Unequip your buddy first"
+	elseif reason == "in_habitat" then
+		return "Take it out of the Aquarium first"
 	end
 	return "Couldn't complete sale, try again"
 end
@@ -374,13 +386,12 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 	end
 
 	local inHabitat: { [string]: boolean } = {}
-	local placed = data.habitat and data.habitat.placed
-	if type(placed) == "table" then
-		for _, uid in placed do
-			if type(uid) == "string" then
-				inHabitat[uid] = true
-			end
-		end
+	-- Trimmed to the slot count, like the server (EconomyService.placedOf)
+	local habitat = if type(data.habitat) == "table" then data.habitat else nil
+	for _, uid in
+		BoostRules.validPlaced(data.creatures, if habitat then habitat.placed else nil, ExpansionRules.slotsFor(data))
+	do
+		inHabitat[uid] = true
 	end
 
 	-- Creatures evolving in the Lab can't be sold (server rejects them), so don't list them.
@@ -430,6 +441,11 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 				local mult = if inHabitat[uid] then EconomyRules.sellMultFor(data, { [uid] = true }, now) else baseMult
 				local price = EconomyRules.sellPrice(owned, board, mult)
 
+				local boostText, boostFamily, boostLive = CollectionRules.boostLine(def.boost)
+				if boostText ~= "" then
+					boostText = CollectionRules.familyIcon(boostFamily) .. " " .. boostText
+				end
+
 				local item: CreatureItem = {
 					uid = uid,
 					id = owned.id,
@@ -442,6 +458,9 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 					size = sizeStr,
 					modifiers = mods,
 					modSummary = table.concat(tags, " · "),
+					boostText = boostText,
+					boostFamily = boostFamily,
+					boostLive = boostLive,
 					price = price,
 					demandBonus = bonus,
 					inHabitat = inHabitat[uid] == true,
@@ -469,20 +488,19 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 		return a.uid < b.uid
 	end)
 
-	-- Drop any stale selections for creatures no longer owned (or now equipped as a buddy)
+	-- Drop any stale selections for creatures no longer owned (or now a buddy / in the aquarium)
 	for uid in selected do
 		local item = entryByUid[uid]
-		if not item or item.buddy then
+		if not item or item.buddy or item.inHabitat then
 			selected[uid] = nil
 		end
 	end
 end
 
-local function selectionSummary(): (number, number, number, number, { string })
+local function selectionSummary(): (number, number, number, { string })
 	local count = 0
 	local totalCoins = 0
 	local epicCount = 0
-	local habitatCount = 0
 	local epicNames: { string } = {}
 	-- the sale excludes every selected creature from the aquarium bonus, exactly like the server
 	local data = DataController.get()
@@ -502,12 +520,9 @@ local function selectionSummary(): (number, number, number, number, { string })
 					table.insert(epicNames, item.name)
 				end
 			end
-			if item.inHabitat then
-				habitatCount += 1
-			end
 		end
 	end
-	return count, totalCoins, epicCount, habitatCount, epicNames
+	return count, totalCoins, epicCount, epicNames
 end
 
 ----------------------------------------------------------------------------
@@ -536,6 +551,9 @@ local function applyCardWidget(card: CardSlotWidgets, item: CreatureItem?)
 	card.nameLabel.Text = if item.stage > 1 then string.format("%s S%d", item.name, item.stage) else item.name
 	card.metaLabel.Text = item.modSummary
 	card.metaLabel.TextColor3 = item.rarityColor
+	local familyColors: { [string]: Color3 } = Boosts.familyColors :: any
+	card.boostLabel.Text = item.boostText
+	card.boostLabel.TextColor3 = familyColors[item.boostFamily] or C.muted
 
 	if item.demandBonus > 0 then
 		card.demandTag.Visible = true
@@ -550,9 +568,16 @@ local function applyCardWidget(card: CardSlotWidgets, item: CreatureItem?)
 	card.buddyTag.Position = UDim2.new(1, if item.inHabitat then -98 else -36, 0, 8)
 	local tagWidth = (if item.inHabitat then 62 else 0) + (if item.buddy then 58 else 0)
 	card.nameLabel.Size = UDim2.new(1, -46 - tagWidth, 0, 22)
-	if item.buddy then
-		card.checkBox.BackgroundColor3 = C.buddyBg
-	end
+	-- buddies and aquarium creatures can't be sold: dimmed card, lock on the checkbox
+	local locked = item.buddy or item.inHabitat
+	card.checkBox.BackgroundColor3 = if locked then C.buddyBg else card.checkBox.BackgroundColor3
+	card.checkMark.Text = if locked then "🔒" else "X"
+	card.checkMark.Visible = locked or isSel
+	card.checkMark.TextSize = if locked then 12 else 14
+	card.nameLabel.TextTransparency = if locked then 0.45 else 0
+	card.metaLabel.TextTransparency = if locked then 0.45 else 0
+	card.boostLabel.TextTransparency = if not item.boostLive then 0.5 elseif locked then 0.45 else 0
+	card.rarityBar.BackgroundTransparency = if locked then 0.6 else 0
 
 	card.priceLabel.Text = NumberFormat.short(item.price) .. " c"
 	card.priceLabel.TextColor3 = if item.demandBonus > 0 then C.gold else C.amber
@@ -647,6 +672,19 @@ local function createCardSlot(parent: Frame, colIndex: number): CardSlotWidgets
 		ZIndex = 6,
 		Parent = btn,
 	})
+	-- scaled between 10 and 14 px so "+12% income (soon)" is never cut off in a narrow card
+	local boostLbl = makeLabel({
+		Name = "Boost",
+		Text = "",
+		TextSize = 14,
+		TextScaled = true,
+		TextColor3 = C.muted,
+		Position = UDim2.fromOffset(12, 52),
+		Size = UDim2.new(1, -22, 0, 18),
+		ZIndex = 6,
+		Parent = btn,
+	})
+	make("UITextSizeConstraint", { MinTextSize = 10, MaxTextSize = 14, Parent = boostLbl })
 
 	local demandTag: Frame = make("Frame", {
 		Name = "DemandTag",
@@ -748,6 +786,7 @@ local function createCardSlot(parent: Frame, colIndex: number): CardSlotWidgets
 		checkMark = checkMark,
 		nameLabel = nameLbl,
 		metaLabel = metaLbl,
+		boostLabel = boostLbl,
 		demandTag = demandTag,
 		demandText = demandText,
 		habitatTag = habitatTag,
@@ -762,9 +801,9 @@ local function createCardSlot(parent: Frame, colIndex: number): CardSlotWidgets
 			end
 			local uid = card.uid
 			local tapped = entryByUid[uid]
-			if tapped and tapped.buddy and not selected[uid] then
+			if tapped and not SellPick.canSelect(tapped) then
 				AudioController.play("Warning")
-				setStatus(friendlyReason("equipped"), C.buddy, 3)
+				setStatus(friendlyReason(if tapped.buddy then "equipped" else "in_habitat"), C.buddy, 3)
 				return
 			end
 			if selected[uid] then
@@ -888,7 +927,7 @@ local function refreshCountdown()
 end
 
 refreshSelectionUI = function()
-	local count, totalCoins, _epicCount, habitatCount = selectionSummary()
+	local count, totalCoins = selectionSummary()
 
 	if countLabel then
 		countLabel.Text = string.format("%d / %d SELECTED", count, #entries)
@@ -919,17 +958,8 @@ refreshSelectionUI = function()
 	end
 
 	if not isSelling and statusLabel then
-		if habitatCount > 0 then
-			statusLabel.Text = string.format(
-				"%d selected in Habitat — selling removes %s from Habitat",
-				habitatCount,
-				if habitatCount == 1 then "it" else "them"
-			)
-			statusLabel.TextColor3 = C.amber
-		else
-			statusLabel.Text = "Tap creatures to select. High Demand bonuses apply automatically."
-			statusLabel.TextColor3 = C.muted
-		end
+		statusLabel.Text = "Tap creatures to select. High Demand bonuses apply automatically."
+		statusLabel.TextColor3 = C.muted
 	end
 end
 
@@ -1036,7 +1066,7 @@ local function executeSale()
 	local buddies = CompanionController.equipped()
 	local uids: { string } = {}
 	for _, item in entries do
-		if selected[item.uid] and not item.buddy and not table.find(buddies, item.uid) then
+		if selected[item.uid] and not item.buddy and not item.inHabitat and not table.find(buddies, item.uid) then
 			table.insert(uids, item.uid)
 		end
 	end
@@ -1124,7 +1154,7 @@ local function onSellClicked()
 	if isSelling then
 		return
 	end
-	local count, totalCoins, epicCount, habitatCount, epicNames = selectionSummary()
+	local count, totalCoins, epicCount, epicNames = selectionSummary()
 	if count == 0 then
 		return
 	end
@@ -1142,13 +1172,6 @@ local function onSellClicked()
 			if epicCount == 1 then "" else "s",
 			sample
 		)
-		if habitatCount > 0 then
-			msg ..= string.format(
-				"\n%d creature%s in your Habitat will be removed.",
-				habitatCount,
-				if habitatCount == 1 then "" else "s"
-			)
-		end
 		confirmBodyLabel.Text = msg
 		confirmOverlay.Visible = true
 		AudioController.play("Click")
@@ -1162,10 +1185,8 @@ local function selectCommonUncommon()
 		return
 	end
 	table.clear(selected)
-	for _, item in entries do
-		if (item.rarityId == "Common" or item.rarityId == "Uncommon") and not item.buddy then
-			selected[item.uid] = true
-		end
+	for _, uid in SellPick.quick(entries :: any, "commonUncommon") do
+		selected[uid] = true
 	end
 	AudioController.play("Click")
 	renderVisibleRows()
@@ -1176,10 +1197,8 @@ local function selectAll()
 	if isSelling then
 		return
 	end
-	for _, item in entries do
-		if not item.buddy then
-			selected[item.uid] = true
-		end
+	for _, uid in SellPick.quick(entries :: any, "all") do
+		selected[uid] = true
 	end
 	AudioController.play("Click")
 	renderVisibleRows()
