@@ -35,10 +35,12 @@ local SkyEvents = require(Shared.Config.SkyEvents)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
+local BaseEvents = require(Controllers.BaseEvents)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local ModalState = require(Controllers.ModalState)
 local PanelLayout = require(Controllers.PanelLayout)
 local UiLayers = require(script.Parent.UiLayers)
 
@@ -140,6 +142,7 @@ local function closeCard()
 	if card then
 		card.Visible = false
 	end
+	ModalState.uncover("skyEventCard")
 end
 
 local refreshCard: (now: number) -> ()
@@ -152,6 +155,7 @@ local function openCard()
 	closeCard()
 	cardTrove = Trove.new()
 	card.Visible = true
+	ModalState.cover("skyEventCard") -- a window like any other: LAUNCH and the CH tabs hide under it (K2)
 	PanelClose.bind(cardTrove, closeCard)
 	cardTrove:Connect(cardRefs.close.Activated, closeCard)
 	refreshCard(workspace:GetServerTimeNow())
@@ -407,7 +411,7 @@ local function buildChip(): ScreenGui
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = UiLayers.SkyEventChip,
+		DisplayOrder = UiLayers.Panel, -- a window: the panel layer (K1)
 		Enabled = true,
 	})
 	bindScale(cg)
@@ -492,6 +496,7 @@ function SkyEventChip.start()
 	gui = buildChip()
 	trove:Add(gui)
 	trove:Add(cardGui)
+	trove:Connect(BaseEvents.StationOpened, closeCard) -- one window at a time
 	trove:Connect(LaunchEvents.ChapterChosen, function(chapterId: unknown)
 		if typeof(chapterId) == "number" then
 			baseChapter = chapterId
