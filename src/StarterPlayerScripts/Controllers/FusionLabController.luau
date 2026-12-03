@@ -509,7 +509,7 @@ local function buildPreview(
 	end
 	lockedLbl.Text = if #parts > 0 then ("Locked: " .. table.concat(parts, " · ")) else ""
 	lockedLbl.Visible = #parts > 0
-	cardsFrame.Size = UDim2.new(1, 0, 1, if #parts > 0 then -34 else 0)
+	cardsFrame.Size = UDim2.new(1, 0, 1, if #parts > 0 then -44 else 0)
 
 	local key = table.concat(used, ",") .. "|" .. n .. "|" .. inRarityId
 	if cardsKey == key and #cards > 0 then
@@ -557,7 +557,7 @@ local function buildPreview(
 		"UITextSizeConstraint",
 		{ MaxTextSize = 56, MinTextSize = 8, Parent = arrowCell:FindFirstChildOfClass("TextLabel") }
 	)
-	table.insert(cards, buildCard(cardsFrame, n + 2, nil, outRarity, { name = "Result" }))
+	table.insert(cards, buildCard(cardsFrame, n + 2, nil, outRarity))
 end
 
 local function refreshJob(job: any)
@@ -932,7 +932,7 @@ local function build(): ScreenGui
 	widgets.odds = label({
 		Position = UDim2.fromOffset(0, 232),
 		Size = UDim2.new(0.46, 0, 1, -232 - 58),
-		TextSize = 13,
+		TextSize = 16,
 		TextColor3 = C.muted,
 		Parent = panel,
 	})
@@ -962,11 +962,12 @@ local function build(): ScreenGui
 	})
 	widgets.previewLocked = label({
 		Name = "Locked",
-		TextSize = 12,
+		TextSize = 16,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		TextColor3 = C.muted,
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, 32),
+		Size = UDim2.new(1, 0, 0, 42),
 		TextYAlignment = Enum.TextYAlignment.Bottom,
 		Visible = false,
 		Parent = preview,
