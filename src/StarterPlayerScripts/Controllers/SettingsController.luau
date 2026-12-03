@@ -866,14 +866,16 @@ end
 ----------------------------------------------------------------------------
 local function updateVisibility()
 	local inFlight = FlightController.state.active
+	local gear = gearBtn
+	if gear then
+		-- the left menu column hides under any open window, its own included: one window at a
+		-- time, and nothing clickable left over a window's backdrop (UI overlap check)
+		gear.Visible = not inFlight and not ModalState.isCovered()
+	end
 	if inFlight == wasInFlight then
 		return
 	end
 	wasInFlight = inFlight
-	local gear = gearBtn
-	if gear then
-		gear.Visible = not inFlight
-	end
 	if inFlight and panelOpen then
 		setPanelOpen(false)
 	end

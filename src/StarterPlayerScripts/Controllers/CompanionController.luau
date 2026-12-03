@@ -33,6 +33,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
 local ModalState = require(script.Parent.ModalState)
+local PanelLayout = require(script.Parent.PanelLayout)
 local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
@@ -658,14 +659,17 @@ local function buildChip()
 	lbl.Text = "Buddy 0/1"
 	lbl.Parent = chip
 
-	chip.Activated:Connect(function()
+	local function explain()
 		if #CompanionController.equipped() == 0 then
 			HUDController.toast("Pick a buddy on a creature card in the Storage Vault", C.pink)
 		else
 			local lines = CompanionController.describe()
 			HUDController.toast("Buddy bonus: " .. (if #lines > 0 then table.concat(lines, ", ") else "none"), C.pink)
 		end
-	end)
+	end
+	chip.Activated:Connect(explain)
+	-- 44 logical is 28 px at the phone scale: a 44 px pad, grown downwards (the Storage chip is above)
+	PanelLayout.padHit(chip, explain, nil, "down")
 
 	sg.Parent = player:WaitForChild("PlayerGui")
 	chipGui, chipLabel, chipStroke = sg, lbl, st

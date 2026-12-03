@@ -23,6 +23,7 @@ local BreweryConfig = require(Shared.Config.Brewery)
 local DataController = require(script.Parent.DataController)
 local InputController = require(script.Parent.InputController)
 local ModalState = require(script.Parent.ModalState)
+local PanelLayout = require(script.Parent.PanelLayout)
 local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
@@ -997,12 +998,15 @@ local function buildBase()
 			TextColor3 = C.muted,
 			Parent = picker,
 		}, C.panel, C.cyan)
-		tab.Activated:Connect(function()
+		local function pick()
 			if i <= Stats.maxChapter(DataController.get()) then
 				launchPick = i
 				refreshChapterPicker()
 			end
-		end)
+		end
+		tab.Activated:Connect(pick)
+		-- 44 logical is 28 px at the phone scale: a 44 px pad, grown upwards (LAUNCH sits just below)
+		PanelLayout.padHit(tab, pick, nil, "up")
 		tabs[i] = tab
 	end
 	refs.chapterTabs = tabs
@@ -2107,12 +2111,15 @@ function HUDController.showResults(results: any, onContinue: () -> ())
 	s.Scale = 0.78
 	TweenService:Create(s, POP, { Scale = 1 }):Play()
 
+	-- the debrief is a window: the left menu column and LAUNCH hide under it (one window at a time)
+	ModalState.cover("results")
 	local conn: RBXScriptConnection? = nil
 	conn = (refs.resContinue :: TextButton).Activated:Connect(function()
 		if conn then
 			conn:Disconnect()
 		end
 		resultsFrame.Visible = false
+		ModalState.uncover("results")
 		onContinue()
 	end)
 end

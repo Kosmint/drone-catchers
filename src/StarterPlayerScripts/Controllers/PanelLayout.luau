@@ -9,8 +9,9 @@
 --     children see a logical screen of safe / scale, so MaxSize = min(maxSize, safe / scale - 2 *
 --     margin) and MinSize never beats MaxSize. A panel that ends up smaller than its design
 --     scrolls its content (each panel's body is a ScrollingFrame).
---   * padHit(button, onActivated, minSize?): a small close button keeps its look but gets an
---     invisible touch area of at least minSize logical px (68 -> 44 real px at the 0.65 floor).
+--   * padHit(button, onActivated, minSize?, grow?): a small button keeps its look but gets an
+--     invisible touch area of at least minSize logical px (68 -> 44 real px at the 0.65 floor),
+--     centred, or grown only up / down when a neighbour sits right next to it.
 -- Both follow viewport changes (rotation, window resize) until the trove is cleaned.
 
 local GuiService = game:GetService("GuiService")
@@ -160,20 +161,40 @@ end
 -- Give a small button a touch area of at least `minSize` logical px without changing its look: an
 -- invisible button centred on top of it fires `onActivated`. Use for close buttons that can't grow
 -- (a header too short for a 68 px X).
-function PanelLayout.padHit(button: GuiButton, onActivated: (...any) -> (), minSize: number?): TextButton
+-- `grow` picks where a short button's pad goes when a neighbour sits right next to it: "up" keeps
+-- the bottom edge (the pad grows upwards only), "down" keeps the top edge. Default: centred.
+function PanelLayout.padHit(
+	button: GuiButton,
+	onActivated: (...any) -> (),
+	minSize: number?,
+	grow: ("up" | "down")?
+): TextButton
 	local m = minSize or PanelLayout.MIN_HIT
 	local pad = Instance.new("TextButton")
 	pad.Name = "HitPad"
 	pad.Text = ""
 	pad.BackgroundTransparency = 1
 	pad.AutoButtonColor = false
+	pad.Selectable = false -- no extra invisible gamepad stop
+	-- With a grow side and an offset-sized button, the pad is only the extra strip above / below,
+	-- so the button keeps its own taps and press feedback (tint, pop).
+	local extra = m - button.Size.Y.Offset
+	if grow and button.Size.Y.Scale == 0 and extra > 0 then
+		pad.AnchorPoint = Vector2.new(0.5, if grow == "up" then 1 else 0)
+		pad.Position = UDim2.fromScale(0.5, if grow == "up" then 0 else 1)
+		pad.Size = UDim2.new(1, 0, 0, extra)
+		pad.ZIndex = button.ZIndex
+		pad.Parent = button
+		pad.Activated:Connect(onActivated)
+		return pad
+	end
 	pad.AnchorPoint = Vector2.new(0.5, 0.5)
 	pad.Position = UDim2.fromScale(0.5, 0.5)
 	pad.Size = UDim2.fromScale(1, 1)
 	pad.ZIndex = button.ZIndex + 1
-	local grow = Instance.new("UISizeConstraint")
-	grow.MinSize = Vector2.new(m, m)
-	grow.Parent = pad
+	local minimum = Instance.new("UISizeConstraint")
+	minimum.MinSize = Vector2.new(m, m)
+	minimum.Parent = pad
 	pad.Parent = button
 	pad.Activated:Connect(onActivated)
 	return pad
