@@ -105,6 +105,8 @@ local function onStartFusion(player: Player, uids: unknown): Reply
 	end
 
 	local creaturesMap = data.creatures :: { [string]: any }
+	-- what goes in, for the panel (display only; taken before the creatures leave storage)
+	local inputs = FusionRules.snapshotInputs(creaturesMap, clean)
 	for _, uid in clean do
 		creaturesMap[uid] = nil
 	end
@@ -115,6 +117,7 @@ local function onStartFusion(player: Player, uids: unknown): Reply
 		startedAt = now,
 		endsAt = now + (check.duration :: number),
 		result = result,
+		inputs = inputs,
 	}
 	table.insert(data.lab.fusions, job)
 	-- Essence now, when the creatures leave: a junked job can't be farmed (rarity only, like sales).

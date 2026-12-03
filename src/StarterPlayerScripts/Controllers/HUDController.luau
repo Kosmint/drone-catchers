@@ -7,6 +7,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
@@ -17,9 +18,13 @@ local Rarities = require(Shared.Config.Rarities)
 local Modifiers = require(Shared.Config.Modifiers)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local StationRules = require(Shared.StationRules)
+local Stats = require(Shared.Stats)
 local BreweryConfig = require(Shared.Config.Brewery)
 local DataController = require(script.Parent.DataController)
 local InputController = require(script.Parent.InputController)
+local ModalState = require(script.Parent.ModalState)
+local PanelLayout = require(script.Parent.PanelLayout)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -73,9 +78,13 @@ local refs: { [string]: any } = {}
 
 local altMax = 600
 local chapterId = 1
+local launchPick = 1 -- the chapter the LAUNCH button launches (#337 picker; 1 until Chapter 2 opens)
+local launchHidden = false -- a window covers the base (ModalState): LAUNCH, its line and the picker hide
+local pickerLocked = false -- a launch is under way: the chapter can no longer change (setPickerLocked)
 
 -- flight smoothing & cached state (no per-frame Instance.new)
 local lastUpdateT = 0
+local refreshChapterPicker: () -> () -- forward (defined after the base HUD builder)
 local smoothBat = 1
 local trailBat = 1
 local smoothAltY = 0
@@ -89,7 +98,25 @@ local hullCount = -1
 local cargoSlots: { Frame } = {}
 local cargoDots: { Frame } = {}
 local cargoStrokes: { UIStroke } = {}
+local cargoCorners: { UICorner } = {}
 local lastCargoFilled = 0
+local cargoMax = 0
+local cargoColorsShown: { Color3 } = {}
+local cargoMode = "slots" -- "slots" (square slots) | "bar" (one-row segmented bar)
+local cargoSlot = 28 -- current slot size in slots mode (logical px)
+local hudScale: UIScale? = nil
+
+-- Cargo bay sizing (phone test 2026-12-03, K4). All logical px unless noted.
+local CARGO_SLOT = 28 -- design slot size
+local CARGO_MIN_PX = 14 -- smallest slot on the real screen (physical px); below it the bar takes over
+local CARGO_BAR_H = 20 -- segmented bar height
+local CARGO_BAR_GAP = 3 -- gap between bar slices (wider than two slice borders)
+local CARGO_PANEL_H = 58
+local CARGO_BOTTOM = 12 -- panel's distance from the bottom edge
+local CARGO_EDGE = 16 -- kept free at the screen edges
+local CARGO_CLEAR = 12 -- kept free next to RECALL / BEAM / the left panels
+local CARGO_FIXED = 14 + 86 + 12 + 1 + 12 + 14 -- padding, meta, divider and the gaps around it
+local TOAST_CLEAR = 10 -- toasts stack this far above the cargo bay
 
 local bannerGen = 0
 local warningGen = 0
@@ -486,6 +513,7 @@ local function buildFlight()
 		Size = UDim2.fromOffset(188, 230),
 		Parent = flightFrame,
 	}, C.cyan, true)
+	refs.altPanel = alt
 	label({
 		Text = "ALTITUDE",
 		TextSize = 16,
@@ -528,19 +556,21 @@ local function buildFlight()
 		Parent = alt,
 	})
 
-	-- 3) Bottom-Center Cargo Bay Dock
+	-- 3) Bottom Cargo Bay Dock: centred, or shifted into the free room between the left panels and
+	-- RECALL / BEAM (layoutCargo)
 	local cargoPanel = panel({
 		Name = "CargoBay",
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -12),
-		Size = UDim2.fromOffset(0, 58),
+		Position = UDim2.new(0.5, 0, 1, -CARGO_BOTTOM),
+		Size = UDim2.fromOffset(0, CARGO_PANEL_H),
 		AutomaticSize = Enum.AutomaticSize.X,
 		Parent = flightFrame,
 	}, C.cyan, false)
+	refs.cargoPanel = cargoPanel
 	local cargoContent = make("Frame", {
 		Name = "Content",
 		BackgroundTransparency = 1,
-		Size = UDim2.fromOffset(0, 58),
+		Size = UDim2.fromOffset(0, CARGO_PANEL_H),
 		AutomaticSize = Enum.AutomaticSize.X,
 		Parent = cargoPanel,
 	}, {
@@ -926,6 +956,7 @@ local function buildBase()
 		corner(6),
 		stroke(C.cyan, 0.72, 1),
 	})
+	refs.launchSubFrame = subBg
 	refs.launchSub = label({
 		Text = "CHAPTER 1  ·  EARTH",
 		Font = FONT,
@@ -935,6 +966,106 @@ local function buildBase()
 		Size = UDim2.fromScale(1, 1),
 		Parent = subBg,
 	})
+
+	-- Stage 9 #337: chapter picker above LAUNCH, shown only once Stats.maxChapter >= 2.
+	-- One tab per open chapter (44 px tall: a finger-sized target on phones).
+	local picker = make("Frame", {
+		Name = "ChapterPicker",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -126),
+		Size = UDim2.fromOffset(264, 44),
+		BackgroundTransparency = 1,
+		Visible = false,
+		Parent = baseFrame,
+	}, {
+		make("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			Padding = UDim.new(0, 8),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	refs.chapterPicker = picker
+	local tabs: { TextButton } = {}
+	for i = 1, #Chapters.list do
+		local tab = button({
+			Name = "Chapter" .. i,
+			LayoutOrder = i,
+			Text = "CH " .. i,
+			Font = FONT_HEAVY,
+			TextSize = 16,
+			Size = UDim2.fromOffset(84, 44),
+			TextColor3 = C.muted,
+			Parent = picker,
+		}, C.panel, C.cyan)
+		local function pick()
+			if i <= Stats.maxChapter(DataController.get()) then
+				launchPick = i
+				refreshChapterPicker()
+			end
+		end
+		tab.Activated:Connect(pick)
+		-- 44 logical is 28 px at the phone scale: a 44 px pad, grown upwards (LAUNCH sits just below)
+		PanelLayout.padHit(tab, pick, nil, "up")
+		tabs[i] = tab
+	end
+	refs.chapterTabs = tabs
+end
+
+-- Syncs the picker with the save: visible only with 2+ open chapters, the pick clamped to them.
+function refreshChapterPicker()
+	local picker = refs.chapterPicker :: Frame?
+	local tabs = refs.chapterTabs :: { TextButton }?
+	if not picker or not tabs then
+		return
+	end
+	local unlocked = Stats.maxChapter(DataController.get())
+	launchPick = math.clamp(launchPick, 1, unlocked)
+	picker.Visible = unlocked >= 2 and not launchHidden and not pickerLocked
+	for i, tab in tabs do
+		local open = i <= unlocked
+		local sel = i == launchPick
+		tab.Visible = open
+		tab.BackgroundColor3 = if sel then C.cyan else C.panel
+		tab.TextColor3 = if sel then C.cyanDark else C.muted
+	end
+	local ch = Chapters.list[launchPick]
+	local sub = refs.launchSub :: TextLabel?
+	if sub and ch then
+		sub.Text = string.format("CHAPTER %d  ·  %s", launchPick, string.upper(ch.name))
+	end
+end
+
+-- Hide LAUNCH, its chapter line and the chapter picker while any window covers the base
+-- (ModalState, phone test 2026-12-03 K2). The wallet stays; it draws under the panels (UiLayers).
+local function applyCovered(hidden: boolean)
+	launchHidden = hidden
+	for _, key in { "launch", "launchSubFrame" } do
+		local g = refs[key] :: GuiObject?
+		if g then
+			g.Visible = not hidden
+		end
+	end
+	refreshChapterPicker()
+end
+
+-- Hide the chapter picker while a launch is under way (ExpeditionController: from LAUNCH until
+-- the player is back at base), so the tabs don't sit over the launch show.
+function HUDController.setPickerLocked(locked: boolean)
+	pickerLocked = locked
+	refreshChapterPicker()
+end
+
+-- The ONE launch chapter choice (phone test E3): the HUD tabs and the Launch Console both read
+-- and set it, so the console never launches a different chapter than the HUD shows.
+function HUDController.setLaunchChapter(ch: number)
+	launchPick = math.floor(ch)
+	refreshChapterPicker() -- clamps to the open chapters
+end
+
+-- The chapter the LAUNCH button should launch (the server checks it against maxChapter again).
+function HUDController.launchChapter(): number
+	return math.clamp(launchPick, 1, Stats.maxChapter(DataController.get()))
 end
 
 local function buildResults()
@@ -1275,6 +1406,148 @@ local function setHull(n: number, max: number)
 	(refs.hullReadout :: TextLabel).TextColor3 = if n <= 1 then C.danger else C.fg
 end
 
+local function paintCargoSlot(i: number, filled: Color3?)
+	local slot = cargoSlots[i]
+	local dot = cargoDots[i]
+	local st = cargoStrokes[i]
+	local big = math.max(4, math.floor(cargoSlot * 0.36))
+	local small = math.max(3, math.floor(cargoSlot * 0.22))
+	if filled then
+		slot.BackgroundColor3 = filled
+		st.Color = filled:Lerp(Color3.new(1, 1, 1), 0.45)
+		st.Transparency = 0.1
+		dot.Size = UDim2.fromOffset(big, big)
+		dot.BackgroundColor3 = Color3.new(1, 1, 1)
+		dot.BackgroundTransparency = 0.65
+	else
+		slot.BackgroundColor3 = C.track
+		st.Color = C.cyanDim
+		st.Transparency = 0.55
+		dot.Size = UDim2.fromOffset(small, small)
+		dot.BackgroundColor3 = C.cyanDim
+		dot.BackgroundTransparency = 0.5
+	end
+end
+
+-- The things the cargo bay must keep clear of: the left panels and RECALL / BEAM.
+local function cargoObstacles(): { GuiObject }
+	local list: { GuiObject } = {}
+	for _, key in { "statusPanel", "altPanel", "recall", "beam" } do
+		local o = refs[key]
+		if o and o.Visible then
+			table.insert(list, o)
+		end
+	end
+	return list
+end
+
+-- Size the cargo bay to the room it has (phone test 2026-12-03, K4):
+--   1. the free room is the bay's bottom band minus every obstacle that reaches into it
+--      (measured from AbsolutePosition / AbsoluteSize, so it follows the real layout);
+--   2. slots shrink from 28 to the smallest size that is still CARGO_MIN_PX on the real screen;
+--   3. if even that is too wide, the slots turn into one row of thin slices (never two rows).
+-- The bay stays centred when it fits, else it moves into the free room. Toasts sit above it.
+local function layoutCargo()
+	local holder = refs.cargo :: Frame?
+	local bay = refs.cargoPanel :: Frame?
+	if not (holder and bay and gui) then
+		return
+	end
+	local scale = if hudScale then math.max(hudScale.Scale, 0.01) else 1
+	local origin = gui.AbsolutePosition
+	local screen = gui.AbsoluteSize / scale
+	if screen.X < 1 or screen.Y < 1 then
+		return
+	end
+	local bandBot = screen.Y - CARGO_BOTTOM
+	local bandTop = bandBot - CARGO_PANEL_H
+	local left, right = CARGO_EDGE, screen.X - CARGO_EDGE
+	for _, o in cargoObstacles() do
+		local p = (o.AbsolutePosition - origin) / scale
+		local s = o.AbsoluteSize / scale
+		if s.X > 0 and p.Y < bandBot and p.Y + s.Y > bandTop then
+			if p.X + s.X / 2 < screen.X / 2 then
+				left = math.max(left, p.X + s.X + CARGO_CLEAR)
+			else
+				right = math.min(right, p.X - CARGO_CLEAR)
+			end
+		end
+	end
+	local room = math.max(0, right - left - CARGO_FIXED)
+	local n = math.max(cargoMax, 1)
+
+	-- 2) the biggest slot that fits, down to CARGO_MIN_PX real pixels
+	local minSlot = math.ceil(CARGO_MIN_PX / scale)
+	local slot, pad = 0, 0
+	for s = CARGO_SLOT, minSlot, -1 do
+		local p = math.max(2, math.floor(s / 4))
+		if n * s + (n - 1) * p <= room then
+			slot, pad = s, p
+			break
+		end
+	end
+
+	local width: number
+	if slot > 0 then
+		cargoMode, cargoSlot = "slots", slot
+		width = n * slot + (n - 1) * pad
+		holder.Size = UDim2.fromOffset(0, slot + 4)
+		for i, el in cargoSlots do
+			el.Size = UDim2.fromOffset(slot, slot)
+			cargoCorners[i].CornerRadius = UDim.new(0, math.max(3, math.floor(slot * 0.22)))
+			cargoStrokes[i].Thickness = 1.3
+		end
+	else
+		-- 3) one row of slices across the room
+		cargoMode = "bar"
+		pad = CARGO_BAR_GAP
+		local w = math.max(2, math.floor((room - (n - 1) * pad) / n))
+		width = n * w + (n - 1) * pad
+		holder.Size = UDim2.fromOffset(0, CARGO_BAR_H + 4)
+		for i, el in cargoSlots do
+			el.Size = UDim2.fromOffset(w, CARGO_BAR_H)
+			cargoCorners[i].CornerRadius = UDim.new(0, 3)
+			cargoStrokes[i].Thickness = 0.8 -- thin borders: neighbouring slices stay apart
+		end
+	end
+	local list = holder:FindFirstChildOfClass("UIListLayout")
+	if list then
+		list.Padding = UDim.new(0, pad)
+	end
+	for _, dot in cargoDots do
+		dot.Visible = cargoMode == "slots"
+	end
+
+	-- centred when it fits, else pushed into the free room
+	local total = CARGO_FIXED + width
+	local cx = screen.X / 2
+	if right - left >= total then
+		cx = math.clamp(cx, left + total / 2, right - total / 2)
+	else
+		cx = left + total / 2
+	end
+	bay.AnchorPoint = Vector2.new(0.5, 1)
+	bay.Position = UDim2.new(0, cx, 1, -CARGO_BOTTOM)
+	for i in cargoSlots do
+		paintCargoSlot(i, cargoColorsShown[i]) -- dot sizes follow the slot size
+	end
+end
+
+-- Re-measure after the engine's layout pass: when the screen or the scale changes, RECALL's and the
+-- panels' AbsolutePosition / AbsoluteSize only settle on the next frame. Triggers in one frame run once.
+local cargoLayoutQueued = false
+local function queueCargoLayout()
+	if cargoLayoutQueued then
+		return
+	end
+	cargoLayoutQueued = true
+	task.defer(function()
+		RunService.Heartbeat:Wait()
+		cargoLayoutQueued = false
+		layoutCargo()
+	end)
+end
+
 function HUDController.setCargo(colors: { Color3 }, max: number)
 	local holder = refs.cargo :: Frame
 	if #cargoSlots ~= max then
@@ -1284,18 +1557,18 @@ function HUDController.setCargo(colors: { Color3 }, max: number)
 		table.clear(cargoSlots)
 		table.clear(cargoDots)
 		table.clear(cargoStrokes)
+		table.clear(cargoCorners)
 		for i = 1, max do
+			local cornerObj = corner(6) :: UICorner
 			local slot = make("Frame", {
 				Name = "Slot" .. tostring(i),
 				BackgroundColor3 = C.track,
 				BorderSizePixel = 0,
-				Size = UDim2.fromOffset(28, 28),
+				Size = UDim2.fromOffset(CARGO_SLOT, CARGO_SLOT),
 				LayoutOrder = i,
 				Parent = holder,
-			}, {
-				corner(6),
-				aspect(1),
 			})
+			cornerObj.Parent = slot
 			local st = stroke(C.cyanDim, 0.55, 1.3) :: UIStroke
 			st.Parent = slot
 			local dot = make("Frame", {
@@ -1312,36 +1585,23 @@ function HUDController.setCargo(colors: { Color3 }, max: number)
 			table.insert(cargoSlots, slot)
 			table.insert(cargoDots, dot)
 			table.insert(cargoStrokes, st)
+			table.insert(cargoCorners, cornerObj)
 		end
+		cargoMax = max
+		layoutCargo()
 	end
 
+	cargoColorsShown = table.clone(colors)
 	local count = #colors
 	for i = 1, max do
-		local slot = cargoSlots[i]
-		local dot = cargoDots[i]
-		local st = cargoStrokes[i]
-		local filled = colors[i]
-		if filled then
-			slot.BackgroundColor3 = filled
-			st.Color = filled:Lerp(Color3.new(1, 1, 1), 0.45)
-			st.Transparency = 0.1
-			dot.Size = UDim2.fromOffset(10, 10)
-			dot.BackgroundColor3 = Color3.new(1, 1, 1)
-			dot.BackgroundTransparency = 0.65
-			if i > lastCargoFilled then
-				local sc = slot:FindFirstChildOfClass("UIScale")
-				if sc then
-					sc.Scale = 1.55
-					TweenService:Create(sc, POP, { Scale = 1 }):Play()
-				end
+		paintCargoSlot(i, colors[i])
+		if colors[i] and i > lastCargoFilled then
+			-- catch pop: the same in both modes (slot or slice)
+			local sc = cargoSlots[i]:FindFirstChildOfClass("UIScale")
+			if sc then
+				sc.Scale = 1.55
+				TweenService:Create(sc, POP, { Scale = 1 }):Play()
 			end
-		else
-			slot.BackgroundColor3 = C.track
-			st.Color = C.cyanDim
-			st.Transparency = 0.55
-			dot.Size = UDim2.fromOffset(6, 6)
-			dot.BackgroundColor3 = C.cyanDim
-			dot.BackgroundTransparency = 0.5
 		end
 	end
 	lastCargoFilled = count
@@ -1648,6 +1908,9 @@ function HUDController.setMode(m: string)
 	flightFrame.Visible = m == "flight"
 	baseFrame.Visible = m == "base"
 	refs.beam.Visible = m == "flight" and InputController.hasTouchControls()
+	if m == "flight" then
+		queueCargoLayout() -- a resize may have happened while the flight HUD was hidden
+	end
 end
 
 function HUDController.fade(to: number, duration: number)
@@ -1848,12 +2111,15 @@ function HUDController.showResults(results: any, onContinue: () -> ())
 	s.Scale = 0.78
 	TweenService:Create(s, POP, { Scale = 1 }):Play()
 
+	-- the debrief is a window: the left menu column and LAUNCH hide under it (one window at a time)
+	ModalState.cover("results")
 	local conn: RBXScriptConnection? = nil
 	conn = (refs.resContinue :: TextButton).Activated:Connect(function()
 		if conn then
 			conn:Disconnect()
 		end
 		resultsFrame.Visible = false
+		ModalState.uncover("results")
 		onContinue()
 	end)
 end
@@ -1868,7 +2134,7 @@ function HUDController.init()
 		IgnoreGuiInset = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 10,
+		DisplayOrder = UiLayers.Hud,
 	})
 
 	-- Global scale: keeps layout identical on PC (16:9) and landscape phones,
@@ -1884,6 +2150,7 @@ function HUDController.init()
 	end
 	rescale()
 	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	hudScale = uiScale
 
 	buildFlight()
 	buildWarning()
@@ -1894,7 +2161,8 @@ function HUDController.init()
 		Name = "Toasts",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -80),
+		-- stacks upward from just above the cargo bay, so a message never covers it
+		Position = UDim2.new(0.5, 0, 1, -(CARGO_BOTTOM + CARGO_PANEL_H + TOAST_CLEAR)),
 		Size = UDim2.fromOffset(620, 180),
 		Parent = gui,
 	}, {
@@ -1905,6 +2173,19 @@ function HUDController.init()
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
 	})
+
+	-- the cargo bay re-measures its room when the screen, the scale or an obstacle changes (BEAM sits
+	-- above the bay's band today; it is watched in case the layout moves)
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(queueCargoLayout)
+	uiScale:GetPropertyChangedSignal("Scale"):Connect(queueCargoLayout)
+	for _, key in { "statusPanel", "altPanel", "recall", "beam" } do
+		local o = refs[key] :: GuiObject?
+		if o then
+			o:GetPropertyChangedSignal("AbsolutePosition"):Connect(queueCargoLayout)
+			o:GetPropertyChangedSignal("AbsoluteSize"):Connect(queueCargoLayout)
+			o:GetPropertyChangedSignal("Visible"):Connect(queueCargoLayout)
+		end
+	end
 
 	-- Keep exact path HUD.Fade
 	fadeFrame = make("Frame", {
@@ -1920,16 +2201,24 @@ function HUDController.init()
 	gui.Parent = player:WaitForChild("PlayerGui")
 
 	InputController.bindButton("Launch", refs.launch)
+	ModalState.Changed:Connect(applyCovered)
+	applyCovered(ModalState.isCovered())
 	InputController.bindButton("Recall", refs.recall)
 	InputController.bindButton("Beam", refs.beam)
 
-	DataController.Loaded:Connect(refreshWallet)
+	DataController.Loaded:Connect(function()
+		refreshWallet()
+		refreshChapterPicker()
+	end)
 	DataController.Changed:Connect(function(key)
 		if key == "coins" or key == "creatures" or key == "essence" or key == "stats" then
 			refreshWallet()
+		elseif key == "rocket" then
+			refreshChapterPicker()
 		end
 	end)
 	refreshWallet()
+	refreshChapterPicker()
 	HUDController.setMode("base")
 end
 

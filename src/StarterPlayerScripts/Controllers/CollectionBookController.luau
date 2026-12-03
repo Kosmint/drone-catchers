@@ -22,10 +22,13 @@ local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
 local BaseEvents = require(Controllers.BaseEvents)
+local ModalState = require(Controllers.ModalState)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local PanelLayout = require(script.Parent.PanelLayout)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -35,8 +38,14 @@ local CHAPTER_ID = 1
 local STATION_ID = "CollectionBook"
 local POOL_SIZE = 12
 local VIEWPORT_MARGIN = 48
-local FILL_HEIGHT = 0.68
-local FILL_WIDTH = 0.86
+local FILL_HEIGHT = 0.8
+local FILL_WIDTH = 0.92
+-- the in-flight pose (CreatureSimClient): tilted 10 deg toward the camera, turned 12 deg toward it
+local FLIGHT_POSE = CFrame.Angles(math.rad(10), 0, 0) * CFrame.Angles(0, math.rad(-12), 0)
+-- bright, soft light: high ambient, a warm key light from the upper front
+local VP_AMBIENT = Color3.fromRGB(228, 231, 240)
+local VP_LIGHT = Color3.fromRGB(255, 248, 236)
+local VP_LIGHT_DIR = Vector3.new(-0.6, -1.2, -1)
 
 -- Mission Control palette (matches SettingsController / StorageController / HUDController)
 local C = {
@@ -252,35 +261,7 @@ local function addCornerTicks(parent: Instance, color: Color3, zIndex: number)
 end
 
 local function bindUiScale(sg: ScreenGui, trove: any)
-	local uiScale: UIScale = make("UIScale", { Parent = sg })
-	local camConn: RBXScriptConnection? = nil
-	local function rescale()
-		local cam = workspace.CurrentCamera
-		if not cam then
-			return
-		end
-		local vp = cam.ViewportSize
-		uiScale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
-	end
-	local function bindCamera()
-		if camConn then
-			camConn:Disconnect()
-			camConn = nil
-		end
-		local cam = workspace.CurrentCamera
-		if cam then
-			camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
-		end
-		rescale()
-	end
-	trove:Add(function()
-		if camConn then
-			camConn:Disconnect()
-			camConn = nil
-		end
-	end)
-	trove:Connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
-	bindCamera()
+	PanelLayout.bindScale(sg, trove)
 end
 
 -- Crisp geometric open-book icon (no external image asset needed)
@@ -459,26 +440,41 @@ local function frameModelInViewport(slot: PoolSlot, creature: Creatures.Creature
 		vp.LightColor = Color3.new(0, 0, 0)
 	else
 		vp.ImageColor3 = Color3.new(1, 1, 1)
-		vp.Ambient = Color3.fromRGB(205, 210, 225)
-		vp.LightColor = Color3.fromRGB(255, 255, 250)
-		vp.LightDirection = Vector3.new(-1, -1.4, -1)
+		vp.Ambient = VP_AMBIENT
+		vp.LightColor = VP_LIGHT
+		vp.LightDirection = VP_LIGHT_DIR
 	end
 
 	local m = cloneCreatureModel(creature, isSilhouette)
 	if not m then
 		return
 	end
-	m:PivotTo(CFrame.new())
+	-- the same angle as in flight; then frame what the camera (looking down -Z) actually sees
+	m:PivotTo(FLIGHT_POSE)
 	local box, size = m:GetBoundingBox()
-	local centre = box.Position
+	local corners = {}
+	for _, sx in { -1, 1 } do
+		for _, sy in { -1, 1 } do
+			for _, sz in { -1, 1 } do
+				table.insert(corners, box:PointToWorldSpace(Vector3.new(sx, sy, sz) * size / 2))
+			end
+		end
+	end
+	local minV, maxV = corners[1], corners[1]
+	for _, c in corners do
+		minV = minV:Min(c)
+		maxV = maxV:Max(c)
+	end
+	local seen = maxV - minV
 	local tanHalf = math.tan(math.rad(slot.cam.FieldOfView / 2))
-	local halfY = math.max(size.Y / 2, 0.25)
-	local halfXZ = math.max(math.sqrt(size.X * size.X + size.Z * size.Z) / 2, 0.25)
+	local halfY = math.max(seen.Y / 2, 0.25)
+	local halfX = math.max(seen.X / 2, 0.25)
 	local safeAspect = math.max(aspect, 0.5)
-	local dist = math.max(halfY / (FILL_HEIGHT * tanHalf), halfXZ / (FILL_WIDTH * tanHalf * safeAspect)) + halfXZ * 0.3
+	-- + half the depth: the near side of the model is closer than its centre
+	local dist = math.max(halfY / (FILL_HEIGHT * tanHalf), halfX / (FILL_WIDTH * tanHalf * safeAspect)) + seen.Z / 2
 
-	m:PivotTo(CFrame.Angles(0.08, 0.55, 0) * CFrame.new(-centre))
-	slot.cam.CFrame = CFrame.lookAt(Vector3.new(0, dist * 0.12, dist), Vector3.zero)
+	m:PivotTo(CFrame.new(-((minV + maxV) / 2)) * FLIGHT_POSE)
+	slot.cam.CFrame = CFrame.lookAt(Vector3.new(0, 0, dist), Vector3.zero)
 	m.Parent = vp
 	slot.model = m
 end
@@ -1085,6 +1081,7 @@ local function open()
 		}),
 		stroke(C.cyan, 0.42, 1.5),
 	})
+	PanelLayout.fit(card, Vector2.new(360, 320), Vector2.new(940, 600)) -- always inside the safe area (phone test K3)
 	addTopSheen(card, C.cyan, 12)
 	addCornerTicks(card, C.cyan, 12)
 
@@ -1401,7 +1398,7 @@ local function buildRootGui()
 		IgnoreGuiInset = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 14,
+		DisplayOrder = UiLayers.PanelLow,
 	})
 	trove:Add(gui)
 	bindUiScale(gui, trove)
@@ -1539,15 +1536,23 @@ function CollectionBookController.init()
 end
 
 function CollectionBookController.start()
+	-- the button hides under any open window, the Book's own included (see
+	-- SettingsController.updateVisibility)
+	local function refreshButton()
+		local btn = bookBtn
+		local show = isAtBase() and not ModalState.isCovered()
+		if btn and btn.Visible ~= show then
+			btn.Visible = show
+		end
+	end
+	ModalState.Changed:Connect(refreshButton)
+	refreshButton() -- a window may already be open (Welcome Back at join)
 	-- Low-frequency base visibility check (no per-frame Heartbeat/RenderStepped work)
 	task.spawn(function()
 		while true do
 			task.wait(0.25)
 			local atBase = isAtBase()
-			local btn = bookBtn
-			if btn and btn.Visible ~= atBase then
-				btn.Visible = atBase
-			end
+			refreshButton()
 			if not atBase and isOpen then
 				close()
 			end

@@ -15,6 +15,7 @@ local Evolution = require(Shared.Config.Evolution)
 local Rarities = require(Shared.Config.Rarities)
 local Modifiers = require(Shared.Config.Modifiers)
 local Upgrades = require(Shared.Config.Upgrades)
+local Tech = require(Shared.Config.Tech)
 local BoostRules = require(Shared.BoostRules)
 local ExpansionRules = require(Shared.ExpansionRules)
 local PotionRules = require(Shared.PotionRules)
@@ -26,6 +27,8 @@ export type DemandEntry = { kind: string, key: string, bonus: number }
 export type Owned = { id: string, stage: number?, modifiers: { string }?, size: string? }
 export type Category = "drone" | "rocket" | "base"
 export type Quote = { ok: boolean, reason: string?, level: number, maxLevel: number, cost: number }
+
+export type BulkPlan = { levels: number, spent: number, level: number, reason: string? }
 
 local EconomyRules = {}
 
@@ -59,7 +62,9 @@ end
 local function candidates(kind: string): { string }
 	local out = {}
 	if kind == "creature" then
-		for _, c in Creatures.list do
+		-- the board is server-wide and the same for every player, so it stays on Chapter 1
+		-- (like the modifiers below); adding later chapters must not reshuffle it (#336)
+		for _, c in Creatures.upTo(1) do
 			if not c.condition then -- no sky-event-only creatures (they may not spawn this rotation)
 				table.insert(out, c.id)
 			end
@@ -254,7 +259,10 @@ end
 
 -- Where a level lives in PlayerData: drone.<id>, rocket.<id>, upgrades.<id> (base).
 function EconomyRules.levelOf(data: any, category: Category, id: string): number
-	local bucket = if category == "drone" then data.drone elseif category == "rocket" then data.rocket else data.upgrades
+	local bucket: { [string]: number } = if category == "drone"
+		then data.drone
+		elseif category == "rocket" then data.rocket
+		else data.upgrades
 	local v = bucket and bucket[id]
 	return if type(v) == "number" then v else 0
 end
@@ -262,6 +270,21 @@ end
 -- The level a new player starts at (1 for most, 0 for heat shield, storage, luck reactor ...).
 function EconomyRules.startLevel(category: Category, id: string): number
 	return EconomyRules.levelOf(Types.DEFAULT_PROFILE, category, id)
+end
+
+-- Engine price multiplier of a tech (Config/Tech.engineCostMult; unknown / nil tech = starter = 1).
+function EconomyRules.engineCostMult(techId: any): number
+	local t = if type(techId) == "string" then Tech.byId[techId] else nil
+	return if t then t.engineCostMult else Tech.starterEngineCostMult
+end
+
+-- Price multiplier for one upgrade: only rocket.engine scales, with the player's current tech.
+local function costMult(data: any, category: string, id: string): number
+	if category == "rocket" and id == "engine" then
+		local rocket = if type(data) == "table" then data.rocket else nil
+		return EconomyRules.engineCostMult(if type(rocket) == "table" then rocket.tech else nil)
+	end
+	return 1
 end
 
 -- Can this player buy the next level? The first purchase always costs the base price, whether
@@ -277,12 +300,79 @@ function EconomyRules.quote(data: any, category: string, id: string): Quote
 		return { ok = false, reason = "max", level = level, maxLevel = u.maxLevel, cost = 0 }
 	end
 	local start = EconomyRules.startLevel(category :: Category, id)
-	local cost = Upgrades.cost(u, math.max(1, level - start + 1))
+	local cost = Upgrades.cost(u, math.max(1, level - start + 1)) * costMult(data, category, id)
 	local coins = if type(data.coins) == "number" then data.coins else 0
 	if coins < cost then
 		return { ok = false, reason = "coins", level = level, maxLevel = u.maxLevel, cost = cost }
 	end
 	return { ok = true, level = level, maxLevel = u.maxLevel, cost = cost }
+end
+
+-- Coins to buy every level step from `fromLevel` up to `toLevel`, priced exactly like quote()
+-- (#376: the Propulsion Tech confirm shows what re-buying the engine costs). Bad input -> 0;
+-- the range is clamped to [start level, maxLevel]. `techId`: the tech the engine is priced for
+-- (nil = starter; the confirm passes the tech being installed, #400).
+function EconomyRules.upgradeTotal(
+	category: string,
+	id: string,
+	fromLevel: number,
+	toLevel: number,
+	techId: string?
+): number
+	local u = EconomyRules.upgradeDef(category, id)
+	if not u or type(fromLevel) ~= "number" or type(toLevel) ~= "number" then
+		return 0
+	end
+	if fromLevel ~= fromLevel or toLevel ~= toLevel or math.abs(fromLevel) == math.huge then
+		return 0
+	end
+	local start = EconomyRules.startLevel(category :: Category, id)
+	local from = math.max(start, math.floor(fromLevel))
+	local to = math.min(u.maxLevel, math.floor(toLevel))
+	local mult = costMult({ rocket = { tech = techId } }, category, id)
+	local total = 0
+	for level = from, to - 1 do
+		total += Upgrades.cost(u, math.max(1, level - start + 1)) * mult
+	end
+	return total
+end
+
+-- Bulk buy plan (#400): how many levels (up to `count`; math.huge = Max) the player can buy in a
+-- row, level by level, each priced by quote() on the level reached so far. Pure: `data` is not
+-- changed. Returns { levels, spent, level (after), reason (why it stopped early, or nil) }.
+function EconomyRules.bulkPlan(data: any, category: string, id: string, count: number): BulkPlan
+	local q = EconomyRules.quote(data, category, id)
+	local plan: BulkPlan = { levels = 0, spent = 0, level = q.level, reason = nil }
+	if type(count) ~= "number" or count ~= count or count < 1 then
+		plan.reason = "bad"
+		return plan
+	end
+	local coins = if type(data.coins) == "number" then data.coins else 0
+	local rocket = if type(data.rocket) == "table" then data.rocket else nil
+	local scratch: any = {
+		coins = coins,
+		rocket = { tech = if rocket then rocket.tech else nil },
+		drone = {},
+		upgrades = {},
+	}
+	local bucket = if category == "drone"
+		then scratch.drone
+		elseif category == "rocket" then scratch.rocket
+		else scratch.upgrades
+	bucket[id] = q.level
+	while plan.levels < count do
+		local step = EconomyRules.quote(scratch, category, id)
+		if not step.ok then
+			plan.reason = step.reason
+			break
+		end
+		scratch.coins -= step.cost
+		bucket[id] = step.level + 1
+		plan.levels += 1
+		plan.spent += step.cost
+		plan.level = step.level + 1
+	end
+	return plan
 end
 
 ----------------------------------------------------------------------------

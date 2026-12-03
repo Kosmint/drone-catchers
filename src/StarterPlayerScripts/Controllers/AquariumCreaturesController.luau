@@ -26,6 +26,7 @@ local Modifiers = require(Shared.Config.Modifiers)
 local Rarities = require(Shared.Config.Rarities)
 local EconomyRules = require(Shared.EconomyRules)
 local Net = require(Shared.Net)
+local Quality = require(Shared.Quality)
 local Types = require(Shared.Types)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
@@ -35,6 +36,7 @@ local BaseEvents = require(Controllers.BaseEvents)
 local DataController = require(Controllers.DataController)
 local FlightController = require(Controllers.FlightController)
 local PlotLocator = require(Controllers.PlotLocator)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -50,6 +52,7 @@ local TAP_MAX_TIME = 0.45 -- seconds
 local FALLBACK_PICK_PX = 32 -- forgiving tap radius on mobile
 local BOB_AMP = 0.14
 local BOB_FREQ = 2.1
+local BUDGET_INTERVAL = 0.25 -- seconds between nearest-creature Highlight / idle-cap refreshes
 
 local TINT_PARTS: { [string]: boolean } = {
 	Body = true,
@@ -111,8 +114,11 @@ type Entry = {
 	scale: number,
 	boid: AquariumBoids.Boid,
 	highlight: Highlight?,
+	light: PointLight?,
 	baseOutlineColor: Color3,
 	baseOutlineTrans: number,
+	idleAttached: boolean,
+	distSq: number,
 }
 
 type RemoveResult = {
@@ -135,7 +141,11 @@ local centerConns: { RBXScriptConnection } = {}
 local activeEntries: { [string]: Entry } = {}
 local entryList: { Entry } = {}
 local boidList: { AquariumBoids.Boid } = {}
+local distOrder: { Entry } = {}
+local hlDists: { number } = {} -- reused: outline candidates' squared distances for Quality's budget
+local NO_DISTS: { number } = {}
 local modelPool: { [string]: { Model } } = {}
+local budgetAcc = BUDGET_INTERVAL
 
 -- Input tap state
 local tapStartPos = Vector3.zero
@@ -351,8 +361,12 @@ local function releaseEntry(entry: Entry)
 	if entry.highlight then
 		entry.highlight.OutlineColor = entry.baseOutlineColor
 		entry.highlight.OutlineTransparency = entry.baseOutlineTrans
+		entry.highlight.Enabled = false
 	end
-	CreatureIdleRunner.detach(m)
+	if entry.idleAttached then
+		CreatureIdleRunner.detach(m)
+		entry.idleAttached = false
+	end
 	m:SetAttribute(UID_ATTR, nil)
 	if math.abs(entry.scale - 1) > 1e-3 then
 		m:ScaleTo(1)
@@ -365,6 +379,97 @@ local function releaseEntry(entry: Entry)
 		modelPool[entry.poolKey] = pool
 	end
 	table.insert(pool, m)
+end
+
+local function getRefPosition(): Vector3?
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if hrp and hrp:IsA("BasePart") then
+		return hrp.Position
+	end
+	local cam = workspace.CurrentCamera
+	return if cam then cam.CFrame.Position else nil
+end
+
+local function disableAllHighlights()
+	Quality.reportHighlights("aquarium", NO_DISTS)
+	for _, entry in entryList do
+		if entry.highlight and entry.highlight.Enabled then
+			entry.highlight.Enabled = false
+		end
+	end
+end
+
+local function sortByDistSq(a: Entry, b: Entry): boolean
+	if a.distSq ~= b.distSq then
+		return a.distSq < b.distSq
+	end
+	return a.uid < b.uid
+end
+
+local function applyQualityAndBudgets(refPos: Vector3?, near: boolean)
+	local allowLights = Quality.allowOptionalLights()
+	local allowHighlights = near and Quality.allowAmbientHighlights()
+	local maxIdle = Quality.maxAquariumIdle()
+	local centerPos = if activeCenter then activeCenter.Position else nil
+
+	table.clear(hlDists)
+	for _, entry in entryList do
+		if entry.light and entry.light.Enabled ~= allowLights then
+			entry.light.Enabled = allowLights
+		end
+		if refPos and centerPos then
+			local dx = centerPos.X + entry.boid.pos.X - refPos.X
+			local dy = centerPos.Y + entry.boid.pos.Y - refPos.Y
+			local dz = centerPos.Z + entry.boid.pos.Z - refPos.Z
+			entry.distSq = dx * dx + dy * dy + dz * dz
+		else
+			entry.distSq = math.huge
+		end
+		if allowHighlights and entry.highlight and entry.distSq < math.huge and entry.uid ~= selectedUid then
+			table.insert(hlDists, entry.distSq)
+		end
+	end
+
+	-- Highlight budget shared with companions and flight (Quality.highlightCutoff: nearest 24 on
+	-- high, 8 on mid, none on low). The creature whose card is open keeps its cyan selection outline.
+	local sel = if near and selectedUid then activeEntries[selectedUid] else nil
+	Quality.reportHighlights("aquarium", hlDists, if sel and sel.highlight then 1 else 0)
+	local cutoff = Quality.highlightCutoff()
+	for _, entry in entryList do
+		if entry.highlight then
+			local want = entry == sel or (allowHighlights and entry.distSq < math.huge and entry.distSq < cutoff)
+			if entry.highlight.Enabled ~= want then
+				entry.highlight.Enabled = want
+			end
+		end
+	end
+
+	-- CreatureIdle cap on low tier: nearest 4 only; 8 on mid; unlimited on high.
+	if maxIdle == nil then
+		for _, entry in entryList do
+			if not entry.idleAttached then
+				CreatureIdleRunner.attach(entry.model, entry.uid)
+				entry.idleAttached = true
+			end
+		end
+	else
+		table.clear(distOrder)
+		for _, entry in entryList do
+			table.insert(distOrder, entry)
+		end
+		table.sort(distOrder, sortByDistSq)
+		for i, entry in distOrder do
+			local wantIdle = i <= maxIdle
+			if wantIdle and not entry.idleAttached then
+				CreatureIdleRunner.attach(entry.model, entry.uid)
+				entry.idleAttached = true
+			elseif not wantIdle and entry.idleAttached then
+				CreatureIdleRunner.detach(entry.model)
+				entry.idleAttached = false
+			end
+		end
+	end
 end
 
 local function setEntrySelected(uid: string?, selected: boolean)
@@ -414,6 +519,7 @@ local function closeCard()
 	if selectedUid then
 		setEntrySelected(selectedUid, false)
 		selectedUid = nil
+		budgetAcc = BUDGET_INTERVAL
 	end
 	removing = false
 	if cardTrove then
@@ -444,6 +550,7 @@ local function openCard(uid: string)
 	closeCard()
 	selectedUid = uid
 	setEntrySelected(uid, true)
+	applyQualityAndBudgets(getRefPosition(), true)
 
 	local trove = Trove.new()
 	cardTrove = trove
@@ -453,7 +560,7 @@ local function openCard(uid: string)
 		Name = "AquariumCreatureCard",
 		ResetOnSpawn = false,
 		IgnoreGuiInset = false,
-		DisplayOrder = 25,
+		DisplayOrder = UiLayers.Popup,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Parent = playerGui,
 	}) :: ScreenGui
@@ -851,9 +958,17 @@ local function syncCreatures()
 					local cf = CFrame.new(worldPos) * CFrame.Angles(0, boid.yaw, 0) * CFrame.Angles(0, 0, boid.pitch)
 					model:PivotTo(cf)
 					model.Parent = folder
-					CreatureIdleRunner.attach(model, uid)
 
 					local hl = model:FindFirstChildOfClass("Highlight")
+					if hl then
+						hl.Enabled = false
+					end
+					local rootPart = model.PrimaryPart
+					local glowLight = if rootPart then rootPart:FindFirstChild("AquariumGlow") else nil
+					local light: PointLight? = if glowLight and glowLight:IsA("PointLight") then glowLight else nil
+					if light then
+						light.Enabled = Quality.allowOptionalLights()
+					end
 					activeEntries[uid] = {
 						uid = uid,
 						creatureId = def.id,
@@ -863,8 +978,11 @@ local function syncCreatures()
 						scale = scale,
 						boid = boid,
 						highlight = hl,
+						light = light,
 						baseOutlineColor = if hl then hl.OutlineColor else Color3.new(0, 0, 0),
 						baseOutlineTrans = if hl then hl.OutlineTransparency else 0,
+						idleAttached = false,
+						distSq = math.huge,
 					}
 				end
 			end
@@ -872,6 +990,10 @@ local function syncCreatures()
 	end
 
 	rebuildEntryLists()
+	budgetAcc = BUDGET_INTERVAL
+	local refPos = getRefPosition()
+	local near = refPos ~= nil and (refPos - centerPos).Magnitude <= ACTIVE_RADIUS and not FlightController.state.active
+	applyQualityAndBudgets(refPos, near)
 end
 
 local function clearConns(list: { RBXScriptConnection })
@@ -1071,6 +1193,17 @@ function AquariumCreaturesController.init()
 	BaseEvents.StationOpened:Connect(function()
 		closeCard()
 	end)
+	Quality.Changed:Connect(function()
+		budgetAcc = BUDGET_INTERVAL
+		local center = activeCenter
+		local refPos = getRefPosition()
+		local near = center ~= nil
+			and center.Parent ~= nil
+			and refPos ~= nil
+			and (refPos - center.Position).Magnitude <= ACTIVE_RADIUS
+			and not FlightController.state.active
+		applyQualityAndBudgets(refPos, near)
+	end)
 end
 
 function AquariumCreaturesController.start()
@@ -1120,16 +1253,19 @@ function AquariumCreaturesController.start()
 			if selectedUid then
 				closeCard()
 			end
+			disableAllHighlights()
 			return
 		end
 		local center = activeCenter
 		if not center or not center.Parent or #entryList == 0 then
 			return
 		end
-		if not isNearAquarium() then
+		local refPos = getRefPosition()
+		if not refPos or (refPos - center.Position).Magnitude > ACTIVE_RADIUS then
 			if selectedUid then
 				closeCard()
 			end
+			disableAllHighlights()
 			return
 		end
 
@@ -1145,6 +1281,12 @@ function AquariumCreaturesController.start()
 				* CFrame.Angles(0, 0, b.pitch)
 				* CFrame.Angles(b.bank, 0, 0)
 			entry.model:PivotTo(cf)
+		end
+
+		budgetAcc += dt
+		if budgetAcc >= BUDGET_INTERVAL then
+			budgetAcc = 0
+			applyQualityAndBudgets(refPos, true)
 		end
 	end)
 end

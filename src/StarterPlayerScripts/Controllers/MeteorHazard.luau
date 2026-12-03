@@ -1,5 +1,7 @@
 --!strict
--- MeteorHazard: Chapter 1 meteor showers in Sunset Heights & Edge of Space (Stage 3, #63).
+-- MeteorHazard: Chapter 1 meteor showers in Sunset Heights & Edge of Space (Stage 3, #63),
+-- and Chapter 2 micrometeoroid showers in Moon Approach (#339, Micrometeoroids): the same
+-- shower with its own PROFILES entry (smaller, faster, icy-blue grains, shorter shower).
 -- Listens to HazardEvents for MeteorShower (Config/Hazards.byId.MeteorShower):
 --   * Telegraph (3 s): danger warning banner, faint orange glow on the incoming screen edge,
 --     Mood Tension for 3 s.
@@ -29,13 +31,101 @@ local HUDController = require(Controllers.HUDController)
 local HazardClient = require(Controllers.HazardClient)
 local HazardEvents = require(Controllers.HazardEvents)
 local TimeScale = require(Controllers.TimeScale)
+local UiLayers = require(script.Parent.UiLayers)
 
-local METEOR_CFG = Hazards.byId.MeteorShower
-local BAND_FROM = if METEOR_CFG then METEOR_CFG.bandFrom else 200
-local BAND_TO = if METEOR_CFG then METEOR_CFG.bandTo else 600
-local TELEGRAPH_DURATION = if METEOR_CFG then METEOR_CFG.telegraph else 3.0
-local MAX_HITS = if METEOR_CFG and METEOR_CFG.maxHits then METEOR_CFG.maxHits else 3
-local HIT_GAP = if METEOR_CFG and METEOR_CFG.hitGap then METEOR_CFG.hitGap else 2
+-- One profile per shower kind (only one kind exists per run: Config/Hazards `chapter`).
+-- Band, telegraph and hit caps come from Config/Hazards; the rest is the look and pacing.
+type Range = { min: number, max: number }
+type Profile = {
+	kind: string,
+	bandFrom: number,
+	bandTo: number,
+	telegraph: number,
+	maxHits: number,
+	hitGap: number,
+	warning: string,
+	pitch: number, -- whoosh / impact sound pitch
+	flight: Range, -- seconds a meteor crosses the view
+	gap: Range, -- seconds between two meteors
+	angle: Range, -- degrees below horizontal
+	radius: Range, -- head size (studs)
+	core: Color3,
+	halo: Color3,
+	tail: Color3,
+	path: Color3,
+	ring: Color3,
+	flash: Color3,
+}
+
+local function profileFor(
+	kind: string,
+	fallback: { bandFrom: number, bandTo: number, telegraph: number, maxHits: number, hitGap: number },
+	look: { [string]: any }
+): Profile
+	local cfg = Hazards.byId[kind]
+	return {
+		kind = kind,
+		bandFrom = if cfg then cfg.bandFrom else fallback.bandFrom,
+		bandTo = if cfg then cfg.bandTo else fallback.bandTo,
+		telegraph = if cfg then cfg.telegraph else fallback.telegraph,
+		maxHits = if cfg and cfg.maxHits then cfg.maxHits else fallback.maxHits,
+		hitGap = if cfg and cfg.hitGap then cfg.hitGap else fallback.hitGap,
+		warning = look.warning,
+		pitch = look.pitch,
+		flight = look.flight,
+		gap = look.gap,
+		angle = look.angle,
+		radius = look.radius,
+		core = look.core,
+		halo = look.halo,
+		tail = look.tail,
+		path = look.path,
+		ring = look.ring,
+		flash = look.flash,
+	}
+end
+
+local PROFILES: { [string]: Profile } = {
+	MeteorShower = profileFor(
+		"MeteorShower",
+		{ bandFrom = 200, bandTo = 600, telegraph = 3.0, maxHits = 3, hitGap = 2 },
+		{
+			warning = "Meteor shower!",
+			pitch = 1,
+			flight = { min = 1.5, max = 2.5 },
+			gap = { min = 0.8, max = 1.4 },
+			angle = { min = 22, max = 40 },
+			radius = { min = 1.15, max = 1.75 },
+			core = Color3.fromRGB(255, 253, 238),
+			halo = Color3.fromRGB(255, 212, 74),
+			tail = Color3.fromRGB(255, 132, 42),
+			path = Color3.fromRGB(255, 192, 84),
+			ring = Color3.fromRGB(255, 198, 78),
+			flash = Color3.fromRGB(255, 185, 92),
+		}
+	),
+	-- Chapter 2 (#339): a quick, dense hail of tiny icy grains. Same fairness rules (3 s warm-up
+	-- without aimed grains, ~1 danger grain per shower, red sightline before it).
+	Micrometeoroids = profileFor(
+		"Micrometeoroids",
+		{ bandFrom = 200, bandTo = 400, telegraph = 2.5, maxHits = 3, hitGap = 1.5 },
+		{
+			warning = "Micrometeoroid shower!",
+			pitch = 1.35,
+			flight = { min = 0.9, max = 1.4 },
+			gap = { min = 0.45, max = 0.8 },
+			angle = { min = 30, max = 52 },
+			radius = { min = 0.6, max = 0.95 },
+			core = Color3.fromRGB(240, 250, 255),
+			halo = Color3.fromRGB(150, 212, 255),
+			tail = Color3.fromRGB(96, 140, 255),
+			path = Color3.fromRGB(150, 200, 255),
+			ring = Color3.fromRGB(170, 215, 255),
+			flash = Color3.fromRGB(200, 225, 255),
+		}
+	),
+}
+local profile: Profile = PROFILES.MeteorShower -- the shower being shown (set on Telegraph / Strike)
 
 local ORIGIN = Balance.flight.origin
 local VIEW_HEIGHT = Balance.flight.viewHeight
@@ -54,7 +144,7 @@ local PATH_TELEGRAPH_TIME = 0.45 -- brief glowing sightline for non-danger meteo
 local DANGER_PATH_TELEGRAPH_TIME = 0.8 -- longer sightline for meteors aimed inside HIT_RADIUS
 local DANGER_AIMED_FIRST = 3 -- 3rd post-warmup aimed meteor (~10-13 s into the shower)
 local DANGER_AIMED_EVERY = 6 -- 1 danger meteor per 6 post-warmup aimed (~1 per 30 s shower)
-local HIT_GAP_CLIENT = HIT_GAP + 0.35 -- slack over server hitGap to avoid arrival-time jitter
+local HIT_GAP_SLACK = 0.35 -- client slack over the server hitGap to avoid arrival-time jitter
 local METEOR_POOL_SIZE = 8
 local RING_POOL_SIZE = 6
 local IMPACT_POOL_SIZE = 3
@@ -236,7 +326,7 @@ local fxClock = 0
 ----------------------------------------------------------------------------
 local function inBand(y: number): boolean
 	local yClamped = math.min(y, FlightController.state.maxAltitude)
-	return yClamped >= BAND_FROM and yClamped <= BAND_TO
+	return yClamped >= profile.bandFrom and yClamped <= profile.bandTo
 end
 
 local function setMood(target: "none" | "Tension" | "Danger", duration: number?)
@@ -247,7 +337,7 @@ local function setMood(target: "none" | "Tension" | "Danger", duration: number?)
 	if target == "none" then
 		Mood.release("Meteors")
 	elseif target == "Tension" then
-		Mood.request("Meteors", "Tension", duration or TELEGRAPH_DURATION)
+		Mood.request("Meteors", "Tension", duration or profile.telegraph)
 	else
 		Mood.request("Meteors", "Danger")
 	end
@@ -309,7 +399,7 @@ local function ensureGui(): ScreenGui
 	g.Name = "MeteorHazardFx"
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
-	g.DisplayOrder = 6 -- behind HUD (DisplayOrder = 10)
+	g.DisplayOrder = UiLayers.ScreenFx
 	g.Enabled = false
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	gui = g
@@ -603,6 +693,67 @@ local function destroyWorldPool()
 	table.clear(impactPool)
 end
 
+-- colour the pooled parts and the screen overlay for the current profile (once per shower)
+local function applyLook()
+	local p = profile
+	local ch1 = p == PROFILES.MeteorShower -- the Chapter 1 look stays exactly as tuned in #63
+	local trailCore = if ch1
+		then CORE_TRAIL_COLOR
+		else ColorSequence.new({
+			ColorSequenceKeypoint.new(0, p.core),
+			ColorSequenceKeypoint.new(0.45, p.halo),
+			ColorSequenceKeypoint.new(1, p.tail),
+		})
+	local trailOuter = if ch1
+		then OUTER_TRAIL_COLOR
+		else ColorSequence.new({
+			ColorSequenceKeypoint.new(0, p.halo),
+			ColorSequenceKeypoint.new(0.4, p.tail),
+			ColorSequenceKeypoint.new(1, p.tail:Lerp(Color3.new(0, 0, 0), 0.15)),
+		})
+	local sparks = if ch1 then SPARK_COLOR_SEQ else ColorSequence.new(p.core:Lerp(p.halo, 0.3), p.tail)
+	for _, slot in meteorPool do
+		slot.head.Color = p.core
+		slot.halo.Color = p.halo
+		slot.trailCore.Color = trailCore
+		slot.trailOuter.Color = trailOuter
+		slot.sparks.Color = sparks
+	end
+	for _, imp in impactPool do
+		imp.sparks.Color = sparks
+		imp.light.Color = if ch1 then ORANGE_COLOR else p.tail
+	end
+	ensureGui()
+	local side = if ch1
+		then SIDE_GLOW_COLOR
+		else ColorSequence.new({
+			ColorSequenceKeypoint.new(0, p.halo),
+			ColorSequenceKeypoint.new(0.45, p.tail),
+			ColorSequenceKeypoint.new(1, p.tail:Lerp(Color3.new(0, 0, 0), 0.1)),
+		})
+	for _, glowFrame in { leftGlow, rightGlow } do
+		local grad = if glowFrame then glowFrame:FindFirstChildOfClass("UIGradient") else nil
+		if grad then
+			grad.Color = side
+		end
+	end
+	if hitFlashFrame then
+		hitFlashFrame.BackgroundColor3 = p.flash
+	end
+end
+
+-- start showing a shower of this kind (returns false for other hazard kinds)
+local function useProfile(kind: string): boolean
+	local p = PROFILES[kind]
+	if not p then
+		return false
+	end
+	profile = p
+	ensureWorldPool()
+	applyLook()
+	return true
+end
+
 local function parkTelegraphMeteors()
 	for _, slot in meteorPool do
 		if slot.state == "telegraph" then
@@ -637,7 +788,7 @@ local function spawnShockwave(worldPos: Vector3, isHit: boolean)
 	slot.startSize = 1.6
 	slot.endSize = if isHit then 15 else 12.5
 	slot.part.CFrame = CFrame.new(worldPos)
-	slot.outerStroke.Color = if isHit then HIT_RING_COLOR else RING_OUTER_COLOR
+	slot.outerStroke.Color = if isHit then HIT_RING_COLOR else profile.ring
 	slot.outerStroke.Thickness = 6
 	slot.outerStroke.Transparency = 0.08
 	slot.innerStroke.Color = RING_INNER_COLOR
@@ -691,16 +842,16 @@ local function buildPlans(event: HazardEvents.Event)
 	local idx = 0
 	local postWarmupAimIdx = 0
 	while t < duration do
-		local flightTime = rng:NextNumber(1.5, 2.5)
+		local flightTime = rng:NextNumber(profile.flight.min, profile.flight.max)
 		if t + flightTime > duration - 0.1 then
 			break
 		end
 		idx += 1
 		local isWarmup = t < WARMUP_DURATION
 		local isAimed = idx % 3 == 0
-		local angleRad = math.rad(rng:NextNumber(22, 40))
+		local angleRad = math.rad(rng:NextNumber(profile.angle.min, profile.angle.max))
 		local perpSign = if rng:NextInteger(0, 1) == 0 then -1 else 1
-		local radius = rng:NextNumber(1.15, 1.75)
+		local radius = rng:NextNumber(profile.radius.min, profile.radius.max)
 
 		local mode: MeteorMode = "random"
 		local fracX = 0
@@ -742,7 +893,7 @@ local function buildPlans(event: HazardEvents.Event)
 			perpSign = perpSign,
 			radius = radius,
 		})
-		t += rng:NextNumber(0.8, 1.4)
+		t += rng:NextNumber(profile.gap.min, profile.gap.max)
 	end
 end
 
@@ -818,7 +969,7 @@ local function beginMeteor(plan: MeteorPlan): boolean
 	slot.closestY = aimY
 
 	local rotZ = math.atan2(dirY, dirX)
-	slot.line.Color = if isDanger then DANGER_PATH_COLOR else PATH_COLOR
+	slot.line.Color = if isDanger then DANGER_PATH_COLOR else profile.path
 	slot.line.Size = Vector3.new(halfSpan * 2, if isDanger then 0.34 else 0.24, 0.08)
 	slot.line.CFrame = CFrame.new(ORIGIN.X + aimX, ORIGIN.Y + aimY, ORIGIN.Z - 0.6) * CFrame.Angles(0, 0, rotZ)
 	slot.line.Transparency = if isDanger then 0.85 else 0.9
@@ -865,21 +1016,21 @@ end
 local function triggerNearMiss(event: HazardEvents.Event, x: number, y: number)
 	local worldPos = FlightController.toWorld(x, y)
 	HazardClient.nearMiss(event)
-	AudioController.play("MeteorWhoosh", { position = worldPos })
+	AudioController.play("MeteorWhoosh", { position = worldPos, pitch = profile.pitch })
 	spawnShockwave(worldPos, false)
 	CameraController.shake(0.25)
 end
 
 local function triggerDirectHit(event: HazardEvents.Event, slot: MeteorSlot, x: number, y: number): boolean
 	local now = HazardClient.clock()
-	if hitsDealt >= MAX_HITS or (now - lastHitAt) < HIT_GAP_CLIENT then
+	if hitsDealt >= profile.maxHits or (now - lastHitAt) < profile.hitGap + HIT_GAP_SLACK then
 		return false
 	end
 	lastHitAt = now
 
 	local worldPos = FlightController.toWorld(x, y)
 	HazardClient.hit(event)
-	AudioController.play("MeteorImpact")
+	AudioController.play("MeteorImpact", { pitch = profile.pitch })
 	CameraController.shake(0.55)
 	triggerHitFlash()
 	spawnShockwave(worldPos, true)
@@ -944,11 +1095,11 @@ local function warnOnce()
 		return
 	end
 	warnedForEvent = true
-	HUDController.warning("Meteor shower!", "danger")
+	HUDController.warning(profile.warning, "danger")
 end
 
 local function onTelegraph(event: HazardEvents.Event)
-	if event.kind ~= "MeteorShower" then
+	if not useProfile(event.kind) then
 		return
 	end
 	activeEvent = event
@@ -960,18 +1111,19 @@ local function onTelegraph(event: HazardEvents.Event)
 	ensureWorldPool()
 
 	local fs = FlightController.state
-	if fs.active and not (fs.diving and not fs.reentry) and inBand(fs.y) then
+	if fs.active and not fs.diving and inBand(fs.y) then
 		ensureGui()
 		warnOnce()
-		setMood("Tension", TELEGRAPH_DURATION)
+		setMood("Tension", profile.telegraph)
 	end
 end
 
 local function onStrike(event: HazardEvents.Event)
-	if event.kind ~= "MeteorShower" then
+	if PROFILES[event.kind] == nil then
 		return
 	end
 	if not activeEvent or activeEvent.id ~= event.id then
+		useProfile(event.kind)
 		activeEvent = event
 		warnedForEvent = false
 		hitsDealt = 0
@@ -982,7 +1134,7 @@ local function onStrike(event: HazardEvents.Event)
 	eventPhase = "striking"
 
 	local fs = FlightController.state
-	if fs.active and not (fs.diving and not fs.reentry) and inBand(fs.y) then
+	if fs.active and not fs.diving and inBand(fs.y) then
 		ensureGui()
 		warnOnce()
 		setMood("Danger")
@@ -996,7 +1148,7 @@ local function onHullChanged(_hull: number, _hullMax: number, event: HazardEvent
 end
 
 local function onEnded(event: HazardEvents.Event)
-	if event.kind ~= "MeteorShower" then
+	if PROFILES[event.kind] == nil then
 		return
 	end
 	if activeEvent and activeEvent.id ~= event.id then

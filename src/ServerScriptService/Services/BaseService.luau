@@ -9,9 +9,11 @@
 --   * BaseService.stationUnlocked(data, stationId) -> boolean   (Config/Base unlock rules)
 --   * BaseService.onPlotCreated(fn(player, plot))   runs before a new plot is parented (#270)
 --   * BaseService.plotModelOf(player) -> Model?                  (Workspace.Plots["<index>"])
+--   * BaseService.onOwnPlot(player) -> boolean                   character stands on its own plot
+--     (station remotes reply "not_on_plot" otherwise, #278)
 --   * BaseService.moveToPlot(player, owner) -> boolean           put player's character on owner's
 --     PlotSpawn (owner == player sends them home); false without a character or plot (#216 visits)
---   * BaseService.refreshEngine(player)                          sync LaunchEngine attribute on plot
+--   * BaseService.refreshEngine(player)                          sync LaunchEngine + LaunchTech attributes on plot
 --   * BaseService.setInFlight(player, inFlight)                  set InFlight attribute on plot (#215)
 --   * BaseService.noteLaunch(player, grade)                      set InFlight + bump LaunchSeq / LaunchGrade / LaunchEngine (#215)
 --
@@ -207,6 +209,19 @@ function BaseService.plotModelOf(player: Player): Model?
 	return plotModel[player]
 end
 
+-- Station remotes (#278): the player's living character must stand on its own plot (not while
+-- visiting someone else's). The plot area is checked, not the distance to the station.
+function BaseService.onOwnPlot(player: Player): boolean
+	local index = plotByPlayer[player]
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not (index and root and root:IsA("BasePart") and humanoid and humanoid.Health > 0) then
+		return false
+	end
+	return PlotRules.indexAt(root.Position) == index
+end
+
 local function engineOf(player: Player): number
 	local data = DataService.get(player)
 	local rocket = data and data.rocket
@@ -214,10 +229,19 @@ local function engineOf(player: Player): number
 	return if typeof(lvl) == "number" and lvl >= 1 then math.floor(lvl) else 1
 end
 
+-- the player's Propulsion Tech id (#337; other clients pick the rocket tier with it)
+local function techOf(player: Player): string
+	local data = DataService.get(player)
+	local rocket = data and data.rocket
+	local tech = rocket and rocket.tech
+	return if typeof(tech) == "string" then tech else ""
+end
+
 function BaseService.refreshEngine(player: Player)
 	local plot = plotModel[player]
 	if plot then
 		plot:SetAttribute("LaunchEngine", engineOf(player))
+		plot:SetAttribute("LaunchTech", techOf(player))
 	end
 end
 
@@ -229,7 +253,7 @@ function BaseService.setInFlight(player: Player, inFlight: boolean)
 end
 
 -- Social launches (#215): replicate launch grade, engine level, flight state and sequence via plot
--- attributes. LaunchGrade, LaunchEngine and InFlight are set before LaunchSeq so clients reading
+-- attributes. LaunchGrade, LaunchEngine, LaunchTech and InFlight are set before LaunchSeq so clients reading
 -- them in the LaunchSeq changed signal always see the matching values.
 function BaseService.noteLaunch(player: Player, grade: string)
 	local plot = plotModel[player]
@@ -241,6 +265,7 @@ function BaseService.noteLaunch(player: Player, grade: string)
 	local nextSeq = (if typeof(prev) == "number" then prev else 0) + 1
 	plot:SetAttribute("LaunchGrade", validGrade)
 	plot:SetAttribute("LaunchEngine", engineOf(player))
+	plot:SetAttribute("LaunchTech", techOf(player))
 	plot:SetAttribute("InFlight", true)
 	plot:SetAttribute("LaunchSeq", nextSeq)
 end
@@ -267,6 +292,7 @@ local function createPlot(player: Player, index: number)
 	plot.Name = tostring(index)
 	plot:SetAttribute("OwnerUserId", player.UserId)
 	plot:SetAttribute("LaunchEngine", engineOf(player))
+	plot:SetAttribute("LaunchTech", techOf(player))
 	plot:SetAttribute("InFlight", false)
 	plot:SetAttribute("LaunchSeq", 0)
 	plot:PivotTo(CFrame.new(PlotRules.origin(index)))
@@ -341,7 +367,9 @@ local function release(player: Player)
 end
 
 function BaseService.init()
-	if Players.MaxPlayers > Base.maxPlots then
+	-- Studio playtests report the place file's MaxPlayers (60), not the live server size set in the
+	-- Creator Dashboard (8), so the warning only means something on a live server.
+	if Players.MaxPlayers > Base.maxPlots and not RunService:IsStudio() then
 		warn(
 			("[BaseService] MaxPlayers %d > Base.maxPlots %d: some players get no plot"):format(
 				Players.MaxPlayers,

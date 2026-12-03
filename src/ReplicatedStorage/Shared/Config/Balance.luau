@@ -82,21 +82,23 @@ return {
 			[2] = { min = 260, max = 600 },
 		},
 	},
-	-- re-entry descent after Recall (#67, Stage 1 feedback #7): the drone glides home nose-down at a
-	-- steady speed (600 studs ≈ 25 s), the player steers left/right to dodge; no catching, no
-	-- battery drain (the server stops the battery clock at Recall, StartReturn)
+	-- Recall / battery tow exit (#357, replaces the steered descent): the camera holds still, the
+	-- drone dives down out of the frame with a re-entry glow, the launch clouds cover the screen,
+	-- the world is swapped behind them and they part on the base. Total ~3.05 s, then the results card.
 	reentry = {
-		speed = 24, -- studs/s downward
-		easeIn = 1.2, -- seconds to reach full descent speed
-		steerAccel = 110, -- studs/s² sideways
-		steerMax = 32, -- studs/s sideways
-		landY = 20, -- touchdown altitude (just above the soft floor)
-		heatFrom = 230, -- re-entry glow grows above this altitude...
-		heatFull = 450, -- ...and is full here
-		maxSeconds = 45, -- safety: close the run even if touchdown never happens
+		diveSeconds = 1.1, -- the dive before the clouds come in
+		diveStartSpeed = 22, -- studs/s down at Recall...
+		diveAccel = 70, -- ...speeding up by this much per second (out of the frame in ~0.7 s)
+		heatPeak = 0.7, -- share of the dive at which the re-entry glow is full
+		coverSeconds = 1.0, -- clouds slide in until the screen is covered
+		holdSeconds = 0.25, -- at least this long fully covered (the world swap happens here)
+		revealSeconds = 0.7, -- clouds part on the base
+		maxSeconds = 10, -- safety: close the run even if something stalls
 	},
 	expedition = {
-		deployGrace = 8, -- seconds between launch and battery start (deploy, camera)
+		-- seconds between launch and battery start on an ungraded launch (the timing report never
+		-- landed): countdown 3 + minigame timeout 4 + Rocket.ascentSeconds 7 + 1 slack (#353)
+		deployGrace = 15,
 		batteryGrace = 6, -- extra seconds before the server assumes the battery died
 		timeoutExtra = 60, -- server force-ends a run this long after the battery must be empty
 		minCatchGap = 0.25,

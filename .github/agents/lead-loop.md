@@ -45,9 +45,9 @@ step 5 (merge) applies to them. For the others:
    "Changes requested" review, and that review keeps the merge locked
    (`gh pr view <pr> --json reviewDecision` must no longer say `CHANGES_REQUESTED`).
 5. **Merge** (`AGENTS.md` "Who merges"): if `gh pr view <pr> --json files,mergeStateStatus` shows
-   no human file and `CLEAN` with green `Checks`, run `gh pr merge <pr> --merge`, then
-   `git pull` in the Rojo clone so Studio stays current. Otherwise leave it for a human and list it
-   under "waiting for a human merge". After a merge the other PRs go `BEHIND`: update the next one
+   `CLEAN` with green `Checks` (and, for sensitive files, a sub-agent security review found
+   nothing open), run `gh pr merge <pr> --merge`, then `git pull` in the Rojo clone so Studio
+   stays current. Never leave a PR for a human merge. After a merge the other PRs go `BEHIND`: update the next one
    with `gh pr update-branch <pr>`, wait for green `Checks`, then merge it.
 6. **Cloud-helper PRs** (author `app/github-actions`): their `GITHUB_TOKEN` pushes don't start
    `Checks`. After reviewing the code, if the PR doesn't touch `.github/`, run
@@ -83,8 +83,8 @@ Only Issues from the approved plan (`plan/STAGES.md`), in the current stage.
 Not every cycle. Write one batched comment, in Turkish, on the pinned Issue "Daily report" (create
 and pin it if missing), `#nobot` first, when **2 hours** have passed since the last one **or** more
 than **3 PRs** are ready to merge (`lider-onayi`):
-**merged by the lead** (own heading, so humans can revert what they don't like) · waiting for a
-human merge · waiting for a human to play (`lider-onayi`) · changes requested · stuck (`soru`) ·
+**merged by the lead** (own heading, sensitive-file PRs marked, so humans can revert what they
+don't like) · waiting for a human to play (`lider-onayi`) · changes requested · stuck (`soru`) ·
 needs a human decision (`insan-karari`) · failed runs · next up.
 Keep `plan/PROGRESS.md` current through a small PR when something finished.
 Write to muhammet842 in the chat only when a human decision is needed or everything left depends on
@@ -107,7 +107,7 @@ Rules:
   always stays on `main`. Change that clone only to test a PR, then put it back on `main`.
 - **Quality as usual:** an independent review of your own diff (a separate sub-agent), a Studio
   test, and before every push `stylua`, `selene`, the lune specs and `luau-lsp analyze` (see
-  `.github/agents/helper.md`). Merge your own PR only within `AGENTS.md` "Who merges".
+  `.github/agents/helper.md`). Merge per `AGENTS.md` "Who merges".
 - **Every Studio change (scenery, models, moved objects)** never shows up in a PR, so it gets these
   checks before it counts as done:
   1. **Scene check:** run `scripts/studio-checks/scene.luau` in the Edit DataModel (pass the file's
@@ -117,12 +117,51 @@ Rules:
   2. **Player tour:** in a playtest, with the character camera at eye height, walk from the spawn
      to every station and take screenshots; inside the Galaxy Aquarium turn 360°. Give the shots to
      an independent sub-agent and ask: "Is anything floating, clipping into something, blocking a
-     path or a sign, or oddly scaled?" Fix what it finds and repeat.
+     path or a sign, or oddly scaled? Would a child be confused or annoyed here?" Fix what it finds
+     and repeat. If sounds changed, add the sound audit (see "Standing rules").
   3. **Studio change note:** on the work's Issue (open a `studio` Issue if there is none), comment
      what changed, the scene check output and the tour screenshots. Save the place.
 
+## Standing rules (humans, 2026-12-01)
+These came from bugs a player found that a step-by-step check would have caught. They apply to
+every piece of work, yours and the helpers' (check them in reviews).
+- **Sound audit.** After any work that adds or changes a sound, run a sound audit in Studio: log
+  every playing `Sound` once per second (id, volume, `Looped`, `TimeLength`) through the scene
+  where it plays.
+  - Effects are at most 2 s, celebrations at most 3 s.
+  - A music track is never used as an effect.
+  - Flight music is continuous: it never restarts and never swaps back and forth.
+  - You can't listen to audio, so never use a sound before you have read its `TimeLength` and its
+    title. Each entry in `Config/Audio` carries `maxDuration` and `fadeOut`.
+- **Layout.** No new station or building goes in before it is in the "Base layout" plan
+  (`plan/03_ART_AND_AUDIO.md`). The scene check casts eye-height rays from the spawn and from the
+  ramp to every station's sign and entrance, and keeps at least 8 studs between stations. A hidden
+  station is an error. It also measures the paths:
+  - each station's entrance middle (mat or door) must be within 0.1 stud of its path's axis, and
+    the path must reach it;
+  - every path must start at least 0.3 stud inside the plaza circle.
+- **Live panel test.** Every panel or screen that shows a counter or live data gets the same
+  test as the sound audit: open it, wait 3 s, and read it again. Take two screenshots or two text
+  reads. If the value did not change, it is a bug. Test it with a running job; a "Ready!" state
+  proves nothing.
+  - A status text in the world (a "READY TO CLAIM!" card, a LOCKED banner) must be readable while
+    the player walks up the path. Check it from the path, not from the door.
+- **No fake UI.** Everything that looks clickable works. If it doesn't work yet, it must not look
+  like a button.
+- **No meaningless decoration.** Every decoration supports a function or the story.
+- **Character states.** Any work that changes how the character moves (zero-g, sitting, flight)
+  also checks the sounds and animations in that state, e.g. footsteps while floating.
+- **Player tour, two questions:**
+  - "Would a child like this?"
+  - "Would a child be confused or annoyed here?" Long music, a hidden building, a dead button and a
+    frozen countdown are answers to this second question.
+- **Prompts that belong inside.** A prompt for something used inside a building (the Sky Map) must
+  only be reachable inside. Hang it on a point well inside the room, not on a wall. Turn on
+  `RequiresLineOfSight` and keep `MaxActivationDistance` shorter than the distance to the outer wall.
+  Check it in Play with `PromptShown`: walk all the way round the outside and through the doorway.
+
 ## When to stop
 Stop the loop (and say in one line what you are waiting for) only when:
-- everything left to do depends on a human decision or a human merge;
+- everything left to do depends on a human decision;
 - a human wrote `dur` (or added `otomasyon-durdur`) and nobody has written `devam` since;
 - you hit the usage limit.

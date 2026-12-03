@@ -12,26 +12,33 @@ Start every session by reading `plan/README.md` and `plan/PROGRESS.md`. The plan
 
 ## Team and roles
 - **Humans:** Kosmint (repo owner), muhammet842 and Çağan (`Cagan2112`). All three play the game,
-  give feedback and merge pull requests. The lead may merge too, only within "Who merges" below.
+  give feedback and may merge pull requests. The lead merges every PR itself ("Who merges" below).
 - **Lead agent ("boss"):** the Claude session run by **muhammet842**. Plans stages, splits work
   into GitHub Issues, assigns each Issue to one person, reviews every PR, keeps `plan/PROGRESS.md`
   current, owns the Roblox Studio session by default.
-- **Helper agents:** **Kosmint**'s Claude and Gemini sessions and **Çağan**'s Gemini session (and
-  any other agent). Take one Issue at a time, work on their own branch, open a PR, answer review comments.
+- **Helper agents:** **Kosmint**'s Claude, Gemini and DeepSeek helpers and **Çağan**'s Gemini session
+  (and any other agent). Take one Issue at a time, work on their own branch, open a PR, answer review comments.
   They do not change the plan or stage status on their own.
 
 **Which one am I?** Run `gh api user --jq .login` (or ask your human). `muhammet842` → you are the
-lead. Anyone else → you are a helper. If unsure, act as a helper.
+lead. Anyone else → you are a helper. If unsure, act as a helper. The DeepSeek helper has no `gh`:
+its workflow prompt (`.github/agents/deepseek.md`) tells it that it is a helper.
 
 ## Issues: who takes what
 - The lead assigns **every Issue to exactly one person** (GitHub assignee) and gives it one agent
-  label: `agent:claude` or `agent:gemini`.
+  label: `agent:claude`, `agent:gemini` or `agent:deepseek`.
 - A helper takes **only** Issues assigned to its own human **and** carrying its own agent label.
   Find them with (Gemini uses `--label agent:gemini`):
   `gh issue list --assignee @me --label agent:claude`
   `@me` is the GitHub account your `gh` is logged in as, i.e. your human. Never take an unassigned
   Issue or one assigned to someone else, and never change the assignee yourself.
 - One Issue at a time. Comment "taking this" on the Issue before you start.
+- **What DeepSeek gets** (`agent:deepseek`, Kosmint only): lune specs, small client fixes and new
+  pure modules (`scripts/tests/*.spec.luau`, `src/StarterPlayerScripts/`, new files in
+  `src/ReplicatedStorage/Shared/`; of the existing shared modules only the client-side ones listed
+  in `.github/agents/deepseek.md`).
+  **Never** Studio work, visual work, data saving, economy, trade or remote validation (the human
+  files below, and anything security-related). Its workflow drops changes outside those paths.
 - **Stuck?** Comment on the Issue: what is blocked, why, and what you already tried. Then stop and
   wait for the lead's answer; don't work around it or start another Issue.
 
@@ -62,25 +69,27 @@ lead. Anyone else → you are a helper. If unsure, act as a helper.
 - **Any of the three humans may merge any PR**, including a PR from their own agent (decided
   2026-11-28). Merge when the lead has reviewed it and the `Checks` run is green.
 
-### Who merges (decided 2026-11-29)
-**The lead may merge** (`gh pr merge <n> --merge`) only when **all** of these hold:
+### Who merges (decided 2026-12-04 by muhammet842: the lead merges everything)
+**The lead merges every PR** (`gh pr merge <n> --merge`), helper PRs and its own, including PRs
+that touch sensitive files. Humans are never asked to merge; they may still merge, and may revert
+anything they don't like. Helpers never merge. The lead merges when **all** of these hold:
 - `Checks` is green and `mergeStateStatus` is `CLEAN`;
 - the lead reviewed it and tested it in Studio (the `lider-onayi` conditions); for the lead's own
   PRs, a separate sub-agent also reviewed it independently;
-- the PR touches **none** of the human files (check `gh pr view <n> --json files` first; when in
-  doubt, leave it to a human):
+- if it touches a **sensitive file**, a separate sub-agent also did a security review (remote
+  validation, data loss, duplication, economy exploits) and found nothing open. Sensitive files:
   - anything under `.github/` (workflows, agent instructions);
   - `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `AUTOMATION.md`, `plan/STAGES.md`;
   - `Shared/Net.luau` (remote definitions);
-  - `DataService` and anything that saves data;
+  - `DataService` and anything that saves data (trade included);
   - economy, coins, purchases (`EconomyService`, `UpgradeService`, `EconomyRules`,
     `Config/Market`, …);
   - server services that validate remotes (anti-cheat): `ExpeditionService`, `AscentService`,
     `HazardRules`, …;
 - nobody wrote `dur` (a `dur` stops merges too).
 
-**Humans merge** every PR that touches a human file. The lead lists them in the report as
-"waiting for a human merge" and carries on. Helpers never merge.
+The report lists everything the lead merged under its own heading, sensitive-file PRs marked, so
+humans can see and revert.
 - Don't commit secrets, `.rbxl` place files or `.claude/settings.local.json`.
 - **Only the lead edits `plan/PROGRESS.md`** (one small PR after work merges). Helpers never touch it:
   parallel PRs that each add a line there conflict with each other.
@@ -133,8 +142,9 @@ updates `plan/PROGRESS.md` and puts the synced clone back on `main` first.
 
 ## Automation
 Helpers run unattended: assigning an Issue, or a comment or review on it, wakes the right helper.
-Kosmint's Claude runs in GitHub Actions and starts at once; the Gemini helpers run on Kosmint's and
-Çağan's PCs (`scripts/gemini-helper.ps1`) and pick work up within the hour. Everyone uses their own
-subscription, no API keys. The lead runs locally on a loop. Labels `soru`, `insan-karari`,
+Kosmint's Claude and Kosmint's DeepSeek run in GitHub Actions and start at once; the Gemini helpers
+run on Kosmint's and Çağan's PCs (`scripts/gemini-helper.ps1`) and pick work up within the hour.
+Everyone uses their own subscription; DeepSeek is the one pay-per-use API key (Kosmint's). The lead runs locally on a loop. Labels `soru`, `insan-karari`,
 `lider-onayi`, `otomasyon-durdur` and the `#nobot` comment marker are explained in `AUTOMATION.md`.
-Helpers follow `.github/agents/helper.md`; the lead's cycle is `.github/agents/lead-loop.md`.
+Helpers follow `.github/agents/helper.md` (DeepSeek: `.github/agents/deepseek.md`); the lead's cycle
+is `.github/agents/lead-loop.md`.

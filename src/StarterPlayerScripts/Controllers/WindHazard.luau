@@ -25,6 +25,7 @@ local AudioController = require(Controllers.AudioController)
 local CameraController = require(Controllers.CameraController)
 local FlightController = require(Controllers.FlightController)
 local HazardEvents = require(Controllers.HazardEvents)
+local UiLayers = require(script.Parent.UiLayers)
 
 local DEF = Hazards.byId.WindGust
 local FLOOR_Y = Balance.flight.floor
@@ -84,7 +85,7 @@ local fadeShowAll = false
 ----------------------------------------------------------------------------
 local function inBand(): boolean
 	local fs = FlightController.state
-	if not fs.active or (fs.diving and not fs.reentry) then -- gusts stay live on the re-entry descent (#67)
+	if not fs.active or fs.diving then -- hazards end at Recall (#357)
 		return false
 	end
 	return fs.y >= DEF.bandFrom and fs.y <= DEF.bandTo
@@ -127,7 +128,7 @@ local function ensurePool()
 	screen.ResetOnSpawn = false
 	screen.IgnoreGuiInset = true
 	-- Strictly below TouchStick (5) and HUD (10) so streaks never cover controls or panels.
-	screen.DisplayOrder = 1
+	screen.DisplayOrder = UiLayers.WorldFxBack
 	screen.Enabled = false
 	screen.Parent = playerGui
 	gui = screen

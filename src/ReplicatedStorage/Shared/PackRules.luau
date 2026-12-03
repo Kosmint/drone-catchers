@@ -109,7 +109,7 @@ function PackRules.compose(rng: Rng, def: Packs.PackDef, zoneCreatures: { any })
 		return nil
 	end
 	-- symbiotes share a rarity so neither is an obvious "throwaway"
-	local memberPool = candidates(def.members, zoneCreatures, if def.id == "Symbiotes" then core.rarity else nil)
+	local memberPool = candidates(def.members, zoneCreatures, if def.template == "Symbiotes" then core.rarity else nil)
 	if #memberPool == 0 then
 		return nil
 	end
@@ -172,10 +172,9 @@ function PackRules.scoutSees(
 	dy: number,
 	params: { [string]: number }
 ): boolean
-	for _, v in { sx, sy, fx, fy, dx, dy } do
-		if not finite(v) then
-			return false
-		end
+	-- allocation-free: this runs per scout per frame on the client
+	if not (finite(sx) and finite(sy) and finite(fx) and finite(fy) and finite(dx) and finite(dy)) then
+		return false
 	end
 	local vx, vy = dx - sx, dy - sy
 	local dist = math.sqrt(vx * vx + vy * vy)
@@ -211,25 +210,25 @@ function PackRules.onCatch(def: Packs.PackDef, state: PackState, role: string, t
 	local s: PackState =
 		{ phase = state.phase, caught = table.clone(state.caught), firstSymbioteAt = state.firstSymbioteAt }
 	s.caught[role] = (s.caught[role] or 0) + 1
-	if def.id == "HerdLeader" then
+	if def.template == "HerdLeader" then
 		if role == "leader" then
 			s.phase = "scatter"
 		elseif role == "follower" and (s.caught.leader or 0) == 0 then
 			s.phase = "leaderFled"
 		end
-	elseif def.id == "GuardedGiant" then
+	elseif def.template == "GuardedGiant" then
 		if role == "giant" then
 			s.phase = "disperse" -- nothing left to guard
 		end
-	elseif def.id == "Escort" then
+	elseif def.template == "Escort" then
 		if role == "escorted" then
 			s.phase = "disperse"
 		end
-	elseif def.id == "BaitAmbush" then
+	elseif def.template == "BaitAmbush" then
 		if role == "bait" and s.phase == "calm" then
 			s.phase = "ambush" -- taking the bait springs the trap
 		end
-	elseif def.id == "Symbiotes" then
+	elseif def.template == "Symbiotes" then
 		if s.firstSymbioteAt == nil then
 			s.firstSymbioteAt = if finite(t) then t else 0
 		elseif (s.caught.symbiote or 0) >= 2 then
@@ -244,7 +243,7 @@ end
 function PackRules.onSpotted(def: Packs.PackDef, state: PackState): PackState
 	local s: PackState =
 		{ phase = state.phase, caught = table.clone(state.caught), firstSymbioteAt = state.firstSymbioteAt }
-	if def.id == "Escort" and s.phase == "calm" then
+	if def.template == "Escort" and s.phase == "calm" then
 		s.phase = "fled"
 	end
 	return s

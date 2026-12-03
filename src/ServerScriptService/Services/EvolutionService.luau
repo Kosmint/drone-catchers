@@ -6,7 +6,8 @@
 --   StartEvolution(uid: string, duplicateUids: { string })
 --     -> { ok, job?, cost?, duration?, reason? }
 --     Validates everything atomically via Shared/EvolutionRules before mutating data:
---       * not mid-run; no evolution job running (max 1 slot);
+--       * not mid-run; no evolution job running (max 1 slot); character on its own plot (#278,
+--         "not_on_plot");
 --       * target owned, not at max stage, not in cargo;
 --       * exact count of distinct, owned, same-species Stage 1 duplicates, none the target, none
 --         equipped as a companion, none placed in the aquarium, none evolving;
@@ -37,6 +38,7 @@ local DebugService = require(script.Parent.DebugService)
 local CreatureService = require(script.Parent.CreatureService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
 local TradeLocks = require(script.Parent.TradeLocks)
+local BaseService = require(script.Parent.BaseService)
 
 local EvolutionService = {}
 
@@ -99,6 +101,9 @@ local function onStartEvolution(player: Player, uid: unknown, duplicateUids: unk
 	local data = DataService.get(player)
 	if not data then
 		return { ok = false, reason = "no_data" }
+	end
+	if not BaseService.onOwnPlot(player) then
+		return { ok = false, reason = "not_on_plot" } -- #278: stations work at home only
 	end
 
 	if TradeLocks.isLocked(player, targetUid) or TradeLocks.anyLocked(player, cleanDups) then

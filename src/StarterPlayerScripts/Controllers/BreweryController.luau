@@ -23,12 +23,15 @@ local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
+local AudioController = require(Controllers.AudioController)
 local BaseEvents = require(Controllers.BaseEvents)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
+local PanelLayout = require(script.Parent.PanelLayout)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -211,6 +214,7 @@ local function requestClaim()
 		end)
 		isBusy = false
 		if ok and typeof(res) == "table" and res.ok then
+			AudioController.play("BrewClaim")
 			setStatus(potionName(res.potionId) .. " added to your potions!", C.green)
 		else
 			setStatus(friendlyReason(if ok and typeof(res) == "table" then res.reason else nil), C.amber)
@@ -299,7 +303,7 @@ local function buildList()
 					formatTime(recipe.seconds)
 				),
 				Font = Enum.Font.GothamMedium,
-				TextSize = 13,
+				TextSize = 14,
 				TextColor3 = C.muted,
 				Position = UDim2.fromOffset(12, 34),
 				Size = UDim2.new(1, -170, 0, 18),
@@ -399,10 +403,11 @@ local function buildGui(): ScreenGui
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 15,
+		DisplayOrder = UiLayers.Panel,
 		Enabled = false,
 	})
 	trove:Add(sg)
+	PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
 	make("Frame", {
 		Name = "Dim",
 		BackgroundColor3 = Color3.fromRGB(4, 8, 16),
@@ -433,10 +438,11 @@ local function buildGui(): ScreenGui
 			PaddingRight = UDim.new(0, 16),
 		}),
 	})
+	PanelLayout.fit(panel, Vector2.new(300, 240), Vector2.new(720, 540)) -- always inside the safe area (phone test K3)
 
 	label({
 		Text = "STATION // BREWERY",
-		TextSize = 12,
+		TextSize = 14,
 		TextColor3 = C.green,
 		Size = UDim2.new(0.6, 0, 0, 16),
 		Parent = panel,
@@ -474,6 +480,7 @@ local function buildGui(): ScreenGui
 		Parent = panel,
 	}, { corner(10) })
 	trove:Connect(closeBtn.Activated, close)
+	PanelLayout.padHit(closeBtn, close) -- a 44 px touch area on phones, look unchanged
 
 	local job: Frame = make("Frame", {
 		Name = "Job",
@@ -493,7 +500,7 @@ local function buildGui(): ScreenGui
 	jobTime = label({
 		Text = "",
 		Font = Enum.Font.GothamMedium,
-		TextSize = 13,
+		TextSize = 14,
 		TextColor3 = C.muted,
 		Position = UDim2.fromOffset(14, 30),
 		Size = UDim2.new(1, -170, 0, 18),
@@ -531,7 +538,7 @@ local function buildGui(): ScreenGui
 
 	statusLabel = label({
 		Text = "",
-		TextSize = 13,
+		TextSize = 14,
 		Position = UDim2.fromOffset(0, 134),
 		Size = UDim2.new(1, 0, 0, 18),
 		Parent = panel,
@@ -546,21 +553,24 @@ local function buildGui(): ScreenGui
 		Parent = panel,
 	})
 
-	-- the bar and timer tick while the panel is open
+	sg.Parent = player:WaitForChild("PlayerGui")
+
+	-- the bar and timer tick while the panel is open (started after parenting: the loop ends once sg has no parent)
+	-- the recipe list is rebuilt once, when the brew turns finished (not on every tick after that)
 	task.spawn(function()
+		local wasFinished = BreweryRules.isFinished(DataController.get() or {}, workspace:GetServerTimeNow())
 		while sg.Parent and guiTrove == trove do
 			task.wait(0.5)
+			local finished = BreweryRules.isFinished(DataController.get() or {}, workspace:GetServerTimeNow())
 			if isOpen then
-				local before = BreweryRules.isFinished(DataController.get() or {}, workspace:GetServerTimeNow())
 				refreshJob()
-				if before then
+				if finished and not wasFinished then
 					buildList()
 				end
 			end
+			wasFinished = finished
 		end
 	end)
-
-	sg.Parent = player:WaitForChild("PlayerGui")
 	return sg
 end
 

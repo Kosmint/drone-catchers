@@ -3,7 +3,7 @@
 -- everyone at the base sees their rocket rise from their own pad with a grade-matched flame and
 -- fading contrail, plus a small top-centre Mission Control toast ("<DisplayName> launched!").
 -- Driven purely by plot attributes replicated by BaseService (LaunchSeq, LaunchGrade,
--- LaunchEngine, InFlight, OwnerUserId). Cleans up every instance and connection with Troves.
+-- LaunchEngine, LaunchTech, InFlight, OwnerUserId). Cleans up every instance and connection with Troves.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,6 +13,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
 local Audio = require(Shared.Config.Audio)
+local Quality = require(Shared.Quality)
 local Rocket = require(Shared.Config.Rocket)
 local Trove = require(Shared.Util.Trove)
 
@@ -21,6 +22,7 @@ local CloudTransition = require(Controllers.CloudTransition)
 local FlightController = require(Controllers.FlightController)
 local PlotLocator = require(Controllers.PlotLocator)
 local SettingsController = require(Controllers.SettingsController)
+local UiLayers = require(script.Parent.UiLayers)
 
 local localPlayer = Players.LocalPlayer
 
@@ -28,12 +30,14 @@ local OtherLaunchesController = {}
 
 local DISPLAY_NAME = "RocketDisplay"
 local BASE_ENABLED_ATTR = "_OtherLaunchBaseEnabled"
-local ASCENT_SECONDS = Rocket.ascentSeconds -- matches AscentController & server deploy clock (4.5 s)
-local TRAIL_FADE_SECONDS = 3.2 -- contrail lingers & fades after the rocket disappears (total ~7.7 s)
-local BASE_CLIMB = 260 -- studs climbed (matches AscentController; 221..299 across Bad/Good/Perfect)
+local ASCENT_SECONDS = Rocket.ascentSeconds -- matches AscentController & the server deploy clock
+local TRAIL_FADE_SECONDS = 3.2 -- contrail lingers & fades after the rocket disappears (total ~ascent + 3.2 s)
+local BASE_CLIMB = 300 -- studs climbed (matches AscentController.CLIMB; 255..345 across Bad/Good/Perfect)
 local TOAST_COOLDOWN = 60 -- seconds per player between launch alerts
 local TOAST_DURATION = 2.8
 local MAX_TOASTS = 3
+local LOW_MAX_LAUNCH_DIST = 250 -- studs, horizontal camera -> pad; low tier only (plots are 400 apart)
+local MAX_CONCURRENT_LAUNCHES = 2 -- at most 2 other-player launches animating at once
 
 local SMOKE_TEX = "rbxasset://textures/particles/smoke_main.dds"
 local SPARK_TEX = "rbxasset://textures/particles/sparkles_main.dds"
@@ -88,6 +92,7 @@ local ownerConns: { [Instance]: RBXScriptConnection } = {}
 local watchedPlots: { [Instance]: WatchedPlot } = {}
 local lastToastAt: { [number]: number } = {}
 local toastHolder: Frame? = nil
+local activeLaunches = 0
 
 ----------------------------------------------------------------------------
 -- Helpers
@@ -107,6 +112,12 @@ end
 local function engineLevelOf(plot: Instance): number
 	local raw = plot:GetAttribute("LaunchEngine")
 	return if typeof(raw) == "number" and raw >= 1 then math.floor(raw) else 1
+end
+
+-- Propulsion Tech (#337): a tech with its own rocket tier (Orbital Booster = T3) shows that model
+local function techOf(plot: Instance): string?
+	local raw = plot:GetAttribute("LaunchTech")
+	return if typeof(raw) == "string" and raw ~= "" then raw else nil
 end
 
 local function gradeOf(plot: Instance): string
@@ -297,7 +308,7 @@ local function syncPadRocket(entry: WatchedPlot)
 	end
 
 	local level = engineLevelOf(plot)
-	local tier = Rocket.tierFor(level)
+	local tier = Rocket.tierFor(level, techOf(plot))
 	local stage = Rocket.visualStage(level)
 
 	local oldDisplays: { Instance } = {}
@@ -374,7 +385,7 @@ local function buildToastGui()
 	gui.IgnoreGuiInset = false
 	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.DisplayOrder = 11
+	gui.DisplayOrder = UiLayers.HudFeed
 	lifecycleTrove:Add(gui)
 
 	local uiScale = Instance.new("UIScale")
@@ -596,7 +607,7 @@ local function attachExhaustAndContrail(m: Model, grade: string, look: GradeLook
 		fire.Lifetime = NumberRange.new(0.28, 0.48)
 		fire.Size = NumberSequence.new({ kp(0, 3.0 * flameScale), kp(1, 0.6 * flameScale) })
 		fire.Transparency = NumberSequence.new({ kp(0, 0.1), kp(1, 1) })
-		fire.Rate = 85 * flameScale
+		fire.Rate = Quality.particleRate(85 * flameScale)
 		fire.Parent = ex
 	end
 
@@ -615,7 +626,7 @@ local function attachExhaustAndContrail(m: Model, grade: string, look: GradeLook
 	contrailSmoke.Transparency = NumberSequence.new({ kp(0, 0.25), kp(0.55, 0.52), kp(1, 1) })
 	contrailSmoke.Rotation = NumberRange.new(0, 360)
 	contrailSmoke.RotSpeed = NumberRange.new(-24, 24)
-	contrailSmoke.Rate = 30
+	contrailSmoke.Rate = Quality.particleRate(30)
 	contrailSmoke.Parent = main
 
 	-- Thick, long ribbon Trail behind the main nozzle
@@ -645,13 +656,16 @@ local function attachExhaustAndContrail(m: Model, grade: string, look: GradeLook
 	trail.WidthScale = NumberSequence.new({ kp(0, 1.0), kp(0.45, 2.0), kp(1, 3.4) })
 	trail.Parent = primary
 
-	local baseLight = Instance.new("PointLight")
-	baseLight.Name = "OtherLaunchLight"
-	baseLight.Color = if grade == "Perfect" then C.gold else FLAME_COLOR
-	baseLight.Range = 20
-	baseLight.Brightness = 1.6
-	baseLight.Shadows = false
-	baseLight.Parent = main
+	local allowLights = Quality.allowOptionalLights()
+	if allowLights then
+		local baseLight = Instance.new("PointLight")
+		baseLight.Name = "OtherLaunchLight"
+		baseLight.Color = if grade == "Perfect" then C.gold else FLAME_COLOR
+		baseLight.Range = 20
+		baseLight.Brightness = 1.6
+		baseLight.Shadows = false
+		baseLight.Parent = main
+	end
 
 	local coughEmitter: ParticleEmitter? = nil
 	local glowLight: PointLight? = nil
@@ -668,17 +682,19 @@ local function attachExhaustAndContrail(m: Model, grade: string, look: GradeLook
 		sparks.SpreadAngle = Vector2.new(18, 18)
 		sparks.Lifetime = NumberRange.new(0.55, 0.95)
 		sparks.Size = NumberSequence.new({ kp(0, 1.8), kp(1, 0) })
-		sparks.Rate = 55
+		sparks.Rate = Quality.particleRate(55)
 		sparks.Parent = main
 
-		local glow = Instance.new("PointLight")
-		glow.Name = "OtherPerfectGlow"
-		glow.Color = C.gold
-		glow.Range = 26
-		glow.Brightness = 0
-		glow.Shadows = false
-		glow.Parent = main
-		glowLight = glow
+		if allowLights then
+			local glow = Instance.new("PointLight")
+			glow.Name = "OtherPerfectGlow"
+			glow.Color = C.gold
+			glow.Range = 26
+			glow.Brightness = 0
+			glow.Shadows = false
+			glow.Parent = main
+			glowLight = glow
+		end
 	elseif grade == "Bad" then
 		local cough = Instance.new("ParticleEmitter")
 		cough.Name = "OtherBadCough"
@@ -722,6 +738,17 @@ local function attachDistantRumble(parent: BasePart)
 	end
 	sound.Parent = parent
 	sound:Play()
+	-- a one-shot never runs past its maxDuration (audio rules): fade, then stop
+	local fade = math.min(def.fadeOut, def.maxDuration * 0.5)
+	task.delay(math.max(0, def.maxDuration - fade), function()
+		if sound.Parent then
+			local tween = TweenService:Create(sound, TweenInfo.new(fade), { Volume = 0 })
+			tween.Completed:Once(function()
+				sound:Destroy()
+			end)
+			tween:Play()
+		end
+	end)
 end
 
 local function rocketCFrame(startCF: CFrame, a: number, grade: string, look: GradeLook): CFrame
@@ -737,7 +764,29 @@ local function rocketCFrame(startCF: CFrame, a: number, grade: string, look: Gra
 	return pose
 end
 
-local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel: number)
+-- Should this launch animate? Low tier: pad within LOW_MAX_LAUNCH_DIST horizontally of the camera.
+-- Every tier: the pad or the top of the climb is on screen.
+local function shouldShowLaunch(padPos: Vector3): boolean
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return false
+	end
+	local camPos = cam.CFrame.Position
+	if Quality.isLow() then
+		local dx, dz = padPos.X - camPos.X, padPos.Z - camPos.Z
+		if dx * dx + dz * dz > LOW_MAX_LAUNCH_DIST * LOW_MAX_LAUNCH_DIST then
+			return false
+		end
+	end
+	local _, padOnScreen = cam:WorldToViewportPoint(padPos)
+	if padOnScreen then
+		return true
+	end
+	local _, topOnScreen = cam:WorldToViewportPoint(padPos + Vector3.new(0, BASE_CLIMB, 0))
+	return topOnScreen
+end
+
+local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel: number, tech: string?)
 	local plot = entry.plot
 	if not plot.Parent or not isOtherPlot(plot) or isLocalFlying() then
 		return
@@ -754,12 +803,22 @@ local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel
 		prevLaunch:Clean()
 	end
 
+	local show = activeLaunches < MAX_CONCURRENT_LAUNCHES and shouldShowLaunch(startCF.Position)
+
+	-- The pad rocket hides for the launch's length whether or not the launch animates,
+	-- so a skipped launch doesn't leave a rocket sitting on the pad that then vanishes.
 	local launchTrove = Trove.new()
 	entry.launchTrove = launchTrove
 	entry.hiddenByLaunch = true
+	if show then
+		activeLaunches += 1
+	end
 	updatePadVisibility(entry)
 
 	launchTrove:Add(function()
+		if show then
+			activeLaunches = math.max(0, activeLaunches - 1)
+		end
 		if entry.launchTrove == launchTrove then
 			entry.launchTrove = nil
 			entry.hiddenByLaunch = false
@@ -767,11 +826,23 @@ local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel
 		end
 	end)
 
+	local t0 = os.clock()
+	local totalSeconds = ASCENT_SECONDS + TRAIL_FADE_SECONDS
+
+	if not show then
+		launchTrove:Connect(RunService.Heartbeat, function()
+			if isLocalFlying() or os.clock() - t0 >= totalSeconds then
+				launchTrove:Clean()
+			end
+		end)
+		return
+	end
+
 	local folder = Instance.new("Folder")
 	folder.Name = "OtherLaunchRocket"
 	launchTrove:Add(folder)
 
-	local tier = Rocket.tierFor(engineLevel)
+	local tier = Rocket.tierFor(engineLevel, tech)
 	local tpl = rocketTemplate(tier.model)
 	local clone = if tpl then tpl:Clone() else buildFallbackRocket()
 	clone.Name = "RocketCopy"
@@ -789,8 +860,6 @@ local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel
 		attachDistantRumble(clone.PrimaryPart)
 	end
 
-	local t0 = os.clock()
-	local totalSeconds = ASCENT_SECONDS + TRAIL_FADE_SECONDS
 	local fading = false
 	local coughsDone = 0
 
@@ -809,7 +878,7 @@ local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel
 			clone:PivotTo(rocketCFrame(startCF, a, grade, look))
 			if coughEmitter and coughsDone < #BAD_COUGHS and elapsed >= BAD_COUGHS[coughsDone + 1] then
 				coughsDone += 1
-				coughEmitter:Emit(14)
+				coughEmitter:Emit(Quality.particleBurst(14))
 			end
 			if glowLight then
 				local g = math.clamp(elapsed / GLOW_SECONDS, 0, 1)
@@ -886,13 +955,17 @@ local function watchPlot(plot: Instance)
 
 		local grade = gradeOf(plot)
 		local engineLevel = engineLevelOf(plot)
+		local tech = techOf(plot)
 		maybeShowToast(plot, grade)
 		if not isLocalFlying() then
-			playCosmeticLaunch(entry, grade, engineLevel)
+			playCosmeticLaunch(entry, grade, engineLevel, tech)
 		end
 	end)
 
 	plotTrove:Connect(plot:GetAttributeChangedSignal("LaunchEngine"), function()
+		schedulePadSync(entry)
+	end)
+	plotTrove:Connect(plot:GetAttributeChangedSignal("LaunchTech"), function()
 		schedulePadSync(entry)
 	end)
 

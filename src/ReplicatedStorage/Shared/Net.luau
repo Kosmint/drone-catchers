@@ -8,6 +8,7 @@
 -- Adding a remote = one line in DEFINITIONS.
 --   kind: "event" (RemoteEvent) | "function" (RemoteFunction, client->server only)
 --   rate/burst: client->server budget (requests per second / max burst)
+--   An event without `rate` is server -> client only: the server drops anything a client fires on it.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -20,7 +21,6 @@ local DEFINITIONS: { [string]: Def } = {
 	DataSnapshot = { kind = "event" },
 	DataChanged = { kind = "event" },
 	Notify = { kind = "event" },
-	-- client -> server
 	RunEnded = { kind = "event" }, -- server force-ended a run (timeout) -> results
 	-- client -> server
 	RequestSnapshot = { kind = "event", rate = 0.5, burst = 2 },
@@ -36,6 +36,8 @@ local DEFINITIONS: { [string]: Def } = {
 	UpdateSetting = { kind = "function", rate = 4, burst = 8 }, -- Stage 3 settings panel #139
 	SellCreatures = { kind = "function", rate = 2, burst = 4 }, -- Stage 5 Market (EconomyService)
 	BuyUpgrade = { kind = "function", rate = 4, burst = 8 }, -- Stage 5 Hangar/Workshop/Storage (UpgradeService)
+	-- Stage 9 Propulsion Tech (#337, TechService): BuyTech(techId: string) -> { ok, reason?, tech?, chapter?, cost? }
+	BuyTech = { kind = "function", rate = 1, burst = 2 },
 	-- Stage 7 base expansions (#270, ExpansionService): BuyExpansion(id: string) -> { ok, reason?, id? }
 	BuyExpansion = { kind = "function", rate = 2, burst = 4 },
 	OfflineEarnings = { kind = "event" }, -- Stage 5: server -> client "Welcome back" (coins, seconds)
@@ -135,6 +137,11 @@ function Net.init()
 			r.Name = name
 			r.Parent = folder
 			remotes[name] = r
+			-- server -> client events (no rate): drop client fires so they don't queue up in
+			-- the engine without a listener (#278)
+			if def.kind == "event" and def.rate == nil then
+				(r :: RemoteEvent).OnServerEvent:Connect(function() end)
+			end
 		end
 		folder.Parent = ReplicatedStorage
 		Players.PlayerRemoving:Connect(function(p)

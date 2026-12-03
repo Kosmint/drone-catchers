@@ -17,6 +17,10 @@ local NumberFormat = require(Shared.Util.NumberFormat)
 
 local Controllers = script.Parent
 local AudioController = require(Controllers.AudioController)
+local BaseEvents = require(Controllers.BaseEvents)
+local LaunchEvents = require(Controllers.LaunchEvents)
+local ModalState = require(script.Parent.ModalState)
+local UiLayers = require(script.Parent.UiLayers)
 
 local WelcomeBackController = {}
 
@@ -137,6 +141,7 @@ local function close()
 	local from = if btn then btn.AbsolutePosition + btn.AbsoluteSize / 2 else c.AbsolutePosition + c.AbsoluteSize / 2
 	coinBurst(sg, from)
 	c.Visible = false
+	ModalState.uncover("welcomeBack")
 	closing = false
 end
 
@@ -146,7 +151,7 @@ local function build(): ScreenGui
 		Name = "WelcomeBack",
 		ResetOnSpawn = false,
 		IgnoreGuiInset = true,
-		DisplayOrder = 6,
+		DisplayOrder = UiLayers.Panel,
 	}, pg)
 
 	-- everything that scales lives in Root; the coin burst sits beside it in screen pixels
@@ -276,7 +281,22 @@ local function build(): ScreenGui
 	btn.Activated:Connect(close)
 	collectBtn = btn
 
-	-- base toast (Notify): top centre, under the HUD's top row
+	-- base toast (Notify): top centre, under the HUD's top row. Its own ScreenGui just under the
+	-- HUD (the card's gui is a panel layer; the toast must never cover the results card)
+	local toastGui = make("ScreenGui", {
+		Name = "NotifyToast",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = UiLayers.HudToast,
+	}, pg)
+	local toastRoot = make("Frame", {
+		Name = "Root",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(1280, 720),
+	}, toastGui)
+	local toastScale = make("UIScale", { Scale = 1 }, toastRoot)
 	local t = make("Frame", {
 		Name = "Toast",
 		AnchorPoint = Vector2.new(0.5, 0),
@@ -285,7 +305,7 @@ local function build(): ScreenGui
 		BackgroundColor3 = C.panelTop,
 		BorderSizePixel = 0,
 		Visible = false,
-	}, root)
+	}, toastRoot)
 	corner(t, 12)
 	make("UIStroke", { Color = C.amber, Thickness = 2, Transparency = 0.2 }, t)
 	toastLabel = make("TextLabel", {
@@ -310,6 +330,8 @@ local function build(): ScreenGui
 		local s = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
 		uiScale.Scale = s
 		root.Size = UDim2.fromOffset(vp.X / s, vp.Y / s)
+		toastScale.Scale = s
+		toastRoot.Size = root.Size
 	end
 	local camConn: RBXScriptConnection? = nil
 	local function watchCamera()
@@ -355,6 +377,7 @@ local function showWelcome(coins: number, seconds: number)
 		math.floor(Balance.economy.offlineRate * 100 + 0.5)
 	)
 	card.Visible = true
+	ModalState.cover("welcomeBack") -- LAUNCH and the CH tabs hide under the card (phone test E1)
 	AudioController.play("Click")
 end
 
@@ -376,6 +399,9 @@ local function showToast(text: string)
 end
 
 function WelcomeBackController.init()
+	-- one window at a time: a station opening or a launch collects the card
+	BaseEvents.StationOpened:Connect(close)
+	LaunchEvents.ChapterChosen:Connect(close)
 	Net.on("OfflineEarnings", function(coins: unknown, seconds: unknown)
 		-- server data, but still check the shape before showing it
 		if type(coins) ~= "number" or coins ~= coins or coins <= 0 or coins == math.huge then

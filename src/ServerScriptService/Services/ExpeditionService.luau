@@ -1,7 +1,7 @@
 --!strict
 -- ExpeditionService: server authority over a run (plan/01_ARCHITECTURE.md §3).
 --  RequestLaunch(chapterId)        -> run { runId, seed, chapter, maxAltitude, stats, minigame,
---                                           luck, cooldown, batteryOnCatch }
+--                                           luck, cooldown, batteryOnCatch, skyEvents, zoneEvents }
 --  ReportLaunchTiming(runId, pressAt?) -> { grade, maxAltitude, battery } (once; Stage 4 #150)
 --  ReportCatch(runId, spawnId)     -> { modifiers, size, value, batteryAllowance } (server rolls
 --                                     both; batteryAllowance = run's total flight seconds)
@@ -16,6 +16,12 @@
 -- build the same plan), modifier chance (Modifier Infuser), battery back per catch and the
 -- launch cooldown before the next launch. Placing/removing creatures mid-run changes nothing
 -- until the next launch.
+--
+-- Sky Events (Stage 8 #283, Shared/SkyEventRules): the server snapshots the world schedule at
+-- launch (plus any QA `skyevent` forced for this player) and keeps it in the run; the client
+-- never sends one. At launch it becomes SpawnGen per-zone inputs (conditional creatures + luck
+-- per zone, sent as `zoneEvents` so the client builds the same plan); each catch boosts modifier
+-- rolls with the events on in the spawn's zone at that moment.
 
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
@@ -44,8 +50,12 @@ local HazardRewards = require(Shared.HazardRewards)
 local CatchRules = require(Shared.CatchRules)
 local CapsuleRules = require(Shared.CapsuleRules)
 local BoostRules = require(Shared.BoostRules)
+local PackRules = require(Shared.PackRules)
 local PotionRules = require(Shared.PotionRules)
 local ResearchRules = require(Shared.ResearchRules)
+local SkyEventRules = require(Shared.SkyEventRules)
+local SkyEventSchedule = require(Shared.SkyEventSchedule)
+local SkyEvents = require(Shared.Config.SkyEvents)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local CreatureService = require(script.Parent.CreatureService)
@@ -74,7 +84,10 @@ type Run = {
 	hazardHits: HazardRules.HitLog, -- accepted hits per hazard event
 	events: EventSpawns.Plan, -- conditional spawns from this run's sky events (#142)
 	predatorHits: { [number]: number }, -- last accepted predator bump time per spawnId
-	recallAt: number?, -- os.clock() when the player recalled (re-entry descent, #67); nil = still flying
+	-- highest flight-space y (studs) of an accepted catch, hazard or predator hit: the server's
+	-- evidence that bounds the reported peak (RunBounds.evidenceCeiling, #278); nil = none yet
+	evidenceY: number?,
+	recallAt: number?, -- os.clock() when the player recalled (the exit, #357); nil = still flying
 	-- launch sequence (Stage 4 #150): the timing mini-game is graded once, before the deploy
 	minigame: LaunchRules.Params,
 	minigameAt: number, -- os.clock() when the client's bar starts (launch reply + countdown)
@@ -86,6 +99,9 @@ type Run = {
 	modifierChance: number, -- chance a catch rolls a modifier (BoostRules.modifierChance)
 	batteryOnCatch: number, -- fraction of the max battery given back per accepted catch
 	batteryMax: number, -- the max battery that fraction is taken from (after the launch grade)
+	-- sky events (Stage 8 #283), snapshotted at launch
+	skyEvents: { SkyEventSchedule.Occurrence }, -- occurrences that can be on during this run
+	zoneEvents: SpawnGen.ZoneInputs, -- SpawnGen per-zone inputs at launch (also sent to the client)
 }
 
 local ExpeditionService = {}
@@ -98,8 +114,46 @@ local nextRunId = 0
 -- swarm members pulled together by one beam finish within this many seconds of each other
 local SWARM_BURST_WINDOW = 0.3
 local PREDATOR_COOLDOWN = 2 -- minimum seconds between bumps from the same Aggressive spawn
--- re-entry (#67): catches the client finished just before Recall may arrive this late
+-- Recall (#67/#357): catches the client finished just before Recall may arrive this late
 local RETURN_CATCH_GRACE = 1
+-- hazards end at Recall (#357): a hit still in flight may land this long after it, then none
+local RECALL_HIT_GRACE = 0.3
+
+local function recalled(run: Run, now: number): boolean
+	local recallAt = run.recallAt
+	return recallAt ~= nil and now - recallAt > RECALL_HIT_GRACE
+end
+-- sky event snapshot horizon past the battery: countdown, mini-game, ascent and catch refills
+local SKY_EVENT_HORIZON_EXTRA = 300
+-- QA (`skyevent` debug command): occurrences forced into this player's next snapshots
+local forcedSkyEvents: { [Player]: { SkyEventSchedule.Occurrence } } = {}
+
+-- The run's sky event snapshot (#283): forced QA occurrences first (they win conditionAt), then
+-- the world schedule. Built only here, never from client data.
+local function skyEventSnapshot(player: Player, chapter: number, now: number, horizon: number)
+	local out: { SkyEventSchedule.Occurrence } = {}
+	local forced = forcedSkyEvents[player]
+	if forced then
+		local keep: { SkyEventSchedule.Occurrence } = {}
+		for _, o in forced do
+			if o.endsAt > now then
+				table.insert(keep, o)
+				if o.chapter == chapter and o.startsAt <= now + horizon then
+					table.insert(out, table.clone(o))
+				end
+			end
+		end
+		if #keep > 0 then
+			forcedSkyEvents[player] = keep
+		else
+			forcedSkyEvents[player] = nil
+		end
+	end
+	for _, o in SkyEventRules.snapshot(chapter, now, horizon) do
+		table.insert(out, o)
+	end
+	return out
+end
 
 ----------------------------------------------------------------------------
 -- rolls (server RNG only)
@@ -178,8 +232,8 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 	runs[player] = nil
 	BaseService.setInFlight(player, false)
 
-	-- the battery stops counting at Recall: the re-entry descent glides home (#67), so a player
-	-- who recalled in time is never towed because the descent took a while
+	-- the battery stops counting at Recall (#67): a player who recalled in time is never towed
+	-- because the exit took a moment
 	local recallAt = run.recallAt
 	local elapsed = (if recallAt then recallAt else os.clock()) - run.startedAt
 	local exploded = run.hull <= 0
@@ -231,8 +285,12 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 		st.totalRuns = (st.totalRuns or 0) + 1
 		st.totalCatches = (st.totalCatches or 0) + #cargo
 		if Guard.number(peakAltitude, 0, 1e6) then
-			-- capped by the rocket limit and by how high the drone can have flown in this time
-			local peak = RunBounds.clampPeak(peakAltitude :: number, elapsed, run.stats.speed, run.maxAltitude)
+			-- capped by the rocket limit, by how high the drone can have flown in this time and by
+			-- the highest zone with server evidence (accepted catch or hit, #278)
+			local peak = math.min(
+				RunBounds.clampPeak(peakAltitude :: number, elapsed, run.stats.speed, run.maxAltitude),
+				RunBounds.evidenceCeiling(Chapters.get(run.chapter).zones, run.evidenceY)
+			)
 			local km = Chapters.toKm(run.chapter, peak)
 			st.bestAltitude = math.max(st.bestAltitude or 0, math.floor(km * 10) / 10)
 		end
@@ -278,6 +336,8 @@ type LaunchReply =
 		luck: number,
 		cooldown: number,
 		batteryOnCatch: number,
+		skyEvents: { SkyEventSchedule.Occurrence },
+		zoneEvents: SpawnGen.ZoneInputs,
 	}
 	| { ok: boolean, reason: string, wait: number? }
 
@@ -343,14 +403,23 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 	stats.beamRange *= PotionRules.mult(fx, "beamRange")
 	stats.battery *= PotionRules.mult(fx, "battery")
 	local maxAltitude = Stats.maxAltitude(data, chapter)
-	local plan = SpawnGen.build(seed, chapter, maxAltitude, nil, luck)
+	-- sky events (#283): snapshot now, per-zone spawn inputs from the events on at launch
+	local nowUnix = os.time()
+	local skyEvents = skyEventSnapshot(
+		player,
+		chapter,
+		nowUnix,
+		stats.battery + Balance.expedition.deployGrace + Balance.expedition.timeoutExtra + SKY_EVENT_HORIZON_EXTRA
+	)
+	local zoneEvents: SpawnGen.ZoneInputs = SkyEventRules.zoneInputs(skyEvents, chapter, nowUnix, luck)
+	local plan = SpawnGen.build(seed, chapter, maxAltitude, nil, luck, zoneEvents)
 	local nextIndex: { [string]: number } = {}
 	for _, zp in plan.zones do
 		-- same deploy activation as CreatureSimClient.begin
 		nextIndex[zp.zone] = SpawnWindow.initial(zp.queue, zp.active)
 	end
 	local minigame = LaunchRules.params(chapter)
-	local hazards = HazardSchedule.build(seed, maxAltitude)
+	local hazards = HazardSchedule.forRun({ seed = seed, maxAltitude = maxAltitude, chapter = chapter })
 	local run: Run = {
 		id = nextRunId,
 		seed = seed,
@@ -379,6 +448,8 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		modifierChance = BoostRules.modifierChance(level("modifierInfuser"), PotionRules.mult(fx, "modifierChance")),
 		batteryOnCatch = BoostRules.batteryOnCatch(totals),
 		batteryMax = stats.battery,
+		skyEvents = skyEvents,
+		zoneEvents = zoneEvents,
 	}
 	runs[player] = run
 	if PotionRules.consumeRun(potions) then
@@ -397,18 +468,20 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		luck = luck,
 		cooldown = nextCooldown,
 		batteryOnCatch = run.batteryOnCatch,
+		skyEvents = table.clone(skyEvents),
+		zoneEvents = table.clone(zoneEvents),
 	}
 end
 
 -- (Re)build the run's deterministic world for its max altitude: spawn plan, zone windows and
 -- hazard schedule. Called again when the launch grade changes the max altitude, before deploy.
 local function rebuildWorld(run: Run)
-	run.plan = SpawnGen.build(run.seed, run.chapter, run.maxAltitude, nil, run.luck)
+	run.plan = SpawnGen.build(run.seed, run.chapter, run.maxAltitude, nil, run.luck, run.zoneEvents)
 	table.clear(run.nextIndex)
 	for _, zp in run.plan.zones do
 		run.nextIndex[zp.zone] = SpawnWindow.initial(zp.queue, zp.active)
 	end
-	run.hazards = HazardSchedule.build(run.seed, run.maxAltitude)
+	run.hazards = HazardSchedule.forRun(run)
 	run.events = EventSpawns.build(run.plan, run.hazards) -- meteor riders follow the new schedule (#142)
 end
 
@@ -465,6 +538,14 @@ local function onReportLaunchTiming(
 	return reply
 end
 
+-- Raise the run's evidence altitude (#278) after an accepted catch or hit at flight-space `y`.
+local function noteEvidence(run: Run, y: number)
+	local cur = run.evidenceY
+	if not cur or y > cur then
+		run.evidenceY = y
+	end
+end
+
 local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): CatchReply
 	local run = runs[player]
 	if not run or runId ~= run.id then
@@ -486,6 +567,7 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	local nextIndex: number? = nil
 	local reachFrom: number
 	local appearAt: number? = nil -- event spawns: when it entered the sky (run clock)
+	local packMult = 1 -- pack role bonus on the modifier chance (#285), from the server's own plan
 	if EventSpawns.isEventId(id) then
 		-- conditional spawn (#142): it must exist in this run's event list, be in the sky by
 		-- the server clock (its window + slack) and not be caught yet; no zone queue
@@ -504,6 +586,13 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 			return { ok = false, reason = "gone" }
 		end
 		spawn = s
+		-- pack kind and role come from the server's plan entry, never from the client
+		local kind, role = s.packKind, s.role
+		if kind and role then
+			packMult = PackRules.modifierChanceMult(kind, role)
+		end
+		-- TODO(#285, design line 331): "catch a Guarded Giant" achievement hook (kind GuardedGiant,
+		-- role giant) once achievements exist
 		-- could this creature really be in the sky yet? (the client activates whole groups,
 		-- one group per catch in the zone; swarmMax = slack for timing)
 		zp = zonePlan(run, s.zone)
@@ -518,7 +607,7 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	end
 
 	-- plausible timing: pulling takes resist / beamStrength seconds
-	-- no catching on the way home (the beam is off during the re-entry descent)
+	-- no catching on the way home (the beam is off during the exit)
 	local recallAt = run.recallAt
 	if recallAt and now - recallAt > RETURN_CATCH_GRACE then
 		return { ok = false, reason = "returning" }
@@ -535,8 +624,10 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	-- Heavy creatures resist longer (Config/Creatures resistMult, #68); same rule as the beam
 	local gap = RunBounds.minCatchGap(CatchRules.resistFor(creature, rarity), run.stats.beamStrength)
 	-- swarm multi-pull: up to swarmMultiPull members of one group, pulled by the same beam,
-	-- finish together; they need no gap within SWARM_BURST_WINDOW of the burst's first catch
+	-- finish together; they need no gap within SWARM_BURST_WINDOW of the burst's first catch.
+	-- Pack groups (#285) mix roles and rarities: no burst, every member needs its own pull.
 	local inBurst = spawn.group == run.lastGroup
+		and spawn.pack == nil
 		and run.burstCount < Balance.beam.swarmMultiPull
 		and now - run.burstStart <= SWARM_BURST_WINDOW
 	if inBurst then
@@ -567,14 +658,25 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	end
 	run.lastCatchAt = now
 	run.lastGroup = spawn.group
+	noteEvidence(run, spawn.y)
 	if inBurst then
 		run.burstCount += 1
 	else
 		run.burstStart, run.burstCount = now, 1
 	end
 
-	local mults = HazardRewards.modifierMults(run.hazards, now - run.startedAt, spawn.y)
-	local modifiers = rollModifiers(run.chapter, run.modifierChance, mults)
+	-- hazards on now + sky events on in this spawn's zone now (#283; overlaps take the max)
+	local mults = SkyEventRules.mergeMults(
+		HazardRewards.modifierMults(run.hazards, now - run.startedAt, spawn.y),
+		SkyEventRules.modifierMults(run.skyEvents, spawn.zone, os.time())
+	)
+	-- a long run (battery refills) can outlast the launch snapshot: the world event on right now
+	-- counts too (server clock and timetable only; duplicates merge by max)
+	mults = SkyEventRules.mergeMults(
+		mults,
+		SkyEventRules.modifierMults(SkyEventRules.snapshot(run.chapter, os.time(), 0), spawn.zone, os.time())
+	)
+	local modifiers = rollModifiers(run.chapter, run.modifierChance * packMult, mults)
 	local size = rollSize()
 	local value = Stats.creatureValue(spawn.creature, modifiers, size, 1)
 	table.insert(
@@ -612,6 +714,9 @@ local function onHazardHit(player: Player, runId: unknown, hazardId: unknown): H
 	if run.hull <= 0 then
 		return { ok = false, reason = "destroyed" }
 	end
+	if recalled(run, os.clock()) then
+		return { ok = false, reason = "returning" }
+	end
 	if not Guard.int(hazardId, 1, 100000) then
 		return { ok = false, reason = "bad" }
 	end
@@ -622,6 +727,7 @@ local function onHazardHit(player: Player, runId: unknown, hazardId: unknown): H
 		return { ok = false, reason = verdict }
 	end
 	HazardRules.record(run.hazardHits, id, elapsed)
+	noteEvidence(run, run.hazards[id].y)
 	run.hull = math.max(0, run.hull - run.hazards[id].damage)
 	-- destroyed = hull 0: the client plays the explosion and ends the run; finalize then
 	-- applies the emergency capsule (#66) whatever reason the client sends
@@ -641,6 +747,9 @@ local function onPredatorHit(player: Player, runId: unknown, spawnId: unknown): 
 	end
 	if run.hull <= 0 then
 		return { ok = false, reason = "destroyed" }
+	end
+	if recalled(run, os.clock()) then
+		return { ok = false, reason = "returning" }
 	end
 	if not Guard.int(spawnId, 1, 100000) then
 		return { ok = false, reason = "bad" }
@@ -664,11 +773,12 @@ local function onPredatorHit(player: Player, runId: unknown, spawnId: unknown): 
 		return { ok = false, reason = "cooldown" }
 	end
 	run.predatorHits[spawn.id] = now
+	noteEvidence(run, spawn.y)
 	run.hull = math.max(0, run.hull - 1)
 	return { ok = true, hull = run.hull, hullMax = run.stats.armor, destroyed = run.hull <= 0 }
 end
 
--- Stage 3 (#67): the player pressed Recall and the re-entry descent starts. Only the time
+-- Stage 3 (#67/#357): the player pressed Recall and the exit starts. Only the time
 -- is recorded (server clock, once per run); the run itself ends with EndRun on landing.
 local function onStartReturn(player: Player, runId: unknown): { ok: boolean }
 	local run = runs[player]
@@ -728,6 +838,48 @@ local function registerDebug()
 		launchCooldown[player] = nil
 		return "launch cooldown cleared"
 	end
+	-- skyevent "<id> <zone> <minutes>": an occurrence from now on, put into this player's next
+	-- launch snapshots until it ends (QA for #283). skyevent "clear" removes them.
+	cmds.skyevent = function(player, arg)
+		if arg == "clear" then
+			forcedSkyEvents[player] = nil
+			return "forced sky events cleared"
+		end
+		local usage = "usage: skyevent '<id> <zone> <minutes 1-60>' or 'clear'"
+		if not Guard.string(arg, 64) then
+			return usage
+		end
+		local id, zone, minutes = string.match(arg :: string, "^(%w+)%s+(%w+)%s+(%d+)$")
+		local mins = tonumber(minutes)
+		if not id or not zone or not mins or mins < 1 or mins > 60 then
+			return usage
+		end
+		local e = SkyEvents.byId[id]
+		if not e then
+			return "unknown sky event " .. id
+		end
+		local inChapter = false
+		for _, z in Chapters.get(e.chapter).zones do
+			if z.id == zone then
+				inChapter = true
+			end
+		end
+		if not inChapter then
+			return `zone {zone} is not in chapter {e.chapter}`
+		end
+		local now = os.time()
+		local list = forcedSkyEvents[player] or {}
+		table.insert(list, {
+			id = id,
+			chapter = e.chapter,
+			zone = zone,
+			startsAt = now,
+			endsAt = now + mins * 60,
+			window = -1, -- not from the timetable
+		})
+		forcedSkyEvents[player] = list
+		return `{id} in {zone} for {mins} min (next launches)`
+	end
 end
 
 ----------------------------------------------------------------------------
@@ -758,6 +910,7 @@ function ExpeditionService.init()
 		end
 		lastLaunch[player] = nil
 		launchCooldown[player] = nil
+		forcedSkyEvents[player] = nil
 	end)
 end
 

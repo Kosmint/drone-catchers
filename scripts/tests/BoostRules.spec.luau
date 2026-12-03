@@ -112,6 +112,14 @@ local lines = BoostRules.describe({ income = 0.06, armor = 0.2, launchCooldown =
 check(#lines == 3, "three lines")
 check(table.find(lines, "+6% income") ~= nil and table.find(lines, "+2 hull") ~= nil, "describe more / hits")
 check(table.find(lines, "-3% launch cooldown") ~= nil, "describe less")
+-- stats no system reads yet (Chapter 2, #336) say "(soon)"
+local soonLines = BoostRules.describe({ ascentSpeed = 0.05, researchTime = 0.1, income = 0.06 })
+check(table.find(soonLines, "+5% ascent speed (soon)") ~= nil, "unwired 'more' stat says (soon)")
+check(table.find(soonLines, "-10% research time (soon)") ~= nil, "unwired 'less' stat says (soon)")
+check(table.find(soonLines, "+6% income") ~= nil, "live stat has no (soon)")
+for _, stat in { "sunlightRegen", "ascentSpeed", "researchTime", "creaturesPerZone" } do
+	check(Boosts.stats[stat].live == false, stat .. " is marked live = false")
+end
 
 -- companions (#229): bonus by rarity, family -> stat, slots, caps shared with the aquarium
 local Companions = mock.require(mock.Shared.Config.Companions)

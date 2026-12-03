@@ -38,6 +38,8 @@ local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
+local PanelLayout = require(script.Parent.PanelLayout)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -273,35 +275,7 @@ local function makeLabel(props: { [string]: any }): TextLabel
 end
 
 local function bindUiScale(sg: ScreenGui, trove: any)
-	local uiScale: UIScale = make("UIScale", { Parent = sg })
-	local camConn: RBXScriptConnection? = nil
-	local function rescale()
-		local cam = workspace.CurrentCamera
-		if not cam then
-			return
-		end
-		local vp = cam.ViewportSize
-		uiScale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
-	end
-	local function bindCamera()
-		if camConn then
-			camConn:Disconnect()
-			camConn = nil
-		end
-		local cam = workspace.CurrentCamera
-		if cam then
-			camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
-		end
-		rescale()
-	end
-	bindCamera()
-	trove:Connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
-	trove:Add(function()
-		if camConn then
-			camConn:Disconnect()
-			camConn = nil
-		end
-	end)
+	PanelLayout.bindScale(sg, trove)
 end
 
 local function isAtBase(): boolean
@@ -320,7 +294,9 @@ local function formatCountdown(seconds: number): string
 end
 
 local function friendlyReason(reason: string?): string
-	if reason == "busy" then
+	if reason == "not_on_plot" then
+		return "Go back to your base to do this!"
+	elseif reason == "busy" then
 		return "Land first"
 	elseif reason == "coins" then
 		return "Not enough coins"
@@ -1069,47 +1045,54 @@ local function executeSale()
 	end
 
 	isSelling = true
-	refreshSelectionUI()
-
 	local chunkSize = math.max(1, Market.maxPerSale)
 	local totalChunks = math.ceil(#uids / chunkSize)
 	local totalSold = 0
 	local totalCoins = 0
 	local failMessage: string? = nil
 
-	for chunkIdx = 1, totalChunks do
-		if chunkIdx > 1 then
-			task.wait(CHUNK_DELAY_SEC)
-		end
-		if totalChunks > 1 then
-			setStatus(string.format("Selling batch %d / %d...", chunkIdx, totalChunks), C.cyan)
-		else
-			setStatus("Selling...", C.cyan)
-		end
+	-- anything throwing after isSelling is set must not leave Sell dead for the session
+	local runOk, runErr = pcall(function()
+		refreshSelectionUI()
 
-		local startIdx = (chunkIdx - 1) * chunkSize + 1
-		local endIdx = math.min(#uids, chunkIdx * chunkSize)
-		local chunk: { string } = {}
-		for i = startIdx, endIdx do
-			table.insert(chunk, uids[i])
-		end
-
-		local okInvoke, rawReply = pcall(Net.invoke, "SellCreatures", chunk)
-		if not okInvoke or type(rawReply) ~= "table" then
-			failMessage = "Too fast — please try again"
-			break
-		end
-		local reply = rawReply :: SellResult
-		if reply.ok then
-			totalSold += if type(reply.sold) == "number" then reply.sold else #chunk
-			totalCoins += if type(reply.coins) == "number" then reply.coins else 0
-			for _, uid in chunk do
-				selected[uid] = nil
+		for chunkIdx = 1, totalChunks do
+			if chunkIdx > 1 then
+				task.wait(CHUNK_DELAY_SEC)
 			end
-		else
-			failMessage = friendlyReason(reply.reason)
-			break
+			if totalChunks > 1 then
+				setStatus(string.format("Selling batch %d / %d...", chunkIdx, totalChunks), C.cyan)
+			else
+				setStatus("Selling...", C.cyan)
+			end
+
+			local startIdx = (chunkIdx - 1) * chunkSize + 1
+			local endIdx = math.min(#uids, chunkIdx * chunkSize)
+			local chunk: { string } = {}
+			for i = startIdx, endIdx do
+				table.insert(chunk, uids[i])
+			end
+
+			local okInvoke, rawReply = pcall(Net.invoke, "SellCreatures", chunk)
+			if not okInvoke or type(rawReply) ~= "table" then
+				failMessage = "Too fast — please try again"
+				break
+			end
+			local reply = rawReply :: SellResult
+			if reply.ok then
+				totalSold += if type(reply.sold) == "number" then reply.sold else #chunk
+				totalCoins += if type(reply.coins) == "number" then reply.coins else 0
+				for _, uid in chunk do
+					selected[uid] = nil
+				end
+			else
+				failMessage = friendlyReason(reply.reason)
+				break
+			end
 		end
+	end)
+	if not runOk then
+		warn("[Market] sell failed:", runErr)
+		failMessage = failMessage or "Sell failed, try again"
 	end
 
 	isSelling = false
@@ -1222,6 +1205,7 @@ local function close()
 		return
 	end
 	isOpen = false
+	isSelling = false
 	if gui then
 		gui.Enabled = false
 	end
@@ -1244,7 +1228,7 @@ local function buildGui(): ScreenGui
 		IgnoreGuiInset = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 12,
+		DisplayOrder = UiLayers.Panel,
 		Enabled = false,
 	})
 	bindUiScale(sg, trove)
@@ -1290,6 +1274,7 @@ local function buildGui(): ScreenGui
 			PaddingRight = UDim.new(0, 16),
 		}),
 	})
+	PanelLayout.fit(panel, Vector2.new(540, 420), Vector2.new(880, 560)) -- always inside the safe area (phone test K3)
 	addTopSheen(panel, C.cyan, 3)
 	addCornerTicks(panel, C.cyan, 3)
 	cardScale = make("UIScale", { Scale = 1, Parent = panel })

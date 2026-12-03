@@ -92,11 +92,19 @@ local function fakeCatch(rarityId: unknown, modifiers: unknown, size: unknown)
 		warn("[CatchEvents] FakeCatch: unknown rarity " .. tostring(rarityId))
 		return
 	end
-	-- a creature of that rarity if Chapter 1 has one, else any creature shown at that rarity
+	-- a creature of that rarity if Chapter 1 has one, else the first later-chapter creature of that
+	-- rarity (e.g. Mythic), else any creature shown at that rarity
 	local creature = Creatures.list[1]
-	for _, c in Creatures.list do
-		if c.rarity == rarity.id then
-			creature = c
+	local found = false
+	for _, pool in { Creatures.upTo(1), Creatures.list } do
+		for _, c in pool do
+			if c.rarity == rarity.id then
+				creature = c
+				found = true
+				break
+			end
+		end
+		if found then
 			break
 		end
 	end

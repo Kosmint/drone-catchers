@@ -6,10 +6,17 @@
 --     picked automatically.
 --   * Shows the odds before starting: output rarity, time, modifier and size chances.
 --   * One job at a time: live countdown (server clock), Claim button, reveal of the rolled creature.
+--   * Active job view (2026-12-01): "Rare x3 -> Epic", a card per creature being fused (slowly turning
+--     ViewportFrame from VirtualGrid.clonePreviewModel; rarity "?" cards for jobs started before the
+--     server stored `inputs`), a progress bar and the countdown. Built once per job id.
+--   * The Evolution Lab's Chamber shows the job (orbs) and plays the claim reveal: EvolutionLabController
+--     owns the Chamber and registers itself through FusionLabController.setClaimHandler (it already
+--     requires this module, so this one can't require it back).
 -- All rules come from Shared/FusionRules; the server (FusionService) re-validates everything.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
@@ -26,16 +33,23 @@ local Stats = require(Shared.Stats)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
+local BaseEvents = require(Controllers.BaseEvents)
 local AudioController = require(Controllers.AudioController)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local VirtualGrid = require(Controllers.VirtualGrid)
+local ModalState = require(script.Parent.ModalState)
+local PanelLayout = require(script.Parent.PanelLayout)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
 local FusionLabController = {}
+
+export type ClaimReply = { creatureId: string, modifiers: { string }?, size: string? }
+local claimHandler: ((ClaimReply) -> ())? = nil
 
 local C = {
 	panel = Color3.fromRGB(11, 18, 32),
@@ -52,6 +66,14 @@ local C = {
 local FONT = Enum.Font.GothamBold
 local FONT_HEAVY = Enum.Font.GothamBlack
 local FONT_BODY = Enum.Font.GothamMedium
+
+local HINT = "Bigger fusions give rarer modifiers and bigger sizes"
+local STATUS_HOLD = 4 -- seconds a start/claim message stays before the hint comes back
+local CARD_FOV = 34
+local MAX_COUNT = 1
+for _, c in Fusion.counts do
+	MAX_COUNT = math.max(MAX_COUNT, c)
+end
 
 local LOCK_TEXT: { [string]: string } = {
 	companion = "buddy",
@@ -83,6 +105,14 @@ local selRarity: string? = nil
 local selCount = 3
 local rarityChipPool: { RarityChipWidget } = {}
 local countChipPool: { CountChipWidget } = {}
+local statusAt = -math.huge
+
+-- active job view
+type InputCard = { model: Model?, offset: CFrame }
+local cardsKey: string? = nil
+local cardTrove: any = nil
+local cards: { InputCard } = {}
+local spinConn: RBXScriptConnection? = nil
 
 local widgets: {
 	rarityRow: Frame?,
@@ -91,6 +121,12 @@ local widgets: {
 	odds: TextLabel?,
 	status: TextLabel?,
 	action: TextButton?,
+	active: Frame?,
+	activeTitle: TextLabel?,
+	activeCards: Frame?,
+	activeTimer: TextLabel?,
+	activePct: TextLabel?,
+	activeFill: Frame?,
 } =
 	{}
 
@@ -209,6 +245,11 @@ local function setStatus(text: string, color: Color3)
 		widgets.status.Text = text
 		widgets.status.TextColor3 = color
 	end
+	statusAt = if text == HINT then -math.huge else os.clock()
+end
+
+local function hex(c: Color3): string
+	return string.format("#%02X%02X%02X", math.floor(c.R * 255), math.floor(c.G * 255), math.floor(c.B * 255))
 end
 
 local function pct(x: number): string
@@ -315,22 +356,184 @@ local function createCountChips(parent: Frame)
 	end
 end
 
+----------------------------------------------------------------------------
+-- Active job view: input cards + progress
+----------------------------------------------------------------------------
+local function stopSpin()
+	if spinConn then
+		spinConn:Disconnect()
+		spinConn = nil
+	end
+end
+
+local function clearCards()
+	stopSpin()
+	if cardTrove then
+		cardTrove:Clean()
+		cardTrove = nil
+	end
+	table.clear(cards)
+	cardsKey = nil
+end
+
+local function startSpin()
+	if spinConn then
+		return
+	end
+	local t0 = os.clock()
+	spinConn = RunService.Heartbeat:Connect(function()
+		local frame = widgets.active
+		if not isOpen or not frame or not frame.Visible then
+			stopSpin()
+			return
+		end
+		local t = os.clock() - t0
+		for i, card in cards do
+			local m = card.model
+			if m then
+				m:PivotTo(CFrame.Angles(0.08, t * 0.6 + i * 0.9, 0) * card.offset)
+			end
+		end
+	end)
+end
+
+local function buildCard(parent: Frame, i: number, input: FusionRules.Input?, rarity: Rarities.Rarity): InputCard
+	local def = if input then Creatures.byId[input.id] else nil
+	local mod = if input and input.modifier then Modifiers.byId[input.modifier] else nil
+	local card: Frame = cardTrove:Add(make("Frame", {
+		Name = "InputCard_" .. tostring(i),
+		LayoutOrder = i,
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Parent = parent,
+	}, {
+		make("UICorner", { CornerRadius = UDim.new(0, 8) }),
+		make("UIStroke", { Color = rarity.color, Transparency = 0.35, Thickness = 1.5 }),
+	}))
+	local nameText = if def then (if mod then (mod.name .. " " .. def.name) else def.name) else rarity.name
+	local nameLbl = label({
+		Name = "Name",
+		Text = nameText,
+		Font = FONT,
+		TextScaled = true,
+		TextColor3 = if mod then mod.color else C.fg,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 4, 1, -2),
+		Size = UDim2.new(1, -8, 0.2, 0),
+		Parent = card,
+	})
+	-- scaled down on small phones, but never bigger than body text on PC
+	make("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 8, Parent = nameLbl })
+	local out: InputCard = { model = nil, offset = CFrame.identity }
+	if not def then
+		-- a job from before `inputs` was stored: a rarity placeholder
+		local q = label({
+			Name = "Unknown",
+			Text = "?",
+			Font = FONT_HEAVY,
+			TextScaled = true,
+			TextColor3 = rarity.color,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			Position = UDim2.fromScale(0.25, 0.1),
+			Size = UDim2.fromScale(0.5, 0.6),
+			Parent = card,
+		})
+		make("UITextSizeConstraint", { MaxTextSize = 56, Parent = q })
+		return out
+	end
+	local vp: ViewportFrame = make("ViewportFrame", {
+		Name = "Preview",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 0.8),
+		Ambient = Color3.fromRGB(205, 210, 225),
+		LightColor = Color3.fromRGB(255, 255, 250),
+		LightDirection = Vector3.new(-1, -1.4, -1),
+		Parent = card,
+	})
+	local cam: Camera = make("Camera", { FieldOfView = CARD_FOV, Parent = vp })
+	vp.CurrentCamera = cam
+	local m, centre, size = VirtualGrid.clonePreviewModel(def, 1)
+	if m then
+		local tanHalf = math.tan(math.rad(CARD_FOV / 2))
+		local halfY = math.max(size.Y / 2, 0.25)
+		local halfXZ = math.max(math.sqrt(size.X * size.X + size.Z * size.Z) / 2, 0.25)
+		local dist = math.max(halfY / (0.78 * tanHalf), halfXZ / (0.86 * tanHalf)) + halfXZ * 0.3
+		m:PivotTo(CFrame.Angles(0.08, i * 0.9, 0) * CFrame.new(-centre))
+		cam.CFrame = CFrame.lookAt(Vector3.new(0, dist * 0.12, dist), Vector3.zero)
+		m.Parent = vp
+		out.model = m
+		out.offset = CFrame.new(-centre)
+	end
+	return out
+end
+
+local function buildActive(job: any)
+	local frame, cardsFrame = widgets.active, widgets.activeCards
+	if not frame or not cardsFrame then
+		return
+	end
+	local key = tostring(job.id) .. ":" .. tostring(job.count)
+	if cardsKey == key then
+		return
+	end
+	clearCards()
+	cardTrove = Trove.new()
+	cardsKey = key
+
+	local inRarity = Rarities.byId[job.inputRarity]
+	local outId = FusionRules.outputRarity(job.inputRarity)
+	local outRarity = if outId then Rarities.byId[outId] else nil
+	if widgets.activeTitle then
+		widgets.activeTitle.Text = string.format(
+			'<font color="%s">%s</font> x%d  ->  <font color="%s">%s</font>',
+			hex(if inRarity then inRarity.color else C.fg),
+			if inRarity then inRarity.name else tostring(job.inputRarity),
+			job.count,
+			hex(if outRarity then outRarity.color else C.fg),
+			if outRarity then outRarity.name else "?"
+		)
+	end
+
+	local n = math.clamp(math.floor(job.count), 1, MAX_COUNT)
+	local cols = if n <= 5 then n else 5
+	local rows = math.ceil(n / cols)
+	local grid = cardsFrame:FindFirstChildOfClass("UIGridLayout")
+	if grid then
+		grid.CellSize = UDim2.new(1 / cols, -8, 1 / rows, -8)
+	end
+	local inputs = FusionRules.inputsOf(job)
+	local rarity = inRarity or Rarities.list[1]
+	for i = 1, n do
+		table.insert(cards, buildCard(cardsFrame, i, inputs[i], rarity))
+	end
+end
+
 local function refreshJob(job: any)
 	local now = workspace:GetServerTimeNow()
 	local left = FusionRules.remaining(job, now)
-	if widgets.info then
-		widgets.info.Text = string.format(
-			"Fusing %d %s creatures\n%s",
-			job.count,
-			job.inputRarity,
-			if left > 0 then ("Ready in " .. NumberFormat.duration(left)) else "Ready! Claim your new creature"
-		)
+	local ready = left <= 0
+	buildActive(job)
+	if os.clock() - statusAt > STATUS_HOLD then
+		setStatus(HINT, C.muted)
 	end
-	if widgets.odds then
-		widgets.odds.Text = ""
+	local progress = FusionRules.progress(job, now)
+	if widgets.activeTimer then
+		widgets.activeTimer.Text = if ready
+			then "Ready! Claim your new creature"
+			else ("Ready in " .. NumberFormat.duration(left))
+		widgets.activeTimer.TextColor3 = if ready then C.success else C.fg
+	end
+	if widgets.activePct then
+		widgets.activePct.Text = string.format("%d%%", math.floor(progress * 100))
+	end
+	if widgets.activeFill then
+		widgets.activeFill.Size = UDim2.fromScale(if ready then 1 else progress, 1)
+		widgets.activeFill.BackgroundColor3 = if ready then C.success else C.violet
 	end
 	if widgets.action then
-		local ready = left <= 0
 		widgets.action.Text = if ready then "CLAIM" else "FUSING..."
 		widgets.action.BackgroundColor3 = if ready then C.success else C.disabled
 		widgets.action.AutoButtonColor = ready
@@ -354,10 +557,21 @@ function refresh()
 	if countRow then
 		countRow.Visible = job == nil
 	end
+	if widgets.info then
+		widgets.info.Visible = job == nil
+	end
+	if widgets.odds then
+		widgets.odds.Visible = job == nil
+	end
+	if widgets.active then
+		widgets.active.Visible = job ~= nil
+	end
 	if job then
 		refreshJob(job)
+		startSpin()
 		return
 	end
+	clearCards()
 
 	local rarities = ownedRarities(data)
 	if not selRarity or not table.find(rarities, selRarity) then
@@ -466,7 +680,9 @@ function refresh()
 	if reason then
 		setStatus(reason, C.amber)
 	else
-		setStatus("Bigger fusions give rarer modifiers and bigger sizes", C.muted)
+		if os.clock() - statusAt > STATUS_HOLD then
+			setStatus(HINT, C.muted)
+		end
 	end
 end
 
@@ -487,13 +703,22 @@ local function onAction()
 	local job = activeJob(data)
 	task.spawn(function()
 		if job then
-			if not FusionRules.isFinished(job, workspace:GetServerTimeNow()) then
+			local finOk, finished = pcall(FusionRules.isFinished, job, workspace:GetServerTimeNow())
+			if not finOk or not finished then
 				busy = false
 				return
 			end
 			local ok, res = pcall(Net.invoke, "ClaimFusion")
 			busy = false
 			if ok and typeof(res) == "table" and res.ok then
+				AudioController.play("FusionClaim")
+				if claimHandler and typeof(res.creatureId) == "string" then
+					task.spawn(claimHandler, {
+						creatureId = res.creatureId,
+						modifiers = if typeof(res.modifiers) == "table" then res.modifiers else nil,
+						size = if typeof(res.size) == "string" then res.size else nil,
+					})
+				end
 				local def = Creatures.byId[res.creatureId]
 				local m = if res.modifiers and res.modifiers[1] then Modifiers.byId[res.modifiers[1]] else nil
 				setStatus(
@@ -532,9 +757,11 @@ end
 
 local function close()
 	isOpen = false
+	stopSpin()
 	if gui then
 		gui.Enabled = false
 	end
+	ModalState.uncover("fusion")
 end
 
 local function build(): ScreenGui
@@ -542,6 +769,7 @@ local function build(): ScreenGui
 		trove:Clean()
 	end
 	trove = Trove.new()
+	clearCards()
 	table.clear(rarityChipPool)
 	table.clear(countChipPool)
 	local sg: ScreenGui = make("ScreenGui", {
@@ -549,13 +777,28 @@ local function build(): ScreenGui
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 16,
+		DisplayOrder = UiLayers.PanelTop,
 		Enabled = false,
 		Parent = player:WaitForChild("PlayerGui"),
 	})
 	trove:Add(sg)
+	PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
 	gui = sg
 	PanelClose.bind(trove, close)
+
+	-- Fusion opens over the Evolution Lab: a backdrop of its own, so the Evolution panel around it
+	-- dims and can't be tapped while Fusion is open (one window at a time; UI overlap check)
+	make("TextButton", { -- swallows taps, never closes
+		Name = "Backdrop",
+		Text = "",
+		AutoButtonColor = false,
+		BackgroundColor3 = Color3.fromRGB(6, 10, 20),
+		BackgroundTransparency = 0.5,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 0,
+		Parent = sg,
+	})
 
 	local panel: Frame = make("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -576,6 +819,7 @@ local function build(): ScreenGui
 			PaddingRight = UDim.new(0, 16),
 		}),
 	})
+	PanelLayout.fit(panel, Vector2.new(420, 320), Vector2.new(640, 480)) -- always inside the safe area (phone test K3)
 	label({
 		Text = "FUSION",
 		Font = FONT_HEAVY,
@@ -599,6 +843,7 @@ local function build(): ScreenGui
 		Parent = panel,
 	}, { make("UICorner", { CornerRadius = UDim.new(0, 10) }) })
 	trove:Connect(closeBtn.Activated, close)
+	PanelLayout.padHit(closeBtn, close) -- a 44 px touch area on phones, look unchanged
 	trove:Connect(closeBtn.MouseButton1Click, close)
 
 	local function row(y: number, name: string): Frame
@@ -634,6 +879,79 @@ local function build(): ScreenGui
 		TextColor3 = C.muted,
 		Parent = panel,
 	})
+	-- active job view (same area as the chips + info + odds)
+	local active: Frame = make("Frame", {
+		Name = "ActiveJob",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, 48),
+		Size = UDim2.new(1, 0, 1, -48 - 62),
+		Visible = false,
+		Parent = panel,
+	})
+	widgets.active = active
+	widgets.activeTitle = label({
+		Name = "Title",
+		RichText = true,
+		Font = FONT_HEAVY,
+		TextSize = 22,
+		Size = UDim2.new(1, 0, 0, 28),
+		TextYAlignment = Enum.TextYAlignment.Center,
+		Parent = active,
+	})
+	widgets.activeCards = make("Frame", {
+		Name = "Inputs",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, 34),
+		Size = UDim2.new(1, 8, 1, -34 - 56),
+		Parent = active,
+	}, {
+		make("UIGridLayout", {
+			CellPadding = UDim2.fromOffset(8, 8),
+			CellSize = UDim2.new(1 / 3, -8, 1, -8),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+		}),
+	})
+	widgets.activeTimer = label({
+		Name = "Timer",
+		Font = FONT,
+		TextSize = 18,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 0, 1, -22),
+		Size = UDim2.new(0.75, 0, 0, 24),
+		TextYAlignment = Enum.TextYAlignment.Center,
+		Parent = active,
+	})
+	widgets.activePct = label({
+		Name = "Percent",
+		Font = FONT,
+		TextSize = 16,
+		TextColor3 = C.muted,
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, 0, 1, -22),
+		Size = UDim2.new(0.25, 0, 0, 24),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		Parent = active,
+	})
+	local bar: Frame = make("Frame", {
+		Name = "Bar",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, 16),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Parent = active,
+	}, { make("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+	widgets.activeFill = make("Frame", {
+		Name = "Fill",
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = C.violet,
+		BorderSizePixel = 0,
+		Parent = bar,
+	}, { make("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+
 	widgets.status = label({
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
@@ -669,11 +987,17 @@ function FusionLabController.open()
 	end
 	isOpen = true
 	(gui :: ScreenGui).Enabled = true
+	ModalState.cover("fusion")
 	refresh()
 end
 
 function FusionLabController.close()
 	close()
+end
+
+-- The Evolution Lab plays the Chamber reveal for a claimed fusion (one handler; the last one wins).
+function FusionLabController.setClaimHandler(handler: (ClaimReply) -> ())
+	claimHandler = handler
 end
 
 function FusionLabController.isOpen(): boolean
@@ -682,6 +1006,12 @@ end
 
 function FusionLabController.start()
 	LaunchEvents.ChapterChosen:Connect(close)
+	-- another station opening closes Fusion too (the Evolution Lab under it closes on its own)
+	BaseEvents.StationOpened:Connect(function(id: string)
+		if id ~= "EvolutionLab" then
+			close()
+		end
+	end)
 	DataController.Changed:Connect(function(key: string)
 		if isOpen and (key == "lab" or key == "creatures" or key == "habitat" or key == "companions") then
 			refresh()

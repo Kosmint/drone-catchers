@@ -11,6 +11,7 @@
 -- All UI elements and 3D shimmer parts are pooled (no per-frame Instance.new)
 -- and cleaned up automatically when the flight HUD hides at run end.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
@@ -43,6 +44,10 @@ local C_NEUTRAL_DIM = Color3.fromRGB(142, 164, 200)
 local FONT = Enum.Font.GothamBold
 
 local AVOID_PANEL_NAMES = { "Status", "Altimeter", "CargoBay", "Recall", "Beam" }
+-- the Sky Event chip (SkyEventChip, own ScreenGui) sits in the top bar, or just under it (top right)
+-- in flight: edge blips must not land on it. Looked up lazily (it is built in its own start()).
+local SKY_CHIP_GUI, SKY_CHIP_NAME = "SkyEventChipUI", "SkyEventChip"
+local SKY_CHIP_RETRY = 1 -- seconds between lookups while the chip is missing
 
 local ScannerController = {}
 
@@ -120,6 +125,8 @@ local rarityRings: { RarityRingUI } = {}
 local shimmerUIs: { ShimmerUI } = {}
 local shimmer3Ds: { Shimmer3D } = {}
 local avoidPanels: { GuiObject } = {}
+local skyChip: GuiObject? = nil
+local skyChipNextLookup = 0
 local fxFolder: Folder? = nil
 local nextShimmerUI = 1
 local nextShimmer3D = 1
@@ -727,8 +734,18 @@ function ScannerController.update(dt: number, fs: FlightController.State, run: R
 	avoidMaxY = fSize.Y - edgeMargin
 	avoidCount = 0
 
-	for _, panel in avoidPanels do
-		if not panel.Visible then
+	local chip = skyChip
+	if not (chip and chip.Parent) and os.clock() >= skyChipNextLookup then
+		skyChipNextLookup = os.clock() + SKY_CHIP_RETRY
+		local pg = Players.LocalPlayer:FindFirstChild("PlayerGui")
+		local chipGui = pg and pg:FindFirstChild(SKY_CHIP_GUI)
+		local found = chipGui and chipGui:FindFirstChild(SKY_CHIP_NAME)
+		chip = if found and found:IsA("GuiObject") then found else nil
+		skyChip = chip
+	end
+	for i = 1, #avoidPanels + 1 do
+		local panel: GuiObject? = if i <= #avoidPanels then avoidPanels[i] else skyChip
+		if not panel or not panel.Visible then
 			continue
 		end
 		if panel.Name == "Beam" and not isTouch then

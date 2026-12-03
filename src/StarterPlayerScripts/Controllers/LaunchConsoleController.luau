@@ -11,13 +11,19 @@ local Shared = ReplicatedStorage.Shared
 local Chapters = require(Shared.Config.Chapters)
 local Rocket = require(Shared.Config.Rocket)
 local Stats = require(Shared.Stats)
+local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
 local DataController = require(Controllers.DataController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local BaseEvents = require(Controllers.BaseEvents)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local PlotLocator = require(Controllers.PlotLocator)
+local HUDController = require(Controllers.HUDController)
+local ModalState = require(script.Parent.ModalState)
+local PanelLayout = require(script.Parent.PanelLayout)
+local UiLayers = require(script.Parent.UiLayers)
 
 local LaunchConsoleController = {}
 
@@ -41,7 +47,7 @@ local gui: ScreenGui? = nil
 local cards: { { button: TextButton, stroke: UIStroke, chapter: number, text: string, lockText: string } } = {}
 local prompts: { ProximityPrompt } = {}
 local tierLabel: TextLabel? = nil
-local selected = 1
+local consoleTrove = Trove.new() -- the panel scale binding (lives as long as the console gui)
 
 local function make(className: string, props: { [string]: any }, parent: Instance?): any
 	local inst = Instance.new(className)
@@ -62,6 +68,7 @@ local function close()
 	if gui then
 		gui.Enabled = false
 	end
+	ModalState.uncover("launchConsole")
 end
 
 local function engineLevel(): number
@@ -70,12 +77,17 @@ local function engineLevel(): number
 	return if typeof(lvl) == "number" then lvl else 1
 end
 
+-- Propulsion Tech (#337): a tech with its own rocket tier (Orbital Booster = T3) shows that model
+local function rocketTech(): string?
+	local data = DataController.get()
+	local tech = data and data.rocket and data.rocket.tech
+	return if typeof(tech) == "string" then tech else nil
+end
+
 local function refresh()
 	local data = DataController.get()
 	local unlocked = Stats.maxChapter(data)
-	if selected > unlocked then
-		selected = unlocked
-	end
+	local selected = HUDController.launchChapter() -- one choice for the HUD tabs and the console
 	for _, c in cards do
 		local open = c.chapter <= unlocked
 		local isSel = c.chapter == selected
@@ -86,7 +98,7 @@ local function refresh()
 		c.button.TextColor3 = if open then C.fg else C.muted
 		c.button.Text = if open then c.text else c.text .. c.lockText
 	end
-	local tier = Rocket.tierFor(engineLevel())
+	local tier = Rocket.tierFor(engineLevel(), rocketTech())
 	if tierLabel then
 		tierLabel.Text = string.format("Rocket %s  ·  Engine level %d", tier.id, engineLevel())
 	end
@@ -97,19 +109,20 @@ local function build(): ScreenGui
 	local sg = make("ScreenGui", {
 		Name = "LaunchConsole",
 		ResetOnSpawn = false,
-		IgnoreGuiInset = true,
 		Enabled = false,
-		DisplayOrder = 5,
+		DisplayOrder = UiLayers.Panel,
 	}, pg)
 	local panel = make("Frame", {
 		Name = "Panel",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(0.6, 0.7),
+		Size = UDim2.fromScale(0.62, 0.8),
 		BackgroundColor3 = C.panelTop,
 		BorderSizePixel = 0,
 	}, sg)
-	make("UISizeConstraint", { MinSize = Vector2.new(320, 260), MaxSize = Vector2.new(720, 520) }, panel)
+	-- the panel scale rule + safe area (phone test K3): the X always on screen, never under the HUD
+	PanelLayout.bindScale(sg, consoleTrove)
+	PanelLayout.fit(panel, Vector2.new(380, 300), Vector2.new(680, 460))
 	corner(panel, 14)
 	make("UIStroke", { Color = C.cyan, Thickness = 2, Transparency = 0.3 }, panel)
 	make("UIGradient", {
@@ -126,7 +139,7 @@ local function build(): ScreenGui
 	make("TextLabel", {
 		Name = "Title",
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, -56, 0, 30),
+		Size = UDim2.new(1, -80, 0, 30),
 		Font = FONT_HEAVY,
 		Text = "LAUNCH CONSOLE",
 		TextColor3 = C.cyan,
@@ -137,7 +150,7 @@ local function build(): ScreenGui
 		Name = "Close",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromOffset(44, 44),
+		Size = UDim2.fromOffset(68, 68), -- >= 44 px on a phone (0.65 scale)
 		BackgroundColor3 = C.inset,
 		Font = FONT,
 		Text = "X",
@@ -151,7 +164,7 @@ local function build(): ScreenGui
 		Name = "Tier",
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(0, 36),
-		Size = UDim2.new(1, -56, 0, 22),
+		Size = UDim2.new(1, -80, 0, 22),
 		Font = FONT_BODY,
 		Text = "",
 		TextColor3 = C.muted,
@@ -163,11 +176,15 @@ local function build(): ScreenGui
 		Name = "Chapters",
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(0, 70),
-		Size = UDim2.new(1, 0, 1, -140),
+		Position = UDim2.fromOffset(0, 76),
+		Size = UDim2.new(1, 0, 1, -148),
 		CanvasSize = UDim2.fromScale(0, 0),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollBarThickness = 6,
+		-- more chapters than fit: a visible bar, and the cards keep clear of it
+		ScrollBarThickness = 8,
+		ScrollBarImageColor3 = C.cyan,
+		VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
 	}, panel)
 	make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, list)
 	table.clear(cards)
@@ -183,12 +200,12 @@ local function build(): ScreenGui
 		local btn = make("TextButton", {
 			Name = "Chapter" .. i,
 			LayoutOrder = i,
-			Size = UDim2.new(1, -8, 0, 56),
+			Size = UDim2.new(1, -4, 0, 68),
 			BackgroundColor3 = C.inset,
 			Font = FONT,
 			Text = text,
 			TextColor3 = C.fg,
-			TextSize = 16,
+			TextSize = 20, -- 13 px on a phone
 			TextWrapped = true,
 			TextXAlignment = Enum.TextXAlignment.Left,
 		}, list)
@@ -199,7 +216,7 @@ local function build(): ScreenGui
 		table.insert(cards, entry)
 		btn.Activated:Connect(function()
 			if i <= Stats.maxChapter(DataController.get()) then
-				selected = i
+				HUDController.setLaunchChapter(i)
 				refresh()
 			end
 		end)
@@ -219,7 +236,7 @@ local function build(): ScreenGui
 	corner(launch, 12)
 	launch.Activated:Connect(function()
 		close()
-		LaunchEvents.ChapterChosen:Fire(selected)
+		LaunchEvents.ChapterChosen:Fire(HUDController.launchChapter())
 	end)
 	return sg
 end
@@ -233,6 +250,7 @@ local function open()
 	gui = sg
 	refresh()
 	sg.Enabled = true
+	ModalState.cover("launchConsole") -- the HUD's own LAUNCH + CH picker hide under the console
 	LaunchEvents.ConsoleOpened:Fire()
 end
 
@@ -299,6 +317,7 @@ function LaunchConsoleController.start()
 	end)
 	-- a launch (from anywhere) closes the panel; data changes refresh an open panel
 	LaunchEvents.ChapterChosen:Connect(close)
+	BaseEvents.StationOpened:Connect(close) -- one window at a time
 	DataController.Changed:Connect(function()
 		if gui and gui.Enabled then
 			refresh()

@@ -12,6 +12,7 @@ export type StatDef = {
 	-- how the sum is used (Shared/BoostRules): "more" = x(1 + sum), "less" = x(1 - sum),
 	-- "hits" = + floor(sum / 0.1) extra hits (armor: every 10 % = +1 hit)
 	mode: "more" | "less" | "hits",
+	live: boolean?, -- false = no system reads this stat yet; BoostRules.describe adds " (soon)"
 }
 
 local Boosts = {}
@@ -26,15 +27,27 @@ Boosts.stats = {
 	-- Protection
 	armor = { family = "Protection", label = "hull", cap = 0.3, mode = "hits" }, -- at most +3 hits
 	batteryOnCatch = { family = "Protection", label = "battery back per catch", cap = 0.1, mode = "more" },
+	-- Chapter 2 stats (#336): defined so Chapter 2 creatures show their boost; the systems that
+	-- read them come with their own Stage 9+ Issues; `live = false` until then.
+	sunlightRegen = {
+		family = "Protection",
+		label = "battery regen in sunlight",
+		cap = 0.2,
+		mode = "more",
+		live = false,
+	},
 	-- Speed
 	droneSpeed = { family = "Speed", label = "drone speed", cap = 0.3, mode = "more" },
 	launchCooldown = { family = "Speed", label = "launch cooldown", cap = 0.5, mode = "less" },
+	ascentSpeed = { family = "Speed", label = "ascent speed", cap = 0.3, mode = "more", live = false }, -- Ch2 (#336)
 	-- Time
 	offlineCap = { family = "Time", label = "offline time", cap = 1.0, mode = "more" },
 	evolveTime = { family = "Time", label = "evolution time", cap = 0.5, mode = "less" },
+	researchTime = { family = "Time", label = "research time", cap = 0.5, mode = "less", live = false }, -- Ch2 (#336)
 	-- Luck
 	luck = { family = "Luck", label = "luck", cap = 2.0, mode = "more" },
 	scannerRange = { family = "Luck", label = "scanner range", cap = 0.5, mode = "more" },
+	creaturesPerZone = { family = "Luck", label = "creatures per zone", cap = 0.3, mode = "more", live = false }, -- Ch2 (#336)
 } :: { [string]: StatDef }
 
 Boosts.familyColors = {

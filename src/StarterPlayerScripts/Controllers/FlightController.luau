@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
 local Chapters = require(Shared.Config.Chapters)
 local ZoneLighting = require(Shared.Config.ZoneLighting)
+local Quality = require(Shared.Quality)
 local Signal = require(Shared.Util.Signal)
 local CatchEvents = require(script.Parent.CatchEvents)
 
@@ -22,7 +23,6 @@ local FlightController = {}
 FlightController.ZoneChanged = Signal.new() -- (zone, isFirst)
 FlightController.BatteryEmpty = Signal.new()
 FlightController.CeilingHit = Signal.new()
-FlightController.Landed = Signal.new() -- re-entry descent touched down (#67)
 
 export type State = {
 	active: boolean,
@@ -42,10 +42,9 @@ export type State = {
 	speedMult: number,
 	zoneId: string,
 	locked: boolean, -- no player control (deploy / return)
-	diving: boolean, -- return trip (the re-entry descent, or the locked tow dive); battery doesn't drain
-	reentry: boolean, -- player-steered re-entry descent after Recall (#67)
-	reentryT: number, -- seconds since the descent started
-	landed: boolean, -- the descent touched down
+	diving: boolean, -- on the way out (the exit dive): no battery drain, no player thrust
+	reentry: boolean, -- the Recall / tow exit dive (#357): straight down, camera held
+	reentryT: number, -- seconds since the exit dive started
 	ceilingWarned: boolean,
 	batteryFired: boolean,
 	bounce: number,
@@ -76,7 +75,6 @@ local state: State = {
 	diving = false,
 	reentry = false,
 	reentryT = 0,
-	landed = false,
 	ceilingWarned = false,
 	batteryFired = false,
 	bounce = 0,
@@ -119,6 +117,10 @@ local heatLight: PointLight? = nil
 local heatEmitter: ParticleEmitter? = nil
 local heatLevel = 0 -- 0..1 smoothed re-entry glow
 local deployLeft = 0
+-- a hard knock (#398): the drone rolls on a damped spring and its outline fills red for a moment
+local knockRoll, knockRollVel, knockFlash = 0, 0, 0
+local outline: Highlight? = nil
+local KNOCK_FLASH = Color3.fromRGB(255, 70, 60)
 local navT = 0
 
 local POSE = CFrame.Angles(math.rad(14), 0, 0) * CFrame.Angles(0, math.rad(-20), 0) -- tilted toward the camera
@@ -266,7 +268,7 @@ local function applyLighting(p: ZoneLighting.Preset)
 	lastPreset = p
 	for _, fx in fxEmitters do
 		local w = (p :: any)[fx.field]
-		fx.emitter.Rate = fx.baseRate * (if typeof(w) == "number" then w else 0)
+		fx.emitter.Rate = Quality.particleRate(fx.baseRate * (if typeof(w) == "number" then w else 0))
 	end
 	for _, fi in fxImages do
 		local w = (p :: any)[fi.field]
@@ -323,6 +325,16 @@ function FlightController.bounce()
 	state.bounce = 1
 end
 
+-- A hard knock (#398, debris): the drone spins on its roll toward `dir` (-1/1) and settles, and its
+-- outline flashes red. strength 1 = a debris hit. Visual only (the shove is FlightController.impulse).
+function FlightController.knock(dir: number, strength: number)
+	if strength ~= strength then
+		return
+	end
+	knockRollVel += (if dir < 0 then -1 else 1) * 7 * math.clamp(strength, 0, 3)
+	knockFlash = 1
+end
+
 local function spawnModel()
 	local tpl = ReplicatedStorage.Assets.Drones:FindFirstChild("Tier1") :: Model?
 	assert(tpl, "[FlightController] missing Assets.Drones.Tier1")
@@ -355,6 +367,7 @@ local function spawnModel()
 	hl.DepthMode = Enum.HighlightDepthMode.Occluded
 	hl.Adornee = m
 	hl.Parent = m
+	outline = hl
 
 	-- thruster glow under the body (light + soft particles pointing down)
 	local ta = Instance.new("Attachment")
@@ -468,10 +481,21 @@ local function updateModel(dt: number)
 		bounceY = dip + hop
 		bounceTilt = math.sin(e * math.pi * 2) * 0.16 * state.bounce
 	end
-	-- re-entry: a light rattle while it's hot (the lean comes from steering, like normal flight)
+	-- the exit dive: a light rattle while it's hot (no steering, so no lean)
 	local shake = if state.reentry then math.sin(state.t * 31) * 0.05 * heatLevel else 0
+	-- a knock (FlightController.knock): damped roll + a red flash on the outline
+	knockRollVel += (-70 * knockRoll - 7 * knockRollVel) * dt
+	knockRoll += knockRollVel * dt
+	if knockFlash > 0 then
+		knockFlash = math.max(0, knockFlash - dt / 0.4)
+		local hl = outline
+		if hl then
+			hl.FillColor = KNOCK_FLASH
+			hl.FillTransparency = 1 - 0.55 * knockFlash
+		end
+	end
 	local cf = CFrame.new(FlightController.dronePosition() + Vector3.new(0, bounceY, 0))
-		* CFrame.Angles(0, 0, -state.tilt + bounceTilt + shake)
+		* CFrame.Angles(0, 0, -state.tilt + bounceTilt + shake + knockRoll)
 		* POSE
 	root.CFrame = cf
 	-- deploy: rotors spin up from rest, glow and nav lights come on
@@ -498,14 +522,13 @@ local function updateModel(dt: number)
 		if on and math.abs(thrustLight.Brightness - b) > 0.05 then
 			thrustLight.Brightness = b
 		end
-		thrustEmitter.Rate = 6 + 54 * power
+		thrustEmitter.Rate = Quality.particleRate(6 + 54 * power)
 	end
-	-- re-entry glow: strongest high up, fades out as the drone sinks into Low Sky
+	-- re-entry glow: follows the exit dive (full at heatPeak of it), whatever the altitude (#357)
 	if heatLight and heatEmitter then
 		local target = 0
-		if state.reentry and not state.landed then
-			target = math.clamp((state.y - RE.heatFrom) / (RE.heatFull - RE.heatFrom), 0, 1)
-			target = math.max(target, 0.25) * math.clamp(state.reentryT / RE.easeIn, 0, 1)
+		if state.reentry then
+			target = math.clamp(state.reentryT / (RE.diveSeconds * RE.heatPeak), 0, 1)
 		end
 		heatLevel += (target - heatLevel) * (1 - math.exp(-4 * dt))
 		local on = heatLevel > 0.02
@@ -518,7 +541,7 @@ local function updateModel(dt: number)
 				heatLight.Brightness = hb
 			end
 		end
-		local rate = if on then math.floor(20 + 110 * heatLevel) else 0
+		local rate = if on then math.floor(Quality.particleRate(20 + 110 * heatLevel)) else 0
 		if heatEmitter.Rate ~= rate then
 			heatEmitter.Rate = rate
 		end
@@ -552,10 +575,11 @@ function FlightController.begin(run: any)
 	state.vx, state.vy = 0, F.deploySpeed
 	state.tilt, state.t, state.peak = 0, 0, state.y
 	state.beaming, state.locked, state.diving = false, false, false
-	state.reentry, state.reentryT, state.landed = false, 0, false
+	state.reentry, state.reentryT = false, 0
 	state.ceilingWarned, state.batteryFired = false, false
 	state.zoneId = ""
 	state.bounce = 0
+	knockRoll, knockRollVel, knockFlash = 0, 0, 0
 	state.hull, state.hullMax = run.stats.armor, run.stats.armor
 	state.pvx, state.pvy = 0, 0
 	table.clear(pushes)
@@ -581,6 +605,7 @@ function FlightController.finish()
 	table.clear(pushes)
 	table.clear(drainMults)
 	state.pvx, state.pvy = 0, 0
+	outline = nil
 	if model then
 		model:Destroy()
 	end
@@ -589,7 +614,7 @@ function FlightController.finish()
 	table.clear(navLights)
 	thrustLight, thrustEmitter = nil, nil
 	heatLight, heatEmitter, heatLevel = nil, nil, 0
-	state.reentry, state.landed = false, false
+	state.reentry = false
 	for _, fx in fxEmitters do
 		fx.emitter.Rate = 0
 		fx.emitter:Clear()
@@ -648,25 +673,24 @@ function FlightController.clearDrainMult(id: string)
 	drainMults[id] = nil
 end
 
--- Emergency tow (battery empty): controls off, quick dive down, then the run closes.
-function FlightController.startDive()
-	state.locked = true
-	state.diving = true
-end
+-- The exit dive (#357, Recall and battery tow): controls off, the drone dives straight down and
+-- out of the frame while the camera holds where it was; no battery drain (state.diving), no beam.
+-- ExpeditionController times the rest (clouds, world swap). MoodController and ColdHazard release
+-- their tension while state.diving is true (#134).
+local exitFocus: Vector3? = nil -- where the camera looked at Recall (held during the dive)
 
--- Re-entry descent after Recall (#67): steady glide down at Balance.reentry.speed, the player
--- steers left/right only; no battery drain (state.diving), no beam. Landed fires at landY.
--- MoodController and ColdHazard release their tension while state.diving is true (#134).
-function FlightController.startReentry()
-	state.locked = false
+-- `focus` = where the camera looks right now (CameraController.flightFocus()): holding that, not
+-- the drone's lead target the smoothed camera hasn't reached yet, keeps the view from sliding on
+function FlightController.startExit(focus: Vector3?)
+	exitFocus = focus or FlightController.cameraTarget()
+	state.locked = true
 	state.diving = true
 	state.reentry = true
 	state.reentryT = 0
-	state.landed = false
 	state.beaming = false
-	if state.pvy > 0 then
-		state.pvy = 0 -- a gust still pushing up would lift it over the ceiling (no spring while diving)
-	end
+	state.vx = 0
+	state.pvx, state.pvy = 0, 0
+	table.clear(pushes)
 end
 
 function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
@@ -678,10 +702,8 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 	if state.locked then
 		ix, iy = 0, 0
 	end
-	-- re-entry: only sideways steering (below); no normal thrust, so holding up can't stop the descent
-	local steerX = ix
 	if state.reentry then
-		ix, iy = 0, 0
+		ix, iy = 0, 0 -- the exit dive takes no input
 	end
 
 	-- thrust + exponential drag (demo feel)
@@ -695,16 +717,10 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 	state.vy += math.sin(state.t * F.bobFrequency) * F.bobAmplitude * dt
 
 	if state.reentry then
-		-- steady descent (eased in) + sideways steering; vertical input is ignored
+		-- the exit dive: straight down, speeding up (set directly, the air drag above would hold it back)
 		state.reentryT += dt
-		local k = math.clamp(state.reentryT / RE.easeIn, 0, 1)
-		-- set directly (not eased): the air drag above would otherwise hold it at ~60 % of the speed
-		state.vy = if state.landed then 0 else -RE.speed * k
-		state.vx += steerX * RE.steerAccel * dt
-		state.vx = math.clamp(state.vx, -RE.steerMax, RE.steerMax)
-	elseif state.diving then
-		state.vx += (0 - state.vx) * math.min(1, dt * 3)
-		state.vy += (-70 - state.vy) * math.min(1, dt * 2.5)
+		state.vy = -(RE.diveStartSpeed + RE.diveAccel * state.reentryT)
+		state.vx = 0
 	else
 		local maxSpeed = F.maxSpeed * state.speedMult
 		local sp = math.sqrt(state.vx * state.vx + state.vy * state.vy)
@@ -733,26 +749,6 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 	state.x += (state.vx + state.pvx) * dt
 	state.y += (state.vy + state.pvy) * dt
 
-	if state.reentry then
-		-- keep the side walls while steering home; touch down at landY
-		if math.abs(state.x) > F.halfWidth then
-			state.vx -= math.sign(state.x) * F.edgePush * dt
-			-- steering beats the soft wall over a long descent: hard stop a little past it
-			local limit = F.halfWidth + 8
-			if math.abs(state.x) > limit then
-				state.x = math.sign(state.x) * limit
-				state.vx = 0
-			end
-		end
-		if not state.landed and state.y <= RE.landY then
-			state.landed = true
-			state.y = RE.landY
-			state.vy = 0
-			FlightController.Landed:Fire()
-		elseif state.landed then
-			state.y = RE.landY
-		end
-	end
 	if not state.diving then
 		-- soft side walls, rocket ceiling, ground floor
 		if math.abs(state.x) > F.halfWidth then
@@ -793,9 +789,10 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 
 	state.peak = math.max(state.peak, state.y)
 
-	-- zone detection
+	-- zone detection (not during the exit dive: the falling drone would pop zone banners and shift
+	-- the light while the camera is held for the cloud cover)
 	local zone = Chapters.zoneAt(state.chapter, math.max(0, state.y))
-	if zone.id ~= state.zoneId then
+	if zone.id ~= state.zoneId and not state.reentry then
 		local first = state.zoneId == ""
 		state.zoneId = zone.id
 		FlightController.ZoneChanged:Fire(zone, first)
@@ -803,7 +800,7 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 
 	-- lighting at 10 Hz (property writes are not free)
 	lightingTimer -= dt
-	if lightingTimer <= 0 then
+	if lightingTimer <= 0 and not state.reentry then
 		lightingTimer = 0.1
 		applyLighting(presetAt(state.chapter, math.max(0, state.y)))
 	end
@@ -832,6 +829,9 @@ end
 
 -- camera target: drone + velocity lead
 function FlightController.cameraTarget(): Vector3
+	if state.reentry and exitFocus then
+		return exitFocus -- the exit dive: the camera holds still, the drone leaves the frame
+	end
 	local p = FlightController.dronePosition()
 	if state.diving then
 		return p

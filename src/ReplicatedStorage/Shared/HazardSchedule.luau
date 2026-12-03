@@ -34,10 +34,13 @@ local function saltFor(kind: string): number
 end
 
 -- All timed events of a run, sorted by t0. maxAltitude cuts bands above the rocket limit.
-function HazardSchedule.build(seed: number, maxAltitude: number): { Event }
+-- `chapter` = the run's chapter (nil = 1): only that chapter's hazards are scheduled, because
+-- every chapter's flight column uses the same altitudes (Config/Hazards `chapter`).
+function HazardSchedule.build(seed: number, maxAltitude: number, chapter: number?): { Event }
 	local events: { Event } = {}
 	local halfWidth = Balance.flight.halfWidth
-	for _, h in Hazards.list do
+	local runChapter = if type(chapter) == "number" and chapter == chapter then math.floor(chapter) else 1
+	for _, h in Hazards.inChapter(runChapter) do
 		local every = h.every
 		if h.continuous or not every or h.bandFrom >= maxAltitude then
 			continue
@@ -74,6 +77,16 @@ function HazardSchedule.build(seed: number, maxAltitude: number): { Event }
 		e.id = i
 	end
 	return events
+end
+
+-- The one way both sides build a run's schedule (#339): the server from its Run record
+-- (ExpeditionService) and the client from the launch reply (HazardClient.begin). Taking the
+-- whole run keeps the chapter from being dropped on one side only, which would split the two
+-- schedules and break HazardHit validation (scripts/tests/HazardSchedule.spec.luau).
+export type RunInfo = { seed: number, maxAltitude: number, chapter: number }
+
+function HazardSchedule.forRun(run: RunInfo): { Event }
+	return HazardSchedule.build(run.seed, run.maxAltitude, run.chapter)
 end
 
 -- Events whose dangerous window [t0, t1] contains time t (optionally one kind only).

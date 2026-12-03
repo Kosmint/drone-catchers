@@ -22,6 +22,7 @@ local Soundscape = require(Shared.Config.Soundscape)
 local SoundscapeRules = require(Shared.SoundscapeRules)
 local CreatureSimClient = require(script.Parent.CreatureSimClient)
 local FlightController = require(script.Parent.FlightController)
+local UiLayers = require(script.Parent.UiLayers)
 
 local SoundscapeController = {}
 
@@ -106,7 +107,7 @@ local function buildChevron()
 	g.Name = "SoundscapeChevron"
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
-	g.DisplayOrder = 6
+	g.DisplayOrder = UiLayers.ScreenFx
 	g.Enabled = false
 	local h = Instance.new("Frame")
 	h.Name = "Chevron"

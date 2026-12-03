@@ -1,12 +1,14 @@
 --!strict
 -- ExpeditionController: the client side of a run.
 --   base --Launch--> launching --server ok--> flight --Recall/battery--> returning --> results --> base
---   (Recall: player-steered re-entry descent until touchdown, #67; battery: quick tow dive)
+--   (Recall or an empty battery: the exit dive out of the frame, the launch clouds cover, the
+--   world swaps back to the base behind them and they part, #357)
 --                                              flight --hull 0--> exploding --> results (#66)
 -- Owns the single per-frame flight loop so update order is explicit:
 --   drone sim -> beam -> camera -> creatures (render culling uses the camera) -> HUD.
 -- Stage 1: no rocket yet (Stage 4); launch = fade into the sky with a drone deploy.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -36,7 +38,10 @@ local LaunchEvents = require(Controllers.LaunchEvents)
 local CloudTransition = require(Controllers.CloudTransition)
 local AscentDebris = require(Controllers.AscentDebris)
 local SilhouetteController = require(Controllers.SilhouetteController)
+local SkyEventFx = require(Controllers.SkyEventFx)
 local PlotLocator = require(Controllers.PlotLocator)
+local TechUnlockController = require(Controllers.TechUnlockController)
+local ModalState = require(Controllers.ModalState)
 
 local player = Players.LocalPlayer
 local ORIGIN = Balance.flight.origin
@@ -60,7 +65,11 @@ local forcedResults: any = nil
 -- Freeze the character at the base while the drone flies (WASD/Space drive the
 -- drone). Works with or without the default PlayerModule (this place has none).
 local savedMove: { walk: number, jump: number, jumpPower: number }? = nil
+local baseView: { cf: CFrame, fov: number }? = nil -- the base camera at launch (#357)
 local function setCharacterControls(enabled: boolean)
+	-- Roblox's own walking thumbstick and jump button do nothing while the character is frozen (our
+	-- stick steers the drone) and their idle ring sat on the cargo bay (phone test 2026-12-03)
+	GuiService.TouchControlsEnabled = enabled
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -121,8 +130,8 @@ local function stepFlight(rawDt: number)
 	if not phaseIs("exploding") then -- the drone is gone: freeze it under the explosion
 		FlightController.update(dt, InputController.move(), rawDt) -- physics on dt, battery on real time
 	end
-	-- hazards keep coming on the way home (dodge them during the re-entry, #67); none once it explodes
-	if phaseIs("flight") or phaseIs("returning") then
+	-- hazards end at Recall (#357): none on the way home, none once it explodes
+	if phaseIs("flight") then
 		HazardClient.step(rawDt) -- hazard clock runs on real time, like the server's
 	end
 
@@ -134,6 +143,7 @@ local function stepFlight(rawDt: number)
 	FlightController.updateSky()
 	SkyController.update(dt)
 	SilhouetteController.update(dt)
+	SkyEventFx.update(dt)
 	local camPos = workspace.CurrentCamera.CFrame.Position
 	local speed = math.sqrt(fs.vx * fs.vx + fs.vy * fs.vy)
 	CreatureSimClient.update(dt, fs.x, fs.y, speed, nozzle, camPos.X - ORIGIN.X, camPos.Y - ORIGIN.Y)
@@ -167,6 +177,7 @@ local function refreshLaunchButton()
 	if not (phaseIs("base") or phaseIs("results")) then
 		return
 	end
+	HUDController.setPickerLocked(false)
 	local left = cooldownUntil - os.clock()
 	if left > 0 then
 		HUDController.setLaunch(false, string.format("REFUELLING  %ds", math.ceil(left)))
@@ -217,44 +228,12 @@ local function runMinigame(params: { speed: number, timeout: number }): number?
 	return pressAt
 end
 
-local function launch(chapterId: number?)
-	if not phaseIs("base") then
-		return
-	end
-	if os.clock() < cooldownUntil then
-		HUDController.toast("The rocket is still refuelling", PEACH)
-		return
-	end
-	phase = "launching"
-	HUDController.setLaunch(false, "LAUNCHING...")
-	local ok, res = pcall(Net.invoke, "RequestLaunch", chapterId or 1)
-	if not ok or typeof(res) ~= "table" or not res.ok then
-		phase = "base"
-		if ok and typeof(res) == "table" and res.reason == "cooldown" then
-			cooldownUntil = os.clock() + (tonumber(res.wait) or 5)
-		elseif ok and typeof(res) == "table" and res.reason == "loading" then
-			HUDController.toast("Loading your save, try again in a moment", PEACH)
-		else
-			HUDController.toast("Launch failed, try again", DANGER)
-		end
-		refreshLaunchButton()
-		return
-	end
+-- forward declarations: defined below, needed by the launch error recovery
+local finishFlight: () -> ()
+local endRun: (reason: string) -> ()
 
-	run = res
-	forcedResults = nil
-	lowBatteryWarned = false
-	cargoColors = {}
-	-- the server's cooldown for this launch (aquarium launchCooldown boost, #208)
-	local cd = tonumber(res.cooldown)
-	cooldownUntil = os.clock()
-		+ (
-			if cd
-					and cd == cd
-					and cd >= 0
-				then math.min(cd, Balance.launch.cooldownSeconds)
-				else Balance.launch.cooldownSeconds
-		)
+-- Everything after a successful RequestLaunch reply (countdown, minigame, ascent, flight start).
+local function flyAfterReply(res: any)
 	local myRun = res
 	setCharacterControls(false)
 	InputController.setMode("none")
@@ -318,8 +297,9 @@ local function launch(chapterId: number?)
 	if debrisMax then
 		res.maxAltitude = math.min(res.maxAltitude, debrisMax)
 	end
-	-- luck from the launch reply (#208): the server built its plan with the same value
-	local plan = SpawnGen.build(res.seed, res.chapter, res.maxAltitude, nil, tonumber(res.luck))
+	-- luck and per-zone sky event inputs (#208, #283) from the launch reply: the server built
+	-- its plan with the same values
+	local plan = SpawnGen.build(res.seed, res.chapter, res.maxAltitude, nil, tonumber(res.luck), res.zoneEvents)
 
 	-- the screen is covered by clouds now: give the base its own light back before the flight
 	-- snapshots it (so the base looks right again after landing)
@@ -328,6 +308,7 @@ local function launch(chapterId: number?)
 	HazardClient.begin(res)
 	SkyController.begin()
 	SilhouetteController.begin(res.seed) -- giant sky silhouettes (#162)
+	SkyEventFx.begin() -- Sky Event visuals (#284)
 	CreatureSimClient.begin(plan)
 	BeamController.begin(res, FlightController.nozzleAttachment())
 	-- the world swap happens while CloudTransition covers the screen (end of the ascent); the
@@ -338,12 +319,108 @@ local function launch(chapterId: number?)
 	connectLoop()
 
 	phase = "flight"
+	-- every window closed for the launch: drop any reason a broken close left behind, so LAUNCH
+	-- and its key can never stay dead after this run
+	ModalState.clear()
 	InputController.setMode("flight")
 	HUDController.toast("Drone deployed", CYAN)
 	LaunchEvents.Deployed:Fire()
 end
 
-local function finishFlight()
+-- Something threw after the launch reply (#396): get back to the base, never stay "launching".
+local function recoverFromLaunchError(myRun: any)
+	if run == myRun and (phaseIs("flight") or loopConn ~= nil) then
+		-- the flight had started: leave through the normal path (EndRun, results card)
+		phase = "flight"
+		task.spawn(endRun, "recall")
+		HUDController.toast("Launch failed, try again", DANGER)
+		return
+	end
+	if phaseIs("launching") then
+		-- not flying yet: undo whatever begin() calls got through, close the server run
+		pcall(finishFlight)
+		pcall(CloudTransition.abort)
+		phase = "base"
+		local view = baseView
+		if view then
+			local cam = workspace.CurrentCamera
+			cam.CFrame = view.cf
+			cam.FieldOfView = view.fov
+		end
+		HUDController.setMode("base")
+		setPadDisplay(true)
+		setCharacterControls(true)
+		InputController.setMode("base")
+		refreshLaunchButton()
+		if run == myRun and myRun and myRun.runId ~= nil then
+			task.spawn(function()
+				pcall(Net.invoke, "EndRun", myRun.runId, "recall", 0)
+			end)
+		end
+		HUDController.toast("Launch failed, try again", DANGER)
+	end
+end
+
+local function launch(chapterId: number?)
+	if not phaseIs("base") or TechUnlockController.isPlaying() then
+		return -- not during the Propulsion Tech unlock cinematic (#337) either
+	end
+	if os.clock() < cooldownUntil then
+		HUDController.toast("The rocket is still refuelling", PEACH)
+		return
+	end
+	phase = "launching"
+	-- the camera the player had before launch, put back when the exit clouds part (#357)
+	local cam = workspace.CurrentCamera
+	baseView = { cf = cam.CFrame, fov = cam.FieldOfView }
+	HUDController.setLaunch(false, "LAUNCHING...")
+	HUDController.setPickerLocked(true)
+	local ok, res = pcall(Net.invoke, "RequestLaunch", chapterId or 1)
+	if not ok or typeof(res) ~= "table" or not res.ok then
+		phase = "base"
+		if ok and typeof(res) == "table" and res.reason == "cooldown" then
+			cooldownUntil = os.clock() + (tonumber(res.wait) or 5)
+		elseif ok and typeof(res) == "table" and res.reason == "loading" then
+			HUDController.toast("Loading your save, try again in a moment", PEACH)
+		else
+			HUDController.toast("Launch failed, try again", DANGER)
+		end
+		refreshLaunchButton()
+		return
+	end
+
+	run = res
+	forcedResults = nil
+	lowBatteryWarned = false
+	cargoColors = {}
+	-- the server's cooldown for this launch (aquarium launchCooldown boost, #208)
+	local cd = tonumber(res.cooldown)
+	cooldownUntil = os.clock()
+		+ (
+			if cd
+					and cd == cd
+					and cd >= 0
+				then math.min(cd, Balance.launch.cooldownSeconds)
+				else Balance.launch.cooldownSeconds
+		)
+	local err: string = ""
+	local okFly = xpcall(flyAfterReply, function(e: any)
+		err = debug.traceback(tostring(e), 2)
+		return nil
+	end, res)
+	if not okFly then
+		warn("[ExpeditionController] launch failed after the reply:\n" .. tostring(err))
+		recoverFromLaunchError(res)
+	end
+	if phaseIs("launching") then
+		phase = "base" -- never stay on LAUNCHING...
+		refreshLaunchButton()
+	end
+end
+
+function finishFlight()
+	-- first: an error in a finish() below must never leave the player frozen without touch controls
+	setCharacterControls(true)
 	if loopConn then
 		loopConn:Disconnect()
 	end
@@ -352,21 +429,26 @@ local function finishFlight()
 	BeamController.finish()
 	SkyController.finish()
 	SilhouetteController.finish()
+	SkyEventFx.finish()
 	CreatureSimClient.finish()
 	HazardClient.finish()
 	FlightController.finish()
 	CameraController.exitFlight()
-	setCharacterControls(true)
 end
 
--- Fade out, ask the server for the results (unless it already sent them), back to the base.
-local function closeRun(reason: string)
+-- Ask the server for the results (unless it already sent them), back to the base. `covered` =
+-- the exit clouds already cover the screen (#357): swap behind them, then part them on the base;
+-- otherwise (an explosion) fade to black and back as before.
+local function closeRun(reason: string, covered: boolean?)
 	-- once per run: an explosion and a landing/tow can race (both yield before closing)
 	if phaseIs("closing") or phaseIs("results") or phaseIs("base") then
 		return
 	end
 	phase = "closing" -- not flight/returning: no more hazards, explosions or catches
-	HUDController.fade(1, 0.5)
+	local coveredAt = os.clock()
+	if not covered then
+		HUDController.fade(1, 0.5)
+	end
 
 	local results = forcedResults
 	if not results then
@@ -379,10 +461,32 @@ local function closeRun(reason: string)
 	end
 
 	finishFlight()
+	-- back to the camera the player had before launch (the character never moved: anchored)
+	local view = baseView
+	if view then
+		local cam = workspace.CurrentCamera
+		cam.CFrame = view.cf
+		cam.FieldOfView = view.fov
+	end
 	HUDController.setMode("base")
 	phase = "results"
-	HUDController.fade(0, 0.5)
 	setPadDisplay(true) -- the rocket is back on the pad behind the results card
+	if covered then
+		-- stay covered at least holdSeconds (the swap above), then the clouds part on the base
+		local left = Balance.reentry.holdSeconds - (os.clock() - coveredAt)
+		if left > 0 then
+			task.wait(left)
+		end
+		CloudTransition.exitReveal(Balance.reentry.revealSeconds)
+		task.wait(Balance.reentry.revealSeconds) -- the results card comes once the base is in view
+	else
+		-- an explosion (or the maxSeconds fallback) can land while the exit clouds were already
+		-- coming in: part them behind the black, or they would stay on the base until the next launch
+		if CloudTransition.isActive() then
+			CloudTransition.exitReveal(0.3)
+		end
+		HUDController.fade(0, 0.5)
+	end
 	HUDController.showResults(results, function()
 		phase = "base"
 		InputController.setMode("base")
@@ -390,62 +494,51 @@ local function closeRun(reason: string)
 	end)
 end
 
-local function endRun(reason: string)
+function endRun(reason: string)
 	if not phaseIs("flight") then
 		return
 	end
 	phase = "returning"
+	-- Recall or an empty battery (#357): the drone dives out of the frame while the camera holds,
+	-- the launch clouds cover the screen, the world swaps back behind them and they part on the base.
+	-- Hazards end now (the server refuses hits after Recall too); controls are off.
+	local myRun = run
+	local RE = Balance.reentry
+	InputController.setMode("none")
+	HazardClient.stopAll()
 	if reason == "battery" then
-		-- emergency tow: controls off, quick dive, close
-		InputController.setMode("none")
-		FlightController.startDive()
 		HUDController.toast("Battery empty: emergency tow", DANGER, true)
-		local towRun = run
-		task.wait(1.1)
-		if phaseIs("returning") and run == towRun then -- not exploded meanwhile
-			closeRun(reason)
-		end
+	else
+		task.spawn(function()
+			-- the server stops the battery clock here; retry once if the call failed
+			for _ = 1, 2 do
+				local ok, res = pcall(Net.invoke, "StartReturn", myRun.runId)
+				if (ok and typeof(res) == "table" and res.ok) or run ~= myRun then
+					return
+				end
+				task.wait(0.5)
+			end
+		end)
+	end
+	FlightController.startExit(CameraController.flightFocus())
+	local started = os.clock()
+	local function still(): boolean
+		return phaseIs("returning") and run == myRun
+	end
+	while still() and os.clock() - started < RE.diveSeconds do
+		task.wait()
+	end
+	if not still() then
+		return -- the run was replaced or closed meanwhile
+	end
+	CloudTransition.exitCover(RE.coverSeconds)
+	while still() and not CloudTransition.isCovered() and os.clock() - started < RE.maxSeconds do
+		task.wait()
+	end
+	if not still() then
 		return
 	end
-
-	-- Recall = player-steered re-entry descent home (#67). Controls stay on for steering
-	-- (the beam is off outside the "flight" phase); the server stops the battery clock now.
-	local myRun = run
-	task.spawn(function()
-		-- the server stops the battery clock here; retry once if the call failed
-		for _ = 1, 2 do
-			local ok, res = pcall(Net.invoke, "StartReturn", myRun.runId)
-			if (ok and typeof(res) == "table" and res.ok) or run ~= myRun then
-				return
-			end
-			task.wait(0.5)
-		end
-	end)
-	FlightController.startReentry()
-	HUDController.toast(
-		if InputController.hasTouchControls()
-			then "Re-entry! Steer left and right to dodge"
-			else "Re-entry! Steer with A / D to dodge",
-		CYAN
-	)
-	local started = os.clock()
-	while phaseIs("returning") and run == myRun and not FlightController.state.landed and not forcedResults do
-		if os.clock() - started > Balance.reentry.maxSeconds then
-			break -- safety net: never strand the player in the sky
-		end
-		task.wait(0.1)
-	end
-	if not phaseIs("returning") or run ~= myRun then
-		return -- exploded on the way down (explode() closes the run) or the run was replaced
-	end
-	if FlightController.state.landed then
-		HUDController.toast("Touchdown!", CYAN)
-		task.wait(0.6)
-		if not phaseIs("returning") or run ~= myRun then
-			return -- exploded during the touchdown pause
-		end
-	end
-	closeRun(reason)
+	closeRun(reason, CloudTransition.isCovered())
 end
 
 -- Hull 0 (server-confirmed through HazardEvents.HullChanged): controls off, the drone pops
@@ -498,7 +591,10 @@ end
 
 function ExpeditionController.init()
 	InputController.action("Launch").Pressed:Connect(function()
-		task.spawn(launch, 1)
+		if ModalState.isCovered() then
+			return -- LAUNCH is hidden under an open window: its key must not launch from behind it
+		end
+		task.spawn(launch, HUDController.launchChapter()) -- the HUD chapter picker (#337)
 	end)
 	-- the launch console (#156) picks the chapter
 	LaunchEvents.ChapterChosen:Connect(function(chapterId: unknown)

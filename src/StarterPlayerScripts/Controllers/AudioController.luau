@@ -1,13 +1,16 @@
 --!strict
--- AudioController: music by zone x mood, zone ambience and pooled one-shot SFX (Stage 3, #60).
+-- AudioController: music, zone ambience and pooled one-shot SFX (Stage 3, #60; audio rules 2026-12-01).
 -- All ids live in Shared/Config/Audio (data only). "" / unknown key = silence, never an error.
 --
 --   AudioController.play("CatchT3")                                    -- 2D on the SFX group
 --   AudioController.play("WindGust", { position = v, volume = 0.8, pitch = 1.1 }) -- 3D
 --
--- Music: not in flight -> Audio.music.base; in flight -> Audio.music[zoneId][mood].
+-- Music: not in flight -> Audio.music.base; in flight -> Audio.music.flight, one continuous track.
+-- The mood never swaps tracks: it only scales the music volume (Audio.musicMood), easing over
+-- Audio.musicMoodFade s. A level holds at least Audio.musicMoodHold s before the music comes back up.
+-- A track that comes back (base after a run) resumes where it stopped.
 -- The mood is read in currentMood() only (MoodController.current(), smoothed).
--- Volumes follow DataController.get().settings (musicVolume -> Music + Ambience, sfxVolume -> SFX + UI).
+-- Volumes follow DataController.get().settings (musicVolume -> Music (x Audio.musicGain per track) + Ambience (ungained), sfxVolume -> SFX + UI).
 -- Triumph (#134): the music ducks while MoodController.triumph() is on and "TriumphSting" plays once,
 -- so a Legendary catch feels like a celebration even while the run is tense.
 
@@ -36,8 +39,18 @@ local DUCK_RATE = 3 -- volume factor change per second (in ~0.2 s, out ~0.2 s)
 export type PlayOptions = { position: Vector3?, volume: number?, pitch: number? }
 
 local groups: { [string]: SoundGroup } = {}
-local musicVolume = 0.5 -- from settings; groups.Music.Volume = musicVolume * duck
+local musicVolume = 0.5 -- from settings; groups.Music.Volume = musicVolume * duck * moodLevel
 local duck = 1
+local moodLevel = 1 -- eased toward moodTarget (Audio.musicMood)
+local moodTarget = 1
+local moodSetAt = -math.huge -- os.clock() when moodTarget last changed
+local resumeAt: { [string]: number } = {} -- music/ambience id -> TimePosition when it stopped
+
+local function applyMusicVolume()
+	if groups.Music then
+		groups.Music.Volume = musicVolume * duck * moodLevel
+	end
+end
 
 ----------------------------------------------------------------------------
 -- fading layers (music, ambience): two voices so the old track fades while the new one fades in
@@ -59,7 +72,7 @@ local function newLayer(group: SoundGroup, name: string): Layer
 	return { voices = voices, currentId = "" }
 end
 
-local function setLayer(layer: Layer, id: string)
+local function setLayer(layer: Layer, id: string, gain: number?)
 	if id == layer.currentId then
 		return
 	end
@@ -89,13 +102,17 @@ local function setLayer(layer: Layer, id: string)
 		return
 	end
 	if pick.id ~= id then
+		if pick.id ~= "" then
+			resumeAt[pick.id] = pick.sound.TimePosition
+		end
 		pick.sound:Stop()
 		pick.sound.SoundId = id
 		pick.id = id
 		pick.vol = 0
 		pick.sound.Volume = 0
+		pick.sound.TimePosition = resumeAt[id] or 0 -- a track that comes back goes on where it was
 	end
-	pick.target = 1
+	pick.target = gain or 1
 	if not pick.sound.IsPlaying then
 		pick.sound:Play()
 	end
@@ -109,6 +126,9 @@ local function updateLayer(layer: Layer, dt: number)
 			v.sound.Volume = v.vol
 		end
 		if v.vol == 0 and v.target == 0 and v.sound.IsPlaying then
+			if v.id ~= "" then
+				resumeAt[v.id] = v.sound.TimePosition
+			end
 			v.sound:Stop()
 			v.id = ""
 		end
@@ -313,7 +333,7 @@ local function applyVolumes()
 	local musicVol = math.clamp(if settings and settings.musicVolume then settings.musicVolume else 0.5, 0, 1)
 	local sfxVol = math.clamp(if settings and settings.sfxVolume then settings.sfxVolume else 0.8, 0, 1)
 	musicVolume = musicVol
-	groups.Music.Volume = musicVol * duck
+	applyMusicVolume()
 	groups.Ambience.Volume = musicVol
 	groups.SFX.Volume = sfxVol
 	groups.UI.Volume = sfxVol
@@ -321,26 +341,51 @@ end
 
 local function tick(dt: number)
 	local state = FlightController.state
+	local now = os.clock()
+	local wanted = 1
 	if state.active then
 		local zoneId = if state.zoneId ~= "" then state.zoneId else "LowSky"
-		local set = (Audio.music :: any)[zoneId]
-		local id = if set then set[currentMood()] else ""
-		setLayer(music, id or "")
+		setLayer(music, Audio.music.flight, Audio.musicGain.flight) -- one track for the whole run: never swapped by mood or zone
 		setLayer(ambience, (Audio.ambience :: any)[zoneId] or "")
+		wanted = (Audio.musicMood :: any)[currentMood()] or 1
 	else
-		setLayer(music, Audio.music.base)
+		setLayer(music, Audio.music.base, Audio.musicGain.base)
 		setLayer(ambience, "")
 	end
 	updateLayer(music, dt)
 	updateLayer(ambience, dt)
-	updateSfxVoices(os.clock())
+	updateSfxVoices(now)
+
+	-- mood level: steps down at once (eased), comes back up only after it held for musicMoodHold s;
+	-- leaving the flight resets it
+	if not state.active then
+		moodTarget = 1
+	else
+		local down = wanted < moodTarget
+		local upAllowed = wanted > moodTarget and now - moodSetAt >= Audio.musicMoodHold
+		if down or upAllowed then
+			moodTarget = wanted
+			moodSetAt = now
+		end
+	end
+	local changed = false
+	if moodLevel ~= moodTarget then
+		local step = dt / math.max(0.1, Audio.musicMoodFade)
+		moodLevel = if moodLevel < moodTarget
+			then math.min(moodTarget, moodLevel + step)
+			else math.max(moodTarget, moodLevel - step)
+		changed = true
+	end
 
 	local duckTarget = if state.active and MoodController.triumph() then TRIUMPH_DUCK else 1
 	if duck ~= duckTarget then
 		duck = if duck < duckTarget
 			then math.min(duckTarget, duck + DUCK_RATE * dt)
 			else math.max(duckTarget, duck - DUCK_RATE * dt)
-		groups.Music.Volume = musicVolume * duck
+		changed = true
+	end
+	if changed then
+		applyMusicVolume()
 	end
 end
 

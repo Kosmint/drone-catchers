@@ -7,15 +7,16 @@ before doing anything, and follow only that section.
 
 ## If you are the lead (muhammet842's session)
 - Plan each stage with the humans, then split it into GitHub Issues (labels: `agent:claude`,
-  `agent:gemini`, `studio`, `stage-N`). Write each Issue so a helper can do it without asking:
+  `agent:gemini`, `agent:deepseek`, `studio`, `stage-N`). DeepSeek gets small, safe jobs only
+  (AGENTS.md "What DeepSeek gets"). Write each Issue so a helper can do it without asking:
   goal, files to touch, acceptance checks, screenshots expected.
 - Assign every Issue to exactly one person (`gh issue edit <n> --add-assignee <login>`) and give it
   exactly one agent label. An unassigned Issue is invisible to helpers.
 - Answer helpers who comment that they are stuck; they wait for you.
 - Review every PR (correctness, security of remotes, matches the plan and the approved look).
-  Request changes on the PR. Merge only within "Who merges" in `AGENTS.md` (Checks green and
-  CLEAN, your review + Studio test, independent review for your own PRs, no human files, no
-  `dur`); everything else waits for a human merge.
+  Request changes on the PR. You merge every PR yourself, per "Who merges" in `AGENTS.md`
+  (Checks green and CLEAN, your review + Studio test, independent review for your own PRs, a
+  sub-agent security review for sensitive files, no `dur`). Never ask a human to merge.
 - Own the Roblox Studio session unless an Issue hands `studio` work to someone else.
 - Keep `plan/PROGRESS.md` and the stage table current.
 

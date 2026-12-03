@@ -72,7 +72,13 @@ check(#CollectionRules.creaturesForZone("UnknownZone") == 0, "unknown zone -> em
 
 -- chapterSummary counts match collection
 local emptySum = CollectionRules.chapterSummary(1, {})
-check(emptySum.caught == 0 and emptySum.total == #Creatures.list, "empty collection has 0 caught and full Ch1 total")
+check(
+	emptySum.caught == 0 and emptySum.total == #Creatures.inChapter(1),
+	"empty collection has 0 caught and full Ch1 total"
+)
+-- chapter gate (#336): the Chapter 1 book counts 18 creatures, no matter how many later chapters add
+check(emptySum.total == 18, "Chapter 1 book total stays 18 with Chapter 2 in the roster")
+check(CollectionRules.chapterSummary(2, {}).total == 11, "Chapter 2 book total is 11")
 check(#emptySum.zones == 3, "Chapter 1 has 3 zones")
 
 local sample = {

@@ -13,6 +13,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local Modifiers = require(Shared.Config.Modifiers)
+local Quality = require(Shared.Quality)
 
 export type ParticleSpec = {
 	name: string,
@@ -755,7 +756,7 @@ local function makePresets(): { [string]: Preset }
 				cyclePeriod = 4.0,
 				colorA = nebula,
 				colorB = rgb(85, 185, 255),
-				applyToBody = false,
+				applyToBody = true,
 			},
 		},
 		Glitched = {
@@ -891,14 +892,30 @@ function ModifierFx.getPreset(modifierId: string): Preset?
 	return ModifierFx.PRESETS[modifierId]
 end
 
+-- Nebula drift: violet -> pink -> teal -> violet over u in [0, 1). `depth` < 1 darkens towards
+-- deep space (body parts keep a cosmic base, the accents glow at full brightness).
+local NEBULA_STOPS = { rgb(140, 90, 255), rgb(255, 110, 200), rgb(70, 220, 215) }
+local NEBULA_DEEP = rgb(30, 22, 80)
+
+function ModifierFx.nebulaColor(u: number, depth: number): Color3
+	local x = (u % 1) * #NEBULA_STOPS
+	local i = math.floor(x)
+	local a = NEBULA_STOPS[i % #NEBULA_STOPS + 1]
+	local b = NEBULA_STOPS[(i + 1) % #NEBULA_STOPS + 1]
+	return NEBULA_DEEP:Lerp(a:Lerp(b, x - i), math.clamp(depth, 0, 1))
+end
+
 -- Pure color sampler for animated presets at elapsed time t (seconds).
 -- Returns (bodyColor, accentColor); either may be nil if that channel is static.
-function ModifierFx.sampleColor(preset: Preset, t: number): (Color3?, Color3?)
+function ModifierFx.sampleColor(preset: Preset, t: number, phase: number?): (Color3?, Color3?)
 	local anim = preset.anim
 	if not anim or anim.cyclePeriod <= 0 then
 		return nil, nil
 	end
-	local u = (t / anim.cyclePeriod) % 1
+	local u = (t / anim.cyclePeriod + (phase or 0)) % 1
+	if anim.kind == "nebula" then
+		return ModifierFx.nebulaColor(u, 0.55), ModifierFx.nebulaColor((u + 0.33) % 1, 1)
+	end
 	if anim.kind == "prism" then
 		local bodyCol = Color3.fromHSV(u, 0.62, 0.98)
 		local accentCol = Color3.fromHSV((u + 0.16) % 1, 0.72, 1)
@@ -917,9 +934,18 @@ local function stepAnimated()
 	for _, entry in activeAnimated do
 		local bodyCol, accentCol = ModifierFx.sampleColor(entry.preset, now - entry.t0)
 		if bodyCol then
-			for _, p in entry.bodyParts do
+			local swirl = entry.preset.anim ~= nil and entry.preset.anim.kind == "nebula"
+			local n = #entry.bodyParts
+			for i, p in entry.bodyParts do
 				if p.Parent ~= nil then
-					p.Color = bodyCol
+					if swirl then
+						-- every body part drifts a little out of step: a swirl, not a flat tint
+						p.Color = (
+							ModifierFx.sampleColor(entry.preset, now - entry.t0, (i - 1) / math.max(n, 1) * 0.6)
+						) :: Color3
+					else
+						p.Color = bodyCol
+					end
 				end
 			end
 		end
@@ -963,7 +989,7 @@ local function buildEmitter(spec: ParticleSpec, host: BasePart): ParticleEmitter
 	if spec.texture then
 		em.Texture = spec.texture
 	end
-	em.Rate = spec.rate
+	em.Rate = Quality.particleRate(spec.rate)
 	em.Lifetime = NumberRange.new(spec.lifetimeMin, spec.lifetimeMax)
 	em.Speed = NumberRange.new(spec.speedMin, spec.speedMax)
 	em.SpreadAngle = Vector2.new(spec.spreadX, spec.spreadY)
@@ -1001,7 +1027,7 @@ local function buildEmitter(spec: ParticleSpec, host: BasePart): ParticleEmitter
 		em.Color = ColorSequence.new(spec.colorStart, spec.colorEnd)
 	end
 	em.Parent = host
-	local burst = math.clamp(math.floor(spec.rate * 0.5), 2, 5)
+	local burst = Quality.particleBurst(math.clamp(math.floor(spec.rate * 0.5), 2, 5))
 	pcall(function()
 		em:Emit(burst)
 	end)
@@ -1136,7 +1162,7 @@ function ModifierFx.apply(model: Model, modifierId: string): () -> ()
 	end
 
 	local activeLight: PointLight? = nil
-	if preset.light then
+	if preset.light and Quality.allowOptionalLights() then
 		local lightSpec = preset.light
 		local light = Instance.new("PointLight")
 		light.Name = "ModifierLight"

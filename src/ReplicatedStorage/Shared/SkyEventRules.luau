@@ -9,8 +9,9 @@
 -- The server NEVER takes an event list from a client: it builds the snapshot itself and keeps it
 -- in the run record. `verify` exists for client-side use and tests (it only keeps entries that
 -- exactly match the timetable).
--- Wiring note: SpawnGen.build takes one `eventId`/`luck` for the whole run; zone-scoped events
--- need per-zone inputs there (conditionAt and luck take a zone for that reason).
+-- Wiring (#283): ExpeditionService snapshots at launch, turns it into SpawnGen per-zone inputs
+-- with zoneInputs (condition + luck per zone at launch time) and rolls catch modifiers with
+-- mergeMults(hazard mults, modifierMults(snapshot, zone, now)).
 --   snapshot(chapter, now, horizon)           -> { Occurrence }
 --   activeIn(events, zoneId, at)              -> { Occurrence } on in that zone at `at`
 --   modifierMults(events, zoneId, at)         -> { [modifierId] = mult } (overlaps take the max)
@@ -18,12 +19,15 @@
 --   combinedLuck(baseLuck, eventLuck)         -> base * event, capped by Balance.luck.cap
 --   conditionAt(events, zoneId, at)           -> event id on in that zone at `at` (conditional
 --                                                creatures of that zone), first one wins
+--   zoneInputs(events, chapter, at, baseLuck) -> SpawnGen.ZoneInputs: { [zoneId] = { eventId, luck } }
+--                                                for every zone of the chapter (luck = combinedLuck)
 --   timeLeft(o, now)                          -> seconds until it ends (0 when over)
 --   verify(list)                              -> keeps only entries identical to the timetable
 -- Covered by scripts/tests/SkyEvents.spec.luau.
 
 local Shared = script.Parent
 local Balance = require(Shared.Config.Balance)
+local Chapters = require(Shared.Config.Chapters)
 local SkyEvents = require(Shared.Config.SkyEvents)
 local SkyEventSchedule = require(Shared.SkyEventSchedule)
 
@@ -135,6 +139,28 @@ end
 function SkyEventRules.conditionAt(events: { SkyEventSchedule.Occurrence }, zoneId: string, at: number): string?
 	local on = SkyEventRules.activeIn(events, zoneId, at)
 	return if on[1] then on[1].id else nil
+end
+
+-- SpawnGen per-zone inputs (#283) at `at` (the launch): every zone of the chapter gets its
+-- conditional event (or nil) and its luck (base luck x the zone's event luck, capped).
+function SkyEventRules.zoneInputs(
+	events: { SkyEventSchedule.Occurrence },
+	chapter: number,
+	at: number,
+	baseLuck: number
+): { [string]: { eventId: string?, luck: number } }
+	local out: { [string]: { eventId: string?, luck: number } } = {}
+	local ok, ch = pcall(Chapters.get, chapter)
+	if not ok or not ch then
+		return out
+	end
+	for _, z in ch.zones do
+		out[z.id] = {
+			eventId = SkyEventRules.conditionAt(events, z.id, at),
+			luck = SkyEventRules.combinedLuck(baseLuck, SkyEventRules.luck(events, z.id, at)),
+		}
+	end
+	return out
 end
 
 function SkyEventRules.timeLeft(o: SkyEventSchedule.Occurrence?, now: number): number

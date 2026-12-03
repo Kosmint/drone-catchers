@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
+local Quality = require(Shared.Quality)
 local Balance = require(Shared.Config.Balance)
 local Signal = require(Shared.Util.Signal)
 local CreatureSimClient = require(script.Parent.CreatureSimClient)
@@ -558,7 +559,8 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 		end
 	end
 
-	local swarmGroup = if best and best.def.behavior == "Swarm" then best.spawn.group else -1
+	-- real swarms only: pack members never multi-pull (the server never counts a pack as a swarm burst)
+	local swarmGroup = if best and best.role == "" and best.def.behavior == "Swarm" then best.spawn.group else -1
 	local swarmPulled = 0
 	for _, l in creatures do
 		if not CreatureSimClient.isTargetable(l) then
@@ -722,7 +724,7 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 						flow.Speed = spd
 						lastFlowSpeed = spd
 					end
-					local rate = 10 + 40 * lock
+					local rate = Quality.particleRate(10 + 40 * lock)
 					if math.abs(rate - lastFlowRate) > 0.5 then
 						flow.Rate = rate
 						lastFlowRate = rate

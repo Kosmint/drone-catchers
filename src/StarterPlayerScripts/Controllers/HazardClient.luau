@@ -33,9 +33,16 @@ for _, h in Hazards.list do
 	maxTelegraph = math.max(maxTelegraph, h.telegraph)
 end
 
-function HazardClient.begin(run: { runId: number, seed: number, maxAltitude: number, stats: { armor: number } })
+-- run = the launch reply; its chapter must reach the schedule exactly as on the server (#339)
+function HazardClient.begin(run: {
+	runId: number,
+	seed: number,
+	chapter: number,
+	maxAltitude: number,
+	stats: { armor: number },
+})
 	runId = run.runId
-	events = HazardSchedule.build(run.seed, run.maxAltitude)
+	events = HazardSchedule.forRun(run)
 	table.clear(phase)
 	table.clear(pendingHit)
 	table.clear(pendingPredatorHit)
@@ -44,6 +51,19 @@ function HazardClient.begin(run: { runId: number, seed: number, maxAltitude: num
 	Mood.reset()
 	FlightController.setHull(run.stats.armor, run.stats.armor)
 	HazardEvents.HullChanged:Fire(run.stats.armor, run.stats.armor, nil)
+end
+
+-- Recall / tow (#357): hazards end now. Running telegraphs and strikes end (their modules fade
+-- them out on Ended), nothing new starts, and no more hits are sent (the server refuses them too).
+function HazardClient.stopAll()
+	for _, e in events do
+		local p = phase[e.id]
+		if p == "warned" or p == "striking" then
+			phase[e.id] = "done"
+			HazardEvents.Ended:Fire(e)
+		end
+	end
+	runId = nil
 end
 
 function HazardClient.finish()

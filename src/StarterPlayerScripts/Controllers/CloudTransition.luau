@@ -4,12 +4,16 @@
 --   * AscentStart: build the cloud cards once (flat low-poly demo clouds from Config/SkyArt, tinted
 --     like the Low Sky clouds) in an own ScreenGui, all off-screen; also start easing the base
 --     atmosphere toward the Low Sky colours at the deploy altitude (so the reveal matches).
---   * AscentProgress 0.75 -> 0.86: a few wisps drift in from the edges;
---     0.86 -> 0.97: the cards slide in and grow until the screen is fully covered (soft, no flash);
+--   * AscentProgress 0.86 -> 0.92: a few wisps drift in from the edges;
+--     0.92 -> 0.99: the cards slide in and grow until the screen is fully covered (soft, no flash);
 --     ExpeditionController swaps the world (SkyController.begin, lighting, camera blend) after
 --     alpha 1, i.e. while covered.
 --   * Deployed: the clouds part outward and fade (~0.3 s), then everything is destroyed.
 --   * A launch that never deploys (server closed the run) clears the clouds after a few seconds.
+--   * The flight exit (#357) uses the same clouds the other way round, on a clock: exitCover(s)
+--     slides them in, ExpeditionController swaps back to the base while covered, exitReveal(s)
+--     parts them on the base. The base light is not touched there (FlightController.finish
+--     already puts it back); the launch path above is unchanged.
 -- No white frames: the cards are pastel and only their position/size/alpha change smoothly.
 
 local Lighting = game:GetService("Lighting")
@@ -23,14 +27,17 @@ local SkyArt = require(Shared.Config.SkyArt)
 local ZoneLighting = require(Shared.Config.ZoneLighting)
 
 local LaunchEvents = require(script.Parent.LaunchEvents)
+local UiLayers = require(script.Parent.UiLayers)
 
 local CloudTransition = {}
 
-local WISP_FROM, COVER_FROM, COVER_AT = 0.75, 0.9, 0.985
+-- (#353) the curtain only starts once the rocket is above the 3D cloud layer (AscentController)
+-- and covers over ~0.5 s of the 7 s ascent instead of ~0.3 s: softer, never an instant cut
+local WISP_FROM, COVER_FROM, COVER_AT = 0.86, 0.92, 0.99
 local REVEAL_SECONDS = 0.3
 local ABORT_SECONDS = 4 -- after alpha 1 without Deployed
 local CARD_COUNT = 12
-local DISPLAY_ORDER = 5 -- above the world, under the HUD panels and toasts
+local DISPLAY_ORDER = UiLayers.CloudTransition -- above the world, under the HUD panels and toasts
 local CENTRE = Vector2.new(0.5, 0.5)
 
 type Card = { label: ImageLabel, home: Vector2, from: Vector2, size: number, wisp: boolean }
@@ -40,6 +47,9 @@ local cards: { Card } = {}
 local cover = 0 -- 0..1 how far the clouds are in
 local revealing = false
 local revealT = 0
+local revealSeconds = REVEAL_SECONDS
+local exitT: number? = nil -- seconds into an exit cover (nil = the launch path drives `cover`)
+local exitSeconds = 1
 local abortAt: number? = nil
 local renderConn: RBXScriptConnection? = nil
 local atmosFrom: { color: Color3, decay: Color3, density: number }? = nil
@@ -75,6 +85,7 @@ local function cleanup()
 	end
 	table.clear(cards)
 	cover, revealing, revealT, abortAt = 0, false, 0, nil
+	revealSeconds, exitT = REVEAL_SECONDS, nil
 	atmosFrom, atmosTo = nil, nil
 	lightFrom, lightTo = nil, nil
 end
@@ -84,7 +95,7 @@ local function smooth(t: number): number
 	return t * t * (3 - 2 * t)
 end
 
-local function build()
+local function build(captureLight: boolean)
 	cleanup()
 	local player = Players.LocalPlayer
 	local sg = Instance.new("ScreenGui")
@@ -123,6 +134,9 @@ local function build()
 	sg.Parent = player:WaitForChild("PlayerGui")
 	gui = sg
 
+	if not captureLight then
+		return -- the exit: the flight sets its own light, FlightController.finish restores the base's
+	end
 	-- ease the base atmosphere toward the Low Sky colours during the climb
 	local atmos = Lighting:FindFirstChildOfClass("Atmosphere")
 	if atmos then
@@ -152,9 +166,17 @@ local function render(dt: number)
 	if not gui then
 		return
 	end
+	local et = exitT
+	if et and not revealing then
+		-- the exit cover on a clock: wisps first (0 -> 0.35 over the first 40 %), then full cover
+		et += dt
+		exitT = et
+		local u = math.clamp(et / exitSeconds, 0, 1)
+		cover = if u < 0.4 then (u / 0.4) * 0.35 else 0.35 + 0.65 * ((u - 0.4) / 0.6)
+	end
 	if revealing then
 		revealT += dt
-		if revealT >= REVEAL_SECONDS then
+		if revealT >= revealSeconds then
 			cleanup()
 			return
 		end
@@ -162,9 +184,9 @@ local function render(dt: number)
 		revealing, revealT = true, 0
 	end
 	if cover <= 0 and not revealing then
-		return -- nothing on screen yet (the first 75 % of the climb)
+		return -- nothing on screen yet (until WISP_FROM of the climb)
 	end
-	local out = if revealing then smooth(revealT / REVEAL_SECONDS) else 0
+	local out = if revealing then smooth(revealT / revealSeconds) else 0
 	for _, c in cards do
 		-- wisps lead (they start at WISP_FROM), the rest follow during the cover
 		local k = if c.wisp then smooth(cover * 1.6) else smooth(cover)
@@ -184,7 +206,7 @@ local function onProgress(alpha: number)
 	if not gui or typeof(alpha) ~= "number" then
 		return
 	end
-	-- wisps from 0.75, full cover by 0.97
+	-- wisps from WISP_FROM, full cover by COVER_AT
 	if alpha < COVER_FROM then
 		cover = math.clamp((alpha - WISP_FROM) / (COVER_FROM - WISP_FROM), 0, 1) * 0.35
 	else
@@ -249,9 +271,26 @@ function CloudTransition.isCovered(): boolean
 	return gui ~= nil and cover >= 0.999 and not revealing
 end
 
+-- Flight exit (#357): the launch clouds slide in over `seconds` until the screen is covered.
+function CloudTransition.exitCover(seconds: number)
+	build(false)
+	exitSeconds = math.max(seconds, 0.1)
+	exitT = 0
+	renderConn = RunService.RenderStepped:Connect(render)
+end
+
+-- Flight exit (#357): the clouds part outward and fade over `seconds`, then everything is gone.
+function CloudTransition.exitReveal(seconds: number)
+	if gui then
+		cover = 1
+		revealSeconds = math.max(seconds, 0.1)
+		revealing, revealT = true, 0
+	end
+end
+
 function CloudTransition.init()
 	LaunchEvents.AscentStart:Connect(function()
-		build()
+		build(true)
 		renderConn = RunService.RenderStepped:Connect(render)
 	end)
 	LaunchEvents.AscentProgress:Connect(onProgress)

@@ -36,6 +36,9 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
+local StationBillboard = require(Controllers.StationBillboard)
+local PanelLayout = require(script.Parent.PanelLayout)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -222,7 +225,9 @@ local function statTexts(def: StationDef, data: any): (string, string)
 end
 
 local function friendlyReason(def: StationDef, reason: string?): string
-	if reason == "coins" then
+	if reason == "not_on_plot" then
+		return "Go back to your base to do this!"
+	elseif reason == "coins" then
 		return "Not enough coins"
 	elseif reason == "max" then
 		return "MAX"
@@ -464,34 +469,11 @@ local function buildPanel(def: StationDef): Panel
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 15,
+		DisplayOrder = UiLayers.Panel,
 		Enabled = false,
 	}))
-	-- same UIScale rule as the HUD (0.65 on landscape phones, 1 at 1280x720)
-	local uiScale: UIScale = make("UIScale", { Parent = sg })
-	local camConn: RBXScriptConnection? = nil
-	local function rescale()
-		local cam = workspace.CurrentCamera
-		if cam then
-			local vp = cam.ViewportSize
-			uiScale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
-		end
-	end
-	local function bindCamera()
-		if camConn then
-			camConn:Disconnect()
-		end
-		local cam = workspace.CurrentCamera
-		camConn = if cam then cam:GetPropertyChangedSignal("ViewportSize"):Connect(rescale) else nil
-		rescale()
-	end
-	trove:Add(function()
-		if camConn then
-			camConn:Disconnect()
-		end
-	end)
-	trove:Connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
-	bindCamera()
+	-- the panel scale rule + safe area (PanelLayout, phone test K3)
+	PanelLayout.bindScale(sg, trove)
 
 	make("TextButton", {
 		Name = "Backdrop",
@@ -530,6 +512,7 @@ local function buildPanel(def: StationDef): Panel
 			PaddingRight = UDim.new(0, 18),
 		}),
 	})
+	PanelLayout.fit(panel, Vector2.new(480, 430), Vector2.new(640, 430)) -- always inside the safe area (phone test K3)
 	local scale: UIScale = make("UIScale", { Scale = 1, Parent = panel })
 
 	-- header (68 px tall so the close button stays >= 44 px on phones)
@@ -833,18 +816,17 @@ local function inMyPlot(inst: Instance): boolean
 	return PlotLocator.owns(inst)
 end
 
-local function buildBanner(def: StationDef, part: BasePart): BillboardGui
+local function buildBanner(def: StationDef, model: Model, part: BasePart): BillboardGui
 	local station = Base.stationById[def.id]
 	local bb: BillboardGui = make("BillboardGui", {
 		Name = "StationLockBanner",
-		Adornee = part,
 		Size = UDim2.fromOffset(244, 62),
-		StudsOffsetWorldSpace = Vector3.new(0, 4.2, 0),
-		MaxDistance = 44,
 		ResetOnSpawn = false,
 		Enabled = false,
 		Parent = part,
 	})
+	-- above the station's sign, where the player sees it while walking up (humans 2026-12-01)
+	StationBillboard.place(bb, part, model)
 	local card: Frame = make("Frame", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = C.panel,
@@ -944,7 +926,7 @@ local function hookPrompt(def: StationDef, model: Model, part: BasePart)
 		model = model,
 		part = part,
 		prompt = prompt,
-		banner = buildBanner(def, part),
+		banner = buildBanner(def, model, part),
 		shade = shade,
 	})
 	syncStations()

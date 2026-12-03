@@ -1,7 +1,8 @@
 --!strict
 -- RunBounds: server plausibility bounds for a run (pure, no Roblox APIs).
 -- ExpeditionService uses them to reject catches that come too fast or from zones
--- the drone can't have reached yet, and to cap the reported peak altitude.
+-- the drone can't have reached yet, and to cap the reported peak altitude (also by the
+-- server's own evidence: evidenceCeiling).
 -- Unit tests: scripts/tests/RunBounds.spec.luau (run with lune).
 --
 -- Reachability: the drone starts at `flight.deployAltitude` and its speed is capped
@@ -11,9 +12,13 @@
 -- flight time (the flight starts after the launch reply), so the bound only errs
 -- in the player's favour. Slack covers bobbing and frame steps.
 local Balance = require(script.Parent.Config.Balance)
+local Chapters = require(script.Parent.Config.Chapters)
 
 local F = Balance.flight
 local E = Balance.expedition
+-- studs kept below a zone's top by evidenceCeiling (0.1 stud = 1 demo unit; the km readout
+-- rounds down to 0.1 km, so this stays just under the next zone's kmFrom)
+local ZONE_TOP_MARGIN = 1
 
 local RunBounds = {}
 
@@ -32,6 +37,24 @@ end
 -- Reported peak altitude, capped by what is reachable and by the rocket limit.
 function RunBounds.clampPeak(peak: number, elapsed: number, speedMult: number, maxAltitude: number): number
 	return math.clamp(peak, 0, math.min(maxAltitude, RunBounds.maxReach(elapsed, speedMult)))
+end
+
+-- Server evidence for the peak (#278): the highest zone the run has an accepted catch or hazard
+-- hit in. Returns the ceiling (studs) for the reported peak: just below the top of the zone that
+-- holds `evidenceY` (so evidence in one zone never counts as entering the next one), or the top
+-- of the last zone. No evidence (nil) = the first zone. `zones` = Config/Chapters zones, low to high.
+function RunBounds.evidenceCeiling(zones: { Chapters.Zone }, evidenceY: number?): number
+	local n = #zones
+	if n == 0 then
+		return 0
+	end
+	local y = if evidenceY then evidenceY else zones[1].from
+	for i, z in zones do
+		if y < z.to then
+			return if i < n then z.to - ZONE_TOP_MARGIN else z.to
+		end
+	end
+	return zones[n].to
 end
 
 -- Minimum seconds between two separate catches: a pull takes resist / beamStrength
