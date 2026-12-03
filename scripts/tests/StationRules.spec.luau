@@ -105,14 +105,56 @@ check(near(ln, 1), "no data = luck x1")
 
 -- found modifiers: from owned creatures, Config order, no duplicates, junk ignored
 local found = StationRules.foundModifiers({
-	a = { id = "CloudPuff", modifiers = { "Golden" } },
-	b = { id = "CloudPuff", modifiers = { "Glossy", "Golden" } },
-	c = { id = "CloudPuff" },
-	d = { id = "CloudPuff", modifiers = { "NotAModifier", 5 } },
-	e = "junk",
+	creatures = {
+		a = { id = "CloudPuff", modifiers = { "Golden" } },
+		b = { id = "CloudPuff", modifiers = { "Glossy", "Golden" } },
+		c = { id = "CloudPuff" },
+		d = { id = "CloudPuff", modifiers = { "NotAModifier", 5 } },
+		e = "junk",
+	},
 })
 check(#found == 2 and found[1] == "Glossy" and found[2] == "Golden", "found = Glossy, Golden")
-check(#StationRules.foundModifiers(nil) == 0, "nil creatures = none")
+check(#StationRules.foundModifiers(nil) == 0, "nil data = none")
+check(#StationRules.foundModifiers({}) == 0, "no creatures, no history = none")
+
+-- #421: the history keeps modifiers after the creature is gone
+do
+	local prof: any = { creatures = { a = { id = "CloudPuff", modifiers = { "Golden" } } } }
+	StationRules.backfillModifiers(prof) -- load-time migration
+	check(prof.modifiersFound and prof.modifiersFound.Golden == true, "backfill: owned modifier joins the history")
+	prof.creatures.a = nil -- sold
+	local f = StationRules.foundModifiers(prof)
+	check(#f == 1 and f[1] == "Golden", "sold creature's modifier is still found")
+
+	-- noteModifiers: additive, known ids only, junk-safe
+	StationRules.noteModifiers(prof, { "Glossy", "NotAModifier", 7 })
+	check(prof.modifiersFound.Glossy == true, "note: catch adds Glossy")
+	check(prof.modifiersFound.NotAModifier == nil and prof.modifiersFound[7] == nil, "note: unknown ids ignored")
+	StationRules.noteModifiers(prof, nil)
+	StationRules.noteModifiers(nil, { "Glossy" })
+	check(prof.modifiersFound.Golden == true and prof.modifiersFound.Glossy == true, "note: nothing is removed")
+	f = StationRules.foundModifiers(prof)
+	check(#f == 2 and f[1] == "Glossy" and f[2] == "Golden", "history in Config order")
+
+	-- backfill is idempotent and never removes
+	StationRules.backfillModifiers(prof)
+	StationRules.backfillModifiers(prof)
+	local n = 0
+	for _ in prof.modifiersFound do
+		n += 1
+	end
+	check(n == 2, "backfill twice: still 2 entries")
+
+	-- junk history values and a missing table are safe
+	local junk: any = { modifiersFound = { Golden = "yes", Glossy = true, [3] = true }, creatures = "x" }
+	f = StationRules.foundModifiers(junk)
+	check(#f == 1 and f[1] == "Glossy", "only `true` string entries count")
+	local fresh: any = { creatures = { a = { modifiers = { "Golden" } } } }
+	StationRules.noteModifiers(fresh, { "Glossy" })
+	check(type(fresh.modifiersFound) == "table" and fresh.modifiersFound.Glossy == true, "note creates the table")
+	StationRules.backfillModifiers({ creatures = "junk" })
+	StationRules.backfillModifiers(nil)
+end
 
 print(("StationRules: %d passed, %d failed"):format(passed, failures))
 if failures > 0 then

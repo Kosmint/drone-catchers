@@ -33,6 +33,7 @@ export type PlayerData = {
 	habitat: { slots: number, placed: { string } },
 	companions: { slots: number, equipped: { string } },
 	collection: { [string]: any },
+	modifiersFound: { [string]: boolean }, -- every modifier ever found, kept after selling (#421)
 	base: { unlockedStations: { [string]: boolean }, expansions: { [string]: boolean } },
 	upgrades: { [string]: number },
 	research: { active: { { id: string, endsAt: number } }, done: { [string]: boolean } },
@@ -62,6 +63,7 @@ local DEFAULT_PROFILE: PlayerData = {
 	habitat = { slots = 2, placed = {} },
 	companions = { slots = 1, equipped = {} }, -- equipped creature uids (#229, Config/Companions)
 	collection = {},
+	modifiersFound = {},
 	base = {
 		unlockedStations = { LaunchPad = true, Hangar = true, Habitat = true, Market = true, Storage = true },
 		expansions = {},
