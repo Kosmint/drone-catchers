@@ -384,6 +384,7 @@ local function buildCard(
 		Text = nameText,
 		Font = FONT,
 		TextScaled = true,
+		TextWrapped = false,
 		TextColor3 = if mod then mod.color else C.fg,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextYAlignment = Enum.TextYAlignment.Center,
@@ -393,7 +394,7 @@ local function buildCard(
 		Parent = card,
 	})
 	-- scaled down on small phones, but never bigger than body text on PC
-	make("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 8, Parent = nameLbl })
+	make("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 1, Parent = nameLbl })
 	local out: InputCard = { model = nil, offset = CFrame.identity }
 	if not def then
 		-- a job from before `inputs` was stored: a rarity placeholder
@@ -540,10 +541,10 @@ local function buildPreview(
 		Parent = cardsFrame,
 	}))
 	label({
-		Text = "->",
+		Text = "→",
 		Font = FONT_HEAVY,
 		TextScaled = true,
-		TextColor3 = C.muted,
+		TextColor3 = outRarity.color,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextYAlignment = Enum.TextYAlignment.Center,
 		Size = UDim2.fromScale(1, 1),
@@ -551,7 +552,7 @@ local function buildPreview(
 	})
 	make(
 		"UITextSizeConstraint",
-		{ MaxTextSize = 28, MinTextSize = 8, Parent = arrowCell:FindFirstChildOfClass("TextLabel") }
+		{ MaxTextSize = 56, MinTextSize = 8, Parent = arrowCell:FindFirstChildOfClass("TextLabel") }
 	)
 	table.insert(cards, buildCard(cardsFrame, n + 2, nil, outRarity, { name = "Result" }))
 end
