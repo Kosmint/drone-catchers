@@ -11,6 +11,7 @@ export type Tech = {
 	chapter: number, -- the chapter it opens
 	requires: string, -- the tech the player must have now
 	cost: number, -- coins
+	engineCostMult: number, -- Engine price multiplier while this tech is installed (#400)
 	collectionChapter: number, -- chapter whose Collection Book % is checked
 	collectionPct: number, -- 0..1 of that chapter's creatures caught at least once
 	rocketModel: string, -- Assets.Rockets model shown by the unlock cinematic
@@ -21,6 +22,8 @@ local Tech = {}
 
 -- the tech every new save starts with (Types.default: rocket.tech = "Chemical")
 Tech.starter = "Chemical"
+-- Engine price multiplier of the starter tech (Chapter 1 prices unchanged)
+Tech.starterEngineCostMult = 1
 
 Tech.list = {
 	{
@@ -30,6 +33,9 @@ Tech.list = {
 		requires = "Chemical",
 		-- about 2x the last Engine level (29 -> 30 costs ~1.24M): a big goal, not a wall
 		cost = 2_500_000,
+		-- a Chapter 2 run earns ~15x a Chapter 1 run (zone baseValue 150/400/1000 vs 10/25/60), so the
+		-- Engine costs 15x too: Lv 1 = 1,500 and Lv 1->30 = 64,821,300 (#400). Revisit end of Stage 9.
+		engineCostMult = 15,
 		collectionChapter = 1,
 		collectionPct = 0.6,
 		-- Assets.Rockets.T3 (lead, Studio v372) = Config/Rocket tier T3 (fromTech); T2 if the model is missing
