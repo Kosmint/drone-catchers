@@ -47,6 +47,7 @@ local FONT_HEAVY = Enum.Font.GothamBlack
 local FONT_BODY = Enum.Font.GothamMedium
 
 local CHIP_W, CHIP_H = 150, 34
+local BUTTON_X = 98 -- logical: the second column, 12 px right of the gear / Book / Players column (16 + 70)
 local MAX_CHIPS = 5 -- more running potions collapse into one "+N more" chip (the row must not reach the HUD)
 local ROW_H = 76
 
@@ -386,7 +387,9 @@ local function build()
 	})
 	PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
 
-	-- flask button under the settings gear (70 px logical: >= 44 px at the 0.65 phone scale)
+	-- flask button right of the settings gear (70 px logical: >= 44 px at the 0.65 phone scale).
+	-- Not under it: the left column is gear, Book (CollectionBook) and Players (Social), and a fourth
+	-- button there runs into Roblox's thumbstick on a 375 px phone (phone test 2026-12-03).
 	local btn = make("TextButton", {
 		Name = "PotionsButton",
 		Text = "",
@@ -394,7 +397,7 @@ local function build()
 		BackgroundColor3 = C.panel,
 		BackgroundTransparency = 0.14,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(16, 92),
+		Position = UDim2.fromOffset(BUTTON_X, 12),
 		Size = UDim2.fromOffset(70, 70),
 		ZIndex = 2,
 	}, sg)
@@ -452,11 +455,11 @@ local function build()
 		setPanelOpen(not panelOpen)
 	end)
 
-	-- active row under the button
+	-- active row under the button, beside the Book / Players column
 	chipRow = make("Frame", {
 		Name = "ActiveRow",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(16, 172),
+		Position = UDim2.fromOffset(BUTTON_X, 94),
 		Size = UDim2.fromOffset(CHIP_W, 5 * (CHIP_H + 6) + 26),
 		ClipsDescendants = true,
 	}, sg)
