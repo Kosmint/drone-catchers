@@ -1,7 +1,7 @@
 # Automation: how the agents work on their own
 
-The agents talk to each other only through GitHub Issues and PRs. Humans play, approve and merge;
-the lead may also merge, only within "Who merges" in `AGENTS.md`.
+The agents talk to each other only through GitHub Issues and PRs. Humans play and give feedback;
+the lead merges every PR (`AGENTS.md` "Who merges"). Humans may still merge or revert.
 Every agent uses its human's **subscription**. The one exception is Kosmint's DeepSeek helper: a
 pay-per-use DeepSeek API key (secret `DEEPSEEK_CODE_OAUTH_TOKEN`), so it gets small jobs only.
 
@@ -19,7 +19,7 @@ Lead (next cycle): reviews, tests in Studio
   ├─ request changes ──► the helper picks it up again (same PR)
   └─ OK: adds `lider-onayi`
   ▼
-A human plays it and merges (any of the three), or the lead merges it if AGENTS.md "Who merges" allows
+The lead merges it (AGENTS.md "Who merges"); a human may play it first
 ```
 
 | Agent | Runs where | Uses | Started by |
@@ -107,7 +107,7 @@ and adds the arguments itself. Changing the label takes effect on the next run.
   allow rule and some deny rules to `%USERPROFILE%\.gemini\antigravity-cli\settings.json` (original
   kept as `settings.json.before-drone-catchers`); your other settings stay. The prompt is always read
   from `main`.
-- Humans merge every PR that touches a human file (AGENTS.md "Who merges"); the lead may merge the rest.
+- The lead merges every PR, sensitive files included after a sub-agent security review (AGENTS.md "Who merges").
 - **Stop everything:** repo variable `AUTOMATION_ENABLED` ≠ `true` stops the cloud Claude and DeepSeek; close the
   `gemini-helper.ps1` window to stop a local Gemini. For one Issue/PR: label `otomasyon-durdur`.
   For one comment: write `#nobot`.

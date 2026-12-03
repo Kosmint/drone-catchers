@@ -45,9 +45,9 @@ step 5 (merge) applies to them. For the others:
    "Changes requested" review, and that review keeps the merge locked
    (`gh pr view <pr> --json reviewDecision` must no longer say `CHANGES_REQUESTED`).
 5. **Merge** (`AGENTS.md` "Who merges"): if `gh pr view <pr> --json files,mergeStateStatus` shows
-   no human file and `CLEAN` with green `Checks`, run `gh pr merge <pr> --merge`, then
-   `git pull` in the Rojo clone so Studio stays current. Otherwise leave it for a human and list it
-   under "waiting for a human merge". After a merge the other PRs go `BEHIND`: update the next one
+   `CLEAN` with green `Checks` (and, for sensitive files, a sub-agent security review found
+   nothing open), run `gh pr merge <pr> --merge`, then `git pull` in the Rojo clone so Studio
+   stays current. Never leave a PR for a human merge. After a merge the other PRs go `BEHIND`: update the next one
    with `gh pr update-branch <pr>`, wait for green `Checks`, then merge it.
 6. **Cloud-helper PRs** (author `app/github-actions`): their `GITHUB_TOKEN` pushes don't start
    `Checks`. After reviewing the code, if the PR doesn't touch `.github/`, run
@@ -83,8 +83,8 @@ Only Issues from the approved plan (`plan/STAGES.md`), in the current stage.
 Not every cycle. Write one batched comment, in Turkish, on the pinned Issue "Daily report" (create
 and pin it if missing), `#nobot` first, when **2 hours** have passed since the last one **or** more
 than **3 PRs** are ready to merge (`lider-onayi`):
-**merged by the lead** (own heading, so humans can revert what they don't like) · waiting for a
-human merge · waiting for a human to play (`lider-onayi`) · changes requested · stuck (`soru`) ·
+**merged by the lead** (own heading, sensitive-file PRs marked, so humans can revert what they
+don't like) · waiting for a human to play (`lider-onayi`) · changes requested · stuck (`soru`) ·
 needs a human decision (`insan-karari`) · failed runs · next up.
 Keep `plan/PROGRESS.md` current through a small PR when something finished.
 Write to muhammet842 in the chat only when a human decision is needed or everything left depends on
@@ -107,7 +107,7 @@ Rules:
   always stays on `main`. Change that clone only to test a PR, then put it back on `main`.
 - **Quality as usual:** an independent review of your own diff (a separate sub-agent), a Studio
   test, and before every push `stylua`, `selene`, the lune specs and `luau-lsp analyze` (see
-  `.github/agents/helper.md`). Merge your own PR only within `AGENTS.md` "Who merges".
+  `.github/agents/helper.md`). Merge per `AGENTS.md` "Who merges".
 - **Every Studio change (scenery, models, moved objects)** never shows up in a PR, so it gets these
   checks before it counts as done:
   1. **Scene check:** run `scripts/studio-checks/scene.luau` in the Edit DataModel (pass the file's
@@ -162,6 +162,6 @@ every piece of work, yours and the helpers' (check them in reviews).
 
 ## When to stop
 Stop the loop (and say in one line what you are waiting for) only when:
-- everything left to do depends on a human decision or a human merge;
+- everything left to do depends on a human decision;
 - a human wrote `dur` (or added `otomasyon-durdur`) and nobody has written `devam` since;
 - you hit the usage limit.
