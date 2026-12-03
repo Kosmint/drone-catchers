@@ -9,7 +9,8 @@
 --     Market.maxPerSale. All-or-nothing: one bad uid rejects the whole sale. Sold creatures also
 --     leave the habitat. Refused during a run (sell at the base). An equipped companion can't be
 --     sold (#229): unequip it first. Reasons: "bad", "no_data", "too_many", "not_owned", "busy",
---     "equipped", "not_on_plot" (character is not on its own plot, #278).
+--     "equipped", "in_habitat" (a creature placed in the Aquarium can't be sold, #422),
+--     "not_on_plot" (character is not on its own plot, #278).
 --
 -- API for other services (contract):
 --   EconomyService.sellValue(player, uid) -> number?   price the server would pay right now
@@ -33,7 +34,8 @@
 --   CreatureService), so a longer saved list never pays extra.
 -- Companions (#229): their bonus adds into the same totals under the same caps
 --   (CreatureService.totals / BoostRules.totalsWith). Auto-sell and storage overflow skip
---   equipped companions.
+--   equipped companions. Overflow never picks a creature placed in the Aquarium (if only those are
+--   over the cap nothing is sold); autoSell drops placed uids too (#422).
 --
 -- Pure helpers (scripts/tests/EconomyService.spec.luau): EconomyService.accrue, .overflowPick.
 
@@ -218,7 +220,17 @@ function EconomyService.autoSell(player: Player, uids: { string }): number
 	if not data then
 		return 0
 	end
-	return sell(player, data, uids)
+	local placed: { [string]: boolean } = {}
+	for _, uid in placedOf(data) do
+		placed[uid] = true
+	end
+	local filtered: { string } = {}
+	for _, uid in uids do
+		if not placed[uid] then
+			table.insert(filtered, uid)
+		end
+	end
+	return sell(player, data, filtered)
 end
 
 ----------------------------------------------------------------------------

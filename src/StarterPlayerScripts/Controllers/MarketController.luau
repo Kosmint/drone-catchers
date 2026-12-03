@@ -19,6 +19,9 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
 local Base = require(Shared.Config.Base)
+local BoostRules = require(Shared.BoostRules)
+local ExpansionRules = require(Shared.ExpansionRules)
+local SellPick = require(Shared.SellPick)
 local Creatures = require(Shared.Config.Creatures)
 local Market = require(Shared.Config.Market)
 local Modifiers = require(Shared.Config.Modifiers)
@@ -107,6 +110,7 @@ type CreatureItem = {
 	demandBonus: number,
 	inHabitat: boolean,
 	buddy: boolean, -- equipped companion: never selected or sold (#229)
+	evolving: boolean?, -- never set here (evolving creatures are not listed); SellPick.Item field
 }
 
 type DemandCardWidgets = {
@@ -376,13 +380,12 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 	end
 
 	local inHabitat: { [string]: boolean } = {}
-	local placed = data.habitat and data.habitat.placed
-	if type(placed) == "table" then
-		for _, uid in placed do
-			if type(uid) == "string" then
-				inHabitat[uid] = true
-			end
-		end
+	-- Trimmed to the slot count, like the server (EconomyService.placedOf)
+	local habitat = if type(data.habitat) == "table" then data.habitat else nil
+	for _, uid in
+		BoostRules.validPlaced(data.creatures, if habitat then habitat.placed else nil, ExpansionRules.slotsFor(data))
+	do
+		inHabitat[uid] = true
 	end
 
 	-- Creatures evolving in the Lab can't be sold (server rejects them), so don't list them.
@@ -766,7 +769,7 @@ local function createCardSlot(parent: Frame, colIndex: number): CardSlotWidgets
 			end
 			local uid = card.uid
 			local tapped = entryByUid[uid]
-			if tapped and (tapped.buddy or tapped.inHabitat) then
+			if tapped and not SellPick.canSelect(tapped) then
 				AudioController.play("Warning")
 				setStatus(friendlyReason(if tapped.buddy then "equipped" else "in_habitat"), C.buddy, 3)
 				return
@@ -1150,10 +1153,8 @@ local function selectCommonUncommon()
 		return
 	end
 	table.clear(selected)
-	for _, item in entries do
-		if (item.rarityId == "Common" or item.rarityId == "Uncommon") and not item.buddy and not item.inHabitat then
-			selected[item.uid] = true
-		end
+	for _, uid in SellPick.quick(entries :: any, "commonUncommon") do
+		selected[uid] = true
 	end
 	AudioController.play("Click")
 	renderVisibleRows()
@@ -1164,10 +1165,8 @@ local function selectAll()
 	if isSelling then
 		return
 	end
-	for _, item in entries do
-		if not item.buddy and not item.inHabitat then
-			selected[item.uid] = true
-		end
+	for _, uid in SellPick.quick(entries :: any, "all") do
+		selected[uid] = true
 	end
 	AudioController.play("Click")
 	renderVisibleRows()

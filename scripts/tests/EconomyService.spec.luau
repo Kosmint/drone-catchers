@@ -406,7 +406,11 @@ do
 	for _, uid in { "s1", "s2", "x" } do
 		preview += EconomyRules.sellPrice(data.creatures[uid], board, previewMult)
 	end
-	check(EconomyService.autoSell(player, { "s1", "s2", "x" }) == preview, "preview total = coins paid")
+	local _ = preview
+	-- autoSell drops placed (aquarium) uids: only x is sold (#422)
+	local expectX = EconomyRules.sellPrice(data.creatures.x, board, EconomyRules.sellMultFor(data, { x = true }, now))
+	check(EconomyService.autoSell(player, { "s1", "s2", "x" }) == expectX, "autoSell sells only the unplaced creature")
+	check(data.creatures.s1 ~= nil and data.creatures.s2 ~= nil and data.creatures.x == nil, "placed ones stay")
 
 	-- cap reached: lower the cap, the helper and the service agree on the capped value
 	local player2, data2 = setup()
@@ -527,6 +531,9 @@ do
 	data.habitat.placed = { "k1", "k2" }
 	data.coins = 0
 	local paid = EconomyService.autoSell(player, { "k1", "k2" })
+	check(paid == 0 and data.coins == 0 and data.creatures.k1 ~= nil, "autoSell never sells placed creatures (#422)")
+	data.habitat.placed = {}
+	paid = EconomyService.autoSell(player, { "k1", "k2" })
 	check(paid == expBoth and data.coins == expBoth, "autoSell pays no self-boost")
 	local _ = other
 end
