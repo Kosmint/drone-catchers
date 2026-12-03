@@ -83,6 +83,18 @@ check(Audio.musicMood.danger <= Audio.musicMood.tension, "danger is not louder t
 check(Audio.musicMoodFade >= 1, "mood changes ease over at least 1 s")
 check(Audio.musicMoodHold >= 20, "a mood level holds at least 20 s")
 
+-- 4a. every zone of every chapter has an ambience loop; gains in (0, 1] (#403)
+for _, ch in Chapters.list do
+	for _, z in ch.zones do
+		local id = (Audio.ambience :: any)[z.id]
+		check(type(id) == "string" and string.match(id, "^rbxassetid://%d+$") ~= nil, "ambience." .. z.id .. " is set")
+	end
+end
+for zone, g in Audio.ambienceGain do
+	check((Audio.ambience :: any)[zone] ~= nil, "ambienceGain." .. zone .. " is a zone with ambience")
+	check(type(g) == "number" and g > 0 and g <= 1, "ambienceGain." .. zone .. " in (0, 1]")
+end
+
 -- 4b. every music track has a gain in (0, 1]
 for key in Audio.music do
 	local g = (Audio.musicGain :: any)[key]

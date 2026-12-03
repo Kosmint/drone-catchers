@@ -1,7 +1,7 @@
 --!strict
 -- Soundscape data for SoundscapeController (Stage 3, #70): distant calls panned around the
--- drone and the rare creature call. Agents can't listen: EVERY id here is a PLACEHOLDER ""
--- until a human picks by ear (same rule as Config/Audio). "" = no sound (the code runs silently;
+-- drone and the rare creature call. Agents can't listen: Chapter 1 ids are PLACEHOLDERS ""
+-- until a human picks by ear (same rule as Config/Audio); Chapter 2 picks are by title (#403). "" = no sound (the code runs silently;
 -- the rare-call chevron still shows). Only free-to-use Creator Store audio or original audio.
 -- The giant silhouettes live in their own config (#162), not here.
 
@@ -15,6 +15,20 @@ Soundscape.zones = {
 	LowSky = { ids = { "" }, gap = { min = 14, max = 26 } } :: ZoneCalls,
 	SunsetHeights = { ids = { "" }, gap = { min = 16, max = 30 } } :: ZoneCalls,
 	EdgeOfSpace = { ids = { "" }, gap = { min = 20, max = 36 } } :: ZoneCalls,
+	-- Chapter 2 (#403): distant metallic echoes now and then (old satellites, rocks), long gaps.
+	-- ProSoundEffects "Metal Stress" (muffled impacts, booms, distant, reverb), 4-5 s each
+	LowOrbit = {
+		ids = { "rbxassetid://9116877916", "rbxassetid://9116878484" }, -- Metal Stress 5 (4.9 s), 11 (4.0 s)
+		gap = { min = 28, max = 50 },
+	} :: ZoneCalls,
+	MoonApproach = {
+		ids = { "rbxassetid://9116877389", "rbxassetid://9116877916" }, -- Metal Stress 1 (4.4 s), 5 (4.9 s)
+		gap = { min = 30, max = 55 },
+	} :: ZoneCalls,
+	AsteroidBelt = {
+		ids = { "rbxassetid://9116878484", "rbxassetid://9116877389" }, -- Metal Stress 11 (4.0 s), 1 (4.4 s)
+		gap = { min = 24, max = 44 },
+	} :: ZoneCalls,
 }
 
 -- panned 3D calls: placed this far left or right of the drone (studs), so they pan
