@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local Drone = require(ReplicatedStorage.Shared.Config.Drone)
 local Upgrades = require(ReplicatedStorage.Shared.Config.Upgrades)
 
 local Controllers = script.Parent
@@ -112,6 +113,7 @@ local activeScannerLight: PointLight? = nil
 local scannerLit: boolean? = nil
 
 local shownTiers: TierState? = nil
+local shownDroneTier: string = ""
 local levelOverrides: { [string]: number } = {}
 local hasSyncedData = false
 local pendingRebuild = false
@@ -254,11 +256,16 @@ local function standTopPosition(stand: Instance): Vector3?
 	return Vector3.new(cf.Position.X, cf.Position.Y + half.Y, cf.Position.Z)
 end
 
+local function currentTech(): string?
+	local data = DataController.get()
+	local tech = data and data.rocket and data.rocket.tech
+	return if typeof(tech) == "string" then tech else nil
+end
+
 local function droneTemplate(): Model?
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local drones = assets and assets:FindFirstChild("Drones")
-	local tpl = drones and drones:FindFirstChild("Tier1")
-	return if tpl and tpl:IsA("Model") then tpl else nil
+	return Drone.resolveModel(drones, Drone.tierFor(currentTech()))
 end
 
 ----------------------------------------------------------------------------
@@ -994,7 +1001,7 @@ local function rebuild(allowFx: boolean)
 		and activeStand == stand
 		and not hasExtra
 
-	if hasCurrent and tiersEqual(shownTiers, nextTiers) then
+	if hasCurrent and tiersEqual(shownTiers, nextTiers) and shownDroneTier == Drone.tierFor(currentTech()).id then
 		activeStandTop = standTop
 		if dataReady then
 			hasSyncedData = true
@@ -1044,6 +1051,7 @@ local function rebuild(allowFx: boolean)
 	activeScannerLight = tipLight
 	scannerLit = nil
 	shownTiers = nextTiers
+	shownDroneTier = Drone.tierFor(currentTech()).id
 
 	if dataReady then
 		hasSyncedData = true
@@ -1155,7 +1163,9 @@ function DroneStandController.start()
 		rebuild(false)
 	end)
 	DataController.Changed:Connect(function(key: unknown)
-		if key == "drone" then
+		if key == "rocket" and Drone.tierFor(currentTech()).id ~= shownDroneTier then
+			rebuild(true)
+		elseif key == "drone" then
 			table.clear(levelOverrides)
 			rebuild(true)
 		end
