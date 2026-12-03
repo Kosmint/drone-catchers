@@ -69,6 +69,7 @@ export type Live = {
 	flee: FleeMotion.Flee?, -- Skittish flee in progress (#431)
 	fleeCool: number, -- seconds before it can flee again
 	fleeScale: number, -- body squash/stretch of the flee (1 = none)
+	fleeTrailOn: boolean, -- the flee trail is showing
 	ph: number,
 	facing: number, -- 1 right, -1 left
 	yaw: number, -- smoothed render yaw
@@ -632,6 +633,10 @@ end
 
 -- short glowing trail while a Skittish creature flees (#431); built once per pooled model
 local function setFleeTrail(l: Live, on: boolean)
+	if l.fleeTrailOn == on then
+		return -- nothing to change (no lookups every frame)
+	end
+	l.fleeTrailOn = on
 	local root = l.root
 	if not root then
 		return
@@ -666,13 +671,11 @@ local function setFleeTrail(l: Live, on: boolean)
 	end
 	local tr = trail :: Trail
 	if on then
-		tr.Color = ColorSequence.new(l.rarity.color)
+		tr.Color = ColorSequence.new(l.rarity.color) -- once per switch-on (pooled models are shared)
 	end
-	if tr.Enabled ~= on then
-		tr.Enabled = on
-		if not on then
-			tr:Clear()
-		end
+	tr.Enabled = on
+	if not on then
+		tr:Clear()
 	end
 end
 
@@ -906,6 +909,7 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 		flee = nil,
 		fleeCool = 0,
 		fleeScale = 1,
+		fleeTrailOn = false,
 		ph = s.phase,
 		facing = initFacing,
 		yaw = if initFacing >= 0 then YAW_RIGHT else YAW_LEFT,
