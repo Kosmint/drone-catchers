@@ -8,7 +8,9 @@
 --   * validateBuy(data, id, bestAltitudeOk) -> ok, reason
 --       reasons: unknown, owned, requires, locked, coins, busy (busy is the service's, see below)
 --   * slotBonus(data) / slotsFor(data): boost slots (habitat.slots + bonus, clamped to Boosts max)
---   * storageBonus(data), researchSlots(data)
+--   * storageBonus(data) (includes keptStorage), researchSlots(data), offlineCapBonus(data)
+--   * keptStorage(data): the Sky Garden storage an owner from before #430 keeps (0..25)
+--   * keepOnLoad(count, capWithoutKept): how much of it to keep, worked out once (#430)
 
 local Shared = script.Parent
 local Boosts = require(Shared.Config.Boosts)
@@ -69,7 +71,7 @@ function ExpansionRules.validateBuy(data: any, id: any, bestAltitudeOk: boolean)
 	return true, nil
 end
 
-local function sum(data: any, field: "boostSlots" | "storage" | "researchSlots"): number
+local function sum(data: any, field: "boostSlots" | "storage" | "researchSlots" | "offlineCap"): number
 	local n = 0
 	for _, id in ExpansionRules.ownedList(data) do
 		n += Expansions.byId[id][field]
@@ -81,8 +83,27 @@ function ExpansionRules.slotBonus(data: any): number
 	return sum(data, "boostSlots")
 end
 
+-- The kept Sky Garden storage (#430): only while Sky Garden is owned, a whole number 0..max.
+function ExpansionRules.keptStorage(data: any): number
+	if not ExpansionRules.owned(data, Expansions.keptStorageId) then
+		return 0
+	end
+	local v = num(data.base.skyGardenStorageKept)
+	return math.clamp(math.floor(v), 0, Expansions.keptStorageMax)
+end
+
+-- How much of the old +25 to keep: just enough that `count` creatures fit (never more than 25).
+function ExpansionRules.keepOnLoad(count: number, capWithoutKept: number): number
+	return math.clamp(math.floor(num(count) - num(capWithoutKept)), 0, Expansions.keptStorageMax)
+end
+
 function ExpansionRules.storageBonus(data: any): number
-	return sum(data, "storage")
+	return sum(data, "storage") + ExpansionRules.keptStorage(data)
+end
+
+-- Seconds the expansions add to the offline earnings cap (Sky Garden +1 h, #430).
+function ExpansionRules.offlineCapBonus(data: any): number
+	return sum(data, "offlineCap")
 end
 
 function ExpansionRules.researchSlots(data: any): number

@@ -10,7 +10,14 @@
 --
 -- Bonuses are derived from the owned flags (Shared/ExpansionRules): boost slots
 -- (ExpansionRules.slotsFor, read by CreatureService / EconomyService), storage cap
--- (EconomyRules.storageCap) and research slots (stored for #266, not used yet).
+-- (EconomyRules.storageCap), research slots (ResearchRules.slots) and the offline cap
+-- (EconomyService, Sky Garden +1 h).
+--
+-- Sky Garden storage kept (#430): Sky Garden gave +25 storage before it gave +1 h offline cap. On
+-- the first load after that change an owner gets data.base.skyGardenStorageKept = just enough of the
+-- old 25 that every creature they have still fits (ExpansionRules.keepOnLoad), so overflow never
+-- sells a creature because of the change. Worked out once (the field is nil until then); a player
+-- who buys Sky Garden later gets 0.
 --
 -- Plot visuals: Workspace.Base.Expansions.<id> (Model, built in Studio) is cloned into every plot.
 -- New plots start with every expansion moved to a per-plot holder in ServerStorage; the owned ones
@@ -29,6 +36,7 @@ local Net = require(Shared.Net)
 local Guard = require(Shared.Util.Guard)
 local Expansions = require(Shared.Config.Expansions)
 local ExpansionRules = require(Shared.ExpansionRules)
+local EconomyRules = require(Shared.EconomyRules)
 local StationRules = require(Shared.StationRules)
 local DataService = require(script.Parent.DataService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
@@ -144,6 +152,25 @@ local function showOwned(player: Player, data: any)
 	end
 end
 
+-- Once per profile (#430): how much of Sky Garden's old +25 storage this owner keeps.
+local function settleKeptStorage(player: Player, data: any)
+	local base = data.base
+	if type(base) ~= "table" or base.skyGardenStorageKept ~= nil then
+		return
+	end
+	if not ExpansionRules.owned(data, Expansions.keptStorageId) then
+		return -- not an owner: nothing to keep (a later purchase sets 0)
+	end
+	-- the field is nil here, so storageCap counts none of the kept storage yet
+	local count = EconomyRules.creatureCount(data.creatures)
+	local keep = ExpansionRules.keepOnLoad(count, EconomyRules.storageCap(data))
+	base.skyGardenStorageKept = keep
+	if keep > 0 then
+		print(string.format("[ExpansionService] Sky Garden storage kept: %d (%d creatures)", keep, count))
+		DataService.changed(player, "base") -- the client's storage cap includes it
+	end
+end
+
 local function onBuy(player: Player, id: unknown): BuyResult
 	if not Guard.string(id, 32) or not Expansions.byId[id :: string] then
 		return { ok = false, reason = "unknown" }
@@ -179,6 +206,9 @@ local function onBuy(player: Player, id: unknown): BuyResult
 		base.expansions = {}
 	end
 	base.expansions[expansionId] = true
+	if expansionId == Expansions.keptStorageId and base.skyGardenStorageKept == nil then
+		base.skyGardenStorageKept = 0 -- bought after #430: the +1 h land, no old storage to keep
+	end
 	DataService.changed(player, "base")
 	local plot = plotOf[player] or BaseService.plotModelOf(player)
 	if plot then
@@ -191,6 +221,7 @@ function ExpansionService.init()
 	BaseService.onPlotCreated(onPlotCreated)
 	Net.on("BuyExpansion", onBuy)
 	DataService.Loaded:Connect(function(player: Player, data: any)
+		settleKeptStorage(player, data)
 		showOwned(player, data)
 	end)
 	Players.PlayerRemoving:Connect(function(player: Player)
