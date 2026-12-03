@@ -1768,7 +1768,7 @@ local function buildPanel(): ScreenGui
 		rowHeight = 112,
 		rowGap = 8,
 		colGap = 8,
-		minCellWidth = pick(260, 200), -- compact: 2 columns so Name and Sub fit uncut
+		minCellWidth = pick(200, 260), -- compact: 2 columns so Name and Sub fit uncut
 		minCols = 2,
 		maxCols = 3,
 		defaultCols = 3,
