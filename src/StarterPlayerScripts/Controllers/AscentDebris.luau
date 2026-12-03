@@ -28,6 +28,7 @@ local LaunchEvents = require(Controllers.LaunchEvents)
 local CameraController = require(Controllers.CameraController)
 local HUDController = require(Controllers.HUDController)
 local AudioController = require(Controllers.AudioController)
+local UiLayers = require(script.Parent.UiLayers)
 
 local AscentDebris = {}
 
@@ -235,7 +236,7 @@ local function ensureGui()
 	g.Name = "AscentDebris"
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
-	g.DisplayOrder = 40
+	g.DisplayOrder = UiLayers.Cinematic
 	g.Enabled = false
 	local f = Instance.new("Frame")
 	f.Name = "Flash"

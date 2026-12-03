@@ -33,12 +33,16 @@ local Stats = require(Shared.Stats)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
+local BaseEvents = require(Controllers.BaseEvents)
 local AudioController = require(Controllers.AudioController)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local VirtualGrid = require(Controllers.VirtualGrid)
+local ModalState = require(script.Parent.ModalState)
+local PanelLayout = require(script.Parent.PanelLayout)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -757,6 +761,7 @@ local function close()
 	if gui then
 		gui.Enabled = false
 	end
+	ModalState.uncover("fusion")
 end
 
 local function build(): ScreenGui
@@ -772,13 +777,28 @@ local function build(): ScreenGui
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 16,
+		DisplayOrder = UiLayers.PanelTop,
 		Enabled = false,
 		Parent = player:WaitForChild("PlayerGui"),
 	})
 	trove:Add(sg)
+	PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
 	gui = sg
 	PanelClose.bind(trove, close)
+
+	-- Fusion opens over the Evolution Lab: a backdrop of its own, so the Evolution panel around it
+	-- dims and can't be tapped while Fusion is open (one window at a time; UI overlap check)
+	make("TextButton", { -- swallows taps, never closes
+		Name = "Backdrop",
+		Text = "",
+		AutoButtonColor = false,
+		BackgroundColor3 = Color3.fromRGB(6, 10, 20),
+		BackgroundTransparency = 0.5,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 0,
+		Parent = sg,
+	})
 
 	local panel: Frame = make("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -799,6 +819,7 @@ local function build(): ScreenGui
 			PaddingRight = UDim.new(0, 16),
 		}),
 	})
+	PanelLayout.fit(panel, Vector2.new(420, 320), Vector2.new(640, 480)) -- always inside the safe area (phone test K3)
 	label({
 		Text = "FUSION",
 		Font = FONT_HEAVY,
@@ -822,6 +843,7 @@ local function build(): ScreenGui
 		Parent = panel,
 	}, { make("UICorner", { CornerRadius = UDim.new(0, 10) }) })
 	trove:Connect(closeBtn.Activated, close)
+	PanelLayout.padHit(closeBtn, close) -- a 44 px touch area on phones, look unchanged
 	trove:Connect(closeBtn.MouseButton1Click, close)
 
 	local function row(y: number, name: string): Frame
@@ -965,6 +987,7 @@ function FusionLabController.open()
 	end
 	isOpen = true
 	(gui :: ScreenGui).Enabled = true
+	ModalState.cover("fusion")
 	refresh()
 end
 
@@ -983,6 +1006,12 @@ end
 
 function FusionLabController.start()
 	LaunchEvents.ChapterChosen:Connect(close)
+	-- another station opening closes Fusion too (the Evolution Lab under it closes on its own)
+	BaseEvents.StationOpened:Connect(function(id: string)
+		if id ~= "EvolutionLab" then
+			close()
+		end
+	end)
 	DataController.Changed:Connect(function(key: string)
 		if isOpen and (key == "lab" or key == "creatures" or key == "habitat" or key == "companions") then
 			refresh()

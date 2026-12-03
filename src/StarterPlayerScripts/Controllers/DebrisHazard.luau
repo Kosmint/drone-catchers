@@ -87,6 +87,8 @@ local glints: { HazardArt.Card } = {}
 local pieces: { Piece } = {}
 local burstPart: Part? = nil
 local burst: ParticleEmitter? = nil
+local shards: ParticleEmitter? = nil -- metal shards + the broken piece (#398)
+local puff: ParticleEmitter? = nil
 
 local event: HazardEvents.Event? = nil
 local phase: "idle" | "telegraph" | "strike" | "fading" = "idle"
@@ -229,8 +231,43 @@ local function ensureWorld()
 	pe.LightInfluence = 0
 	pe.Rate = 0
 	pe.Parent = bp
+	-- metal shards: small steel flakes that tumble away (the piece breaking apart)
+	local sh = Instance.new("ParticleEmitter")
+	sh.Name = "Shards"
+	sh.Color = ColorSequence.new(Color3.fromRGB(210, 214, 226), CAP_COLOR)
+	sh.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(1, 0.25) })
+	sh.Squash = NumberSequence.new(-0.6)
+	sh.Lifetime = NumberRange.new(0.6, 1.0)
+	sh.Speed = NumberRange.new(14, 26)
+	sh.SpreadAngle = Vector2.new(180, 180)
+	sh.Drag = 2.5
+	sh.Rotation = NumberRange.new(0, 360)
+	sh.RotSpeed = NumberRange.new(-480, 480)
+	sh.LightEmission = 0.15
+	sh.LightInfluence = 0.4
+	sh.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.7, 0.1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	sh.Rate = 0
+	sh.Parent = bp
+	-- a short grey puff where it struck
+	local pf = Instance.new("ParticleEmitter")
+	pf.Name = "Puff"
+	pf.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	pf.Color = ColorSequence.new(Color3.fromRGB(190, 194, 206), Color3.fromRGB(120, 124, 140))
+	pf.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.2), NumberSequenceKeypoint.new(1, 3.2) })
+	pf.Lifetime = NumberRange.new(0.5, 0.8)
+	pf.Speed = NumberRange.new(2, 6)
+	pf.SpreadAngle = Vector2.new(180, 180)
+	pf.Drag = 2
+	pf.LightInfluence = 0.5
+	pf.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 1) })
+	pf.Rate = 0
+	pf.Parent = bp
 	bp.Parent = f
-	burstPart, burst = bp, pe
+	burstPart, burst, shards, puff = bp, pe, sh, pf
 end
 
 local function setLaneAlpha(fillA: number, dashA: number)
@@ -269,6 +306,7 @@ local function cleanupRun()
 		folder:Destroy()
 	end
 	folder, laneCard, laneFill, burstPart, burst = nil, nil, nil, nil, nil
+	shards, puff = nil, nil
 	table.clear(laneDashes)
 	table.clear(glints)
 	table.clear(pieces)
@@ -347,12 +385,24 @@ local function hitPiece(e: HazardEvents.Event, p: Piece)
 	end
 	lastHitAt = now
 	HazardClient.hit(e)
-	AudioController.play("MeteorImpact", { pitch = 1.3 })
-	CameraController.shake(0.45)
-	FlightController.impulse(-fromSide * 12, if FlightController.state.y >= p.y then 5 else -5)
+	-- a metal crash, not the meteor's blast (#398): its own clang, a hard shove the way the junk
+	-- was going plus a spin, a red flash on the hull, sparks + shards, and the piece breaks
+	local up = if FlightController.state.y >= p.y then 1 else -1
+	AudioController.play("DebrisHit", { position = FlightController.toWorld(p.x, p.y) })
+	CameraController.shake(0.6)
+	FlightController.impulse(-fromSide * 22, up * 8)
+	FlightController.knock(-fromSide, 1)
 	if burstPart and burst then
-		burstPart.CFrame = CFrame.new(FlightController.toWorld(p.x, p.y))
-		burst:Emit(22)
+		burstPart.CFrame = CFrame.new(
+			FlightController.toWorld((p.x + FlightController.state.x) / 2, (p.y + FlightController.state.y) / 2)
+		)
+		burst:Emit(36)
+		if shards then
+			shards:Emit(16)
+		end
+		if puff then
+			puff:Emit(6)
+		end
 	end
 	return true
 end

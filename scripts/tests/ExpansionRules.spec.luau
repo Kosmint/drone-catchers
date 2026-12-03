@@ -73,7 +73,13 @@ local all = { EastTerrace = true, SkyGarden = true, LabWing = true }
 check(ExpansionRules.slotsFor(data(all)) == Boosts.slots.start + 3, "all three: +3 slots")
 check(ExpansionRules.slotBonus(data(all)) == 3, "slot bonus 3")
 check(ExpansionRules.storageBonus(data({ EastTerrace = true })) == 0, "East Terrace: no storage")
-check(ExpansionRules.storageBonus(data({ EastTerrace = true, SkyGarden = true })) == 25, "Sky Garden: +25 storage")
+check(ExpansionRules.storageBonus(data({ EastTerrace = true, SkyGarden = true })) == 0, "Sky Garden: no storage (#430)")
+check(ExpansionRules.offlineCapBonus(data({ EastTerrace = true })) == 0, "East Terrace: no offline cap")
+check(
+	ExpansionRules.offlineCapBonus(data({ EastTerrace = true, SkyGarden = true })) == 3600,
+	"Sky Garden: +1 h offline"
+)
+check(ExpansionRules.offlineCapBonus(data(all)) == 3600, "all owned: +1 h offline")
 check(ExpansionRules.researchSlots(data(all)) == 1, "Lab Wing: +1 research slot")
 check(ExpansionRules.researchSlots(data({ EastTerrace = true })) == 0, "no research slot yet")
 check(ExpansionRules.slotsFor(data(all, 0, 9)) == Boosts.slots.max, "max-slot clamp (9 + 3 -> 10)")
@@ -83,10 +89,53 @@ check(ExpansionRules.slotsFor(data({}, 0, 0 / 0)) == Boosts.slots.start, "NaN st
 
 -- storage cap goes through EconomyRules
 local capBase = EconomyRules.storageCap(data({}))
+check(EconomyRules.storageCap(data({ EastTerrace = true, SkyGarden = true })) == capBase, "Sky Garden adds no storage")
+
+-- #430: Sky Garden storage kept by owners from before the change
+local function kept(owned: any, v: any): any
+	local d = data(owned)
+	d.base.skyGardenStorageKept = v
+	return d
+end
+local garden = { EastTerrace = true, SkyGarden = true }
+check(ExpansionRules.keptStorage(kept(garden, 12)) == 12, "kept 12")
+check(EconomyRules.storageCap(kept(garden, 12)) == capBase + 12, "storageCap includes the kept storage")
+check(ExpansionRules.keptStorage(kept(garden, nil)) == 0, "not worked out yet: 0")
+check(ExpansionRules.keptStorage(kept(garden, 99)) == 25, "kept clamps to 25")
+check(ExpansionRules.keptStorage(kept(garden, -3)) == 0, "negative kept -> 0")
+check(ExpansionRules.keptStorage(kept(garden, 0 / 0)) == 0, "NaN kept -> 0")
+check(ExpansionRules.keptStorage(kept(garden, math.huge)) == 0, "inf kept -> 0")
+check(ExpansionRules.keptStorage(kept(garden, "25")) == 0, "string kept -> 0")
+check(ExpansionRules.keptStorage(kept(garden, 7.9)) == 7, "fractional kept floors")
+check(ExpansionRules.keptStorage(kept({ EastTerrace = true }, 25)) == 0, "kept only while Sky Garden is owned")
+check(ExpansionRules.keepOnLoad(80, 75) == 5, "5 over the cap: keep 5")
+check(ExpansionRules.keepOnLoad(75, 75) == 0, "exactly at the cap: keep 0")
+check(ExpansionRules.keepOnLoad(10, 75) == 0, "under the cap: keep 0")
+check(ExpansionRules.keepOnLoad(140, 75) == 25, "far over: keep at most 25")
+check(ExpansionRules.keepOnLoad(0 / 0, 75) == 0, "NaN count: keep 0")
+-- unclaimed fusion results count as creatures (review H1)
+check(ExpansionRules.pendingCreatures(nil) == 0, "pending: nil data")
+check(ExpansionRules.pendingCreatures({ lab = { fusions = {} } }) == 0, "pending: none")
+check(ExpansionRules.pendingCreatures({ lab = { fusions = { { id = "a" } } } }) == 1, "pending: one fusion")
 check(
-	EconomyRules.storageCap(data({ EastTerrace = true, SkyGarden = true })) == capBase + 25,
-	"storageCap includes +25"
+	ExpansionRules.pendingCreatures({ lab = { fusions = { { id = "a" }, "junk", 5 } } }) == 1,
+	"pending: junk ignored"
 )
+check(ExpansionRules.pendingCreatures({ lab = "x" }) == 0, "pending: bad lab")
+do
+	-- 80 creatures + 1 fusion running, cap without kept 75 -> keep 6, so the claimed result fits
+	local count = 80 + ExpansionRules.pendingCreatures({ lab = { fusions = { { id = "f" } } } })
+	check(ExpansionRules.keepOnLoad(count, 75) == 6, "a running fusion is kept room for")
+end
+-- every creature an owner had under the old +25 still fits after the change
+for count = 0, 120 do
+	local d = kept(garden, nil)
+	local oldCap = capBase + 25 -- what the cap was before #430 (East Terrace + Sky Garden)
+	if count <= oldCap then
+		d.base.skyGardenStorageKept = ExpansionRules.keepOnLoad(count, EconomyRules.storageCap(d))
+		check(count <= EconomyRules.storageCap(d), "count " .. count .. " still fits after #430")
+	end
+end
 
 -- junk data never errors and gives no bonus
 for _, junk in

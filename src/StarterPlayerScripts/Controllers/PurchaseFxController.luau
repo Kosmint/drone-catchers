@@ -21,6 +21,7 @@ local Controllers = script.Parent
 local AudioController = require(Controllers.AudioController)
 local BaseEvents = require(Controllers.BaseEvents)
 local PlotLocator = require(Controllers.PlotLocator)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -562,7 +563,7 @@ local function ensureFxGui(): ScreenGui?
 	sg.IgnoreGuiInset = false
 	sg.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	sg.DisplayOrder = 25
+	sg.DisplayOrder = UiLayers.Popup
 	sg.Parent = pg
 	fxGui = sg
 
@@ -771,7 +772,8 @@ end
 -- Animation loop (runs only while at least one effect is active)
 ----------------------------------------------------------------------------
 local function triggerWalletPulse(wallet: GuiObject)
-	if not wallet.Parent then
+	-- a wallet hidden since the coins took off (Launch Console / Observatory opened, #443): no glow
+	if not wallet.Parent or not isVisibleOnScreen(wallet) then
 		return
 	end
 	local resolvedScale: UIScale

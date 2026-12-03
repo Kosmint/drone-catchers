@@ -45,6 +45,8 @@ local LaunchEvents = require(Controllers.LaunchEvents)
 local PadRocketController = require(Controllers.PadRocketController)
 local PlotLocator = require(Controllers.PlotLocator)
 local TechUnlockController = require(Controllers.TechUnlockController)
+local PanelLayout = require(script.Parent.PanelLayout)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -104,6 +106,7 @@ type RowWidgets = {
 	effectLabel: TextLabel,
 	costLabel: TextLabel,
 	buyButton: TextButton,
+	bulkButtons: { TextButton }, -- x10, MAX (#400)
 }
 
 type TechCardWidgets = {
@@ -130,6 +133,8 @@ type BuyResult = {
 	ok: boolean,
 	level: number?,
 	cost: number?,
+	bought: number?,
+	spent: number?,
 	reason: string?,
 }
 
@@ -759,7 +764,8 @@ local function onBuyTechClicked()
 		return
 	end
 	local engine = Upgrades.rocket.engine
-	local rebuy = EconomyRules.upgradeTotal("rocket", "engine", 1, engine.maxLevel)
+	-- priced for the tech being installed (its engineCostMult), never hard-coded (#400)
+	local rebuy = EconomyRules.upgradeTotal("rocket", "engine", 1, engine.maxLevel, nextTech.id)
 	body.Text = string.format(
 		"Install %s for %s coins?\nYour Engine goes back to Lv 1: Chapter %d starts low. %s\n"
 			.. "Bringing the Engine back to Lv %d costs %s coins.",
@@ -926,6 +932,15 @@ function refresh()
 			row.costLabel.TextColor3 = if q.reason == "coins" then C.danger else C.amber
 		end
 
+		-- x10 / MAX: shown while the next level can be bought (the server checks every level)
+		local bulkOn = data ~= nil and unlocked and atBase and q.ok and not buying[row.id]
+		for _, b in row.bulkButtons do
+			b.Visible = not isMax
+			b.BackgroundColor3 = if bulkOn then C.cyan else C.disabled
+			b.TextColor3 = if bulkOn then C.cyanDark else C.muted
+			b.AutoButtonColor = bulkOn
+		end
+
 		if buying[row.id] then
 			row.buyButton.Text = "..."
 			row.buyButton.BackgroundColor3 = C.disabled
@@ -962,7 +977,7 @@ function refresh()
 	refreshTechCard(data, unlocked, atBase)
 end
 
-local function onBuyClicked(row: RowWidgets)
+local function onBuyClicked(row: RowWidgets, amount: (number | string)?)
 	if buying[row.id] then
 		return
 	end
@@ -995,14 +1010,26 @@ local function onBuyClicked(row: RowWidgets)
 	refresh()
 
 	task.spawn(function()
-		local callOk, res = pcall(Net.invoke, "BuyUpgrade", "rocket", row.id)
+		local callOk, res = pcall(Net.invoke, "BuyUpgrade", "rocket", row.id, amount)
 		buying[row.id] = nil
 		if callOk and typeof(res) == "table" then
 			local r = res :: BuyResult
 			if r.ok then
 				local newLevel = r.level or 1
 				flashRow(row)
-				if row.id == "engine" then
+				if (r.bought or 1) > 1 then
+					setStatus(
+						string.format(
+							"Bought %d levels: %s Lv %d for %s coins!",
+							r.bought or 1,
+							row.upgrade.name,
+							newLevel,
+							NumberFormat.commas(r.spent or r.cost or 0)
+						),
+						C.success,
+						3
+					)
+				elseif row.id == "engine" then
 					local newTier = Rocket.tierFor(newLevel, rocketTech)
 					local newStage = Rocket.visualStage(newLevel)
 					if newTier.id ~= prevTierId then
@@ -1289,41 +1316,13 @@ local function buildGui(): ScreenGui
 		IgnoreGuiInset = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 15,
+		DisplayOrder = UiLayers.Panel,
 		Enabled = false,
 	})
 	trove:Add(sg)
 
-	-- Match HUDController UIScale (0.65 on landscape phones, 1.0 on 1280x720 PC)
-	local uiScale: UIScale = make("UIScale", { Parent = sg })
-	local camConn: RBXScriptConnection? = nil
-	local function rescale()
-		local cam = workspace.CurrentCamera
-		if not cam then
-			return
-		end
-		local vp = cam.ViewportSize
-		uiScale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
-	end
-	local function bindCamera()
-		if camConn then
-			camConn:Disconnect()
-			camConn = nil
-		end
-		local cam = workspace.CurrentCamera
-		if cam then
-			camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
-		end
-		rescale()
-	end
-	trove:Add(function()
-		if camConn then
-			camConn:Disconnect()
-			camConn = nil
-		end
-	end)
-	trove:Connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
-	bindCamera()
+	-- the panel scale rule + safe area (PanelLayout, phone test K3)
+	PanelLayout.bindScale(sg, trove)
 
 	-- Dimmed backdrop (tap outside to close)
 	make("TextButton", {
@@ -1366,6 +1365,7 @@ local function buildGui(): ScreenGui
 			PaddingRight = UDim.new(0, 18),
 		}),
 	})
+	PanelLayout.fit(panel, Vector2.new(460, 340), Vector2.new(760, 520)) -- always inside the safe area (phone test K3)
 	addTopSheen(panel, C.cyan, 3)
 	addCornerTicks(panel, C.cyan, 3)
 	cardScale = make("UIScale", { Scale = 1, Parent = panel })
@@ -1717,7 +1717,7 @@ local function buildGui(): ScreenGui
 			TextSize = 13,
 			TextColor3 = C.muted,
 			Position = UDim2.fromOffset(0, 48),
-			Size = UDim2.new(0.52, 0, 0, 18),
+			Size = UDim2.new(0.4, 0, 0, 18),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			ZIndex = 5,
 			Parent = rowFrame,
@@ -1730,8 +1730,8 @@ local function buildGui(): ScreenGui
 			TextColor3 = C.amber,
 			TextXAlignment = Enum.TextXAlignment.Right,
 			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -182, 0.5, 0),
-			Size = UDim2.fromOffset(150, 30),
+			Position = UDim2.new(1, -244, 0.5, 0),
+			Size = UDim2.fromOffset(140, 30),
 			ZIndex = 5,
 			Parent = rowFrame,
 		})
@@ -1756,8 +1756,29 @@ local function buildGui(): ScreenGui
 			make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) }),
 		})
 
+		-- x10 / MAX bulk buttons (#400), stacked left of the BUY button
+		local bulkButtons: { TextButton } = {}
+		for i, def in { { text = "x10" }, { text = "MAX" } } do
+			local b: TextButton = make("TextButton", {
+				Name = "Bulk_" .. def.text,
+				AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.new(1, -176, 0.5, if i == 1 then -18 else 18),
+				Size = UDim2.fromOffset(56, 32),
+				BackgroundColor3 = C.cyan,
+				BorderSizePixel = 0,
+				Font = FONT_HEAVY,
+				Text = def.text,
+				TextColor3 = C.cyanDark,
+				TextSize = 14,
+				ZIndex = 5,
+				Parent = rowFrame,
+			}, { corner(8) })
+			table.insert(bulkButtons, b)
+		end
+
 		local entry: RowWidgets = {
 			id = id,
+			bulkButtons = bulkButtons,
 			upgrade = u,
 			frame = rowFrame,
 			stroke = rowStroke,
@@ -1771,6 +1792,12 @@ local function buildGui(): ScreenGui
 
 		trove:Connect(buyBtn.Activated, function()
 			onBuyClicked(entry)
+		end)
+		trove:Connect(bulkButtons[1].Activated, function()
+			onBuyClicked(entry, 10)
+		end)
+		trove:Connect(bulkButtons[2].Activated, function()
+			onBuyClicked(entry, "max")
 		end)
 	end
 

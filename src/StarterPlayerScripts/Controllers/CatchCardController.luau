@@ -29,6 +29,7 @@ local Trove = require(Shared.Util.Trove)
 local CameraController = require(script.Parent.CameraController)
 local CatchEvents = require(script.Parent.CatchEvents)
 local ModifierFx = require(script.Parent.ModifierFx)
+local UiLayers = require(script.Parent.UiLayers)
 
 local AUTO_CLOSE = 4 -- seconds a card stays up without a tap
 local TAP_GRACE = 0.4 -- ignore taps right after the card appears (no accidental skips)
@@ -268,7 +269,7 @@ local function buildCard(info: CatchEvents.CatchInfo, trove: any, onClosed: () -
 		Name = "CatchCard",
 		ResetOnSpawn = false,
 		IgnoreGuiInset = true,
-		DisplayOrder = 30, -- above the HUD (10) and the celebration layer (20)
+		DisplayOrder = UiLayers.Card,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	}))
 	-- touch devices: top-right, so the bottom-right touch buttons (BEAM, Recall) stay free

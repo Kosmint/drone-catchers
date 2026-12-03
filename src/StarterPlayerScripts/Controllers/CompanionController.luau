@@ -32,6 +32,9 @@ local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
+local ModalState = require(script.Parent.ModalState)
+local PanelLayout = require(script.Parent.PanelLayout)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -590,7 +593,7 @@ local function buildChip()
 	sg.ResetOnSpawn = false
 	sg.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	sg.DisplayOrder = 4
+	sg.DisplayOrder = UiLayers.HudChips
 	sg.Enabled = false
 
 	local scale = Instance.new("UIScale")
@@ -656,14 +659,17 @@ local function buildChip()
 	lbl.Text = "Buddy 0/1"
 	lbl.Parent = chip
 
-	chip.Activated:Connect(function()
+	local function explain()
 		if #CompanionController.equipped() == 0 then
 			HUDController.toast("Pick a buddy on a creature card in the Storage Vault", C.pink)
 		else
 			local lines = CompanionController.describe()
 			HUDController.toast("Buddy bonus: " .. (if #lines > 0 then table.concat(lines, ", ") else "none"), C.pink)
 		end
-	end)
+	end
+	chip.Activated:Connect(explain)
+	-- 44 logical is 28 px at the phone scale: a 44 px pad, grown downwards (the Storage chip is above)
+	PanelLayout.padHit(chip, explain, nil, "down")
 
 	sg.Parent = player:WaitForChild("PlayerGui")
 	chipGui, chipLabel, chipStroke = sg, lbl, st
@@ -671,7 +677,10 @@ end
 
 local function refreshChip()
 	local data = DataController.get()
-	local show = data ~= nil and ExpeditionController.isAtBase() and not FlightController.state.active
+	local show = data ~= nil
+		and ExpeditionController.isAtBase()
+		and not FlightController.state.active
+		and not ModalState.isCovered() -- hidden under any open window (phone test K2)
 	if not show then
 		if chipGui then
 			chipGui.Enabled = false
@@ -738,6 +747,7 @@ function CompanionController.start()
 			warn("[CompanionController] " .. tostring(err))
 		end
 	end)
+	ModalState.Changed:Connect(refreshChip)
 	-- chip visibility follows base / flight; cheap check twice a second
 	local wasAtBase: boolean? = nil
 	while true do

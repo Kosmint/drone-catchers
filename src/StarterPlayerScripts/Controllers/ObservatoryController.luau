@@ -4,7 +4,10 @@
 -- prompt; observing happens only inside, there is no outdoor console) -> the telescope shot (TelescopeShot, #354: through
 -- the tube, out of Lens.SkyCam, up into a starry sky you can look around in), and the sky map panel opens:
 --   * the zones of the chapter stacked like the flight column (top = Edge of Space), the active
---     Sky Event glows in its zone with the time left; tap a zone for its event detail
+--     Sky Event glows in its zone with the time left; tap a zone to observe it (#401): the
+--     eyepiece beside the panel (TelescopeView) shows that zone's sky and its event, live
+--   * the chapter: the player's highest open one (Stats.maxChapter); CH 1 / CH 2 tabs when more
+--     than one is open
 --   * the next SkyEvents.upcomingCount events with countdowns
 --   * "Today's rare sighting": the rarest creature an event in the next hour boosts
 -- The wall screen (Interior.SkyMapWall > SurfaceGui "SkyMap") is the live event calendar.
@@ -17,6 +20,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
 
 local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
@@ -30,7 +34,9 @@ local SkyEventArt = require(Shared.Config.SkyEventArt)
 local SkyEvents = require(Shared.Config.SkyEvents)
 local ObservatoryRules = require(Shared.ObservatoryRules)
 local SkyEventSchedule = require(Shared.SkyEventSchedule)
+local SkyEventPreview = require(Shared.SkyEventPreview)
 local StationRules = require(Shared.StationRules)
+local Stats = require(Shared.Stats)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
@@ -41,6 +47,10 @@ local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
 local TelescopeShot = require(Controllers.TelescopeShot)
+local TelescopeView = require(Controllers.TelescopeView)
+local TechUnlockController = require(Controllers.TechUnlockController)
+local PanelLayout = require(script.Parent.PanelLayout)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -48,7 +58,8 @@ local ObservatoryController = {}
 
 local STATION_ID = "Observatory"
 local STATION = Base.stationById[STATION_ID]
-local CHAPTER = 1 -- the base shows Chapter 1 events until the player's chapter is wired in (Stage 9)
+-- the chapter the panel shows (#401): the player's highest open one on open, switchable with tabs
+local chapter = 1
 
 local C = {
 	panel = Color3.fromRGB(11, 18, 32),
@@ -64,6 +75,10 @@ local ZONE_COLORS: { [string]: Color3 } = {
 	EdgeOfSpace = Color3.fromRGB(26, 24, 66),
 	SunsetHeights = Color3.fromRGB(88, 46, 86),
 	LowSky = Color3.fromRGB(38, 92, 138),
+	-- Chapter 2 (#401)
+	AsteroidBelt = Color3.fromRGB(70, 44, 40),
+	MoonApproach = Color3.fromRGB(44, 44, 70),
+	LowOrbit = Color3.fromRGB(18, 40, 96),
 }
 
 local gui: ScreenGui? = nil
@@ -83,10 +98,18 @@ local returnAxis: Vector3? = nil -- the lens axis (out of the telescope)
 -- eased progress at each point, by point count: (sky, lens, tube back, player), (tube, back, player)
 local RETURN_KNOTS = { [2] = { 0, 1 }, [3] = { 0, 0.4, 1 }, [4] = { 0, 0.35, 0.6, 1 } }
 local RETURN_SECONDS = 0.5
+-- panel layout (phone test E2): title + sub line, then the CH tabs row (2+ chapters), then the map
+local TABS_Y, TABS_H = 50, 36
+local BODY_Y, BODY_Y_TABS = 66, 94
+local VIEW_MIN_H = 380 -- below this the map scrolls instead of squeezing its rows
 local panelView: any = nil
 local wallView: any = nil
 local wallFor: SurfaceGui? = nil
 local updateRareWall: () -> ()
+local eyepiece: TelescopeView.View? = nil -- the round telescope view beside the panel (#401)
+local subLabel: TextLabel? = nil
+local chapterTabs: { [number]: TextButton } = {}
+local wallChapter = 0 -- the chapter the wall screen was built for
 
 local function make(class: string, props: { [string]: any }, children: { Instance }?): any
 	local inst = Instance.new(class)
@@ -114,6 +137,14 @@ local function label(props: { [string]: any }): TextLabel
 	return make("TextLabel", props)
 end
 
+-- the width a label() needs for `text` at `size` (GothamBold, the label font)
+local function textWidth(text: string, size: number): number
+	local ok, v = pcall(function()
+		return TextService:GetTextSize(text, size, Enum.Font.GothamBold, Vector2.new(4000, 200))
+	end)
+	return math.ceil((if ok then v.X else #text * size * 0.6) + 2)
+end
+
 local function isAtBase(): boolean
 	return ExpeditionController.isAtBase() and not FlightController.state.active
 end
@@ -127,6 +158,25 @@ local function eventName(id: string): string
 	return if e then e.name else id
 end
 
+-- the zone rows of a chapter, with the Studio-only SkyEventPreview fake in its zone (like the HUD chip)
+local function zoneRowsAt(ch: number, now: number): { ObservatoryRules.ZoneRow }
+	local rows = ObservatoryRules.zoneRows(ch, now)
+	local fake = SkyEventPreview.occurrence(now)
+	if fake and fake.chapter == ch then
+		for _, r in rows do
+			if r.zoneId == fake.zone then
+				r.active = fake
+			end
+		end
+	end
+	return rows
+end
+
+-- the highest chapter this player has opened (its tech's chapter)
+local function openChapter(): number
+	return Stats.maxChapter(DataController.get())
+end
+
 local function zoneName(zoneId: string): string
 	local z = Chapters.zoneById[zoneId]
 	return if z then z.name else zoneId
@@ -138,7 +188,8 @@ end
 type View = { update: (now: number) -> (), destroy: () -> () }
 
 -- Builds the zone bands + upcoming list + rare hint into `parent`. `big` = text scale for the wall.
-local function createView(parent: Instance, textScale: number): View
+-- `onSelect(zone, activeEventId?)` (the panel's eyepiece) fires when the observed zone or its event changes.
+local function createView(parent: Instance, textScale: number, onSelect: ((string, string?) -> ())?): View
 	local root = make("Frame", {
 		Name = "SkyMapView",
 		BackgroundTransparency = 1,
@@ -168,10 +219,31 @@ local function createView(parent: Instance, textScale: number): View
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = bands,
 	})
-	local zoneRows = ObservatoryRules.zoneRows(CHAPTER, workspace:GetServerTimeNow())
-	type Band = { frame: Frame, stroke: UIStroke, icon: ImageLabel, title: TextLabel, timer: TextLabel }
+	local zoneRows = zoneRowsAt(chapter, workspace:GetServerTimeNow())
+	-- quietPos/quietSize: the event column with no icon and no timer; activePos/activeSize: after the
+	-- icon and clear of the countdown (refresh switches between them)
+	type Band = {
+		frame: Frame,
+		stroke: UIStroke,
+		icon: ImageLabel,
+		title: TextLabel,
+		timer: TextLabel,
+		quietPos: UDim2,
+		quietSize: UDim2,
+		activePos: UDim2,
+		activeSize: UDim2,
+	}
 	local bandOf: { [string]: Band } = {}
+	-- the panel observes a zone at once: the one with an event on, else the highest
 	local selectedZone: string? = nil
+	if onSelect then
+		for _, row in zoneRows do
+			if row.active and not selectedZone then
+				selectedZone = row.zoneId
+			end
+		end
+		selectedZone = selectedZone or (if zoneRows[1] then zoneRows[1].zoneId else nil)
+	end
 	local detail: TextLabel
 	local refresh: (now: number) -> ()
 	for i, row in zoneRows do
@@ -190,31 +262,40 @@ local function createView(parent: Instance, textScale: number): View
 			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 			Parent = frame,
 		})
+		-- (phone test E2) the zone name is never cut: its column is as wide as the name; the event
+		-- name takes what is left and shortens first, the timer keeps a fixed column on the right
+		local nameW = textWidth(row.name, ts(15))
+		local timerW = textWidth("88m 88s left", ts(15))
+		local iconW = ts(26)
 		label({
 			Name = "Zone",
 			Text = row.name,
 			TextSize = ts(15),
+			TextTruncate = Enum.TextTruncate.None,
 			Position = UDim2.fromOffset(12, 0),
-			Size = UDim2.new(0.34, -12, 1, 0),
+			Size = UDim2.new(0, nameW, 1, 0),
 			Parent = frame,
 		})
+		local eventX = 12 + nameW + 10
 		local icon = make("ImageLabel", {
 			Name = "Icon",
 			BackgroundTransparency = 1,
 			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.fromScale(0.36, 0.5),
-			Size = UDim2.fromScale(0.5, 0.7),
-			SizeConstraint = Enum.SizeConstraint.RelativeYY,
+			Position = UDim2.new(0, eventX, 0.5, 0),
+			Size = UDim2.fromOffset(iconW, iconW),
 			Visible = false,
 			Parent = frame,
 		})
+		local quietPos, quietSize = UDim2.fromOffset(eventX, 0), UDim2.new(1, -(eventX + 12), 1, 0)
+		local activePos = UDim2.fromOffset(eventX + iconW + 6, 0)
+		local activeSize = UDim2.new(1, -(eventX + iconW + 6 + timerW + 18), 1, 0)
 		local title = label({
 			Name = "Event",
 			Text = "Quiet sky",
 			TextSize = ts(14),
 			TextColor3 = C.muted,
-			Position = UDim2.fromScale(0.36, 0),
-			Size = UDim2.fromScale(0.38, 1),
+			Position = quietPos,
+			Size = quietSize,
 			Parent = frame,
 		})
 		local timer = label({
@@ -222,11 +303,22 @@ local function createView(parent: Instance, textScale: number): View
 			Text = "",
 			TextSize = ts(15),
 			TextXAlignment = Enum.TextXAlignment.Right,
-			Position = UDim2.fromScale(0.74, 0),
-			Size = UDim2.new(0.26, -12, 1, 0),
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -12, 0, 0),
+			Size = UDim2.new(0, timerW, 1, 0),
 			Parent = frame,
 		})
-		bandOf[row.zoneId] = { frame = frame, stroke = stroke, icon = icon, title = title, timer = timer }
+		bandOf[row.zoneId] = {
+			frame = frame,
+			stroke = stroke,
+			icon = icon,
+			title = title,
+			timer = timer,
+			quietPos = quietPos,
+			quietSize = quietSize,
+			activePos = activePos,
+			activeSize = activeSize,
+		}
 		-- tapping a zone selects it (detail line below); it stays selected until another tap
 		local hit = make("TextButton", {
 			Name = "Select",
@@ -327,7 +419,7 @@ local function createView(parent: Instance, textScale: number): View
 	local view: View
 	refresh = function(now: number)
 		do
-			local rows = ObservatoryRules.zoneRows(CHAPTER, now)
+			local rows = zoneRowsAt(chapter, now)
 			for _, row in rows do
 				local b = bandOf[row.zoneId]
 				if b then
@@ -343,7 +435,7 @@ local function createView(parent: Instance, textScale: number): View
 						b.stroke.Transparency = 0.1 + 0.2 * (0.5 + 0.5 * math.sin(now * 3))
 						b.icon.Image = SkyEventArt.icons[o.id] or ""
 						b.icon.Visible = true
-						b.title.Position = UDim2.new(0.36, ts(30), 0, 0)
+						b.title.Position, b.title.Size = b.activePos, b.activeSize
 					else
 						b.title.Text = "Quiet sky"
 						b.title.TextColor3 = C.muted
@@ -352,7 +444,7 @@ local function createView(parent: Instance, textScale: number): View
 						b.stroke.Thickness = 1
 						b.stroke.Transparency = 0.7
 						b.icon.Visible = false
-						b.title.Position = UDim2.fromScale(0.36, 0)
+						b.title.Position, b.title.Size = b.quietPos, b.quietSize
 					end
 					if row.zoneId == selectedZone then
 						b.stroke.Thickness = math.max(b.stroke.Thickness, 3)
@@ -373,6 +465,9 @@ local function createView(parent: Instance, textScale: number): View
 						active = row.active
 					end
 				end
+				if onSelect then
+					onSelect(sel, if active then active.id else nil)
+				end
 				if active then
 					detail.Text = string.format(
 						"%s in %s: %s left.",
@@ -382,7 +477,7 @@ local function createView(parent: Instance, textScale: number): View
 					)
 				else
 					local nextInZone: SkyEventSchedule.Occurrence? = nil
-					for _, o in SkyEventSchedule.upcoming(CHAPTER, now, 20) do
+					for _, o in SkyEventSchedule.upcoming(chapter, now, 20) do
 						if o.zone == sel and o.startsAt > now then
 							nextInZone = o
 							break
@@ -400,7 +495,7 @@ local function createView(parent: Instance, textScale: number): View
 					end
 				end
 			end
-			upcoming = ObservatoryRules.upcomingList(CHAPTER, now)
+			upcoming = ObservatoryRules.upcomingList(chapter, now)
 			emptyLabel.Visible = #upcoming == 0
 			for i, ur in upRows do
 				local o = upcoming[i]
@@ -411,7 +506,7 @@ local function createView(parent: Instance, textScale: number): View
 					ur.timer.Text = "in " .. ObservatoryRules.countdown(o.startsAt - now)
 				end
 			end
-			local h = ObservatoryRules.rareHint(CHAPTER, now)
+			local h = ObservatoryRules.rareHint(chapter, now)
 			if h then
 				local c = Creatures.byId[h.creatureId]
 				local r = if c then Rarities.byId[c.rarity] else nil
@@ -465,7 +560,9 @@ local function createWallView(parent: Instance): View
 		Size = UDim2.fromScale(1, 0.15),
 		Parent = root,
 	})
-	local zoneRows = ObservatoryRules.zoneRows(CHAPTER, workspace:GetServerTimeNow())
+	local wallCh = openChapter()
+	wallChapter = wallCh
+	local zoneRows = ObservatoryRules.zoneRows(wallCh, workspace:GetServerTimeNow())
 	type Band = { frame: Frame, title: TextLabel }
 	local bandOf: { [string]: Band } = {}
 	-- flat full-width layers, no corners or strokes: nothing here may look clickable
@@ -512,7 +609,7 @@ local function createWallView(parent: Instance): View
 	end
 	return {
 		update = function(now: number)
-			for _, row in ObservatoryRules.zoneRows(CHAPTER, now) do
+			for _, row in ObservatoryRules.zoneRows(wallCh, now) do
 				local b = bandOf[row.zoneId]
 				if b then
 					local base = ZONE_COLORS[row.zoneId] or C.inset
@@ -529,7 +626,7 @@ local function createWallView(parent: Instance): View
 					end
 				end
 			end
-			local upcoming = ObservatoryRules.upcomingList(CHAPTER, now)
+			local upcoming = ObservatoryRules.upcomingList(wallCh, now)
 			for i, l in upRows do
 				local o = upcoming[i]
 				if o then
@@ -576,9 +673,19 @@ local function restoreCamera(animated: boolean)
 	local tweened = animated and saved ~= nil and cam ~= nil and cam.CameraType == Enum.CameraType.Scriptable
 	if trove then
 		if tweened and release then
-			-- the night sky, tint and exposure fade out during the return (the shot cleans its trove)
+			-- the night sky, tint and exposure fade out during the return (the shot cleans its trove);
+			-- if the fade can't start, drop everything at once and put the camera straight back
 			fadingTrove = trove
-			release(RETURN_SECONDS)
+			local rel: (number) -> () = release
+			local ok, err = pcall(function()
+				rel(RETURN_SECONDS)
+			end)
+			if not ok then
+				warn("[Observatory] return fade failed:", err)
+				fadingTrove = nil
+				trove:Clean()
+				tweened = false
+			end
 		else
 			trove:Clean()
 		end
@@ -724,6 +831,9 @@ local function close(animated: any?)
 		panelView.destroy()
 		panelView = nil
 	end
+	if eyepiece then
+		eyepiece.hide()
+	end
 	restoreCamera(animated ~= false)
 	BaseEvents.StationClosed:Fire(STATION_ID)
 end
@@ -739,10 +849,11 @@ local function buildGui(): ScreenGui
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 15,
+		DisplayOrder = UiLayers.Panel,
 		Enabled = false,
 	})
 	trove:Add(sg)
+	PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
 	PanelClose.bind(trove, close)
 
 	-- the camera is the backdrop: only a soft vignette strip behind the panel, no full dim
@@ -750,8 +861,8 @@ local function buildGui(): ScreenGui
 		Name = "Panel",
 		Active = true, -- sinks touches: a drag on the panel doesn't turn the sky behind it
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.54), -- centred: clears the HUD on both sides
-		Size = UDim2.fromScale(0.46, 0.74),
+		Position = UDim2.fromScale(0.71, 0.5), -- right of centre: the eyepiece (#401) sits on the left
+		Size = UDim2.fromScale(0.46, 0.9), -- PanelLayout.fit keeps it inside the safe area
 		BackgroundColor3 = C.panel,
 		BackgroundTransparency = 0,
 		BorderSizePixel = 0,
@@ -767,22 +878,45 @@ local function buildGui(): ScreenGui
 			PaddingRight = UDim.new(0, 16),
 		}),
 	})
+	PanelLayout.fit(panel, Vector2.new(300, 300), Vector2.new(520, 560)) -- always inside the safe area (phone test K3)
 	label({
 		Name = "Title",
 		Text = "SKY MAP",
 		TextSize = 22,
-		Size = UDim2.new(1, -52, 0, 28),
+		Size = UDim2.new(1, -72, 0, 28),
 		Parent = panel,
 	})
-	label({
+	subLabel = label({
 		Name = "Sub",
-		Text = Chapters.get(CHAPTER).name .. " · live, same for every player",
-		TextSize = 12,
+		Text = "",
+		TextSize = 14,
 		TextColor3 = C.muted,
 		Position = UDim2.fromOffset(0, 28),
-		Size = UDim2.new(1, -52, 0, 16),
+		Size = UDim2.new(1, -72, 0, 16),
 		Parent = panel,
 	})
+	-- chapter tabs (only when more than one chapter is open): their own row under the title, so the
+	-- title and the sub line keep the full width (phone test E2)
+	table.clear(chapterTabs)
+	for i = 1, #Chapters.list do
+		local tab = make("TextButton", {
+			Name = "Chapter" .. i,
+			Text = "CH " .. i,
+			Font = Enum.Font.GothamBlack,
+			TextSize = 14,
+			TextColor3 = C.muted,
+			BackgroundColor3 = C.inset,
+			AutoButtonColor = true,
+			Position = UDim2.fromOffset((i - 1) * 72, TABS_Y),
+			Size = UDim2.fromOffset(64, TABS_H),
+			Visible = false,
+			Parent = panel,
+		}, { corner(10) })
+		chapterTabs[i] = tab
+		trove:Connect(tab.Activated, function()
+			ObservatoryController.showChapter(i)
+		end)
+	end
 	local closeBtn = make("TextButton", {
 		Name = "Close",
 		Text = "X",
@@ -792,20 +926,49 @@ local function buildGui(): ScreenGui
 		BackgroundColor3 = C.inset,
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromOffset(40, 40), -- phone-friendly touch target
+		Size = UDim2.fromOffset(60, 60), -- >= 39 px on a phone (0.65 scale)
 		Parent = panel,
 	}, { corner(10) })
 	trove:Connect(closeBtn.Activated, close)
+	PanelLayout.padHit(closeBtn, close) -- a 44 px touch area on phones, look unchanged
 
-	local body = make("Frame", {
+	-- the sky map scrolls when the panel is shorter than the map needs (phone test K3/E2)
+	local body: ScrollingFrame = make("ScrollingFrame", {
 		Name = "Body",
 		Active = true,
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 54),
-		Size = UDim2.new(1, 0, 1, -54),
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, BODY_Y),
+		Size = UDim2.new(1, 0, 1, -BODY_Y),
+		CanvasSize = UDim2.fromOffset(0, VIEW_MIN_H),
+		ScrollBarThickness = 6,
+		ScrollBarImageColor3 = C.cyan,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar,
 		Parent = panel,
 	})
 	trove:Add(body)
+	local function fitCanvas()
+		local s = PanelLayout.logicalSize(sg)
+		local scale = if s.Y > 0 then sg.AbsoluteSize.Y / s.Y else 1
+		local h = body.AbsoluteSize.Y / math.max(scale, 0.01)
+		-- offsets only: a scale CanvasSize under the UIScale is scaled twice (measured: 547 px window, 665 px canvas)
+		body.CanvasSize = UDim2.fromOffset(0, math.max(math.floor(h), VIEW_MIN_H))
+	end
+	trove:Connect(body:GetPropertyChangedSignal("AbsoluteSize"), fitCanvas)
+	fitCanvas()
+
+	-- the eyepiece: what the telescope sees in the picked zone (#401)
+	local ep = TelescopeView.new(sg)
+	eyepiece = ep
+	-- on a narrow screen the eyepiece shrinks into the room left of the panel, never under it
+	trove:Add(ep.fitBeside(panel))
+	trove:Add(function()
+		ep.destroy()
+		if eyepiece == ep then
+			eyepiece = nil
+		end
+	end)
 
 	sg.Parent = player:WaitForChild("PlayerGui")
 
@@ -814,7 +977,13 @@ local function buildGui(): ScreenGui
 		while sg.Parent and guiTrove == trove do
 			task.wait(0.25)
 			if isOpen and panelView then
-				panelView.update(workspace:GetServerTimeNow())
+				local view = panelView
+				local ok, err = pcall(function()
+					view.update(workspace:GetServerTimeNow())
+				end)
+				if not ok then
+					warn("[Observatory] panel update failed:", err)
+				end
 			end
 		end
 	end)
@@ -822,8 +991,8 @@ local function buildGui(): ScreenGui
 end
 
 function ObservatoryController.open()
-	if isOpen or not isAtBase() then
-		return
+	if isOpen or not isAtBase() or TechUnlockController.isPlaying() then
+		return -- not during the Propulsion Tech show (it owns the camera and LAUNCH)
 	end
 	if not StationRules.unlocked(DataController.get(), STATION_ID) then
 		return
@@ -832,18 +1001,74 @@ function ObservatoryController.open()
 	local sg: ScreenGui = if existing and existing.Parent then existing else buildGui()
 	gui = sg
 	isOpen = true
+	chapter = openChapter()
+	-- StationOpened covers the base (ModalState): LAUNCH and the picker hide under the panel
 	BaseEvents.StationOpened:Fire(STATION_ID)
 	playTelescopeCamera(function()
 		if not isOpen then
 			return
 		end
-		local panel = sg:FindFirstChild("Panel")
-		local body = panel and panel:FindFirstChild("Body")
-		if body and not panelView then
-			panelView = createView(body, 1)
+		-- the panel must appear, or the player is left on the sky with no X (phone): on any error,
+		-- close at once (camera straight back)
+		local ok, err = pcall(function()
+			ObservatoryController.showChapter(chapter)
+			sg.Enabled = true
+		end)
+		if not ok then
+			warn("[Observatory] panel failed:", err)
+			close(false)
 		end
-		sg.Enabled = true
 	end)
+end
+
+-- (Re)build the panel's sky map for chapter `ch` (the open panel's tabs call it too).
+function ObservatoryController.showChapter(ch: number)
+	local sg = gui
+	if not (sg and isOpen) then
+		return
+	end
+	local maxCh = openChapter()
+	chapter = math.clamp(math.floor(ch), 1, maxCh)
+	local panel = sg:FindFirstChild("Panel")
+	local body = panel and panel:FindFirstChild("Body")
+	if panelView then
+		panelView.destroy()
+		panelView = nil
+	end
+	if body then
+		local ep = eyepiece
+		panelView = createView(body, 1, function(zoneId: string, eventId: string?)
+			if ep then
+				-- an eyepiece error must never stop the panel's countdowns
+				local show: (number, string, string?) -> () = ep.show
+				local shownCh = chapter
+				local ok, err = pcall(function()
+					show(shownCh, zoneId, eventId)
+				end)
+				if not ok then
+					warn("[Observatory] eyepiece failed:", err)
+				end
+			end
+		end)
+	end
+	local sub = subLabel
+	if sub then
+		sub.Text = Chapters.get(chapter).name .. " · live, same for every player"
+	end
+	-- the tabs row only takes room when it shows
+	local withTabs = maxCh >= 2
+	if body then
+		local y = if withTabs then BODY_Y_TABS else BODY_Y
+		local b = body :: GuiObject
+		b.Position = UDim2.fromOffset(0, y)
+		b.Size = UDim2.new(1, 0, 1, -y)
+	end
+	for i, tab in chapterTabs do
+		tab.Visible = withTabs and i <= maxCh
+		local sel = i == chapter
+		tab.BackgroundColor3 = if sel then C.cyan else C.inset
+		tab.TextColor3 = if sel then C.panel else C.muted
+	end
 end
 
 function ObservatoryController.close()
@@ -869,7 +1094,7 @@ local function updateWall()
 	if cam and (cam.CFrame.Position - wall.Position).Magnitude > 150 then
 		return -- too far to see it: save the work
 	end
-	if wallFor ~= sgui or not wallView then
+	if wallFor ~= sgui or not wallView or wallChapter ~= openChapter() then
 		if wallView then
 			wallView.destroy()
 		end
@@ -977,7 +1202,7 @@ local function fillRareWall(sgui: SurfaceGui)
 		-- sized for this chapter's roster plus whatever is shown, so a later chapter's long name
 		-- never shrinks the text for a Chapter 1 player (#336)
 		local longest = 8
-		for _, c in Creatures.upTo(CHAPTER) do
+		for _, c in Creatures.upTo(openChapter()) do
 			longest = math.max(longest, #c.name)
 		end
 		for _, c in species do

@@ -1,6 +1,7 @@
 --!strict
 -- ResearchController (Stage 7 #266): Research Station panel (plan/00_GAME_DESIGN.md §6b).
--- Walk up to Workspace.Base.ResearchStation (model with a "Prompt" part) -> Mission Control panel:
+-- Walk up to Workspace.Base.ResearchStation or the Lab Wing bench (models with a "Prompt" part) ->
+-- Mission Control panel:
 --   * "Slots: used / total" (Lab Wing adds one); every running job has its own card: name, time
 --     left bar, "Claim" when finished (ClaimResearch(id))
 --   * tech tree grouped by branch (Config/Research); each node shows effect, cost, time and a
@@ -28,12 +29,17 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
+local PanelLayout = require(script.Parent.PanelLayout)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
 local ResearchController = {}
 
 local STATION_ID = "ResearchStation"
+-- the Lab Wing's second research bench (#430 B3, Workspace.Base.Expansions.LabWing.ResearchBench2):
+-- its "Prompt" part opens the same panel
+local BENCH2_ID = "ResearchBench2"
 local STATION = Base.stationById[STATION_ID]
 
 local C = {
@@ -276,7 +282,7 @@ local function buildTree()
 				label({
 					Text = string.format("%s  ·  %s", node.desc, formatTime(node.seconds)),
 					Font = Enum.Font.GothamMedium,
-					TextSize = 13,
+					TextSize = 14,
 					TextColor3 = C.muted,
 					Position = UDim2.fromOffset(12, 28),
 					Size = UDim2.new(1, -170, 0, 18),
@@ -291,7 +297,7 @@ local function buildTree()
 					AutoButtonColor = canStart,
 					Font = Enum.Font.GothamBlack,
 					Text = text,
-					TextSize = 13,
+					TextSize = 14,
 					TextColor3 = if canStart then C.panel else color,
 					TextWrapped = true,
 					Parent = row,
@@ -310,6 +316,11 @@ local function buildTree()
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 end
 
+-- which land a slot comes from (#430 B3): slot 1 is the Research Station's, slot 2 the Lab Wing's
+local function slotTitle(i: number): string
+	return if i == 2 then "Slot 2 · Lab Wing" else "Slot " .. tostring(i)
+end
+
 -- an empty slot card under the running jobs: free (pick a research) or locked (Lab Wing adds it)
 local function slotCard(scroll: Instance, order: number, free: boolean)
 	local row: Frame = make("Frame", {
@@ -322,7 +333,7 @@ local function slotCard(scroll: Instance, order: number, free: boolean)
 		Parent = scroll,
 	}, { corner(10) })
 	label({
-		Text = if free then "Free slot" else "Locked slot",
+		Text = slotTitle(order) .. (if free then " · Free" else " · Locked"),
 		TextSize = 16,
 		TextColor3 = if free then C.cyan else C.muted,
 		Position = UDim2.fromOffset(14, 10),
@@ -363,6 +374,8 @@ local function buildJobRows(jobs: { ResearchRules.Job }, total: number)
 			Parent = scroll,
 		}, { corner(10) })
 		label({
+			-- no slot name here: jobs are a plain list on the server, so a running job has no fixed
+			-- bench; the Free/Locked cards below say which slot the Lab Wing adds
 			Text = if node then node.name else j.id,
 			TextSize = 16,
 			Position = UDim2.fromOffset(14, 6),
@@ -372,7 +385,7 @@ local function buildJobRows(jobs: { ResearchRules.Job }, total: number)
 		local timeLabel = label({
 			Text = "",
 			Font = Enum.Font.GothamMedium,
-			TextSize = 13,
+			TextSize = 14,
 			TextColor3 = C.muted,
 			Position = UDim2.fromOffset(14, 26),
 			Size = UDim2.new(1, -170, 0, 16),
@@ -491,10 +504,11 @@ local function buildGui(): ScreenGui
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 15,
+		DisplayOrder = UiLayers.Panel,
 		Enabled = false,
 	})
 	trove:Add(sg)
+	PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
 	make("Frame", {
 		Name = "Dim",
 		BackgroundColor3 = Color3.fromRGB(4, 8, 16),
@@ -525,10 +539,11 @@ local function buildGui(): ScreenGui
 			PaddingRight = UDim.new(0, 16),
 		}),
 	})
+	PanelLayout.fit(panel, Vector2.new(300, 240), Vector2.new(720, 540)) -- always inside the safe area (phone test K3)
 
 	label({
 		Text = "STATION // RESEARCH",
-		TextSize = 12,
+		TextSize = 14,
 		TextColor3 = C.cyan,
 		Size = UDim2.new(0.6, 0, 0, 16),
 		Parent = panel,
@@ -566,11 +581,12 @@ local function buildGui(): ScreenGui
 		Parent = panel,
 	}, { corner(10) })
 	trove:Connect(closeBtn.Activated, close)
+	PanelLayout.padHit(closeBtn, close) -- a 44 px touch area on phones, look unchanged
 
 	-- slot counter + one card per running job
 	slotsLabel = label({
 		Text = "",
-		TextSize = 13,
+		TextSize = 14,
 		TextColor3 = C.cyan,
 		Position = UDim2.fromOffset(0, 56),
 		Size = UDim2.new(1, 0, 0, 18),
@@ -592,7 +608,7 @@ local function buildGui(): ScreenGui
 
 	statusLabel = label({
 		Text = "",
-		TextSize = 13,
+		TextSize = 14,
 		Position = UDim2.fromOffset(0, treeTop - 22),
 		Size = UDim2.new(1, 0, 0, 18),
 		Parent = panel,
@@ -657,7 +673,7 @@ local function isStationPromptPart(inst: Instance): boolean
 		return false
 	end
 	local model = inst.Parent
-	if not (model and model:IsA("Model") and model.Name == STATION_ID) then
+	if not (model and model:IsA("Model") and (model.Name == STATION_ID or model.Name == BENCH2_ID)) then
 		return false
 	end
 	local container = PlotLocator.root()
@@ -672,7 +688,8 @@ local function hookPrompt(part: BasePart)
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "ResearchPrompt"
 	prompt.ActionText = if STATION then STATION.prompt else "Research"
-	prompt.ObjectText = if STATION then STATION.name else "Research Station"
+	local isBench2 = part.Parent ~= nil and part.Parent.Name == BENCH2_ID
+	prompt.ObjectText = if isBench2 then "Lab Wing Bench" elseif STATION then STATION.name else "Research Station"
 	prompt.HoldDuration = 0.2
 	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
@@ -711,7 +728,8 @@ function ResearchController.start()
 			for i = #prompts, 1, -1 do
 				local p = prompts[i]
 				local parent = p.Parent
-				if not parent then
+				if not parent or not parent:IsDescendantOf(workspace) then
+					p.Enabled = false
 					table.remove(prompts, i)
 				else
 					local valid = atBase and container ~= nil and parent:IsDescendantOf(container)

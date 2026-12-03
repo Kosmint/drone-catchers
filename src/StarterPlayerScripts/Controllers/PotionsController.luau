@@ -24,6 +24,9 @@ local Controllers = script.Parent
 local DataController = require(Controllers.DataController)
 local FlightController = require(Controllers.FlightController)
 local AudioController = require(Controllers.AudioController)
+local ModalState = require(script.Parent.ModalState)
+local PanelLayout = require(script.Parent.PanelLayout)
+local UiLayers = require(script.Parent.UiLayers)
 
 local PotionsController = {}
 
@@ -44,6 +47,7 @@ local FONT_HEAVY = Enum.Font.GothamBlack
 local FONT_BODY = Enum.Font.GothamMedium
 
 local CHIP_W, CHIP_H = 150, 34
+local BUTTON_X = 98 -- logical: the second column, 12 px right of the gear / Book / Players column (16 + 70)
 local MAX_CHIPS = 5 -- more running potions collapse into one "+N more" chip (the row must not reach the HUD)
 local ROW_H = 76
 
@@ -357,6 +361,11 @@ local function setPanelOpen(open: boolean)
 	if o then
 		o.Visible = open
 	end
+	if open and o then
+		ModalState.cover("potions")
+	else
+		ModalState.uncover("potions")
+	end
 	if open then
 		setNote("")
 		refreshPanel()
@@ -374,20 +383,13 @@ local function build()
 		IgnoreGuiInset = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 11,
+		DisplayOrder = UiLayers.HudMenus,
 	})
-	local uiScale = make("UIScale", {}, sg)
-	local function rescale()
-		local cam = workspace.CurrentCamera
-		if cam then
-			local vp = cam.ViewportSize
-			uiScale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
-		end
-	end
-	rescale()
-	trove:Connect(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), rescale)
+	PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
 
-	-- flask button under the settings gear (70 px logical: >= 44 px at the 0.65 phone scale)
+	-- flask button right of the settings gear (70 px logical: >= 44 px at the 0.65 phone scale).
+	-- Not under it: the left column is gear, Book (CollectionBook) and Players (Social), and a fourth
+	-- button there runs into Roblox's thumbstick on a 375 px phone (phone test 2026-12-03).
 	local btn = make("TextButton", {
 		Name = "PotionsButton",
 		Text = "",
@@ -395,7 +397,7 @@ local function build()
 		BackgroundColor3 = C.panel,
 		BackgroundTransparency = 0.14,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(16, 92),
+		Position = UDim2.fromOffset(BUTTON_X, 12),
 		Size = UDim2.fromOffset(70, 70),
 		ZIndex = 2,
 	}, sg)
@@ -453,11 +455,11 @@ local function build()
 		setPanelOpen(not panelOpen)
 	end)
 
-	-- active row under the button
+	-- active row under the button, beside the Book / Players column
 	chipRow = make("Frame", {
 		Name = "ActiveRow",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(16, 172),
+		Position = UDim2.fromOffset(BUTTON_X, 94),
 		Size = UDim2.fromOffset(CHIP_W, 5 * (CHIP_H + 6) + 26),
 		ClipsDescendants = true,
 	}, sg)
@@ -564,11 +566,13 @@ end
 local function updateVisibility()
 	local inFlight = FlightController.state.active
 	local b, row = button, chipRow
+	-- hidden under any open window, its own included (see SettingsController.updateVisibility)
+	local show = not inFlight and not ModalState.isCovered()
 	if b then
-		b.Visible = not inFlight
+		b.Visible = show
 	end
 	if row then
-		row.Visible = not inFlight
+		row.Visible = show
 	end
 	if inFlight and panelOpen then
 		setPanelOpen(false)

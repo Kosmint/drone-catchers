@@ -24,10 +24,14 @@ local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
 local AudioController = require(Controllers.AudioController)
+local BaseEvents = require(Controllers.BaseEvents)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local PlotLocator = require(Controllers.PlotLocator)
+local ModalState = require(script.Parent.ModalState)
+local PanelLayout = require(script.Parent.PanelLayout)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -107,7 +111,7 @@ local function showToast(text: string)
 		local sg = make("ScreenGui", {
 			Name = "ExpansionToast",
 			ResetOnSpawn = false,
-			DisplayOrder = 30,
+			DisplayOrder = UiLayers.Card,
 			ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		}, player:WaitForChild("PlayerGui"))
 		local f = make("Frame", {
@@ -286,6 +290,7 @@ local function close()
 	if gui then
 		gui.Enabled = false
 	end
+	ModalState.uncover("expansion")
 end
 
 local function onBuyClicked()
@@ -332,10 +337,11 @@ local function buildGui(): ScreenGui
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 15,
+		DisplayOrder = UiLayers.Panel,
 		Enabled = false,
 	}, player:WaitForChild("PlayerGui"))
 	trove:Add(sg)
+	PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
 	PanelClose.bind(trove, close)
 	local panel = make("Frame", {
 		Name = "Panel",
@@ -349,7 +355,7 @@ local function buildGui(): ScreenGui
 	make("UICorner", { CornerRadius = UDim.new(0, 14) }, panel)
 	make("UIStroke", { Color = C.cyan, Thickness = 2, Transparency = 0.4 }, panel)
 	make("UIScale", {}, panel)
-	make("UISizeConstraint", { MaxSize = Vector2.new(420, 300) }, panel)
+	PanelLayout.fit(panel, Vector2.zero, Vector2.new(420, 300)) -- always inside the safe area (phone test K3)
 	make("TextLabel", {
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(20, 12),
@@ -430,6 +436,7 @@ local function buildGui(): ScreenGui
 	}, panel)
 	make("UICorner", { CornerRadius = UDim.new(1, 0) }, x)
 	trove:Connect(x.Activated, close)
+	PanelLayout.padHit(x, close) -- a 44 px touch area on phones, look unchanged
 	return sg
 end
 
@@ -441,6 +448,7 @@ local function open()
 	gui = sg
 	isOpen = true
 	sg.Enabled = true
+	ModalState.cover("expansion")
 	refreshCard()
 end
 
@@ -553,6 +561,7 @@ function ExpansionController.isOpen(): boolean
 end
 
 function ExpansionController.start()
+	BaseEvents.StationOpened:Connect(close) -- one window at a time
 	local function watchFolder()
 		local folder = ownFolder()
 		if folder then

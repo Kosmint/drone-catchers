@@ -25,6 +25,7 @@ local AudioController = require(Controllers.AudioController)
 local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
 local HazardArt = require(Controllers.HazardArt)
+local UiLayers = require(script.Parent.UiLayers)
 
 local DEF = Hazards.byId.RadiationBelt
 local BAND_FROM = DEF.bandFrom
@@ -119,7 +120,7 @@ local function ensureGui()
 	sg.Name = "RadiationGlow"
 	sg.ResetOnSpawn = false
 	sg.IgnoreGuiInset = true
-	sg.DisplayOrder = 1 -- behind the HUD and touch controls
+	sg.DisplayOrder = UiLayers.WorldFxBack
 	sg.Enabled = false
 	sg.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	table.clear(glowFrames)

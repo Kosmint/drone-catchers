@@ -18,6 +18,7 @@ local Mood = require(Shared.Mood)
 local Controllers = script.Parent
 local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
+local UiLayers = require(script.Parent.UiLayers)
 
 local COLD = Hazards.byId.Cold
 local BAND_FROM = if COLD then COLD.bandFrom else 450
@@ -181,7 +182,7 @@ local function ensureGui(): ScreenGui
 	g.Name = "ColdFrost"
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
-	g.DisplayOrder = 5 -- behind HUD (DisplayOrder = 10) so panels are never covered
+	g.DisplayOrder = UiLayers.ScreenFx
 	g.Enabled = false
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	gui = g

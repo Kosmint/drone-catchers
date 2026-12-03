@@ -18,6 +18,7 @@ local LaunchRules = require(Shared.LaunchRules)
 local Rocket = require(Shared.Config.Rocket)
 
 local LaunchEvents = require(script.Parent.LaunchEvents)
+local UiLayers = require(script.Parent.UiLayers)
 
 local HINT_LAUNCHES = 3 -- the "Tap in the green!" hint shows for the first launches of a session
 local FLASH_SECONDS = 0.9
@@ -85,7 +86,7 @@ local function build()
 		Name = "LaunchMinigame",
 		ResetOnSpawn = false,
 		IgnoreGuiInset = true,
-		DisplayOrder = 30,
+		DisplayOrder = UiLayers.Card,
 		Enabled = false,
 	}, playerGui)
 	-- phone: the bar spans >= 60% of the screen width (here 80%); PC: 60%
