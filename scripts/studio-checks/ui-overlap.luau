@@ -22,6 +22,9 @@
 --     (DisplayOrder >= the backdrop's gui) is an error: it stays tappable while the window is
 --     open (one window at a time). A gui that has its own backdrop is a window stacked on top
 --     (e.g. Fusion over the Evolution Lab) and is fine.
+--     Every rect is cut to its clipping ancestors (ScrollingFrames, ClipsDescendants frames): a
+--     card scrolled out of its list is not on screen, and a half-visible one counts as its visible
+--     part (not as a small target).
 --  b. Off screen: every clickable element lies inside the screen (2 px slack).
 --  c. Safe area: in a ScreenGui with CoreUISafeInsets / DeviceSafeInsets every clickable element
 --     lies inside that gui (the safe area; 2 px slack). In a gui that ignores the inset (top bar
@@ -101,6 +104,24 @@ local function inWorldGui(o, sg): boolean
 	return false
 end
 
+-- cut r to every clipping ancestor; true when that made it smaller
+local function clip(r, o, sg): boolean
+	local cut = false
+	local node = o.Parent
+	while node and node ~= sg do
+		if node:IsA("GuiObject") and (node.ClipsDescendants or node:IsA("ScrollingFrame")) then
+			local c = rectOf(node)
+			if c.x1 > r.x1 or c.y1 > r.y1 or c.x2 < r.x2 or c.y2 < r.y2 then
+				cut = true
+				r.x1, r.y1 = math.max(r.x1, c.x1), math.max(r.y1, c.y1)
+				r.x2, r.y2 = math.min(r.x2, c.x2), math.min(r.y2, c.y2)
+			end
+		end
+		node = node.Parent
+	end
+	return cut
+end
+
 local function short(o): string
 	return (string.gsub(o:GetFullName(), "^.-PlayerGui%.", ""))
 end
@@ -123,13 +144,14 @@ for _, sg in pg:GetChildren() do
 			local clickable = (o:IsA("GuiButton") or o:IsA("TextBox")) and o.Name ~= "HitPad"
 			if clickable and shown(o, sg) and not inWorldGui(o, sg) then
 				local r = grow(rectOf(o), o)
+				local clipped = clip(r, o, sg)
 				local w, h = r.x2 - r.x1, r.y2 - r.y1
 				if w >= 1 and h >= 1 then
 					local backdrop = w * h >= BACKDROP_SHARE * guiArea
 					if backdrop then
 						hasBackdrop[sg] = true
 					end
-					table.insert(items, { o = o, sg = sg, r = r, w = w, h = h, backdrop = backdrop })
+					table.insert(items, { o = o, sg = sg, r = r, w = w, h = h, backdrop = backdrop, clipped = clipped })
 				end
 			end
 		end
@@ -208,7 +230,7 @@ for _, it in items do
 		end
 	end
 	-- d. small targets
-	if not it.backdrop and (it.w < MIN_TARGET - 0.5 or it.h < MIN_TARGET - 0.5) then
+	if not it.backdrop and not it.clipped and (it.w < MIN_TARGET - 0.5 or it.h < MIN_TARGET - 0.5) then
 		table.insert(warnings, string.format("target under %d px: %s %.1fx%.1f", MIN_TARGET, short(it.o), it.w, it.h))
 	end
 end
