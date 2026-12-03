@@ -828,6 +828,7 @@ local function build(): ScreenGui
 		Parent = panel,
 	}, { make("UICorner", { CornerRadius = UDim.new(0, 10) }) })
 	trove:Connect(closeBtn.Activated, close)
+	PanelLayout.padHit(closeBtn, close) -- a 44 px touch area on phones, look unchanged
 	trove:Connect(closeBtn.MouseButton1Click, close)
 
 	local function row(y: number, name: string): Frame

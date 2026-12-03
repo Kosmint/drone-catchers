@@ -436,6 +436,7 @@ local function buildGui(): ScreenGui
 	}, panel)
 	make("UICorner", { CornerRadius = UDim.new(1, 0) }, x)
 	trove:Connect(x.Activated, close)
+	PanelLayout.padHit(x, close) -- a 44 px touch area on phones, look unchanged
 	return sg
 end
 

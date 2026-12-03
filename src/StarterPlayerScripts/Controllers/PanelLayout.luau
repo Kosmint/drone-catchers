@@ -9,6 +9,8 @@
 --     children see a logical screen of safe / scale, so MaxSize = min(maxSize, safe / scale - 2 *
 --     margin) and MinSize never beats MaxSize. A panel that ends up smaller than its design
 --     scrolls its content (each panel's body is a ScrollingFrame).
+--   * padHit(button, onActivated, minSize?): a small close button keeps its look but gets an
+--     invisible touch area of at least minSize logical px (68 -> 44 real px at the 0.65 floor).
 -- Both follow viewport changes (rotation, window resize) until the trove is cleaned.
 
 local PanelLayout = {}
@@ -17,6 +19,7 @@ PanelLayout.DESIGN = Vector2.new(1280, 720)
 PanelLayout.MIN_SCALE = 0.65
 PanelLayout.MAX_SCALE = 1.25
 PanelLayout.MARGIN = 8 -- logical px kept free around a panel
+PanelLayout.MIN_HIT = 68 -- logical px: 44 real px at the 0.65 scale floor
 
 type TroveLike = any
 
@@ -50,6 +53,8 @@ local function refit(sg: ScreenGui, f: Fitted)
 	local room = PanelLayout.logicalSize(sg) - Vector2.new(2 * f.margin, 2 * f.margin)
 	local maxX = math.max(1, math.min(f.max.X, room.X))
 	local maxY = math.max(1, math.min(f.max.Y, room.Y))
+	-- MinSize first to zero, so a MaxSize below the old MinSize is never refused
+	f.constraint.MinSize = Vector2.zero
 	f.constraint.MaxSize = Vector2.new(maxX, maxY)
 	f.constraint.MinSize = Vector2.new(math.min(f.min.X, maxX), math.min(f.min.Y, maxY))
 end
@@ -59,9 +64,12 @@ local function refitAll(sg: ScreenGui)
 	if not e then
 		return
 	end
-	for _, f in e.fitted do
+	for i = #e.fitted, 1, -1 do
+		local f = e.fitted[i]
 		if f.panel.Parent then
 			refit(sg, f)
+		else
+			table.remove(e.fitted, i) -- a rebuilt panel's old entry
 		end
 	end
 end
@@ -76,6 +84,7 @@ function PanelLayout.bindScale(sg: ScreenGui, trove: TroveLike): UIScale
 	uiScale.Name = "PanelScale"
 	uiScale.Parent = sg
 	entries[sg] = { scale = uiScale, fitted = {} }
+	trove:Add(uiScale)
 
 	local camConn: RBXScriptConnection? = nil
 	local function rescale()
@@ -129,12 +138,43 @@ function PanelLayout.fit(panel: GuiObject, minSize: Vector2, maxSize: Vector2, m
 		local e = entries[sg]
 		if e then
 			table.insert(e.fitted, f)
+			panel.Destroying:Once(function()
+				local i = table.find(e.fitted, f)
+				if i then
+					table.remove(e.fitted, i)
+				end
+			end)
+		else
+			warn("[PanelLayout] fit before bindScale: " .. panel:GetFullName())
 		end
 		refit(sg, f)
 	else
+		warn("[PanelLayout] fit on a panel outside a ScreenGui: " .. panel:GetFullName())
 		cons.MinSize, cons.MaxSize = minSize, maxSize
 	end
 	return cons
+end
+
+-- Give a small button a touch area of at least `minSize` logical px without changing its look: an
+-- invisible button centred on top of it fires `onActivated`. Use for close buttons that can't grow
+-- (a header too short for a 68 px X).
+function PanelLayout.padHit(button: GuiButton, onActivated: (...any) -> (), minSize: number?): TextButton
+	local m = minSize or PanelLayout.MIN_HIT
+	local pad = Instance.new("TextButton")
+	pad.Name = "HitPad"
+	pad.Text = ""
+	pad.BackgroundTransparency = 1
+	pad.AutoButtonColor = false
+	pad.AnchorPoint = Vector2.new(0.5, 0.5)
+	pad.Position = UDim2.fromScale(0.5, 0.5)
+	pad.Size = UDim2.fromScale(1, 1)
+	pad.ZIndex = button.ZIndex + 1
+	local grow = Instance.new("UISizeConstraint")
+	grow.MinSize = Vector2.new(m, m)
+	grow.Parent = pad
+	pad.Parent = button
+	pad.Activated:Connect(onActivated)
+	return pad
 end
 
 return PanelLayout

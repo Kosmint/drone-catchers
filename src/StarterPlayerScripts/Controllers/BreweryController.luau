@@ -303,7 +303,7 @@ local function buildList()
 					formatTime(recipe.seconds)
 				),
 				Font = Enum.Font.GothamMedium,
-				TextSize = 13,
+				TextSize = 14,
 				TextColor3 = C.muted,
 				Position = UDim2.fromOffset(12, 34),
 				Size = UDim2.new(1, -170, 0, 18),
@@ -442,7 +442,7 @@ local function buildGui(): ScreenGui
 
 	label({
 		Text = "STATION // BREWERY",
-		TextSize = 12,
+		TextSize = 14,
 		TextColor3 = C.green,
 		Size = UDim2.new(0.6, 0, 0, 16),
 		Parent = panel,
@@ -480,6 +480,7 @@ local function buildGui(): ScreenGui
 		Parent = panel,
 	}, { corner(10) })
 	trove:Connect(closeBtn.Activated, close)
+	PanelLayout.padHit(closeBtn, close) -- a 44 px touch area on phones, look unchanged
 
 	local job: Frame = make("Frame", {
 		Name = "Job",
@@ -499,7 +500,7 @@ local function buildGui(): ScreenGui
 	jobTime = label({
 		Text = "",
 		Font = Enum.Font.GothamMedium,
-		TextSize = 13,
+		TextSize = 14,
 		TextColor3 = C.muted,
 		Position = UDim2.fromOffset(14, 30),
 		Size = UDim2.new(1, -170, 0, 18),
@@ -537,7 +538,7 @@ local function buildGui(): ScreenGui
 
 	statusLabel = label({
 		Text = "",
-		TextSize = 13,
+		TextSize = 14,
 		Position = UDim2.fromOffset(0, 134),
 		Size = UDim2.new(1, 0, 0, 18),
 		Parent = panel,

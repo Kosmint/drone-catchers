@@ -278,7 +278,7 @@ local function buildTree()
 				label({
 					Text = string.format("%s  ·  %s", node.desc, formatTime(node.seconds)),
 					Font = Enum.Font.GothamMedium,
-					TextSize = 13,
+					TextSize = 14,
 					TextColor3 = C.muted,
 					Position = UDim2.fromOffset(12, 28),
 					Size = UDim2.new(1, -170, 0, 18),
@@ -293,7 +293,7 @@ local function buildTree()
 					AutoButtonColor = canStart,
 					Font = Enum.Font.GothamBlack,
 					Text = text,
-					TextSize = 13,
+					TextSize = 14,
 					TextColor3 = if canStart then C.panel else color,
 					TextWrapped = true,
 					Parent = row,
@@ -374,7 +374,7 @@ local function buildJobRows(jobs: { ResearchRules.Job }, total: number)
 		local timeLabel = label({
 			Text = "",
 			Font = Enum.Font.GothamMedium,
-			TextSize = 13,
+			TextSize = 14,
 			TextColor3 = C.muted,
 			Position = UDim2.fromOffset(14, 26),
 			Size = UDim2.new(1, -170, 0, 16),
@@ -532,7 +532,7 @@ local function buildGui(): ScreenGui
 
 	label({
 		Text = "STATION // RESEARCH",
-		TextSize = 12,
+		TextSize = 14,
 		TextColor3 = C.cyan,
 		Size = UDim2.new(0.6, 0, 0, 16),
 		Parent = panel,
@@ -570,11 +570,12 @@ local function buildGui(): ScreenGui
 		Parent = panel,
 	}, { corner(10) })
 	trove:Connect(closeBtn.Activated, close)
+	PanelLayout.padHit(closeBtn, close) -- a 44 px touch area on phones, look unchanged
 
 	-- slot counter + one card per running job
 	slotsLabel = label({
 		Text = "",
-		TextSize = 13,
+		TextSize = 14,
 		TextColor3 = C.cyan,
 		Position = UDim2.fromOffset(0, 56),
 		Size = UDim2.new(1, 0, 0, 18),
@@ -596,7 +597,7 @@ local function buildGui(): ScreenGui
 
 	statusLabel = label({
 		Text = "",
-		TextSize = 13,
+		TextSize = 14,
 		Position = UDim2.fromOffset(0, treeTop - 22),
 		Size = UDim2.new(1, 0, 0, 18),
 		Parent = panel,

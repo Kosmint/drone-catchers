@@ -220,7 +220,19 @@ local function createView(parent: Instance, textScale: number, onSelect: ((strin
 		Parent = bands,
 	})
 	local zoneRows = zoneRowsAt(chapter, workspace:GetServerTimeNow())
-	type Band = { frame: Frame, stroke: UIStroke, icon: ImageLabel, title: TextLabel, timer: TextLabel }
+	-- quietPos/quietSize: the event column with no icon and no timer; activePos/activeSize: after the
+	-- icon and clear of the countdown (refresh switches between them)
+	type Band = {
+		frame: Frame,
+		stroke: UIStroke,
+		icon: ImageLabel,
+		title: TextLabel,
+		timer: TextLabel,
+		quietPos: UDim2,
+		quietSize: UDim2,
+		activePos: UDim2,
+		activeSize: UDim2,
+	}
 	local bandOf: { [string]: Band } = {}
 	-- the panel observes a zone at once: the one with an event on, else the highest
 	local selectedZone: string? = nil
@@ -274,13 +286,16 @@ local function createView(parent: Instance, textScale: number, onSelect: ((strin
 			Visible = false,
 			Parent = frame,
 		})
+		local quietPos, quietSize = UDim2.fromOffset(eventX, 0), UDim2.new(1, -(eventX + 12), 1, 0)
+		local activePos = UDim2.fromOffset(eventX + iconW + 6, 0)
+		local activeSize = UDim2.new(1, -(eventX + iconW + 6 + timerW + 18), 1, 0)
 		local title = label({
 			Name = "Event",
 			Text = "Quiet sky",
 			TextSize = ts(14),
 			TextColor3 = C.muted,
-			Position = UDim2.fromOffset(eventX + iconW + 6, 0),
-			Size = UDim2.new(1, -(eventX + iconW + 6 + timerW + 18), 1, 0),
+			Position = quietPos,
+			Size = quietSize,
 			Parent = frame,
 		})
 		local timer = label({
@@ -293,7 +308,17 @@ local function createView(parent: Instance, textScale: number, onSelect: ((strin
 			Size = UDim2.new(0, timerW, 1, 0),
 			Parent = frame,
 		})
-		bandOf[row.zoneId] = { frame = frame, stroke = stroke, icon = icon, title = title, timer = timer }
+		bandOf[row.zoneId] = {
+			frame = frame,
+			stroke = stroke,
+			icon = icon,
+			title = title,
+			timer = timer,
+			quietPos = quietPos,
+			quietSize = quietSize,
+			activePos = activePos,
+			activeSize = activeSize,
+		}
 		-- tapping a zone selects it (detail line below); it stays selected until another tap
 		local hit = make("TextButton", {
 			Name = "Select",
@@ -410,7 +435,7 @@ local function createView(parent: Instance, textScale: number, onSelect: ((strin
 						b.stroke.Transparency = 0.1 + 0.2 * (0.5 + 0.5 * math.sin(now * 3))
 						b.icon.Image = SkyEventArt.icons[o.id] or ""
 						b.icon.Visible = true
-						b.title.Position = UDim2.new(0.36, ts(30), 0, 0)
+						b.title.Position, b.title.Size = b.activePos, b.activeSize
 					else
 						b.title.Text = "Quiet sky"
 						b.title.TextColor3 = C.muted
@@ -419,7 +444,7 @@ local function createView(parent: Instance, textScale: number, onSelect: ((strin
 						b.stroke.Thickness = 1
 						b.stroke.Transparency = 0.7
 						b.icon.Visible = false
-						b.title.Position = UDim2.fromScale(0.36, 0)
+						b.title.Position, b.title.Size = b.quietPos, b.quietSize
 					end
 					if row.zoneId == selectedZone then
 						b.stroke.Thickness = math.max(b.stroke.Thickness, 3)
@@ -864,7 +889,7 @@ local function buildGui(): ScreenGui
 	subLabel = label({
 		Name = "Sub",
 		Text = "",
-		TextSize = 12,
+		TextSize = 14,
 		TextColor3 = C.muted,
 		Position = UDim2.fromOffset(0, 28),
 		Size = UDim2.new(1, -72, 0, 16),
@@ -905,6 +930,7 @@ local function buildGui(): ScreenGui
 		Parent = panel,
 	}, { corner(10) })
 	trove:Connect(closeBtn.Activated, close)
+	PanelLayout.padHit(closeBtn, close) -- a 44 px touch area on phones, look unchanged
 
 	-- the sky map scrolls when the panel is shorter than the map needs (phone test K3/E2)
 	local body: ScrollingFrame = make("ScrollingFrame", {
