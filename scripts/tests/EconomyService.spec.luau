@@ -278,6 +278,32 @@ do
 	check(EconomyService.enforceStorage(player) == 0 and #fired == 0, "under the cap: nothing sold, no toast")
 end
 
+-- #430 fail safe: a Sky Garden owner whose kept storage is not worked out yet loses nothing
+do
+	local player = { Parent = true }
+	local data = {
+		coins = 0,
+		creatures = {},
+		habitat = { slots = 2, placed = {} },
+		upgrades = { storage = 0 },
+		lastOnline = 0,
+		base = { unlockedStations = {}, expansions = { EastTerrace = true, SkyGarden = true } },
+	}
+	profiles[player] = data
+	local cap = EconomyRules.storageCap(data)
+	local cheap = anyCreatureIds()
+	for i = 1, cap + 4 do
+		data.creatures["c" .. i] = { id = cheap, stage = 1, caughtAt = i }
+	end
+	check(EconomyService.enforceStorage(player) == 0, "kept storage not settled: nothing sold")
+	check(EconomyRules.creatureCount(data.creatures) == cap + 4, "every creature still there")
+	data.base.skyGardenStorageKept = 4
+	check(EconomyService.enforceStorage(player) == 0, "settled with room for all: nothing sold")
+	data.base.skyGardenStorageKept = 1
+	check(EconomyService.enforceStorage(player) > 0, "settled: the usual overflow applies")
+	check(EconomyRules.creatureCount(data.creatures) == cap + 1, "down to the cap with the kept storage")
+end
+
 ----------------------------------------------------------------------------
 -- offline earnings on load: paid once, capped, nothing for new players
 ----------------------------------------------------------------------------

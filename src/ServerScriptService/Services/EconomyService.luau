@@ -25,7 +25,7 @@
 --     EconomyRules.incomePerSecond x elapsed; the fraction carries over per player, so small
 --     incomes still add up; whole coins only (DataService.addCoins)
 --   * offline: once per load, EconomyRules.offlineEarnings(now - lastOnline) is paid and the client
---     gets "OfflineEarnings"(coins, seconds) for the Welcome back card. lastOnline is moved to now
+--     gets "OfflineEarnings"(coins, seconds, capSeconds) for the Welcome back card. lastOnline is moved to now
 --     right away, so nothing in this session can pay the same time twice.
 --
 -- Aquarium boosts (Stage 6 #208, Shared/BoostRules), read live from the saved habitat:
@@ -49,6 +49,7 @@ local Base = require(Shared.Config.Base)
 local EconomyRules = require(Shared.EconomyRules)
 local BoostRules = require(Shared.BoostRules)
 local ExpansionRules = require(Shared.ExpansionRules)
+local Expansions = require(Shared.Config.Expansions)
 local PotionRules = require(Shared.PotionRules)
 local ResearchRules = require(Shared.ResearchRules)
 local NumberFormat = require(Shared.Util.NumberFormat)
@@ -150,7 +151,9 @@ local function sellMultOf(data: any, excluded: { [string]: boolean }?): number
 end
 
 local function offlineCapOf(data: any): number
-	return BoostRules.offlineCapSeconds(boostsOf(data)) + ResearchRules.offlineCapAdd(ResearchRules.effects(data))
+	return BoostRules.offlineCapSeconds(boostsOf(data))
+		+ ResearchRules.offlineCapAdd(ResearchRules.effects(data))
+		+ ExpansionRules.offlineCapBonus(data) -- Sky Garden +1 h (#430)
 end
 
 function EconomyService.board(): { EconomyRules.DemandEntry }
@@ -243,6 +246,16 @@ function EconomyService.enforceStorage(player: Player): number
 	end
 	local extra = EconomyRules.creatureCount(data.creatures) - EconomyRules.storageCap(data)
 	if extra <= 0 then
+		return 0
+	end
+	-- #430 fail safe: a Sky Garden owner's kept storage is not worked out yet (ExpansionService
+	-- settles it on load); sell nothing rather than sell what the old +25 storage covered
+	local base = (data :: any).base
+	if
+		ExpansionRules.owned(data, Expansions.keptStorageId)
+		and type(base) == "table"
+		and base.skyGardenStorageKept == nil
+	then
 		return 0
 	end
 	local inHabitat: { [string]: boolean } = {}
@@ -354,7 +367,7 @@ local function onLoaded(player: Player, data: any)
 	end
 	if DataService.addCoins(player, coins) and player.Parent then
 		-- a RemoteEvent queues until the client connects its listener, so the card is never missed
-		Net.fire(player, "OfflineEarnings", coins, seconds)
+		Net.fire(player, "OfflineEarnings", coins, seconds, cap)
 	end
 end
 

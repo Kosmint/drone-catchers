@@ -2,8 +2,10 @@
 -- WelcomeBackController (Stage 5 #176): the "Welcome back" card for offline earnings, and a small
 -- base toast for the server's "Notify" messages (e.g. "Storage full: 3 creatures sold for 450 coins").
 --
--- The server has already paid the offline coins when "OfflineEarnings"(coins, seconds) arrives; the
--- card only tells the player. COLLECT (or Close) shuts it with a coin burst toward the coin counter.
+-- The server has already paid the offline coins when "OfflineEarnings"(coins, seconds, capSeconds)
+-- arrives; the card only tells the player. The cap is the server's (boosts, research, Sky Garden);
+-- an owned Sky Garden adds a "Sky Garden +1 h" note to it (#430). COLLECT (or Close) shuts it with a
+-- coin burst toward the coin counter.
 -- Mission Control look (colours/fonts from HUDController). Touch targets are >= 68 logical px, so
 -- they stay >= 44 px at the 0.65 phone UIScale.
 local Players = game:GetService("Players")
@@ -13,11 +15,14 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
 local Balance = require(Shared.Config.Balance)
+local Expansions = require(Shared.Config.Expansions)
+local ExpansionRules = require(Shared.ExpansionRules)
 local NumberFormat = require(Shared.Util.NumberFormat)
 
 local Controllers = script.Parent
 local AudioController = require(Controllers.AudioController)
 local BaseEvents = require(Controllers.BaseEvents)
+local DataController = require(Controllers.DataController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local ModalState = require(script.Parent.ModalState)
 local UiLayers = require(script.Parent.UiLayers)
@@ -69,11 +74,23 @@ local function corner(parent: Instance, r: number)
 	make("UICorner", { CornerRadius = UDim.new(0, r) }, parent)
 end
 
-local function capText(): string
-	local h = Balance.economy.offlineCapSeconds / 3600
-	return if h == math.floor(h)
-		then string.format("%d h", h)
-		else NumberFormat.duration(Balance.economy.offlineCapSeconds)
+local function hoursText(seconds: number): string
+	local h = seconds / 3600
+	return if h == math.floor(h) then string.format("%d h", h) else NumberFormat.duration(seconds)
+end
+
+-- "3 h max · Sky Garden +1 h": the server's cap (the base one if it sent none), and every owned
+-- expansion that adds to it
+local function capText(capSeconds: number?): string
+	local text = hoursText(capSeconds or Balance.economy.offlineCapSeconds) .. " max"
+	local data = DataController.get()
+	for _, id in ExpansionRules.ownedList(data) do
+		local e = Expansions.byId[id]
+		if e.offlineCap > 0 then
+			text ..= string.format(" · %s +%s", e.name, hoursText(e.offlineCap))
+		end
+	end
+	return text
 end
 
 ----------------------------------------------------------------------------
@@ -363,14 +380,15 @@ end
 ----------------------------------------------------------------------------
 -- events
 ----------------------------------------------------------------------------
-local function showWelcome(coins: number, seconds: number)
+local function showWelcome(coins: number, seconds: number, capSeconds: number?)
 	ensureGui()
 	if not card or not amountLabel or not bodyLabel or not awayLabel then
 		return
 	end
 	local short = NumberFormat.short(coins)
 	amountLabel.Text = "+" .. short
-	bodyLabel.Text = string.format("Your creatures earned %s coins while you were away (%s max).", short, capText())
+	bodyLabel.Text =
+		string.format("Your creatures earned %s coins while you were away (%s).", short, capText(capSeconds))
 	awayLabel.Text = string.format(
 		"Away %s  ·  offline pays %d%%",
 		NumberFormat.duration(seconds),
@@ -402,14 +420,15 @@ function WelcomeBackController.init()
 	-- one window at a time: a station opening or a launch collects the card
 	BaseEvents.StationOpened:Connect(close)
 	LaunchEvents.ChapterChosen:Connect(close)
-	Net.on("OfflineEarnings", function(coins: unknown, seconds: unknown)
+	Net.on("OfflineEarnings", function(coins: unknown, seconds: unknown, cap: unknown)
 		-- server data, but still check the shape before showing it
 		if type(coins) ~= "number" or coins ~= coins or coins <= 0 or coins == math.huge then
 			return
 		end
 		local away = if type(seconds) == "number" and seconds == seconds then math.max(0, seconds) else 0
 		-- give the HUD a moment to appear so the card isn't the first thing drawn on a blank screen
-		task.delay(1.5, showWelcome, coins, away)
+		local capSeconds = if type(cap) == "number" and cap == cap and cap > 0 and cap < math.huge then cap else nil
+		task.delay(1.5, showWelcome, coins, away, capSeconds)
 	end)
 	Net.on("Notify", function(text: unknown)
 		if type(text) == "string" and #text > 0 then
