@@ -21,6 +21,7 @@ local BaseEvents = require(script.Parent.BaseEvents)
 
 local ModalState = {}
 ModalState.Changed = Signal.new() -- (covered: boolean)
+ModalState.ReasonsChanged = Signal.new() -- () any reason opened or closed (#443: the wallet)
 
 local open: { [string]: boolean } = {}
 local covered = false
@@ -37,14 +38,19 @@ function ModalState.cover(reason: string)
 	if type(reason) ~= "string" or reason == "" then
 		return
 	end
+	local was = open[reason]
 	open[reason] = true
 	update()
+	if not was then
+		ModalState.ReasonsChanged:Fire()
+	end
 end
 
 function ModalState.uncover(reason: string)
 	if open[reason] then
 		open[reason] = nil
 		update()
+		ModalState.ReasonsChanged:Fire()
 	end
 end
 
@@ -65,6 +71,7 @@ end
 function ModalState.clear()
 	table.clear(open)
 	update()
+	ModalState.ReasonsChanged:Fire()
 end
 
 BaseEvents.StationOpened:Connect(function(stationId: string)
