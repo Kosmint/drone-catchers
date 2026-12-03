@@ -225,6 +225,12 @@ P1.creatures.late = creature()
 TradeRules.applyTrade(P1, P2, "late", { "late" }, {}, 400 + TradeRules.APPLIED_MIN_AGE, 1, 2)
 check(countApplied(P1) == Trade.appliedKept, "old applied ids capped at appliedKept")
 check(P1.appliedTrades.late ~= nil and P1.appliedTrades.q1 == nil, "newest kept, oldest evicted")
+-- recovery stamps the replay guard with the apply time, the record keeps the trade time
+local P4 = profile({})
+P4.creatures.old1 = creature()
+check(TradeRules.applySide(P4, "oldTrade", { "old1" }, {}, 2, 10, 5000000) == true, "late recovery applies")
+check(P4.appliedTrades.oldTrade == 5000000, "replay guard stamped with appliedAt")
+check(P4.tradeRecords[#P4.tradeRecords].at == 10, "record keeps the trade time")
 -- the size ceiling evicts even young ids
 local P3 = profile({})
 P3.appliedTrades = {}

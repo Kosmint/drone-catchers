@@ -384,7 +384,7 @@ function TradeStore.recover(st: DataStore, userId: number, data: any, save: () -
 			continue
 		end
 		local already = typeof(data.appliedTrades) == "table" and data.appliedTrades[tradeId] ~= nil
-		local ok, reason = TradeRules.applySide(data, tradeId, side.gave, side.got, side.partner, entry.at)
+		local ok, reason = TradeRules.applySide(data, tradeId, side.gave, side.got, side.partner, entry.at, now)
 		if ok then
 			if not already then
 				changed = true
@@ -540,9 +540,12 @@ local function finishStanding(st: DataStore, args: CommitArgs, entry: any, loade
 				-- the partner's side moves anyway: hand this one to a human now, not at the next join
 				local reason = why or "unknown"
 				warn(`[TradeStore] trade {args.tradeId} stands but refused for {side.userId}: {reason}`)
-				if TradeStore.markSide(st, args.tradeId, side.userId, "failed", reason) == "ok" then
+				local marked = TradeStore.markSide(st, args.tradeId, side.userId, "failed", reason)
+				if marked == "ok" then
 					TradeStore.addFailed(st, side.userId, args.tradeId, reason, args.now)
 					TradeStore.removePending(st, side.userId, args.tradeId)
+				elseif marked == "not_committed" then
+					reportNotCommitted(st, args.tradeId, side.userId, "failed", args.now)
 				end
 			end
 		end

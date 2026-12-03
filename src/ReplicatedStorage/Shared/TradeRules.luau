@@ -246,14 +246,17 @@ end
 -- partner may be offline or on another server. `gotCreatures` holds the full creature tables (the
 -- receiving server can't read the giver's profile). Idempotent via appliedTrades[tradeId]. Validates
 -- first, then mutates: every `gave` uid must exist, no `got` uid may. Locks and storage are not
--- re-checked (the trade is already committed).
+-- re-checked (the trade is already committed). `now` is the trade's time (the visible record);
+-- `appliedAt` (default `now`) stamps the replay guard: recovery passes the real apply time, so an old
+-- trade recovered today is kept APPLIED_MIN_AGE from today.
 function TradeRules.applySide(
 	data: any,
 	tradeId: string,
 	gaveUids: { string },
 	gotCreatures: { [string]: any },
 	partnerUserId: number,
-	now: number
+	now: number,
+	appliedAt: number?
 ): (boolean, string?)
 	if typeof(tradeId) ~= "string" or tradeId == "" then
 		return false, "bad_trade_id"
@@ -290,7 +293,7 @@ function TradeRules.applySide(
 		data,
 		{ id = tradeId, partner = partnerUserId, gave = copyList(gaveUids), got = sortedKeys(gotCreatures), at = now },
 		tradeId,
-		now
+		appliedAt or now
 	)
 	return true, nil
 end

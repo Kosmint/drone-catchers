@@ -261,8 +261,10 @@ local function isCommitting(act: Activity): boolean
 	return (act :: any).committing == true
 end
 
--- Ends an activity for both players (no-op if it already ended). notice goes to both.
-local function close(act: Activity, notice: string)
+-- Ends an activity for both players (no-op if it already ended). notice goes to both. `unaccepted`:
+-- a request / gift the target never accepted was cancelled (TradeCancel), so the pair cooldown starts
+-- too; a failed commit that reports "cancelled" does not pass it.
+local function close(act: Activity, notice: string, unaccepted: boolean?)
 	local p1, p2 = partiesOf(act)
 	local wasOpen = false
 	for _, p in { p1, p2 } do
@@ -275,11 +277,11 @@ local function close(act: Activity, notice: string)
 		(act :: Session).token += 1 -- stops a running countdown
 	elseif
 		wasOpen
-		and (notice == "declined" or notice == "expired" or notice == "cancelled")
+		and (notice == "declined" or notice == "expired" or unaccepted == true)
 		and p1.Parent
 		and p2.Parent
 	then
-		-- request / gift that was never accepted (p1 is the sender). "cancelled" too, so cancel-and-resend
+		-- request / gift that was never accepted (p1 is the sender). A cancel too, so cancel-and-resend
 		-- can't spam the target's prompt or keep them busy (review L4)
 		local mine = cooldownUntil[p1] or {}
 		mine[p2] = os.clock() + PAIR_COOLDOWN
@@ -643,7 +645,8 @@ local function onTradeCancel(player: Player, id: unknown): Reply
 	if isCommitting(act) then
 		return refuse(player, "TradeCancel", "committing")
 	end
-	close(act, "cancelled")
+	-- a request or gift reaching here was never accepted (an accepted gift is committing, refused above)
+	close(act, "cancelled", act.kind ~= "trade")
 	return { ok = true }
 end
 
