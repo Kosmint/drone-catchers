@@ -22,7 +22,10 @@
 --                      A saved + B not (B recovers); replay of an applied id (no-op); corrupt
 --                      pending list; pre-check refusal; cancelled commit; gift; one-sided trade
 --                      refused; "stands" path; recovery refusal (failed + failed_<userId>);
---                      recovery save failure; unreadable pending list; full pending list.
+--                      recovery save failure; unreadable pending list; full pending list; an error
+--                      before the apply (cancelled) and after it (stands); one side's apply
+--                      throwing (only the applied side is finished); a throwing push or
+--                      commit (`committing` always clears, TradeCommitRun).
 --                      PASS: every creature exists exactly once, nothing invented, stored = memory,
 --                      finished journal entries removed, pending lists empty, incomplete
 --                      recoveries refuse the load. (~15 s: two cases wait out DataRetry backoff.)
@@ -48,6 +51,7 @@ local DebugService = require(script.Parent.DebugService)
 local TradeStore = require(script.Parent.TradeStore)
 local TradeRules = require(Shared.TradeRules)
 local TradeJournal = require(Shared.TradeJournal)
+local TradeCommitRun = require(Shared.TradeCommitRun)
 
 local STORE_NAME = "PlayerData_stress_studio"
 local SERVER_A = "stress-A"
@@ -994,6 +998,134 @@ local function trade(ctx: Ctx)
 			and journalFinished(ctx, id12)
 			and x1.holder.data.creatures[x1.uid] ~= nil,
 		"full pending: refused, nothing evicted, entry cancelled + removed"
+	)
+
+	-- 14. an error in the last checks (after the promote, before the apply): a refusal, the committed
+	-- entry is cancelled + removed, and a rejoin applies nothing
+	local t1, t2 = tradeSide(ctx, 28), tradeSide(ctx, 29)
+	local id13 = newTradeId(ctx)
+	local args13 = commitArgs(ctx, id13, t1, t2)
+	local calls13 = 0
+	args13.beforeApply = function(): string?
+		calls13 += 1
+		if calls13 >= 2 then
+			error("stress: simulated error before the apply")
+		end
+		return nil
+	end
+	local okThrowBefore, whyThrowBefore = TradeStore.commit(ctx.store, args13)
+	check(
+		log,
+		"trade",
+		not okThrowBefore
+			and whyThrowBefore == "error"
+			and t1.holder.data.creatures[t1.uid] ~= nil
+			and t2.holder.data.creatures[t2.uid] ~= nil,
+		"throw before apply: refused (error), profiles untouched"
+	)
+	check(
+		log,
+		"trade",
+		journalFinished(ctx, id13) and pendingEmpty(ctx, t1) and pendingEmpty(ctx, t2),
+		"throw before apply: journal cancelled + removed, pending empty"
+	)
+	local rt1 = reload(ctx, t1)
+	check(
+		log,
+		"trade",
+		rt1 ~= nil and not rt1.incomplete and t1.holder.data.creatures[t1.uid] ~= nil,
+		"throw before apply: rejoin applies nothing"
+	)
+
+	-- 15. an error after the apply (afterApply throws): the trade stands, reported as done, saved
+	local t3, t4 = tradeSide(ctx, 30), tradeSide(ctx, 31)
+	local id14 = newTradeId(ctx)
+	local args14 = commitArgs(ctx, id14, t3, t4)
+	args14.afterApply = function()
+		error("stress: simulated error after the apply")
+	end
+	local okThrowAfter, whyThrowAfter = TradeStore.commit(ctx.store, args14)
+	check(
+		log,
+		"trade",
+		okThrowAfter and whyThrowAfter == nil and swapped(t3, t4),
+		"throw after apply: reported done, each creature exactly once"
+	)
+	check(
+		log,
+		"trade",
+		journalFinished(ctx, id14) and storedEqualsMemory(ctx, t3) and storedEqualsMemory(ctx, t4),
+		"throw after apply: both saved, journal finished"
+	)
+
+	-- 15b. B's in-memory apply throws after A applied: the trade stands, only A is saved + marked,
+	-- B stays pending and recovery applies it at B's next join (nothing lost, nothing duplicated)
+	local t7, t8 = tradeSide(ctx, 34), tradeSide(ctx, 35)
+	local id16 = newTradeId(ctx)
+	local args16 = commitArgs(ctx, id16, t7, t8)
+	args16.stopAfter = "applyFailB"
+	local okFailB = TradeStore.commit(ctx.store, args16)
+	check(
+		log,
+		"trade",
+		okFailB
+			and t7.holder.data.creatures[t8.uid] ~= nil
+			and t8.holder.data.creatures[t8.uid] ~= nil
+			and storedEqualsMemory(ctx, t7)
+			and pendingEmpty(ctx, t7)
+			and pendingHas(ctx, t8, id16),
+		"apply error on B: stands, A saved + finished, B left pending"
+	)
+	local rt8 = reload(ctx, t8)
+	check(
+		log,
+		"trade",
+		rt8 ~= nil and rt8.applied == 1 and swapped(t7, t8) and journalFinished(ctx, id16),
+		"apply error on B: B recovered at rejoin, each creature exactly once"
+	)
+
+	-- 16. a throwing push (TradeService's notify step) and a throwing commit: `committing` always
+	-- clears and the activity always ends
+	local t5, t6 = tradeSide(ctx, 32), tradeSide(ctx, 33)
+	local id15 = newTradeId(ctx)
+	local act15 = { committing = false }
+	local finished15: { any } = {}
+	local quiet = function(_msg: string) end
+	local okPush = TradeCommitRun.run(act15, {
+		notify = function()
+			error("stress: simulated push error")
+		end,
+		commit = function(): (boolean, string?)
+			return TradeStore.commit(ctx.store, commitArgs(ctx, id15, t5, t6))
+		end,
+		finish = function(okDone: boolean, reasonDone: string?)
+			finished15 = { okDone, reasonDone, act15.committing }
+		end,
+		log = quiet,
+	})
+	check(
+		log,
+		"trade",
+		okPush and finished15[1] == true and finished15[3] == false and not act15.committing and swapped(t5, t6),
+		"throwing push: trade done, committing cleared before the close"
+	)
+	local act16 = { committing = false }
+	local finished16: { any } = {}
+	local okErr, whyErr = TradeCommitRun.run(act16, {
+		notify = function() end,
+		commit = function(): (boolean, string?)
+			error("stress: simulated commit error")
+		end,
+		finish = function(okDone: boolean, reasonDone: string?)
+			finished16 = { okDone, reasonDone }
+		end,
+		log = quiet,
+	})
+	check(
+		log,
+		"trade",
+		not okErr and whyErr == "failed" and finished16[1] == false and not act16.committing,
+		"throwing commit: failed, committing cleared, activity closed"
 	)
 end
 

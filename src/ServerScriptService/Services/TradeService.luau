@@ -41,6 +41,7 @@ local Net = require(Shared.Net)
 local Guard = require(Shared.Util.Guard)
 local TradeRules = require(Shared.TradeRules)
 local TradeJournal = require(Shared.TradeJournal)
+local TradeCommitRun = require(Shared.TradeCommitRun)
 local Trade = require(Shared.Config.Trade)
 
 local Services = script.Parent
@@ -231,9 +232,16 @@ local function viewFor(player: Player, notice: string?): { [string]: any }
 	return view
 end
 
+-- Only a UI update: an error here is logged and never stops the caller (close, commit, handlers).
 local function push(player: Player, notice: string?)
-	if player.Parent then
+	if not player.Parent then
+		return
+	end
+	local ok, err = pcall(function()
 		Net.fire(player, "TradeState", viewFor(player, notice))
+	end)
+	if not ok then
+		warn(`[TradeService] TradeState push to {player.Name} errored: {err}`)
 	end
 end
 
@@ -420,23 +428,30 @@ local function commitNow(
 	})
 end
 
--- Always ends the activity and clears `committing`, even if the commit errors.
+-- Marks the activity committing, tells both players, commits, then clears `committing` and ends the
+-- activity. TradeCommitRun pcalls every step, so nothing that throws (a push, the commit, the close)
+-- can leave `committing` stuck at true with the offered creatures locked.
 local function runCommit(act: Activity, p1: Player, p2: Player, giveA: { string }, giveB: { string }, gift: boolean)
-	local okCall, ok, reason = pcall(commitNow, act, p1, p2, giveA, giveB, gift)
-	if not okCall then
-		warn(`[TradeService] commit errored for {p1.Name} <-> {p2.Name}: {ok}`)
-		ok, reason = false, "failed"
-	end
-	print(
-		("[TradeService] %s %s <-> %s: %s"):format(
-			if gift then "gift" else "trade",
-			p1.Name,
-			p2.Name,
-			if ok then "done" else tostring(reason)
-		)
-	);
-	(act :: any).committing = false
-	close(act, if ok then "done" else (reason or "failed"))
+	TradeCommitRun.run(act :: any, {
+		notify = function()
+			push(p1)
+			push(p2)
+		end,
+		commit = function(): (boolean, string?)
+			return commitNow(act, p1, p2, giveA, giveB, gift)
+		end,
+		finish = function(ok: boolean, reason: string?)
+			print(
+				("[TradeService] %s %s <-> %s: %s"):format(
+					if gift then "gift" else "trade",
+					p1.Name,
+					p2.Name,
+					if ok then "done" else tostring(reason)
+				)
+			)
+			close(act, if ok then "done" else (reason or "failed"))
+		end,
+	})
 end
 
 local function startCountdown(s: Session)
@@ -447,9 +462,6 @@ local function startCountdown(s: Session)
 		if s.token ~= token or activityOf[s.a] ~= s or activityOf[s.b] ~= s or s.committing then
 			return
 		end
-		s.committing = true
-		push(s.a)
-		push(s.b)
 		runCommit(s, s.a, s.b, table.clone(offerOf(s, s.a)), table.clone(offerOf(s, s.b)), false)
 	end)
 end
@@ -681,9 +693,7 @@ local function onGiftRespond(player: Player, giftId: unknown, accept: unknown): 
 	if why then
 		return refuse(player, "GiftRespond", why)
 	end
-	g.committing = true
-	push(g.from)
-	push(g.to)
+	g.committing = true -- set now: a second GiftRespond before the spawned commit starts is refused
 	task.spawn(runCommit, g, g.from, g.to, { g.uid }, {}, true)
 	return { ok = true }
 end

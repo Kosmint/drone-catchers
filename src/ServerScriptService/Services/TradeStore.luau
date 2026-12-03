@@ -388,7 +388,8 @@ export type CommitArgs = {
 	-- in the "stands" path when that party isn't loaded here
 	afterApply: ((any, any) -> ())?,
 	-- DataStressService only: stop early to simulate a crash ("prepared" = after step 3 with the
-	-- entry still prepared, "pending" = after the promote, "saveA" = after A's save + mark)
+	-- entry still prepared, "pending" = after the promote, "saveA" = after A's save + mark,
+	-- "applyFailA" / "applyFailB" = that side's in-memory apply throws)
 	stopAfter: string?,
 }
 
@@ -488,7 +489,13 @@ local function undoCommitted(
 			dropCancelled(st, args.tradeId, args.a.userId, args.b.userId)
 			return false, why
 		elseif result == "stands" then
-			finishStanding(st, args, entry, loaded)
+			-- it went through: report that even if finishing here errors (recovery covers the rest)
+			local okFinish, finishErr = pcall(function()
+				finishStanding(st, args, entry, loaded)
+			end)
+			if not okFinish then
+				warn(`[TradeStore] trade {args.tradeId} stands; finishing it here errored: {finishErr}`)
+			end
 			return true, "stands"
 		end
 		warn(`[TradeStore] could not cancel trade {args.tradeId} ({why}); retrying in {waitTime} s`)
@@ -586,44 +593,92 @@ function TradeStore.commit(st: DataStore, args: CommitArgs): (boolean, string?)
 		return true, "stopped"
 	end
 	-- 5. the writes yielded: re-check everything before touching the profiles. No yield from here
-	-- until the saves, so nothing can change between this check and the apply.
-	local last: string? = live()
-	if last == nil then
-		local reasonAgain, again = validate()
-		if reasonAgain or again == nil then
-			last = reasonAgain or "invalid"
-		elseif not (deepEqual(again.a.got, entry.a.got) and deepEqual(again.b.got, entry.b.got)) then
-			last = "changed"
+	-- until the saves, so nothing can change between this check and the apply. An error here (a
+	-- malformed profile, a throwing live check) is a refusal like any other: the committed entry is
+	-- cancelled, or the trade is finished if a recovery already claimed it.
+	local okCheck, checked = pcall(function(): string?
+		local reason: string? = live()
+		if reason == nil then
+			local reasonAgain, again = validate()
+			if reasonAgain or again == nil then
+				reason = reasonAgain or "invalid"
+			elseif not (deepEqual(again.a.got, entry.a.got) and deepEqual(again.b.got, entry.b.got)) then
+				reason = "changed"
+			end
 		end
-	end
-	-- dry run on copies: both sides must apply before either real profile changes
-	if last == nil then
-		local okDryA, rDryA =
-			TradeRules.applySide(deepCopy(dataA), tradeId, entry.a.gave, entry.a.got, entry.a.partner, args.now)
-		local okDryB, rDryB =
-			TradeRules.applySide(deepCopy(dataB), tradeId, entry.b.gave, entry.b.got, entry.b.partner, args.now)
-		if not (okDryA and okDryB) then
-			last = rDryA or rDryB or "invalid"
+		-- dry run on copies: both sides must apply before either real profile changes
+		if reason == nil then
+			local okDryA, rDryA =
+				TradeRules.applySide(deepCopy(dataA), tradeId, entry.a.gave, entry.a.got, entry.a.partner, args.now)
+			local okDryB, rDryB =
+				TradeRules.applySide(deepCopy(dataB), tradeId, entry.b.gave, entry.b.got, entry.b.partner, args.now)
+			if not (okDryA and okDryB) then
+				reason = rDryA or rDryB or "invalid"
+			end
 		end
+		return reason
+	end)
+	local last: string? = if okCheck then checked else "error"
+	if not okCheck then
+		warn(`[TradeStore] trade {tradeId}: last checks errored, cancelling: {checked}`)
 	end
 	if last then
 		return undoCommitted(st, args, entry, { a = args.a.get(), b = args.b.get() }, last)
 	end
-	-- 6. apply in memory (both dry-ran ok just now, same tables, no yield in between)
-	TradeRules.applySide(dataA, tradeId, entry.a.gave, entry.a.got, entry.a.partner, args.now)
-	TradeRules.applySide(dataB, tradeId, entry.b.gave, entry.b.got, entry.b.partner, args.now)
-	if args.gift then
-		TradeRules.recordGift(dataA, args.now)
+	-- 6. apply in memory (both dry-ran ok just now, same tables, no yield in between). From here on
+	-- the trade counts as done: the entry is committed. Each side is applied on its own; only a side
+	-- that really applied is saved + marked applied below. A side that errored stays committed and
+	-- pending, so recovery applies it (or marks it failed for a human) at that player's next join.
+	local function applyOne(key: string, data: any): boolean
+		local side = entry[key]
+		local okCall, okSide = pcall(function(): boolean
+			if args.stopAfter == "applyFail" .. string.upper(key) then
+				error("stress: simulated apply error")
+			end
+			return (TradeRules.applySide(data, tradeId, side.gave, side.got, side.partner, args.now))
+		end)
+		local applied = okCall
+			and okSide == true
+			and typeof(data.appliedTrades) == "table"
+			and data.appliedTrades[tradeId] ~= nil
+		if not applied then
+			warn(`[TradeStore] trade {tradeId}: side {key} did not apply here, left for recovery: {okSide}`)
+		end
+		return applied
 	end
-	if args.afterApply then
-		args.afterApply(dataA, dataB)
+	local appliedA = applyOne("a", dataA)
+	local appliedB = applyOne("b", dataB)
+	local okAfter, afterErr = pcall(function()
+		if args.gift and appliedA then
+			TradeRules.recordGift(dataA, args.now)
+		end
+		if args.afterApply then
+			args.afterApply(if appliedA then dataA else nil, if appliedB then dataB else nil)
+		end
+	end)
+	if not okAfter then
+		warn(`[TradeStore] trade {tradeId}: error after the apply (the trade stands): {afterErr}`)
 	end
-	-- 7. save both, then mark each side applied
-	finishSide(st, tradeId, args.a)
+	-- 7. save each applied side, then mark it applied
+	if appliedA then
+		local okFinishA, finishErrA = pcall(function()
+			finishSide(st, tradeId, args.a)
+		end)
+		if not okFinishA then
+			warn(`[TradeStore] trade {tradeId}: finishing side A errored (recovery covers it): {finishErrA}`)
+		end
+	end
 	if args.stopAfter == "saveA" then
 		return true, "stopped"
 	end
-	finishSide(st, tradeId, args.b)
+	if appliedB then
+		local okFinishB, finishErrB = pcall(function()
+			finishSide(st, tradeId, args.b)
+		end)
+		if not okFinishB then
+			warn(`[TradeStore] trade {tradeId}: finishing side B errored (recovery covers it): {finishErrB}`)
+		end
+	end
 	return true, nil
 end
 
