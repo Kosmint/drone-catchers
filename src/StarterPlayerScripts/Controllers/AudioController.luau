@@ -111,6 +111,10 @@ local function setLayer(layer: Layer, id: string, gain: number?)
 		pick.vol = 0
 		pick.sound.Volume = 0
 		pick.sound.TimePosition = resumeAt[id] or 0 -- a track that comes back goes on where it was
+		-- a track that ends in silence loops before it (Audio.musicLoopEnd, #118)
+		local loopEnd = Audio.musicLoopEnd[id]
+		pick.sound.PlaybackRegionsEnabled = loopEnd ~= nil
+		pick.sound.LoopRegion = if loopEnd then NumberRange.new(0, loopEnd) else NumberRange.new(0, 60000)
 	end
 	pick.target = gain or 1
 	if not pick.sound.IsPlaying then
@@ -345,7 +349,10 @@ local function tick(dt: number)
 	local wanted = 1
 	if state.active then
 		local zoneId = if state.zoneId ~= "" then state.zoneId else "LowSky"
-		setLayer(music, Audio.music.flight, Audio.musicGain.flight) -- one track for the whole run: never swapped by mood or zone
+		-- one track for the whole run: never swapped by mood or zone; a chapter may have its own (#118)
+		local key = "flight" .. tostring(state.chapter)
+		local track = (Audio.music :: any)[key] or Audio.music.flight
+		setLayer(music, track, (Audio.musicGain :: any)[key] or Audio.musicGain.flight)
 		setLayer(ambience, (Audio.ambience :: any)[zoneId] or "")
 		wanted = (Audio.musicMood :: any)[currentMood()] or 1
 	else
