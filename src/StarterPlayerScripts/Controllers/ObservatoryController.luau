@@ -43,12 +43,12 @@ local BaseEvents = require(Controllers.BaseEvents)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
-local HUDController = require(Controllers.HUDController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
 local TelescopeShot = require(Controllers.TelescopeShot)
 local TelescopeView = require(Controllers.TelescopeView)
 local TechUnlockController = require(Controllers.TechUnlockController)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -788,9 +788,6 @@ local function close(animated: any?)
 	if eyepiece then
 		eyepiece.hide()
 	end
-	pcall(function()
-		HUDController.setLaunchHidden(false)
-	end)
 	restoreCamera(animated ~= false)
 	BaseEvents.StationClosed:Fire(STATION_ID)
 end
@@ -806,7 +803,7 @@ local function buildGui(): ScreenGui
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 15,
+		DisplayOrder = UiLayers.Panel,
 		Enabled = false,
 	})
 	trove:Add(sg)
@@ -938,9 +935,7 @@ function ObservatoryController.open()
 	gui = sg
 	isOpen = true
 	chapter = openChapter()
-	pcall(function()
-		HUDController.setLaunchHidden(true)
-	end) -- the panel sits right of centre: keep LAUNCH out from under it
+	-- StationOpened covers the base (ModalState): LAUNCH and the picker hide under the panel
 	BaseEvents.StationOpened:Fire(STATION_ID)
 	playTelescopeCamera(function()
 		if not isOpen then

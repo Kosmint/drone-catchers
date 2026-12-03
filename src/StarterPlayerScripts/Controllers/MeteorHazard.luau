@@ -31,6 +31,7 @@ local HUDController = require(Controllers.HUDController)
 local HazardClient = require(Controllers.HazardClient)
 local HazardEvents = require(Controllers.HazardEvents)
 local TimeScale = require(Controllers.TimeScale)
+local UiLayers = require(script.Parent.UiLayers)
 
 -- One profile per shower kind (only one kind exists per run: Config/Hazards `chapter`).
 -- Band, telegraph and hit caps come from Config/Hazards; the rest is the look and pacing.
@@ -398,7 +399,7 @@ local function ensureGui(): ScreenGui
 	g.Name = "MeteorHazardFx"
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
-	g.DisplayOrder = 6 -- behind HUD (DisplayOrder = 10)
+	g.DisplayOrder = UiLayers.ScreenFx
 	g.Enabled = false
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	gui = g

@@ -17,6 +17,8 @@ local NumberFormat = require(Shared.Util.NumberFormat)
 
 local Controllers = script.Parent
 local AudioController = require(Controllers.AudioController)
+local ModalState = require(script.Parent.ModalState)
+local UiLayers = require(script.Parent.UiLayers)
 
 local WelcomeBackController = {}
 
@@ -137,6 +139,7 @@ local function close()
 	local from = if btn then btn.AbsolutePosition + btn.AbsoluteSize / 2 else c.AbsolutePosition + c.AbsoluteSize / 2
 	coinBurst(sg, from)
 	c.Visible = false
+	ModalState.uncover("welcomeBack")
 	closing = false
 end
 
@@ -146,7 +149,7 @@ local function build(): ScreenGui
 		Name = "WelcomeBack",
 		ResetOnSpawn = false,
 		IgnoreGuiInset = true,
-		DisplayOrder = 6,
+		DisplayOrder = UiLayers.Panel,
 	}, pg)
 
 	-- everything that scales lives in Root; the coin burst sits beside it in screen pixels
@@ -355,6 +358,7 @@ local function showWelcome(coins: number, seconds: number)
 		math.floor(Balance.economy.offlineRate * 100 + 0.5)
 	)
 	card.Visible = true
+	ModalState.cover("welcomeBack") -- LAUNCH and the CH tabs hide under the card (phone test E1)
 	AudioController.play("Click")
 end
 

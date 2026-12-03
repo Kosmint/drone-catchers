@@ -21,6 +21,7 @@ local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local UiLayers = require(script.Parent.UiLayers)
 
 local TelescopeShot = {}
 
@@ -67,7 +68,7 @@ local function buildOverlay(trove: any): (Frame, UIStroke, { Line })
 		Name = "TelescopeTube",
 		IgnoreGuiInset = true,
 		ResetOnSpawn = false,
-		DisplayOrder = 14, -- under the Observatory panel (15)
+		DisplayOrder = UiLayers.PanelBackdrop,
 		Parent = Players.LocalPlayer:WaitForChild("PlayerGui"),
 	}))
 	local iris: Frame = make("Frame", {
@@ -405,7 +406,7 @@ function TelescopeShot.play(o: Options): (number) -> ()
 				Name = "TelescopeVeil",
 				IgnoreGuiInset = true,
 				ResetOnSpawn = false,
-				DisplayOrder = 1,
+				DisplayOrder = UiLayers.TelescopeVeil,
 				Parent = Players.LocalPlayer:WaitForChild("PlayerGui"),
 			}))
 			local v: Frame = make("Frame", {

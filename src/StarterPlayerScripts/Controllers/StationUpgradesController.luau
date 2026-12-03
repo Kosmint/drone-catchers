@@ -37,6 +37,7 @@ local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
 local StationBillboard = require(Controllers.StationBillboard)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -467,7 +468,7 @@ local function buildPanel(def: StationDef): Panel
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 15,
+		DisplayOrder = UiLayers.Panel,
 		Enabled = false,
 	}))
 	-- same UIScale rule as the HUD (0.65 on landscape phones, 1 at 1280x720)

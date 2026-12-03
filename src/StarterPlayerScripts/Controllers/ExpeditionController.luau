@@ -40,6 +40,7 @@ local SilhouetteController = require(Controllers.SilhouetteController)
 local SkyEventFx = require(Controllers.SkyEventFx)
 local PlotLocator = require(Controllers.PlotLocator)
 local TechUnlockController = require(Controllers.TechUnlockController)
+local ModalState = require(Controllers.ModalState)
 
 local player = Players.LocalPlayer
 local ORIGIN = Balance.flight.origin
@@ -582,6 +583,9 @@ end
 
 function ExpeditionController.init()
 	InputController.action("Launch").Pressed:Connect(function()
+		if ModalState.isCovered() then
+			return -- LAUNCH is hidden under an open window: its key must not launch from behind it
+		end
 		task.spawn(launch, HUDController.launchChapter()) -- the HUD chapter picker (#337)
 	end)
 	-- the launch console (#156) picks the chapter

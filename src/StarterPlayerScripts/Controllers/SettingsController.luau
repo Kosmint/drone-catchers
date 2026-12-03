@@ -15,6 +15,8 @@ local Net = require(Shared.Net)
 local Trove = require(Shared.Util.Trove)
 local DataController = require(script.Parent.DataController)
 local FlightController = require(script.Parent.FlightController)
+local ModalState = require(script.Parent.ModalState)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -402,6 +404,11 @@ local function setPanelOpen(open: boolean)
 	if not overlay then
 		return
 	end
+	if open then
+		ModalState.cover("settings")
+	else
+		ModalState.uncover("settings")
+	end
 	if not open then
 		if activeSlider then
 			flushSlider(activeSlider.key)
@@ -644,7 +651,7 @@ local function buildGui()
 		IgnoreGuiInset = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 12,
+		DisplayOrder = UiLayers.HudMenus,
 	})
 	guiTrove:Add(gui)
 

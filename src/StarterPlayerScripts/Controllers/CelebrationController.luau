@@ -28,6 +28,7 @@ local CameraController = require(Controllers.CameraController)
 local HUDController = require(Controllers.HUDController)
 local TimeScale = require(Controllers.TimeScale)
 local FlightController = require(Controllers.FlightController)
+local UiLayers = require(script.Parent.UiLayers)
 
 local SPARK_TEX = "rbxasset://textures/particles/sparkles_main.dds"
 
@@ -53,7 +54,7 @@ local function ensureScreen(): ScreenGui
 	g.Name = "Celebration"
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
-	g.DisplayOrder = 20
+	g.DisplayOrder = UiLayers.Celebration
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	gui = g
 

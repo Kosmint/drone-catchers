@@ -18,6 +18,8 @@ local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local PlotLocator = require(Controllers.PlotLocator)
+local ModalState = require(script.Parent.ModalState)
+local UiLayers = require(script.Parent.UiLayers)
 
 local LaunchConsoleController = {}
 
@@ -62,6 +64,7 @@ local function close()
 	if gui then
 		gui.Enabled = false
 	end
+	ModalState.uncover("launchConsole")
 end
 
 local function engineLevel(): number
@@ -106,7 +109,7 @@ local function build(): ScreenGui
 		ResetOnSpawn = false,
 		IgnoreGuiInset = true,
 		Enabled = false,
-		DisplayOrder = 5,
+		DisplayOrder = UiLayers.Panel,
 	}, pg)
 	local panel = make("Frame", {
 		Name = "Panel",
@@ -240,6 +243,7 @@ local function open()
 	gui = sg
 	refresh()
 	sg.Enabled = true
+	ModalState.cover("launchConsole") -- the HUD's own LAUNCH + CH picker hide under the console
 	LaunchEvents.ConsoleOpened:Fire()
 end
 

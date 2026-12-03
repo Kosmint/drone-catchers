@@ -39,6 +39,8 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local VirtualGrid = require(Controllers.VirtualGrid)
+local ModalState = require(script.Parent.ModalState)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -757,6 +759,7 @@ local function close()
 	if gui then
 		gui.Enabled = false
 	end
+	ModalState.uncover("fusion")
 end
 
 local function build(): ScreenGui
@@ -772,7 +775,7 @@ local function build(): ScreenGui
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 16,
+		DisplayOrder = UiLayers.PanelTop,
 		Enabled = false,
 		Parent = player:WaitForChild("PlayerGui"),
 	})
@@ -965,6 +968,7 @@ function FusionLabController.open()
 	end
 	isOpen = true
 	(gui :: ScreenGui).Enabled = true
+	ModalState.cover("fusion")
 	refresh()
 end
 

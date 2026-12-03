@@ -36,6 +36,7 @@ local BaseEvents = require(Controllers.BaseEvents)
 local DataController = require(Controllers.DataController)
 local FlightController = require(Controllers.FlightController)
 local PlotLocator = require(Controllers.PlotLocator)
+local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
 
@@ -559,7 +560,7 @@ local function openCard(uid: string)
 		Name = "AquariumCreatureCard",
 		ResetOnSpawn = false,
 		IgnoreGuiInset = false,
-		DisplayOrder = 25,
+		DisplayOrder = UiLayers.Popup,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Parent = playerGui,
 	}) :: ScreenGui

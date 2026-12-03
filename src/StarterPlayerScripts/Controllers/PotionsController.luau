@@ -24,6 +24,8 @@ local Controllers = script.Parent
 local DataController = require(Controllers.DataController)
 local FlightController = require(Controllers.FlightController)
 local AudioController = require(Controllers.AudioController)
+local ModalState = require(script.Parent.ModalState)
+local UiLayers = require(script.Parent.UiLayers)
 
 local PotionsController = {}
 
@@ -357,6 +359,11 @@ local function setPanelOpen(open: boolean)
 	if o then
 		o.Visible = open
 	end
+	if open and o then
+		ModalState.cover("potions")
+	else
+		ModalState.uncover("potions")
+	end
 	if open then
 		setNote("")
 		refreshPanel()
@@ -374,7 +381,7 @@ local function build()
 		IgnoreGuiInset = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 11,
+		DisplayOrder = UiLayers.HudMenus,
 	})
 	local uiScale = make("UIScale", {}, sg)
 	local function rescale()

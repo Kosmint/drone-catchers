@@ -44,6 +44,7 @@ local CatchEvents = require(Controllers.CatchEvents)
 local CameraController = require(Controllers.CameraController)
 local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
+local UiLayers = require(script.Parent.UiLayers)
 
 local MoodController = {}
 MoodController.Changed = Signal.new() -- (state: Mood.State, triumph: boolean)
@@ -242,7 +243,7 @@ local function ensureScreen(): ScreenGui
 	g.Name = "Mood"
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
-	g.DisplayOrder = 1 -- under InputController (5), HUD (10) and Celebration (20)
+	g.DisplayOrder = UiLayers.MoodVignette
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	gui = g
 	vignette = edgeSet(g, "Vignette", VIGNETTE_COLOR)

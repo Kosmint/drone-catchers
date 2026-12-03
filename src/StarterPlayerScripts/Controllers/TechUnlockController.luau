@@ -23,7 +23,8 @@ local Trove = require(Shared.Util.Trove)
 local Controllers = script.Parent
 local AudioController = require(Controllers.AudioController)
 local PlotLocator = require(Controllers.PlotLocator)
-local HUDController = require(Controllers.HUDController)
+local ModalState = require(script.Parent.ModalState)
+local UiLayers = require(script.Parent.UiLayers)
 
 local TechUnlockController = {}
 
@@ -113,7 +114,7 @@ local function buildGui(t: Tech.Tech, trove: any): (Frame, TextLabel, TextLabel,
 		Name = "TechUnlock",
 		ResetOnSpawn = false,
 		IgnoreGuiInset = true,
-		DisplayOrder = 50,
+		DisplayOrder = UiLayers.CinematicTop,
 	}, pg))
 	-- letterbox bars
 	for _, top in { true, false } do
@@ -203,7 +204,7 @@ function TechUnlockController.play(techId: string)
 	-- the show runs in a pcall: whatever happens, the cleanup below restores camera + pad rocket
 	local showOk, showErr = pcall(function()
 		display = padDisplay()
-		HUDController.setLaunchHidden(true)
+		ModalState.cover("techUnlock")
 		local tpl = rocketTemplate(t)
 		local pivot: CFrame? = if display then display:GetPivot() else nil
 		local size = if display then display:GetExtentsSize() else Vector3.new(10, 30, 10)
@@ -335,7 +336,7 @@ function TechUnlockController.play(techId: string)
 		end
 	end)
 	step(function()
-		HUDController.setLaunchHidden(false)
+		ModalState.uncover("techUnlock")
 	end)
 	step(function()
 		cam.CameraType = saved.type
