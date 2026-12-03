@@ -97,6 +97,9 @@ type Run = {
 	luck: number, -- spawn plan rarity weights (BoostRules.luck)
 	modifierChance: number, -- chance a catch rolls a modifier (BoostRules.modifierChance)
 	batteryOnCatch: number, -- fraction of the max battery given back per accepted catch
+	ascentSeconds: number, -- the climb length (Rocket.ascentSeconds / BoostRules.ascentSpeedMult, #428)
+	countMult: number, -- creatures-per-zone multiplier for SpawnGen (BoostRules.creaturesPerZoneMult, #428)
+	drainFloor: number, -- slowest the battery can drain, s per s (1 - sunlightRegen in a sunlit chapter, else 1)
 	batteryMax: number, -- the max battery that fraction is taken from (after the launch grade)
 	-- sky events (Stage 8 #283), snapshotted at launch
 	skyEvents: { SkyEventSchedule.Occurrence }, -- occurrences that can be on during this run
@@ -213,6 +216,22 @@ local function deployGraceFor(run: Run): number
 	return if run.graded then 0 else Balance.expedition.deployGrace
 end
 
+-- The slowest the client's battery can drain (#428): sunlit Chapter 2 zones cut the drain by
+-- sunlightRegen, so the bar can last 1 / floor times longer than the plain battery seconds. Every
+-- server battery deadline below uses batterySeconds, so a real player is never cut short.
+local function drainFloorFor(chapter: number, totals: BoostRules.Totals): number
+	for _, z in Chapters.get(chapter).zones do
+		if z.sunlight then
+			return math.max(0.01, BoostRules.sunlightDrainMult(totals))
+		end
+	end
+	return 1
+end
+
+local function batterySeconds(run: Run): number
+	return run.stats.battery / run.drainFloor
+end
+
 -- Still in the launch sequence (countdown, minigame, ascent): nothing can be caught or hit yet.
 local function launching(run: Run, now: number): boolean
 	local M = Rocket.minigame
@@ -236,7 +255,7 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 	local recallAt = run.recallAt
 	local elapsed = (if recallAt then recallAt else os.clock()) - run.startedAt
 	local exploded = run.hull <= 0
-	local batteryLimit = run.stats.battery + deployGraceFor(run) + Balance.expedition.batteryGrace
+	local batteryLimit = batterySeconds(run) + deployGraceFor(run) + Balance.expedition.batteryGrace
 	local towed = not exploded
 		and (reason == "battery" or elapsed > batteryLimit or (reason == "timeout" and recallAt == nil))
 
@@ -335,6 +354,9 @@ type LaunchReply =
 		luck: number,
 		cooldown: number,
 		batteryOnCatch: number,
+		ascentSeconds: number,
+		countMult: number,
+		sunlightDrain: number,
 		skyEvents: { SkyEventSchedule.Occurrence },
 		zoneEvents: SpawnGen.ZoneInputs,
 	}
@@ -352,7 +374,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 	if runs[player] then
 		-- a stale run (client lost it) is closed generously before a new one starts
 		local r = runs[player]
-		if os.clock() - r.startedAt < r.stats.battery + deployGraceFor(r) then
+		if os.clock() - r.startedAt < batterySeconds(r) + deployGraceFor(r) then
 			return { ok = false, reason = "inflight" }
 		end
 		finalize(player, "timeout")
@@ -408,7 +430,8 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		stats.battery + Balance.expedition.deployGrace + Balance.expedition.timeoutExtra + SKY_EVENT_HORIZON_EXTRA
 	)
 	local zoneEvents: SpawnGen.ZoneInputs = SkyEventRules.zoneInputs(skyEvents, chapter, nowUnix, luck)
-	local plan = SpawnGen.build(seed, chapter, maxAltitude, nil, luck, zoneEvents)
+	local countMult = BoostRules.creaturesPerZoneMult(totals)
+	local plan = SpawnGen.build(seed, chapter, maxAltitude, nil, luck, zoneEvents, countMult)
 	local nextIndex: { [string]: number } = {}
 	for _, zp in plan.zones do
 		-- same deploy activation as CreatureSimClient.begin
@@ -443,6 +466,9 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		luck = luck,
 		modifierChance = BoostRules.modifierChance(level("modifierInfuser"), PotionRules.mult(fx, "modifierChance")),
 		batteryOnCatch = BoostRules.batteryOnCatch(totals),
+		ascentSeconds = Rocket.ascentSeconds / BoostRules.ascentSpeedMult(totals),
+		countMult = countMult,
+		drainFloor = drainFloorFor(chapter, totals),
 		batteryMax = stats.battery,
 		skyEvents = skyEvents,
 		zoneEvents = zoneEvents,
@@ -464,6 +490,9 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		luck = luck,
 		cooldown = nextCooldown,
 		batteryOnCatch = run.batteryOnCatch,
+		ascentSeconds = run.ascentSeconds,
+		countMult = run.countMult,
+		sunlightDrain = BoostRules.sunlightDrainMult(totals),
 		skyEvents = table.clone(skyEvents),
 		zoneEvents = table.clone(zoneEvents),
 	}
@@ -472,7 +501,7 @@ end
 -- (Re)build the run's deterministic world for its max altitude: spawn plan, zone windows and
 -- hazard schedule. Called again when the launch grade changes the max altitude, before deploy.
 local function rebuildWorld(run: Run)
-	run.plan = SpawnGen.build(run.seed, run.chapter, run.maxAltitude, nil, run.luck, run.zoneEvents)
+	run.plan = SpawnGen.build(run.seed, run.chapter, run.maxAltitude, nil, run.luck, run.zoneEvents, run.countMult)
 	table.clear(run.nextIndex)
 	for _, zp in run.plan.zones do
 		run.nextIndex[zp.zone] = SpawnWindow.initial(zp.queue, zp.active)
@@ -526,7 +555,7 @@ local function onReportLaunchTiming(
 	run.stats.battery = battery
 	run.batteryMax = battery -- battery back per catch is a fraction of this (the client's bar max)
 	-- the run clock starts when the drone deploys (never later than the minigame could end)
-	run.startedAt = math.min(now, deadline) + Rocket.ascentSeconds
+	run.startedAt = math.min(now, deadline) + run.ascentSeconds
 	run.graded = true
 	local reply = { ok = true, grade = grade, maxAltitude = run.maxAltitude, battery = run.stats.battery }
 	run.launchReply = reply
@@ -688,7 +717,7 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	-- elapsed doesn't subtract the deploy grace, so the cap is a bit more lenient still.
 	if run.batteryOnCatch > 0 then
 		local battery = run.stats.battery
-		local full = (now - run.startedAt) + run.batteryMax
+		local full = (now - run.startedAt) * run.drainFloor + run.batteryMax
 		run.stats.battery = math.max(battery, math.min(battery + run.batteryOnCatch * run.batteryMax, full))
 	end
 	return { ok = true, modifiers = modifiers, size = size, value = value, batteryAllowance = run.stats.battery }
@@ -917,7 +946,10 @@ function ExpeditionService.start()
 		local now = os.clock()
 		for player, run in runs do
 			local ok, err = pcall(function()
-				if now - run.startedAt > run.stats.battery + deployGraceFor(run) + Balance.expedition.timeoutExtra then
+				if
+					now - run.startedAt
+					> batterySeconds(run) + deployGraceFor(run) + Balance.expedition.timeoutExtra
+				then
 					local results = finalize(player, "timeout")
 					if results and player.Parent then
 						Net.fire(player, "RunEnded", results)
@@ -937,6 +969,7 @@ function ExpeditionService.runFor(player: Player): {
 	seed: number,
 	chapter: number,
 	startedAt: number,
+	ascentSeconds: number,
 	maxAltitude: number,
 	graded: boolean,
 }?
@@ -949,6 +982,7 @@ function ExpeditionService.runFor(player: Player): {
 		seed = run.seed,
 		chapter = run.chapter,
 		startedAt = run.startedAt,
+		ascentSeconds = run.ascentSeconds,
 		maxAltitude = run.maxAltitude,
 		graded = run.graded,
 	}
