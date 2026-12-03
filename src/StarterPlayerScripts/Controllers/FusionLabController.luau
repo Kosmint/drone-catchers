@@ -386,17 +386,24 @@ local function buildCard(
 			Name = "Name",
 			Text = nameText,
 			Font = FONT,
-			TextScaled = true,
-			TextWrapped = false,
+			TextSize = 14,
+			TextScaled = false,
+			TextWrapped = true,
+			TextTruncate = Enum.TextTruncate.AtEnd,
 			TextColor3 = if mod then mod.color else C.fg,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextYAlignment = Enum.TextYAlignment.Center,
 			AnchorPoint = Vector2.new(0, 1),
 			Position = UDim2.new(0, 4, 1, -2),
-			Size = UDim2.new(1, -8, 0.25, 0),
+			Size = UDim2.new(1, -6, 0, 26),
 			Parent = card,
 		})
-		make("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 10, Parent = nameLbl })
+		-- fixed sizes (no TextScaled): 10 on narrow phone cards, 14 otherwise; wraps to 2 lines, then "..."
+		local function fitName()
+			nameLbl.TextSize = if card.AbsoluteSize.X < 70 then 10 else 14
+		end
+		fitName()
+		cardTrove:Add(card:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitName))
 	end
 	local out: InputCard = { model = nil, offset = CFrame.identity }
 	if not def then
@@ -420,7 +427,7 @@ local function buildCard(
 	local vp: ViewportFrame = make("ViewportFrame", {
 		Name = "Preview",
 		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1, 0.8),
+		Size = UDim2.new(1, 0, 1, -28),
 		Ambient = Color3.fromRGB(205, 210, 225),
 		LightColor = Color3.fromRGB(255, 255, 250),
 		LightDirection = Vector3.new(-1, -1.4, -1),
