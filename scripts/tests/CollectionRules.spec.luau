@@ -105,7 +105,10 @@ check(fam3 == "Protection" and eff3 == "+3% hull", "formatBoost hits stat: " .. 
 -- boostLine: live stat has no suffix, a not-yet-live stat gets " (soon)" and live = false
 local bt, _, bl = CollectionRules.boostLine(Creatures.byId.CloudPuff.boost)
 check(bt == "+2% income" and bl == true, "boostLine live: " .. bt)
+local Boosts = mock.require(mock.Shared.Config.Boosts)
+Boosts.stats.ascentSpeed.live = false -- (every stat is live since #428; fake an unwired one)
 local st, sf, sl = CollectionRules.boostLine({ family = "Speed", stat = "ascentSpeed", amount = 0.05 })
+Boosts.stats.ascentSpeed.live = nil
 check(st == "+5% ascent speed (soon)" and sf == "Speed" and sl == false, "boostLine soon: " .. st)
 local nt = CollectionRules.boostLine(nil)
 check(nt == "", "boostLine nil")
