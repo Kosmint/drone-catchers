@@ -7,7 +7,7 @@
 -- Rules (scripts/tests/AudioConfig.spec.luau checks them):
 --   * every one-shot has maxDuration + fadeOut; effects <= 2 s, celebrations (Audio.celebrations) <= 3 s;
 --   * a music track is never a one-shot;
---   * flight music is ONE continuous track (Audio.music.flight). The mood never swaps tracks; it only
+--   * flight music is ONE continuous track (Audio.music.flight, or flight<N> in chapter N). The mood never swaps tracks; it only
 --     lowers the music a little (Audio.musicMood) so the hazard sounds come forward.
 -- Each line says what the clip is: "<title>, <TimeLength>".
 
@@ -19,17 +19,26 @@ local Audio = {}
 -- SoundGroups (AudioController creates them under SoundService)
 Audio.groups = { "Music", "Ambience", "SFX", "UI" }
 
--- Music. `base` plays at the base and `flight` for the whole run. The flight track never restarts
--- or swaps, and zone changes keep it going. Temporary picks by title (#118); DistroKid tracks are
--- licensed for Roblox use.
+-- Music. `base` plays at the base and `flight` for the whole run (`flight<N>` instead in chapter N
+-- when set). The flight track never restarts or swaps, and zone changes keep it going. Picks kept by
+-- muhammet842 on #118 (2026-12-04); DistroKid tracks are licensed for Roblox use.
 Audio.music = {
 	base = "rbxassetid://87083199878076", -- Quiet Library Clouds, 202 s
-	flight = "rbxassetid://113643532013687", -- Calmdust Horizon, 90 s (loops)
-}
+	flight = "rbxassetid://113643532013687", -- Calmdust Horizon, 90 s (loops), Chapter 1
+	flight2 = "rbxassetid://125272129788388", -- Lunar Tranquil Passage, 149 s, Chapter 2 (Near Space)
+} :: { [string]: string }
+
+-- Where a track's loop ends, in seconds, for tracks that end in silence (measured in Studio with
+-- PlaybackLoudness). Lunar Tranquil Passage fades out by 144 s and is silent to 148.7 s; looping at
+-- 144.3 s skips that 4 s gap, and its own fade-in starts the next pass (no click: both ends are 0).
+-- Looked up for every layered loop (ambience too); only the ids listed here get a loop region.
+Audio.musicLoopEnd = {
+	["rbxassetid://125272129788388"] = 144.3,
+} :: { [string]: number }
 
 -- Per-track gain on top of the Settings slider (#351): the slider's 100% = 0.4 of the old level, so the
 -- default 50% is 20% of it. Only the Music layer uses it: ambience (wind), SFX and UI are untouched.
-Audio.musicGain = { base = 0.4, flight = 0.4 }
+Audio.musicGain = { base = 0.4, flight = 0.4, flight2 = 0.4 } :: { [string]: number }
 
 -- Flight music volume factor per mood (MoodController state). Tension and danger come from the
 -- hazards' own sounds; the music only steps back a little. Changes ease over `musicMoodFade` s.

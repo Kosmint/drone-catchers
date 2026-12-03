@@ -10,8 +10,10 @@ local Lighting = game:GetService("Lighting")
 local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
 local Chapters = require(Shared.Config.Chapters)
+local Drone = require(Shared.Config.Drone)
 local ZoneLighting = require(Shared.Config.ZoneLighting)
 local Quality = require(Shared.Quality)
+local DataController = require(script.Parent.DataController)
 local Signal = require(Shared.Util.Signal)
 local CatchEvents = require(script.Parent.CatchEvents)
 
@@ -336,7 +338,12 @@ function FlightController.knock(dir: number, strength: number)
 end
 
 local function spawnModel()
-	local tpl = ReplicatedStorage.Assets.Drones:FindFirstChild("Tier1") :: Model?
+	local data = DataController.get()
+	local tech = data and data.rocket and data.rocket.tech
+	local tpl = Drone.resolveModel(
+		ReplicatedStorage.Assets.Drones,
+		Drone.tierFor(if typeof(tech) == "string" then tech else nil)
+	)
 	assert(tpl, "[FlightController] missing Assets.Drones.Tier1")
 	local m = tpl:Clone()
 	m.Name = "Drone"

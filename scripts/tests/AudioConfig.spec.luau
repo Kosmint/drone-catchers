@@ -58,6 +58,20 @@ check(type(Audio.music.base) == "string" and Audio.music.base ~= "", "music.base
 for k, v in Audio.music do
 	check(type(v) == "string", "music." .. tostring(k) .. " is a single id, not a per-mood set")
 end
+-- per-chapter flight tracks: "flight<N>" for a chapter that exists (#118)
+local Chapters = mock.require(Shared.Config.Chapters)
+for k, v in Audio.music do
+	local n = string.match(tostring(k), "^flight(%d+)$")
+	if n then
+		check(Chapters.list[tonumber(n) :: number] ~= nil, "music." .. tostring(k) .. " is for a real chapter")
+		check(string.match(v, "^rbxassetid://%d+$") ~= nil, "music." .. tostring(k) .. " is rbxassetid://<n>")
+	end
+end
+-- loop ends: only for music tracks, positive seconds
+for id, t in Audio.musicLoopEnd do
+	check(musicIds[id] == true, "musicLoopEnd " .. id .. " is a music track")
+	check(type(t) == "number" and t > 10 and t < 600, "musicLoopEnd " .. id .. " is a time in seconds (10..600)")
+end
 
 -- 4. the mood only scales the music
 for _, mood in { "calm", "tension", "danger" } do
