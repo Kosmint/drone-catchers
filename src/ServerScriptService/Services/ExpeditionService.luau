@@ -36,6 +36,7 @@ local Chapters = require(Shared.Config.Chapters)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
 local Modifiers = require(Shared.Config.Modifiers)
+local StationRules = require(Shared.StationRules)
 local Stats = require(Shared.Stats)
 local SpawnGen = require(Shared.SpawnGen)
 local SpawnWindow = require(Shared.SpawnWindow)
@@ -292,6 +293,7 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 			local uid = HttpService:GenerateGUID(false)
 			data.creatures[uid] =
 				{ id = item.creature, stage = 1, caughtAt = now, modifiers = item.modifiers, size = item.size }
+			StationRules.noteModifiers(data, item.modifiers) -- the Infuser remembers it after a sale (#421)
 			local entry = data.collection[item.creature]
 			if typeof(entry) ~= "table" then
 				entry = { caught = 0, maxStage = 1, firstCaughtAt = now }
@@ -320,6 +322,7 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 		end
 		DataService.changed(player, "creatures")
 		DataService.changed(player, "collection")
+		DataService.changed(player, "modifiersFound")
 		DataService.changed(player, "stats")
 		-- storage overflow (#176): sell the cheapest extras. Lazy require found at run time:
 		-- EconomyService requires this module, so a static require would be a cycle.
