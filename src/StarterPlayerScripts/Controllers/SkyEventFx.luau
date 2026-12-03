@@ -58,7 +58,7 @@ local OFFSET = {
 	storm = 4,
 	streaks = 3,
 	rift = 8,
-	nebula = 14, -- Chapter 2: behind the Moon (13) / planet (10) art, over the stars (19)
+	nebula = 14, -- Chapter 2: behind the big Moon (12), in front of the dust band (15) and stars (19)
 	flare = 6,
 	comet = 11,
 	eclipse = 12.5,
@@ -698,7 +698,7 @@ local function buildSolarFlare(s: Scene)
 end
 
 -- COMET PASS: a comet crosses the upper sky from the right to the left in about 30 s. #429 B2: its
--- path stays in the top fifth of the view, clear of the drone in the middle.
+-- path stays in the upper part of the view (about 0-36 % of its height), clear of the drone in the middle.
 local function buildCometPass(s: Scene)
 	local art = SkyEventArt.sprites.comet
 	local card = newFullCard(s, "Comet", OFFSET.comet, 1.2, lowDirect())

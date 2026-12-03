@@ -531,6 +531,11 @@ function SkyEventChip.start()
 	trove:Add(gui)
 	trove:Add(cardGui)
 	trove:Connect(BaseEvents.StationOpened, closeCard) -- one window at a time
+	-- the first zone of a run fires at launch: move the PC chip off the zone banner at once instead
+	-- of on the next 1 s poll
+	trove:Connect(FlightController.ZoneChanged, function()
+		placeChip()
+	end)
 	trove:Connect(LaunchEvents.ChapterChosen, function(chapterId: unknown)
 		closeCard() -- a launch is on its way
 		if typeof(chapterId) == "number" then
