@@ -15,6 +15,9 @@
 -- PanelLayout area "TopbarFree"), 5 px from the top, centred when it fits, never over the Roblox menu /
 -- chat / mic buttons. Too narrow: the short text ("<event> · 3:12"); still too narrow: just under the
 -- top bar (base: centre; flight: right, clear of the warnings + zone banner at top centre).
+-- PC in flight (no touch controls, #429 B2): always the under-the-bar place on the right. The wide
+-- top bar is free there, but a chip at top centre sits on the zone banner and the ISS / satellite
+-- art; phones keep the top bar (their screen has no room under it).
 -- The chip's own ScreenGui ignores the GUI inset (TopbarInset is in screen pixels); the info card
 -- stays in a safe-area ScreenGui of its own. Both use the HUD's UIScale rule.
 -- Pure logic: Shared/SkyEventWatch (spec: scripts/tests/SkyEventWatch.spec.luau).
@@ -40,6 +43,7 @@ local BaseEvents = require(Controllers.BaseEvents)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
+local InputController = require(Controllers.InputController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local ModalState = require(Controllers.ModalState)
 local PanelLayout = require(Controllers.PanelLayout)
@@ -345,7 +349,8 @@ local function placeChip()
 
 	-- 1) in the top bar: the full text, else the short one (never truncated up here: a text wider
 	-- than the design chip's text area counts as not fitting)
-	if barH * s >= 24 then
+	local pcFlight = inFlight() and not InputController.hasTouchControls()
+	if barH * s >= 24 and not pcFlight then
 		local options = { fullText, shortText }
 		local widths = {}
 		for i, t in options do
@@ -526,6 +531,11 @@ function SkyEventChip.start()
 	trove:Add(gui)
 	trove:Add(cardGui)
 	trove:Connect(BaseEvents.StationOpened, closeCard) -- one window at a time
+	-- the first zone of a run fires at launch: move the PC chip off the zone banner at once instead
+	-- of on the next 1 s poll
+	trove:Connect(FlightController.ZoneChanged, function()
+		placeChip()
+	end)
 	trove:Connect(LaunchEvents.ChapterChosen, function(chapterId: unknown)
 		closeCard() -- a launch is on its way
 		if typeof(chapterId) == "number" then
