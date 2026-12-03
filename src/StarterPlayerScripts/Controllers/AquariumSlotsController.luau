@@ -1202,27 +1202,29 @@ local function createCandidateSlot(parent: Frame): CandidateCardSlot
 		Name = "Name",
 		Text = "",
 		Font = FONT_HEAVY,
-		TextSize = 16,
+		TextSize = fs(16),
 		TextColor3 = C.fg,
-		TextScaled = true, -- shrinks instead of an ellipsis
+		TextScaled = not compact, -- shrinks instead of an ellipsis; compact: fixed readable size
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		Position = UDim2.fromOffset(38, 6),
-		Size = UDim2.new(1, -130, 0, 22),
+		Size = UDim2.new(1, pick(-130, -104), 0, 22),
 		ZIndex = 6,
 		Parent = card,
-	}, { make("UITextSizeConstraint", { MaxTextSize = fs(16), MinTextSize = fs(11) }) })
+	}, if compact then nil else { make("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 11 }) })
 
 	local subLabel = makeLabel({
 		Name = "Sub",
 		Text = "",
 		Font = FONT_BODY,
-		TextSize = 15,
+		TextSize = fs(15),
 		TextColor3 = C.muted,
-		TextScaled = true,
+		TextScaled = not compact,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		Position = UDim2.fromOffset(38, 28),
-		Size = UDim2.new(1, -130, 0, 20),
+		Size = UDim2.new(1, pick(-130, -104), 0, 20),
 		ZIndex = 6,
 		Parent = card,
-	}, { make("UITextSizeConstraint", { MaxTextSize = fs(15), MinTextSize = fs(11) }) })
+	}, if compact then nil else { make("UITextSizeConstraint", { MaxTextSize = 15, MinTextSize = 11 }) })
 
 	local boostLabel = makeLabel({
 		Name = "Boost",
@@ -1766,7 +1768,7 @@ local function buildPanel(): ScreenGui
 		rowHeight = 112,
 		rowGap = 8,
 		colGap = 8,
-		minCellWidth = 200,
+		minCellWidth = pick(260, 200), -- compact: 2 columns so Name and Sub fit uncut
 		minCols = 2,
 		maxCols = 3,
 		defaultCols = 3,
