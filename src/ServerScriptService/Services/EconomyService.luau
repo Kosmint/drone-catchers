@@ -35,7 +35,8 @@
 -- Companions (#229): their bonus adds into the same totals under the same caps
 --   (CreatureService.totals / BoostRules.totalsWith). Auto-sell and storage overflow skip
 --   equipped companions. Overflow never picks a creature placed in the Aquarium (if only those are
---   over the cap nothing is sold); autoSell drops placed uids too (#422).
+--   over the cap nothing is sold); autoSell drops placed uids (#422) and
+--   trade-locked ones (#306) too.
 --
 -- Pure helpers (scripts/tests/EconomyService.spec.luau): EconomyService.accrue, .overflowPick.
 
@@ -230,7 +231,8 @@ function EconomyService.autoSell(player: Player, uids: { string }): number
 	end
 	local filtered: { string } = {}
 	for _, uid in uids do
-		if not placed[uid] then
+		-- never a placed creature (#422) or one offered in an open trade / gift (#306)
+		if not placed[uid] and not TradeLocks.isLocked(player, uid) then
 			table.insert(filtered, uid)
 		end
 	end

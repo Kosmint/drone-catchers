@@ -152,6 +152,30 @@ check(TradeJournal.cancel(c) == nil, "cancel twice = no write")
 check(TradeJournal.cancel(TradeJournal.markSide(entry(), 1, "applied")) == nil, "can't cancel once a side applied")
 check(TradeJournal.cancel(nil) == nil, "cancel missing = no write")
 
+-- review L1: recovery's cancel only acts on a prepared entry
+local cp = TradeJournal.cancelPrepared(preparedEntry())
+check(cp ~= nil and cp.state == "cancelled", "cancelPrepared cancels a prepared entry")
+check(TradeJournal.cancelPrepared(entry()) == nil, "cancelPrepared leaves a committed entry alone")
+check(TradeJournal.cancelPrepared(cp) == nil, "cancelPrepared on cancelled = no write")
+check(TradeJournal.cancelPrepared(nil) == nil, "cancelPrepared missing = no write")
+-- a promote that lands between recovery's read and its cancel: the entry stays committed + applicable
+local raced = TradeJournal.promote(preparedEntry())
+check(
+	TradeJournal.cancelPrepared(raced) == nil and (TradeJournal.recoveryAction(raced, 1)) == "apply",
+	"promote before recovery's cancel: still committed, recovery applies it"
+)
+
+-- sideMarked: what markSide's caller checks after the write
+local ma = TradeJournal.markSide(entry(), 1, "applied")
+check(TradeJournal.sideMarked(ma, 1, "applied"), "sideMarked applied")
+check(not TradeJournal.sideMarked(ma, 2, "applied"), "other side not marked")
+local mf = TradeJournal.markSide(entry(), 2, "failed", "unknown_creature")
+check(TradeJournal.sideMarked(mf, 2, "failed"), "sideMarked failed")
+check(not TradeJournal.sideMarked(c, 1, "applied"), "cancelled entry: not marked (not committed)")
+check(TradeJournal.markSide(c, 1, "applied") == nil, "markSide on a cancelled entry = no write")
+check(not TradeJournal.sideMarked(nil, 1, "applied"), "missing entry: not marked")
+check(not TradeJournal.sideMarked(preparedEntry(), 1, "applied"), "prepared entry: not marked")
+
 -- gift flag, sameEntry, finished
 local g = entry()
 g.gift = true

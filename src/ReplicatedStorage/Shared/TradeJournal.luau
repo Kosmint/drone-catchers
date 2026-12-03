@@ -275,6 +275,34 @@ function TradeJournal.cancel(entry: any): any?
 	return entry
 end
 
+-- UpdateAsync transform for recovery: cancel the entry only while it is still "prepared" (and
+-- untouched). nil = don't write; a committed entry is left alone, so a commit whose promote landed
+-- just before this call is claimed and applied, never cancelled under a server that is applying it
+-- (review L1).
+function TradeJournal.cancelPrepared(entry: any): any?
+	if not TradeJournal.validEntry(entry) or entry.state ~= "prepared" then
+		return nil
+	end
+	return TradeJournal.cancel(entry)
+end
+
+-- The stored side of userId was marked with status: committed entry, side applied (status "applied")
+-- or failed (status "failed"). Anything else (cancelled, missing, not this user's) is false.
+function TradeJournal.sideMarked(entry: any, userId: number, status: string): boolean
+	if not TradeJournal.validEntry(entry) or entry.state ~= "committed" then
+		return false
+	end
+	local key = TradeJournal.sideOf(entry, userId)
+	if not key then
+		return false
+	end
+	local side = entry[key]
+	if status == "applied" then
+		return side.applied == true
+	end
+	return side.failed ~= nil and side.applied ~= true
+end
+
 -- What recovery does with one pending id for userId, given the stored entry:
 --   "apply"     claim, then run TradeRules.applySide with the returned side
 --   "prepared"  a commit that never finished (or is still running elsewhere): cancel it first

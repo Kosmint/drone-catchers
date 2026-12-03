@@ -27,10 +27,12 @@
 --   6. TradeRules.applySide on A and B in memory (gift: + recordGift on the sender), afterApply
 --   7. save A, B; after each successful save mark that side applied and remove it from pending
 -- RECOVERY (TradeStore.recover, run by DataService on load before Loaded fires):
---   for each pending id: read the entry; prepared -> cancel it (a commit still in flight then fails
---   its promote); committed + this side not applied -> claim the side, then applySide (idempotent;
+--   for each pending id: read the entry; prepared -> cancel it only while still prepared (a commit
+--   still in flight then fails its promote; if its promote landed first the entry is committed and
+--   handled as such, never cancelled); committed + this side not applied -> claim the side, then applySide (idempotent;
 --   gift sender: recordGift if it is still the same UTC day); save the profile once if anything
---   changed; then mark applied / failed and drop from pending. A refusal is marked failed and listed
+--   changed; then mark applied / failed and drop from pending (a mark on an entry that is no
+--   longer committed is logged loudly and listed in failed_<userId>). A refusal is marked failed and listed
 --   in failed_<userId>. Any store read / write failure or a failed save sets `incomplete`: DataService
 --   then refuses the load (the ids stay pending and are retried on the next join).
 
@@ -185,17 +187,42 @@ function TradeStore.readFailed(st: DataStore, userId: number): (boolean, { any }
 end
 
 -- Mark userId's side applied / failed. Removes the entry once it is finished (both sides applied).
-function TradeStore.markSide(st: DataStore, tradeId: string, userId: number, status: string, reason: string?): boolean
+-- "ok" = the stored side now carries that status; "not_committed" = the stored entry is not committed
+-- (cancelled, missing or not this user's): nothing written, the caller must log it loudly (review L1:
+-- a side applied against a cancelled entry is a duplication); "error" = store failure.
+function TradeStore.markSide(
+	st: DataStore,
+	tradeId: string,
+	userId: number,
+	status: string,
+	reason: string?
+): "ok" | "not_committed" | "error"
 	local after: any = nil
 	local ok = update(st, tradeId, "mark", function(old: any)
 		local nextValue = TradeJournal.markSide(old, userId, status, reason)
 		after = nextValue or old
 		return nextValue
 	end)
-	if ok and TradeJournal.finished(after) then
+	if not ok then
+		return "error"
+	end
+	if not TradeJournal.sideMarked(after, userId, status) then
+		return "not_committed"
+	end
+	if TradeJournal.finished(after) then
 		removeKey(st, tradeId)
 	end
-	return ok
+	return "ok"
+end
+
+-- A side was applied (or refused) here but its journal entry is no longer committed. Should never
+-- happen; logged loudly and listed in failed_<userId> so a human can check the profile.
+local function reportNotCommitted(st: DataStore, tradeId: string, userId: number, status: string, now: number)
+	warn(
+		`[TradeStore] !!! trade {tradeId}: side of {userId} was {status} here but the journal entry is not`
+			.. " committed (cancelled elsewhere?). Possible duplicate; check this profile."
+	)
+	TradeStore.addFailed(st, userId, tradeId, "not_committed_" .. status, now)
 end
 
 -- prepared -> committed. true only when this call (or an earlier retry of it) left it committed.
@@ -225,6 +252,25 @@ function TradeStore.cancel(st: DataStore, tradeId: string): "cancelled" | "stand
 		return "cancelled"
 	end
 	return "stands"
+end
+
+-- Recovery's cancel: acts only while the entry is still "prepared" (review L1). "cancelled" (now or
+-- already, or missing), "kept" (it is committed: the promote landed first, so it is claimed and
+-- applied like any committed entry), "error" (store failure).
+function TradeStore.cancelPrepared(st: DataStore, tradeId: string): "cancelled" | "kept" | "error"
+	local after: any = nil
+	local ok = update(st, tradeId, "cancel prepared", function(old: any)
+		local nextValue = TradeJournal.cancelPrepared(old)
+		after = nextValue or old
+		return nextValue
+	end)
+	if not ok then
+		return "error"
+	end
+	if after == nil or not TradeJournal.validEntry(after) or after.state == "cancelled" then
+		return "cancelled"
+	end
+	return "kept"
 end
 
 -- Claim userId's side before recovery applies it. (ok, entry after the call).
@@ -296,7 +342,9 @@ function TradeStore.recover(st: DataStore, userId: number, data: any, save: () -
 		end
 		local action, side = TradeJournal.recoveryAction(entry, userId)
 		if action == "prepared" then
-			local result = TradeStore.cancel(st, tradeId)
+			-- only cancels while still prepared: if the commit's promote landed first, the entry is
+			-- committed and is claimed + applied below (never cancelled under the committing server)
+			local result = TradeStore.cancelPrepared(st, tradeId)
 			if result == "error" then
 				keep()
 				continue
@@ -310,6 +358,10 @@ function TradeStore.recover(st: DataStore, userId: number, data: any, save: () -
 					continue
 				end
 				action, side = TradeJournal.recoveryAction(entry, userId)
+				if action == "prepared" then
+					keep() -- still prepared but not cancellable: leave it for the next load
+					continue
+				end
 			end
 		end
 		if action == "apply" then
@@ -354,10 +406,15 @@ function TradeStore.recover(st: DataStore, userId: number, data: any, save: () -
 		return report
 	end
 	for _, m in marks do
-		if TradeStore.markSide(st, m.id, userId, m.status, m.reason) then
+		local marked = TradeStore.markSide(st, m.id, userId, m.status, m.reason)
+		if marked == "ok" then
 			if m.status == "failed" then
 				TradeStore.addFailed(st, userId, m.id, m.reason or "unknown", now)
 			end
+			TradeStore.removePending(st, userId, m.id)
+		elseif marked == "not_committed" then
+			-- claimed above, so this can't be a cancel; logged for a human anyway
+			reportNotCommitted(st, m.id, userId, m.status, now)
 			TradeStore.removePending(st, userId, m.id)
 		end
 	end
@@ -387,6 +444,9 @@ export type CommitArgs = {
 	-- runs right after an in-memory apply, before the saves (replication); either profile may be nil
 	-- in the "stands" path when that party isn't loaded here
 	afterApply: ((any, any) -> ())?,
+	-- called with "a" / "b" for a side whose in-memory apply errored after the commit (it stays
+	-- pending for recovery); the caller must make that player rejoin so recovery runs (review L2)
+	onNotApplied: ((string) -> ())?,
 	-- DataStressService only: stop early to simulate a crash ("prepared" = after step 3 with the
 	-- entry still prepared, "pending" = after the promote, "saveA" = after A's save + mark,
 	-- "applyFailA" / "applyFailB" = that side's in-memory apply throws)
@@ -424,13 +484,32 @@ local function deepCopy(v: any): any
 	return out
 end
 
-local function finishSide(st: DataStore, tradeId: string, party: Party)
+local function finishSide(st: DataStore, tradeId: string, party: Party, now: number)
 	if party.save() then
-		if TradeStore.markSide(st, tradeId, party.userId, "applied") then
+		local marked = TradeStore.markSide(st, tradeId, party.userId, "applied")
+		if marked == "ok" then
 			TradeStore.removePending(st, party.userId, tradeId)
+		elseif marked == "not_committed" then
+			reportNotCommitted(st, tradeId, party.userId, "applied", now)
 		end
 	else
 		warn(`[TradeStore] save after trade {tradeId} failed for {party.userId}; recovery finishes it`)
+	end
+end
+
+-- A side whose in-memory apply errored after the trade committed (review L2): the entry stays
+-- committed + pending for that player, who still holds what they gave. The caller must keep them from
+-- selling / trading those creatures until recovery has run (TradeService kicks them, so it runs on
+-- rejoin).
+local function notApplied(args: CommitArgs, key: string)
+	local cb = args.onNotApplied
+	if cb then
+		local ok, err = pcall(function()
+			cb(key)
+		end)
+		if not ok then
+			warn(`[TradeStore] trade {args.tradeId}: onNotApplied({key}) errored: {err}`)
+		end
 	end
 end
 
@@ -445,8 +524,14 @@ local function finishStanding(st: DataStore, args: CommitArgs, entry: any, loade
 		if data ~= nil and parties[key].get() == data then
 			local side = entry[key]
 			local already = typeof(data.appliedTrades) == "table" and data.appliedTrades[args.tradeId] ~= nil
-			local okApply, why = TradeRules.applySide(data, args.tradeId, side.gave, side.got, side.partner, args.now)
-			if okApply then
+			local okCall, okApply, why = pcall(function(): (boolean, string?)
+				return TradeRules.applySide(data, args.tradeId, side.gave, side.got, side.partner, args.now)
+			end)
+			if not okCall then
+				-- stays committed + pending: recovery applies it at that player's next join (review L2)
+				warn(`[TradeStore] trade {args.tradeId} stands; side {key} errored here: {okApply}`)
+				notApplied(args, key)
+			elseif okApply then
 				if not already then
 					countGift(data, entry, key, args.now)
 				end
@@ -455,19 +540,25 @@ local function finishStanding(st: DataStore, args: CommitArgs, entry: any, loade
 				-- the partner's side moves anyway: hand this one to a human now, not at the next join
 				local reason = why or "unknown"
 				warn(`[TradeStore] trade {args.tradeId} stands but refused for {side.userId}: {reason}`)
-				if TradeStore.markSide(st, args.tradeId, side.userId, "failed", reason) then
+				if TradeStore.markSide(st, args.tradeId, side.userId, "failed", reason) == "ok" then
 					TradeStore.addFailed(st, side.userId, args.tradeId, reason, args.now)
 					TradeStore.removePending(st, side.userId, args.tradeId)
 				end
 			end
 		end
 	end
-	if (done.a ~= nil or done.b ~= nil) and args.afterApply then
-		args.afterApply(done.a, done.b)
+	local after = args.afterApply
+	if (done.a ~= nil or done.b ~= nil) and after then
+		local okAfter, afterErr = pcall(function()
+			after(done.a, done.b)
+		end)
+		if not okAfter then
+			warn(`[TradeStore] trade {args.tradeId} stands; afterApply errored: {afterErr}`)
+		end
 	end
 	for _, key in { "a", "b" } do
 		if done[key] ~= nil then
-			finishSide(st, args.tradeId, parties[key])
+			finishSide(st, args.tradeId, parties[key], args.now)
 		end
 	end
 end
@@ -628,7 +719,8 @@ function TradeStore.commit(st: DataStore, args: CommitArgs): (boolean, string?)
 	-- 6. apply in memory (both dry-ran ok just now, same tables, no yield in between). From here on
 	-- the trade counts as done: the entry is committed. Each side is applied on its own; only a side
 	-- that really applied is saved + marked applied below. A side that errored stays committed and
-	-- pending, so recovery applies it (or marks it failed for a human) at that player's next join.
+	-- pending, so recovery applies it (or marks it failed for a human) at that player's next join;
+	-- onNotApplied makes that player rejoin, so they can't use what they gave in the meantime.
 	local function applyOne(key: string, data: any): boolean
 		local side = entry[key]
 		local okCall, okSide = pcall(function(): boolean
@@ -643,6 +735,7 @@ function TradeStore.commit(st: DataStore, args: CommitArgs): (boolean, string?)
 			and data.appliedTrades[tradeId] ~= nil
 		if not applied then
 			warn(`[TradeStore] trade {tradeId}: side {key} did not apply here, left for recovery: {okSide}`)
+			notApplied(args, key)
 		end
 		return applied
 	end
@@ -662,7 +755,7 @@ function TradeStore.commit(st: DataStore, args: CommitArgs): (boolean, string?)
 	-- 7. save each applied side, then mark it applied
 	if appliedA then
 		local okFinishA, finishErrA = pcall(function()
-			finishSide(st, tradeId, args.a)
+			finishSide(st, tradeId, args.a, args.now)
 		end)
 		if not okFinishA then
 			warn(`[TradeStore] trade {tradeId}: finishing side A errored (recovery covers it): {finishErrA}`)
@@ -673,7 +766,7 @@ function TradeStore.commit(st: DataStore, args: CommitArgs): (boolean, string?)
 	end
 	if appliedB then
 		local okFinishB, finishErrB = pcall(function()
-			finishSide(st, tradeId, args.b)
+			finishSide(st, tradeId, args.b, args.now)
 		end)
 		if not okFinishB then
 			warn(`[TradeStore] trade {tradeId}: finishing side B errored (recovery covers it): {finishErrB}`)

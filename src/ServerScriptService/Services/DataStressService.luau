@@ -1064,7 +1064,19 @@ local function trade(ctx: Ctx)
 	local id16 = newTradeId(ctx)
 	local args16 = commitArgs(ctx, id16, t7, t8)
 	args16.stopAfter = "applyFailB"
+	local notApplied16: { string } = {}
+	args16.onNotApplied = function(key: string)
+		table.insert(notApplied16, key)
+	end
 	local okFailB = TradeStore.commit(ctx.store, args16)
+	-- review L2: TradeService kicks that player on this callback, so recovery runs before they can
+	-- sell or trade what they gave
+	check(
+		log,
+		"trade",
+		#notApplied16 == 1 and notApplied16[1] == "b",
+		"apply error on B: onNotApplied called for B only"
+	)
 	check(
 		log,
 		"trade",
@@ -1082,6 +1094,46 @@ local function trade(ctx: Ctx)
 		"trade",
 		rt8 ~= nil and rt8.applied == 1 and swapped(t7, t8) and journalFinished(ctx, id16),
 		"apply error on B: B recovered at rejoin, each creature exactly once"
+	)
+
+	-- 15c. review L1: a recovery read the entry as prepared, then the commit's promote landed. Its
+	-- cancel must leave the committed entry alone ("kept"); the trade is then claimed + applied, so
+	-- each creature still exists exactly once
+	local t9, t10 = tradeSide(ctx, 36), tradeSide(ctx, 37)
+	local id17 = newTradeId(ctx)
+	local args17 = commitArgs(ctx, id17, t9, t10)
+	args17.stopAfter = "pending" -- promoted, nothing applied yet
+	TradeStore.commit(ctx.store, args17)
+	local okRead17, entry17 = TradeStore.readEntry(ctx.store, id17)
+	check(
+		log,
+		"trade",
+		TradeStore.cancelPrepared(ctx.store, id17) == "kept"
+			and okRead17
+			and typeof(entry17) == "table"
+			and entry17.state == "committed",
+		"L1: recovery's cancel leaves a committed entry alone"
+	)
+	local okAfter17, after17 = TradeStore.readEntry(ctx.store, id17)
+	check(
+		log,
+		"trade",
+		okAfter17 and typeof(after17) == "table" and after17.state == "committed",
+		"L1: entry still committed after the prepared-only cancel"
+	)
+	local r9, r10 = reload(ctx, t9), reload(ctx, t10)
+	check(
+		log,
+		"trade",
+		r9 ~= nil and r10 ~= nil and r9.applied == 1 and r10.applied == 1 and swapped(t9, t10),
+		"L1: committed entry recovered on both, each creature exactly once"
+	)
+	-- a mark against an entry that is no longer committed (cancelled + removed in 3b) reports it
+	check(
+		log,
+		"trade",
+		TradeStore.markSide(ctx.store, idP, p1.userId, "applied") == "not_committed",
+		"L1: markSide on a cancelled / removed entry is not_committed"
 	)
 
 	-- 16. a throwing push (TradeService's notify step) and a throwing commit: `committing` always

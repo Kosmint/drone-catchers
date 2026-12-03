@@ -207,11 +207,34 @@ for i = 1, Trade.appliedKept + 5 do
 	TradeRules.applyTrade(P1, P2, "z" .. i, { "z" .. i }, {}, 100 + i, 1, 2)
 	P2.creatures["z" .. i] = nil -- keep the receiver under its storage cap
 end
-local nApplied = 0
-for _ in P1.appliedTrades do
-	nApplied += 1
+local function countApplied(p: any): number
+	local count = 0
+	for _ in p.appliedTrades do
+		count += 1
+	end
+	return count
 end
-check(nApplied == Trade.appliedKept, "applied ids capped at appliedKept")
+-- review L3: all of them are younger than APPLIED_MIN_AGE, so none is evicted and q1 still replays as
+-- a no-op (a pending side must stay recognised however many trades follow it)
+check(countApplied(P1) == 25 + Trade.appliedKept + 5, "ids younger than APPLIED_MIN_AGE are never evicted")
+local snapL3 = deepCopy(P1)
+check(TradeRules.applySide(P1, "q1", { "q1" }, {}, 2, 400) == true, "young replay past appliedKept ok")
+check(deepEq(P1, snapL3), "young replay past appliedKept changes nothing")
+-- one more trade past APPLIED_MIN_AGE: the old ids beyond appliedKept go now
+P1.creatures.late = creature()
+TradeRules.applyTrade(P1, P2, "late", { "late" }, {}, 400 + TradeRules.APPLIED_MIN_AGE, 1, 2)
+check(countApplied(P1) == Trade.appliedKept, "old applied ids capped at appliedKept")
+check(P1.appliedTrades.late ~= nil and P1.appliedTrades.q1 == nil, "newest kept, oldest evicted")
+-- the size ceiling evicts even young ids
+local P3 = profile({})
+P3.appliedTrades = {}
+for i = 1, TradeRules.APPLIED_MAX + 3 do
+	P3.appliedTrades["y" .. i] = 1000 + i
+end
+P3.creatures.y0 = creature()
+TradeRules.applySide(P3, "ynew", { "y0" }, {}, 2, 2000)
+check(countApplied(P3) == TradeRules.APPLIED_MAX, "applied ids capped at APPLIED_MAX")
+check(P3.appliedTrades.ynew ~= nil and P3.appliedTrades.y1 == nil, "ceiling keeps the newest")
 
 -- corrupt gift counter is clamped
 local bad = profile({})

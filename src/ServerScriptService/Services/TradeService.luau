@@ -18,7 +18,7 @@
 --   * offered creatures are frozen (TradeLocks / TradeService.isLocked) from the first offer until
 --     the trade or gift closes: sell, evolve, fuse, place and equip refuse them with "in_trade"; a
 --     player whose trade is committing can't launch
---   * after a decline or an expiry the same sender can't request or gift that target for
+--   * after a decline, an expiry or the sender's own cancel the same sender can't request or gift that target for
 --     PAIR_COOLDOWN seconds; a target already in a request is "target_busy" for everyone else
 --   * any DataService.changed(player, creatures | habitat | companions | lab) of a player in a trade
 --     resets both confirmations (and the countdown) and drops offered uids that are no longer
@@ -81,7 +81,7 @@ type Activity = Request | Gift | Session
 local MAX_USER_ID = 2 ^ 53
 local MAX_UID = TradeJournal.MAX_ID_LENGTH
 local RECHECK_KEYS: { [string]: boolean } = { creatures = true, habitat = true, companions = true, lab = true }
-local PAIR_COOLDOWN = 120 -- seconds a declined / expired sender waits before asking the same target again
+local PAIR_COOLDOWN = 120 -- seconds a declined / expired / cancelled sender waits before asking the same target again
 
 local activityOf: { [Player]: Activity } = {}
 local cooldownUntil: { [Player]: { [Player]: number } } = {} -- [sender][target] = os.clock() deadline
@@ -273,8 +273,14 @@ local function close(act: Activity, notice: string)
 	end
 	if act.kind == "trade" then
 		(act :: Session).token += 1 -- stops a running countdown
-	elseif wasOpen and (notice == "declined" or notice == "expired") and p1.Parent and p2.Parent then
-		-- request / gift: p1 is the sender
+	elseif
+		wasOpen
+		and (notice == "declined" or notice == "expired" or notice == "cancelled")
+		and p1.Parent
+		and p2.Parent
+	then
+		-- request / gift that was never accepted (p1 is the sender). "cancelled" too, so cancel-and-resend
+		-- can't spam the target's prompt or keep them busy (review L4)
 		local mine = cooldownUntil[p1] or {}
 		mine[p2] = os.clock() + PAIR_COOLDOWN
 		cooldownUntil[p1] = mine
@@ -425,6 +431,16 @@ local function commitNow(
 			return liveCheck(act, p1, p2)
 		end,
 		afterApply = afterApply(p1, p2, gift),
+		-- review L2: that side errored after the commit and is still pending; the player still holds
+		-- what they gave. Make them rejoin so recovery applies it before they can sell / trade it.
+		onNotApplied = function(key: string)
+			local p = if key == "a" then p1 else p2
+			task.defer(function()
+				if p.Parent then
+					p:Kick("Your trade needs a moment to finish. Please rejoin!")
+				end
+			end)
+		end,
 	})
 end
 

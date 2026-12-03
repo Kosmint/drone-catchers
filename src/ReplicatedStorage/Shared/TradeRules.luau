@@ -21,6 +21,11 @@ TradeRules.NOT_TRADABLE = { "coins", "potions", "research", "expansions", "essen
 
 local SECONDS_PER_DAY = 86400
 
+-- appliedTrades (the replay guard) keeps every id younger than this, even past Trade.appliedKept
+TradeRules.APPLIED_MIN_AGE = 30 * SECONDS_PER_DAY
+-- hard size ceiling for appliedTrades (profile size); past it the oldest go regardless of age
+TradeRules.APPLIED_MAX = 5000
+
 function TradeRules.policyAllows(info: any): boolean
 	return typeof(info) == "table" and info.IsPaidItemTradingAllowed == true
 end
@@ -186,16 +191,28 @@ local function pushRecord(data: any, record: any, tradeId: string, now: number)
 		table.insert(ids, id)
 	end
 	-- applied ids outlive the visible records (Trade.appliedKept) so an old replay is still recognised.
-	if #ids > Trade.appliedKept then
+	-- Beyond appliedKept the oldest go, but never one younger than APPLIED_MIN_AGE (review L3: a side
+	-- left pending while its player keeps trading must still be recognised when it replays at the next
+	-- join), unless the map is past the APPLIED_MAX size ceiling.
+	local count = #ids
+	if count > Trade.appliedKept then
 		table.sort(ids, function(a, b)
 			if applied[a] ~= applied[b] then
 				return applied[a] < applied[b]
 			end
 			return a < b
 		end)
-		for i = 1, #ids - Trade.appliedKept do
-			if ids[i] ~= tradeId then
-				applied[ids[i]] = nil
+		local cutoff = now - TradeRules.APPLIED_MIN_AGE
+		for _, id in ids do
+			if count <= Trade.appliedKept then
+				break
+			end
+			if applied[id] >= cutoff and count <= TradeRules.APPLIED_MAX then
+				break -- sorted oldest first: everything after this one is young too
+			end
+			if id ~= tradeId then
+				applied[id] = nil
+				count -= 1
 			end
 		end
 	end
