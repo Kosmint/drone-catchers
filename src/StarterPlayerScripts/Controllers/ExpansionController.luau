@@ -83,6 +83,7 @@ end
 -- state
 local deedPart: Part? = nil
 local deedId: string? = nil
+local signModel: Model? = nil
 local prompt: ProximityPrompt? = nil
 local known: { [string]: boolean } = {} -- owned ids we have already announced
 local fresh: { [string]: boolean } = {} -- bought just now, waiting for the animation
@@ -455,11 +456,108 @@ end
 ----------------------------------------------------------------------------
 -- deed sign at the edge of the next expansion
 ----------------------------------------------------------------------------
+
+-- Real sign post on the land: a post and a board (low-poly parts) with a SurfaceGui on both faces.
+local SIGN_SHOW = 60 -- studs: hidden further than this from the player, so it never covers stations
+local SIGN_HIDE = 66
+local BOARD_W = 7
+local BOARD_BOTTOM = 3.4 -- studs above the floor: the board never touches the island
+local PX_PER_STUD = 50
+local SIGN_WOOD = Color3.fromRGB(110, 78, 52)
+
+local function floorY(pos: Vector3): number
+	local root = PlotLocator.root()
+	if not root then
+		return pos.Y
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { root }
+	params.IgnoreWater = true
+	local hit = workspace:Raycast(pos + Vector3.new(0, 12, 0), Vector3.new(0, -40, 0), params)
+	return if hit then hit.Position.Y else pos.Y
+end
+
+local function addFace(board: Part, face: Enum.NormalId, title: string, unlocks: string?)
+	local sg = make("SurfaceGui", {
+		Face = face,
+		SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud,
+		PixelsPerStud = PX_PER_STUD,
+		LightInfluence = 0,
+		AlwaysOnTop = false,
+	}, board)
+	local f = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.panelTop, BorderSizePixel = 0 }, sg)
+	make("UIStroke", { Color = C.amber, Thickness = 6 }, f)
+	local function label(y: number, h: number, font: Enum.Font, color: Color3, max: number, text: string)
+		local l = make("TextLabel", {
+			BackgroundTransparency = 1,
+			Position = UDim2.fromScale(0.05, y),
+			Size = UDim2.fromScale(0.9, h),
+			Font = font,
+			TextScaled = true,
+			TextColor3 = color,
+			Text = text,
+		}, f)
+		make("UITextSizeConstraint", { MaxTextSize = max }, l)
+	end
+	if unlocks then
+		label(0.06, 0.26, FONT, C.amber, 56, "FOR SALE")
+		label(0.34, 0.32, FONT, C.fg, 64, title)
+		label(0.68, 0.24, FONT_BODY, C.fg, 40, unlocks)
+	else
+		label(0.1, 0.34, FONT, C.amber, 56, "FOR SALE")
+		label(0.46, 0.4, FONT, C.fg, 64, title)
+	end
+end
+
+local function buildSign(title: string, unlocks: string?, pos: Vector3): Model
+	local base = Vector3.new(pos.X, floorY(pos), pos.Z)
+	-- face the plot centre (horizontal only); the front (-Z) is what the player reads
+	local root = PlotLocator.root()
+	local centre = if root and root:IsA("Model") then root:GetPivot().Position else base + Vector3.new(0, 0, -1)
+	local look = Vector3.new(centre.X - base.X, 0, centre.Z - base.Z)
+	if look.Magnitude < 0.1 then
+		look = Vector3.new(0, 0, -1)
+	end
+	local frame = CFrame.lookAt(base, base + look.Unit)
+	local boardH = if unlocks then 4.2 else 3
+	local function solid(name: string, size: Vector3, cf: CFrame, color: Color3): Part
+		return make("Part", {
+			Name = name,
+			Anchored = true,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+			Material = Enum.Material.Plastic,
+			Color = color,
+			Size = size,
+			CFrame = cf,
+		}, nil)
+	end
+	local m = make("Model", { Name = "ForSaleSign" }, nil)
+	local postH = BOARD_BOTTOM + boardH * 0.5
+	solid("Post", Vector3.new(0.7, postH, 0.7), frame * CFrame.new(0, postH * 0.5, 0.3), SIGN_WOOD).Parent = m
+	solid("Foot", Vector3.new(1.8, 0.4, 1.8), frame * CFrame.new(0, 0.2, 0.3), C.disabled).Parent = m
+	local board = solid(
+		"Board",
+		Vector3.new(BOARD_W, boardH, 0.4),
+		frame * CFrame.new(0, BOARD_BOTTOM + boardH * 0.5, 0),
+		C.panelTop
+	)
+	board.Parent = m
+	addFace(board, Enum.NormalId.Front, title, unlocks)
+	addFace(board, Enum.NormalId.Back, title, unlocks)
+	return m
+end
+
 local function removeDeed()
+	if signModel then
+		signModel:Destroy() -- may be unparented (hidden far away)
+	end
 	if deedPart then
 		deedPart:Destroy()
 	end
-	deedPart, deedId, prompt = nil, nil, nil
+	deedPart, deedId, prompt, signModel = nil, nil, nil, nil
 	close()
 end
 
@@ -491,35 +589,9 @@ local function updateDeed()
 	}, workspace)
 	-- a station on this land is named on the sign, so players know what the land unlocks
 	local unlocks = if e.unlocks then "Unlocks: " .. e.unlocks else nil
-	local bb = make("BillboardGui", {
-		Size = UDim2.fromOffset(if unlocks then 230 else 190, if unlocks then 86 else 64),
-		StudsOffset = Vector3.new(0, 4, 0),
-		AlwaysOnTop = false,
-		MaxDistance = 120,
-	}, part)
-	local f = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.panelTop, BorderSizePixel = 0 }, bb)
-	make("UICorner", { CornerRadius = UDim.new(0, 10) }, f)
-	make("UIStroke", { Color = C.amber, Thickness = 2 }, f)
-	make("TextLabel", {
-		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1, if unlocks then 0.68 else 1),
-		Font = FONT,
-		TextSize = 20,
-		TextColor3 = C.amber,
-		Text = "FOR SALE\n" .. e.name,
-	}, f)
-	if unlocks then
-		local line = make("TextLabel", {
-			BackgroundTransparency = 1,
-			Position = UDim2.new(0, 8, 0.66, 0),
-			Size = UDim2.new(1, -16, 0.3, 0),
-			Font = FONT_BODY,
-			TextScaled = true, -- a longer station name shrinks instead of running past the sign
-			TextColor3 = C.fg,
-			Text = unlocks,
-		}, f)
-		make("UITextSizeConstraint", { MaxTextSize = 16 }, line)
-	end
+	local sign = buildSign(e.name, unlocks, pos)
+	sign.Parent = part
+	signModel = sign
 	local pp = make("ProximityPrompt", {
 		ActionText = "View Land",
 		ObjectText = e.name,
@@ -593,6 +665,16 @@ function ExpansionController.start()
 		while true do
 			task.wait(0.5)
 			updateDeed()
+			local sm, dp = signModel, deedPart
+			local hrp = if player.Character then player.Character:FindFirstChild("HumanoidRootPart") else nil
+			if sm and dp and hrp and hrp:IsA("BasePart") then
+				local dist = (hrp.Position - dp.Position).Magnitude
+				if sm.Parent and dist > SIGN_HIDE then
+					sm.Parent = nil
+				elseif not sm.Parent and dist < SIGN_SHOW then
+					sm.Parent = dp
+				end
+			end
 			if prompt then
 				local at = isAtBase()
 				if prompt.Enabled ~= at then
