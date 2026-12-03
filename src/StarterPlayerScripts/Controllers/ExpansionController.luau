@@ -24,6 +24,7 @@ local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
 local AudioController = require(Controllers.AudioController)
+local BaseEvents = require(Controllers.BaseEvents)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
@@ -557,6 +558,7 @@ function ExpansionController.isOpen(): boolean
 end
 
 function ExpansionController.start()
+	BaseEvents.StationOpened:Connect(close) -- one window at a time
 	local function watchFolder()
 		local folder = ownFolder()
 		if folder then

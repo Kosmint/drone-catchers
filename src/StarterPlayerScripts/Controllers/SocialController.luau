@@ -537,9 +537,9 @@ local function open()
 		return
 	end
 	isOpen = true
-	BaseEvents.StationOpened:Fire(STATION_ID)
 	openTrove = lifecycleTrove:Extend()
 	buildPanel(gui, openTrove)
+	BaseEvents.StationOpened:Fire(STATION_ID) -- after the panel exists: never cover with no panel
 	openTrove:Connect(Players.PlayerAdded, rebuildRows)
 	openTrove:Connect(Players.PlayerRemoving, function()
 		task.defer(rebuildRows)
@@ -605,7 +605,7 @@ local function buildRootGui()
 		IgnoreGuiInset = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = UiLayers.Panel,
+		DisplayOrder = UiLayers.PanelLow,
 	})
 	trove:Add(gui)
 	bindUiScale(gui, trove)

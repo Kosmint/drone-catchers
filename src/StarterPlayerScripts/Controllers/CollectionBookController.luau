@@ -1423,7 +1423,7 @@ local function buildRootGui()
 		IgnoreGuiInset = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = UiLayers.Panel,
+		DisplayOrder = UiLayers.PanelLow,
 	})
 	trove:Add(gui)
 	bindUiScale(gui, trove)

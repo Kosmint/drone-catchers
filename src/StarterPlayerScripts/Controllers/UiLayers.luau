@@ -10,7 +10,8 @@
 --   20 - 30  popups and cards (celebrations, catch card, toasts)
 --   40 - 50  cinematics (launch, explosion, tech unlock)
 -- While a panel or modal is open the base HUD hides its LAUNCH group and chips (ModalState, K2).
--- Shared values are fine (two panels never open at the same time).
+-- Panels share a value: a station closes the others when it opens (StationOpened), and Welcome
+-- Back, the Launch Console and the expansion card close when a station opens.
 
 local UiLayers = {}
 
@@ -25,6 +26,7 @@ UiLayers.HudButtons = 5 -- the aquarium slots button
 UiLayers.SkyEventChip = 5
 UiLayers.CloudTransition = 5 -- the launch/landing cloud cover (above the world, under the HUD)
 UiLayers.ScreenFx = 6 -- cold frost, meteor flash, soundscape, zero-g
+UiLayers.HudToast = 9 -- the base Notify toast ("Storage full ..."): never over the results card
 
 -- HUD
 UiLayers.Hud = 10
@@ -32,6 +34,8 @@ UiLayers.HudFeed = 11 -- other players' launches
 UiLayers.HudMenus = 12 -- HUD buttons that carry their own panel (settings, potions)
 
 -- panels and modals
+UiLayers.PanelLow = 13 -- panels whose ScreenGui also holds always-on HUD buttons (Book, Players):
+-- over the HUD, under the telescope shot and the station panels
 UiLayers.PanelBackdrop = 14 -- the telescope shot, under the Observatory panel
 UiLayers.Panel = 15
 UiLayers.PanelTop = 16 -- a panel opened over another one (Fusion over the Evolution Lab)

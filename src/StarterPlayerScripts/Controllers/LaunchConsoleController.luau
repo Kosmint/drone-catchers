@@ -16,6 +16,7 @@ local Controllers = script.Parent
 local DataController = require(Controllers.DataController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local BaseEvents = require(Controllers.BaseEvents)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local PlotLocator = require(Controllers.PlotLocator)
 local ModalState = require(script.Parent.ModalState)
@@ -310,6 +311,7 @@ function LaunchConsoleController.start()
 	end)
 	-- a launch (from anywhere) closes the panel; data changes refresh an open panel
 	LaunchEvents.ChapterChosen:Connect(close)
+	BaseEvents.StationOpened:Connect(close) -- one window at a time
 	DataController.Changed:Connect(function()
 		if gui and gui.Enabled then
 			refresh()

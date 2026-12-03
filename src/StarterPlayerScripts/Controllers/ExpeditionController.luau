@@ -315,6 +315,9 @@ local function flyAfterReply(res: any)
 	connectLoop()
 
 	phase = "flight"
+	-- every window closed for the launch: drop any reason a broken close left behind, so LAUNCH
+	-- and its key can never stay dead after this run
+	ModalState.clear()
 	InputController.setMode("flight")
 	HUDController.toast("Drone deployed", CYAN)
 	LaunchEvents.Deployed:Fire()
