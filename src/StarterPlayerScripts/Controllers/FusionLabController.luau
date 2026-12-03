@@ -33,6 +33,7 @@ local Stats = require(Shared.Stats)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
+local BaseEvents = require(Controllers.BaseEvents)
 local AudioController = require(Controllers.AudioController)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
@@ -1005,6 +1006,12 @@ end
 
 function FusionLabController.start()
 	LaunchEvents.ChapterChosen:Connect(close)
+	-- another station opening closes Fusion too (the Evolution Lab under it closes on its own)
+	BaseEvents.StationOpened:Connect(function(id: string)
+		if id ~= "EvolutionLab" then
+			close()
+		end
+	end)
 	DataController.Changed:Connect(function(key: string)
 		if isOpen and (key == "lab" or key == "creatures" or key == "habitat" or key == "companions") then
 			refresh()

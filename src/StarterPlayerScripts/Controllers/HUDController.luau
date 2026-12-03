@@ -2111,12 +2111,15 @@ function HUDController.showResults(results: any, onContinue: () -> ())
 	s.Scale = 0.78
 	TweenService:Create(s, POP, { Scale = 1 }):Play()
 
+	-- the debrief is a window: the left menu column and LAUNCH hide under it (one window at a time)
+	ModalState.cover("results")
 	local conn: RBXScriptConnection? = nil
 	conn = (refs.resContinue :: TextButton).Activated:Connect(function()
 		if conn then
 			conn:Disconnect()
 		end
 		resultsFrame.Visible = false
+		ModalState.uncover("results")
 		onContinue()
 	end)
 end

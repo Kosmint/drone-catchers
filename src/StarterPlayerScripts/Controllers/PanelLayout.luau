@@ -175,9 +175,21 @@ function PanelLayout.padHit(
 	pad.Text = ""
 	pad.BackgroundTransparency = 1
 	pad.AutoButtonColor = false
-	local ay = if grow == "up" then 1 elseif grow == "down" then 0 else 0.5
-	pad.AnchorPoint = Vector2.new(0.5, ay)
-	pad.Position = UDim2.fromScale(0.5, ay)
+	pad.Selectable = false -- no extra invisible gamepad stop
+	-- With a grow side and an offset-sized button, the pad is only the extra strip above / below,
+	-- so the button keeps its own taps and press feedback (tint, pop).
+	local extra = m - button.Size.Y.Offset
+	if grow and button.Size.Y.Scale == 0 and extra > 0 then
+		pad.AnchorPoint = Vector2.new(0.5, if grow == "up" then 1 else 0)
+		pad.Position = UDim2.fromScale(0.5, if grow == "up" then 0 else 1)
+		pad.Size = UDim2.new(1, 0, 0, extra)
+		pad.ZIndex = button.ZIndex
+		pad.Parent = button
+		pad.Activated:Connect(onActivated)
+		return pad
+	end
+	pad.AnchorPoint = Vector2.new(0.5, 0.5)
+	pad.Position = UDim2.fromScale(0.5, 0.5)
 	pad.Size = UDim2.fromScale(1, 1)
 	pad.ZIndex = button.ZIndex + 1
 	local minimum = Instance.new("UISizeConstraint")

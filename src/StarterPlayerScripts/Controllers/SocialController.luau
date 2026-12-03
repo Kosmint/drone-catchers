@@ -937,6 +937,7 @@ function SocialController.start()
 		end
 	end
 	ModalState.Changed:Connect(refreshButton)
+	refreshButton() -- a window may already be open (Welcome Back at join)
 	task.spawn(function()
 		while true do
 			task.wait(POLL_SECONDS)

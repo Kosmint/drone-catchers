@@ -1546,6 +1546,7 @@ function CollectionBookController.start()
 		end
 	end
 	ModalState.Changed:Connect(refreshButton)
+	refreshButton() -- a window may already be open (Welcome Back at join)
 	-- Low-frequency base visibility check (no per-frame Heartbeat/RenderStepped work)
 	task.spawn(function()
 		while true do

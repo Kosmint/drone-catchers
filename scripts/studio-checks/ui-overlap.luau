@@ -16,7 +16,7 @@
 --     overlap by more than 2 px each way. "Clickable" = Visible itself and every ancestor, its
 --     ScreenGui Enabled, not fully transparent (a CanvasGroup at GroupTransparency >= 0.99 hides
 --     its children). A HitPad child (PanelLayout.padHit) counts as part of its button.
---     A click catcher that fills its gui (>= 90 % of the gui's area: a window's backdrop) is not
+--     A click catcher (a button, or an Active frame) that fills its gui (>= 90 % of the gui's area: a window's backdrop) is not
 --     an overlap partner: it is meant to sit over everything below its window. Instead:
 --     An element under a higher gui's backdrop (a window opened over it) can't be tapped: it is
 --     left out of every check.
@@ -73,7 +73,7 @@ end
 
 local function grow(r, o)
 	local pad = o:FindFirstChild("HitPad")
-	if pad and pad:IsA("GuiObject") and pad.Visible then
+	if pad and pad:IsA("GuiObject") and pad.Visible and not o.ClipsDescendants then
 		local q = rectOf(pad)
 		r.x1, r.y1 = math.min(r.x1, q.x1), math.min(r.y1, q.y1)
 		r.x2, r.y2 = math.max(r.x2, q.x2), math.max(r.y2, q.y2)
@@ -111,7 +111,9 @@ local function clip(r, o, sg): boolean
 	local cut = false
 	local node = o.Parent
 	while node and node ~= sg do
-		if node:IsA("GuiObject") and (node.ClipsDescendants or node:IsA("ScrollingFrame")) then
+		if
+			node:IsA("GuiObject") and (node.ClipsDescendants or node:IsA("ScrollingFrame") or node:IsA("CanvasGroup"))
+		then
 			local c = rectOf(node)
 			if c.x1 > r.x1 or c.y1 > r.y1 or c.x2 < r.x2 or c.y2 < r.y2 then
 				cut = true
@@ -143,16 +145,16 @@ for _, sg in pg:GetChildren() do
 	if sg:IsA("ScreenGui") and sg.Enabled and not IGNORE_GUIS[sg.Name] then
 		local guiArea = sg.AbsoluteSize.X * sg.AbsoluteSize.Y
 		for _, o in sg:GetDescendants() do
-			local clickable = (o:IsA("GuiButton") or o:IsA("TextBox")) and o.Name ~= "HitPad"
-			if clickable and shown(o, sg) and not inWorldGui(o, sg) then
+			local clickable = (o:IsA("GuiButton") or o:IsA("TextBox")) and o.Name ~= "HitPad" and o.Interactable
+			-- an Active frame that fills its gui swallows taps like a backdrop button (e.g. a dim layer)
+			local blocker = o:IsA("Frame") and o.Active
+			if (clickable or blocker) and shown(o, sg) and not inWorldGui(o, sg) then
 				local r = grow(rectOf(o), o)
 				local clipped = clip(r, o, sg)
 				local w, h = r.x2 - r.x1, r.y2 - r.y1
-				if w >= 1 and h >= 1 then
-					local backdrop = w * h >= BACKDROP_SHARE * guiArea
-					if backdrop then
-						hasBackdrop[sg] = true
-					end
+				local backdrop = w * h >= BACKDROP_SHARE * guiArea
+				-- a smaller Active frame is a panel body, not a click target: left out
+				if w >= 1 and h >= 1 and (clickable or backdrop) then
 					table.insert(items, { o = o, sg = sg, r = r, w = w, h = h, backdrop = backdrop, clipped = clipped })
 				end
 			end
@@ -179,6 +181,12 @@ do
 		end
 	end
 	items = open
+	-- a gui counts as a window with its own backdrop only if that backdrop is still in play
+	for _, it in items do
+		if it.backdrop then
+			hasBackdrop[it.sg] = true
+		end
+	end
 end
 
 local errors, warnings = {}, {}
