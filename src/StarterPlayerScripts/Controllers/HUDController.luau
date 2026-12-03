@@ -890,6 +890,7 @@ local function buildBase()
 		Size = UDim2.fromOffset(272, 88),
 		Parent = baseFrame,
 	}, C.cyan, true)
+	refs.wallet = wallet
 	label({
 		Text = "CREDITS",
 		TextSize = 16,
@@ -1038,8 +1039,33 @@ function refreshChapterPicker()
 	end
 end
 
+-- Windows about the launch and the sky, not money: the wallet hides under them (#443). Shops,
+-- Welcome Back and every other window keep it (it draws under the panels, UiLayers).
+-- The Observatory's reason is ModalState.stationReason(ObservatoryController's STATION_ID).
+local WALLET_HIDING_REASONS: { [string]: boolean } = {
+	launchConsole = true,
+	[ModalState.stationReason("Observatory")] = true,
+}
+
+-- The wallet follows the open reasons, not just "covered": the Launch Console can open while a
+-- shop is already up (covered stays true), so this runs on every reason change.
+local function applyWallet()
+	local wallet = refs.wallet :: GuiObject?
+	if not wallet then
+		return
+	end
+	local hide = false
+	for _, reason in ModalState.reasons() do
+		if WALLET_HIDING_REASONS[reason] then
+			hide = true
+			break
+		end
+	end
+	wallet.Visible = not hide
+end
+
 -- Hide LAUNCH, its chapter line and the chapter picker while any window covers the base
--- (ModalState, phone test 2026-12-03 K2). The wallet stays; it draws under the panels (UiLayers).
+-- (ModalState, phone test 2026-12-03 K2). The wallet: applyWallet above.
 local function applyCovered(hidden: boolean)
 	launchHidden = hidden
 	for _, key in { "launch", "launchSubFrame" } do
@@ -2205,6 +2231,8 @@ function HUDController.init()
 	InputController.bindButton("Launch", refs.launch)
 	ModalState.Changed:Connect(applyCovered)
 	applyCovered(ModalState.isCovered())
+	ModalState.ReasonsChanged:Connect(applyWallet)
+	applyWallet()
 	InputController.bindButton("Recall", refs.recall)
 	InputController.bindButton("Beam", refs.beam)
 

@@ -1,8 +1,9 @@
 --!strict
 -- ModalState (phone test 2026-12-03, K2): which windows cover the base right now, by reason.
 -- The base HUD is "covered" while at least one reason is open; then it hides LAUNCH, the chapter
--- line, the CH picker and the HUD chips (Buddy, Storage). The wallet (Credits) stays visible but
--- always under the panels (UiLayers). Closing the last window brings everything back.
+-- line, the CH picker and the HUD chips (Buddy, Storage). The wallet (Credits) stays visible, under
+-- the panels (UiLayers), except under the Launch Console and the Observatory (HUDController
+-- WALLET_HIDING_REASONS, #443). Closing the last window brings everything back.
 --   * Every station panel joins through BaseEvents.StationOpened / StationClosed (listened here,
 --     once), reason "station:<id>".
 --   * Windows that are not stations call cover/uncover themselves with their own reason:
@@ -21,6 +22,7 @@ local BaseEvents = require(script.Parent.BaseEvents)
 
 local ModalState = {}
 ModalState.Changed = Signal.new() -- (covered: boolean)
+ModalState.ReasonsChanged = Signal.new() -- () any reason opened or closed (#443: the wallet)
 
 local open: { [string]: boolean } = {}
 local covered = false
@@ -37,14 +39,19 @@ function ModalState.cover(reason: string)
 	if type(reason) ~= "string" or reason == "" then
 		return
 	end
+	local was = open[reason]
 	open[reason] = true
 	update()
+	if not was then
+		ModalState.ReasonsChanged:Fire()
+	end
 end
 
 function ModalState.uncover(reason: string)
 	if open[reason] then
 		open[reason] = nil
 		update()
+		ModalState.ReasonsChanged:Fire()
 	end
 end
 
@@ -65,13 +72,19 @@ end
 function ModalState.clear()
 	table.clear(open)
 	update()
+	ModalState.ReasonsChanged:Fire()
+end
+
+-- the reason a station panel covers with (one place for the "station:" prefix)
+function ModalState.stationReason(stationId: string): string
+	return "station:" .. tostring(stationId)
 end
 
 BaseEvents.StationOpened:Connect(function(stationId: string)
-	ModalState.cover("station:" .. tostring(stationId))
+	ModalState.cover(ModalState.stationReason(stationId))
 end)
 BaseEvents.StationClosed:Connect(function(stationId: string)
-	ModalState.uncover("station:" .. tostring(stationId))
+	ModalState.uncover(ModalState.stationReason(stationId))
 end)
 
 return ModalState

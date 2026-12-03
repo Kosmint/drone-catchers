@@ -1213,13 +1213,13 @@ local function buildTechConfirm(panel: Frame, trove: any)
 		Name = "ConfirmDialog",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, -8, 0, 270),
+		Size = UDim2.new(1, -8, 0, 340),
 		BackgroundColor3 = C.panel,
 		BorderSizePixel = 0,
 		ZIndex = 21,
 		Parent = overlay,
 	}, {
-		make("UISizeConstraint", { MaxSize = Vector2.new(500, 270) }),
+		make("UISizeConstraint", { MaxSize = Vector2.new(520, 340) }),
 		corner(12),
 		stroke(C.danger, 0.25, 2),
 		make("UIPadding", {
@@ -1244,13 +1244,13 @@ local function buildTechConfirm(panel: Frame, trove: any)
 		Name = "Body",
 		Text = "",
 		Font = FONT_BODY,
-		TextSize = 15,
+		TextSize = 20, -- phone panel scale ~0.6: 12 px+ on screen (#446)
 		TextColor3 = C.fg,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextYAlignment = Enum.TextYAlignment.Top,
 		TextWrapped = true,
 		Position = UDim2.fromOffset(0, 34),
-		Size = UDim2.new(1, 0, 0, 124),
+		Size = UDim2.new(1, 0, 0, 190),
 		ZIndex = 22,
 		Parent = dialog,
 	})
