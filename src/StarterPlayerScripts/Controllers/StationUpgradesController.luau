@@ -1060,7 +1060,14 @@ function StationUpgradesController.start()
 	end
 	DataController.Loaded:Connect(onData)
 	DataController.Changed:Connect(function(key: string)
-		if key == "upgrades" or key == "coins" or key == "stats" or key == "creatures" or key == "habitat" then
+		if
+			key == "upgrades"
+			or key == "coins"
+			or key == "stats"
+			or key == "creatures"
+			or key == "habitat"
+			or key == "modifiersFound"
+		then
 			onData()
 		end
 	end)

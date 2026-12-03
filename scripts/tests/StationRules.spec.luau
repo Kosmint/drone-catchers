@@ -152,6 +152,9 @@ do
 	local fresh: any = { creatures = { a = { modifiers = { "Golden" } } } }
 	StationRules.noteModifiers(fresh, { "Glossy" })
 	check(type(fresh.modifiersFound) == "table" and fresh.modifiersFound.Glossy == true, "note creates the table")
+	local arr: any = { modifiersFound = { "Golden" }, creatures = { a = { modifiers = { "Glossy" } } } }
+	StationRules.backfillModifiers(arr)
+	check(#arr.modifiersFound == 0 and arr.modifiersFound.Glossy == true, "an array history is replaced by a map")
 	StationRules.backfillModifiers({ creatures = "junk" })
 	StationRules.backfillModifiers(nil)
 end

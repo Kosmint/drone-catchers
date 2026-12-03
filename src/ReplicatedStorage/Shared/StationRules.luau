@@ -84,7 +84,9 @@ function StationRules.noteModifiers(data: any, mods: any)
 		return
 	end
 	local found = data.modifiersFound
-	if type(found) ~= "table" then
+	-- a map of id -> true; anything else (corrupt save, an array) starts over: nothing real is lost,
+	-- the backfill re-adds the owned creatures' modifiers
+	if type(found) ~= "table" or #found > 0 then
 		found = {}
 		data.modifiersFound = found
 	end
