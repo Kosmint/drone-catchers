@@ -156,7 +156,9 @@ local function openCard()
 	closeCard()
 	cardTrove = Trove.new()
 	card.Visible = true
-	ModalState.cover("skyEventCard") -- a window like any other: LAUNCH and the CH tabs hide under it (K2)
+	if atBase() then
+		ModalState.cover("skyEventCard") -- a window like any other: LAUNCH and the CH tabs hide under it (K2)
+	end
 	PanelClose.bind(cardTrove, closeCard)
 	cardTrove:Connect(cardRefs.close.Activated, closeCard)
 	refreshCard(workspace:GetServerTimeNow())
@@ -280,27 +282,42 @@ local function buildCard(parent: ScreenGui)
 	card = c
 end
 
--- same global scale rule as the HUD (UIScale 0.65 .. 1.25), so layout matches on PC and phone
-local function bindScale(sg: ScreenGui): UIScale
+-- The chip's gui ignores the insets (it lives in the top bar), so it can't use PanelLayout.bindScale
+-- (that one puts its gui in the safe area). Same scale rule, same camera handling.
+local function bindChipScale(sg: ScreenGui): UIScale
 	local scale = make("UIScale", { Parent = sg })
+	local camConn: RBXScriptConnection? = nil
 	local function rescale()
 		local cam = workspace.CurrentCamera
 		if cam then
-			local vp = cam.ViewportSize
-			scale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
+			scale.Scale = PanelLayout.scaleFor(cam.ViewportSize)
 		end
 	end
-	rescale()
-	local cam = workspace.CurrentCamera
-	if cam then
-		trove:Connect(cam:GetPropertyChangedSignal("ViewportSize"), rescale)
+	local function bindCamera()
+		if camConn then
+			camConn:Disconnect()
+		end
+		local cam = workspace.CurrentCamera
+		camConn = if cam then cam:GetPropertyChangedSignal("ViewportSize"):Connect(rescale) else nil
+		rescale()
 	end
+	trove:Add(function()
+		if camConn then
+			camConn:Disconnect()
+			camConn = nil
+		end
+	end)
+	trove:Connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
+	bindCamera()
 	return scale
 end
 
+-- Digits are measured as "0", so the chip keeps its width while the clock ticks (GothamBold digits
+-- are not all equally wide) and never flips between the full and the short text once a second.
 local function textWidth(text: string): number
+	local stable = string.gsub(text, "%d", "0")
 	local ok, size = pcall(function()
-		return TextService:GetTextSize(text, CHIP_TEXT, Enum.Font.GothamBold, Vector2.new(4000, 100))
+		return TextService:GetTextSize(stable, CHIP_TEXT, Enum.Font.GothamBold, Vector2.new(4000, 100))
 	end)
 	return if ok then size.X else #text * CHIP_TEXT * 0.6
 end
@@ -326,13 +343,13 @@ local function placeChip()
 	end
 
 	-- 1) in the top bar: the full text, else the short one (never truncated up here: a text wider
-	-- than the design chip counts as not fitting)
+	-- than the design chip's text area counts as not fitting)
 	if barH * s >= 24 then
 		local options = { fullText, shortText }
 		local widths = {}
 		for i, t in options do
-			local w = barH + textWidth(t) + 14
-			widths[i] = if t ~= "" and w <= CHIP_SIZE.X then w else math.huge
+			local tw = textWidth(t)
+			widths[i] = if t ~= "" and tw <= CHIP_SIZE.X - CHIP_SIZE.Y - 14 then barH + tw + 14 else math.huge
 		end
 		local pick, cx = TopbarFit.choose(free.Min.X / s, free.Max.X / s, screenW / 2 / s, widths)
 		if pick and cx then
@@ -352,8 +369,12 @@ local function placeChip()
 	txt.Text = fullText
 	setLayout(CHIP_SIZE.Y)
 	if inFlight() then
+		-- right-aligned to the safe area (TopbarInset ends there), not the physical edge: this gui
+		-- ignores the insets, so a notch would cut the countdown off
+		local tb = GuiService.TopbarInset
+		local right = if tb.Width > 0 then tb.Max.X else screenW
 		b.AnchorPoint = Vector2.new(1, 0)
-		b.Position = UDim2.new(1, -16, 0, y)
+		b.Position = UDim2.fromOffset(right / s - 16, y)
 	else
 		b.AnchorPoint = Vector2.new(0.5, 0)
 		b.Position = UDim2.new(0.5, 0, 0, y)
@@ -373,7 +394,7 @@ local function buildChip(): ScreenGui
 		DisplayOrder = UiLayers.SkyEventChip,
 		Enabled = true,
 	})
-	chipScale = bindScale(sg)
+	chipScale = bindChipScale(sg)
 
 	local b = make("TextButton", {
 		Name = "SkyEventChip",
@@ -419,14 +440,16 @@ local function buildChip(): ScreenGui
 		DisplayOrder = UiLayers.Panel, -- a window: the panel layer (K1)
 		Enabled = true,
 	})
-	bindScale(cg)
+	PanelLayout.bindScale(cg, trove)
 	buildCard(cg)
 	cardGui = cg
 
 	trove:Connect(b.Activated, function()
 		if card and card.Visible then
 			closeCard()
-		else
+		elseif not ModalState.isCovered() then
+			-- one window at a time: the chip stays clickable in the top bar while a station panel,
+			-- Welcome Back or the Launch Console is open, but the card doesn't open over them
 			openCard()
 		end
 	end)
@@ -503,6 +526,7 @@ function SkyEventChip.start()
 	trove:Add(cardGui)
 	trove:Connect(BaseEvents.StationOpened, closeCard) -- one window at a time
 	trove:Connect(LaunchEvents.ChapterChosen, function(chapterId: unknown)
+		closeCard() -- a launch is on its way
 		if typeof(chapterId) == "number" then
 			baseChapter = chapterId
 		end

@@ -184,7 +184,7 @@ end
 PanelLayout.AREAS = {
 	-- the free part of Roblox's top bar (GuiService.TopbarInset): never over the menu / chat / mic
 	TopbarFree = "SkyEventChip",
-}
+} :: { [string]: string }
 
 function PanelLayout.claimArea(area: string, owner: string)
 	local o = PanelLayout.AREAS[area]

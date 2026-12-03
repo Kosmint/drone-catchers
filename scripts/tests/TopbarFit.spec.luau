@@ -58,6 +58,19 @@ do
 	eq(x, 320, "right-limited: right edge at maxX (400 - 160 / 2)")
 end
 
+-- an exact fit at a fractional span (logical coords after / scale) never throws
+do
+	local minX, maxX = 214 / 0.65, 661 / 0.65
+	local w = maxX - minX
+	local ok, i, x = pcall(TopbarFit.choose, minX, maxX, 333.5 / 0.65, { w })
+	check(ok, "exact fit: no error")
+	eq(i, 1, "exact fit: fits")
+	check(
+		typeof(x) == "number" and math.abs((x :: number) - (minX + maxX) / 2) < 1e-6,
+		"exact fit: centred in the span"
+	)
+end
+
 -- bad input
 do
 	eq((TopbarFit.choose(661, 214, 333.5, { 10 })), nil, "maxX <= minX -> nil")

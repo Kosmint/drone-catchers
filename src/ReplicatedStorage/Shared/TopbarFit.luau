@@ -21,7 +21,9 @@ function TopbarFit.choose(minX: number, maxX: number, centreX: number, widths: {
 	end
 	for i, w in widths do
 		if finite(w) and w > 0 and w <= maxX - minX then
-			return i, math.clamp(centreX, minX + w / 2, maxX - w / 2)
+			local lo, hi = minX + w / 2, maxX - w / 2
+			-- an exact fit can leave lo a hair above hi after rounding: then it is the middle
+			return i, if lo > hi then (minX + maxX) / 2 else math.clamp(centreX, lo, hi)
 		end
 	end
 	return nil, nil
