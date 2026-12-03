@@ -109,11 +109,20 @@ local cardTrove: any = nil
 local cards: { InputCard } = {}
 local spinConn: RBXScriptConnection? = nil
 
+local panelScale: UIScale? = nil
+
+-- logical TextSize that renders at >= 10.5 real px under the panel's UIScale
+local function minLogical(base: number): number
+	local sc = if panelScale then panelScale.Scale else 1
+	return math.max(base, math.ceil(10.5 / sc))
+end
+
 local widgets: {
 	rarityRow: Frame?,
 	countRow: Frame?,
 	info: TextLabel?,
 	odds: TextLabel?,
+	oddsScroll: ScrollingFrame?,
 	status: TextLabel?,
 	action: TextButton?,
 	active: Frame?,
@@ -398,12 +407,18 @@ local function buildCard(
 			Size = UDim2.new(1, -6, 0, 26),
 			Parent = card,
 		})
-		-- fixed sizes (no TextScaled): 10 on narrow phone cards, 14 otherwise; wraps to 2 lines, then "..."
+		-- readable size in REAL px (TextSize is logical, the panel UIScale multiplies it); the label
+		-- shows only when the whole name fits (a cut name is worse than none: the model shows the creature)
 		local function fitName()
-			nameLbl.TextSize = if card.AbsoluteSize.X < 70 then 10 else 14
+			nameLbl.Visible = true
+			nameLbl.TextSize = math.ceil(10.5 / (if panelScale then panelScale.Scale else 1))
+			nameLbl.Visible = nameLbl.TextFits
 		end
 		fitName()
 		cardTrove:Add(card:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitName))
+		if panelScale then
+			cardTrove:Add(panelScale:GetPropertyChangedSignal("Scale"):Connect(fitName))
+		end
 	end
 	local out: InputCard = { model = nil, offset = CFrame.identity }
 	if not def then
@@ -514,6 +529,7 @@ local function buildPreview(
 		local def = Creatures.byId[l.id]
 		table.insert(parts, string.format("%s: %s", if def then def.name else l.id, LOCK_TEXT[l.why] or l.why))
 	end
+	lockedLbl.TextSize = minLogical(16)
 	lockedLbl.Text = if #parts > 0 then ("Locked: " .. table.concat(parts, " · ")) else ""
 	lockedLbl.Visible = #parts > 0
 	cardsFrame.Size = UDim2.new(1, 0, 1, if #parts > 0 then -44 else 0)
@@ -616,8 +632,8 @@ function refresh()
 	if widgets.info then
 		widgets.info.Visible = job == nil
 	end
-	if widgets.odds then
-		widgets.odds.Visible = job == nil
+	if widgets.oddsScroll then
+		widgets.oddsScroll.Visible = job == nil
 	end
 	if widgets.active then
 		widgets.active.Visible = job ~= nil
@@ -701,7 +717,30 @@ function refresh()
 		#free,
 		if #lockedParts > 0 then (" · Locked: " .. table.concat(lockedParts, ", ")) else ""
 	)
+	local counts: { [string]: number } = {}
+	local order: { string } = {}
+	local ownedAll = if typeof(data) == "table" and typeof(data.creatures) == "table" then data.creatures else {}
+	for i = 1, math.min(selCount, #free) do
+		local o = ownedAll[free[i]]
+		local def = if o then Creatures.byId[o.id] else nil
+		if def then
+			local mod = if o.modifier then Modifiers.byId[o.modifier] else nil
+			local nm = if mod then (mod.name .. " " .. def.name) else def.name
+			if not counts[nm] then
+				table.insert(order, nm)
+			end
+			counts[nm] = (counts[nm] or 0) + 1
+		end
+	end
+	local using = {}
+	for _, nm in order do
+		table.insert(using, if counts[nm] > 1 then string.format("%s ×%d", nm, counts[nm]) else nm)
+	end
+	if #using > 0 then
+		text ..= "\nUsing: " .. table.concat(using, ", ")
+	end
 	if widgets.info then
+		widgets.info.TextSize = minLogical(15)
 		widgets.info.Text = text
 	end
 	if widgets.preview then
@@ -732,6 +771,7 @@ function refresh()
 	end
 	canStart = reason == nil
 	if widgets.odds then
+		widgets.odds.TextSize = minLogical(16)
 		if tooValuable then
 			widgets.odds.Text = reason or ""
 		else
@@ -846,7 +886,7 @@ local function build(): ScreenGui
 		Parent = player:WaitForChild("PlayerGui"),
 	})
 	trove:Add(sg)
-	PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
+	panelScale = PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
 	gui = sg
 	PanelClose.bind(trove, close)
 
@@ -931,17 +971,32 @@ local function build(): ScreenGui
 	createCountChips(cRow)
 	widgets.info = label({
 		Position = UDim2.fromOffset(0, 168),
-		Size = UDim2.new(0.46, 0, 0, 60),
+		Size = UDim2.new(0.46, 0, 0, 84),
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		TextSize = 15,
 		TextColor3 = C.fg,
 		Parent = panel,
 	})
+	local oddsScroll: ScrollingFrame = make("ScrollingFrame", {
+		Name = "OddsScroll",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 256),
+		Size = UDim2.new(0.46, 0, 1, -256 - 58),
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 5,
+		Parent = panel,
+	})
+	widgets.oddsScroll = oddsScroll
 	widgets.odds = label({
-		Position = UDim2.fromOffset(0, 232),
-		Size = UDim2.new(0.46, 0, 1, -232 - 58),
+		Name = "Odds",
+		Size = UDim2.new(1, -8, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
 		TextSize = 16,
 		TextColor3 = C.muted,
-		Parent = panel,
+		Parent = oddsScroll,
 	})
 	-- setup preview: input cards -> ? result card, locked list (right column, beside info + odds)
 	local preview: Frame = make("Frame", {
