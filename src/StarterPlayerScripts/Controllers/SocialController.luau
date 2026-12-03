@@ -30,6 +30,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local PanelLayout = require(script.Parent.PanelLayout)
 local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
@@ -125,35 +126,7 @@ local function makeLabel(props: { [string]: any }): TextLabel
 end
 
 local function bindUiScale(sg: ScreenGui, trove: any)
-	local uiScale: UIScale = make("UIScale", { Parent = sg })
-	local camConn: RBXScriptConnection? = nil
-	local function rescale()
-		local cam = workspace.CurrentCamera
-		if not cam then
-			return
-		end
-		local vp = cam.ViewportSize
-		uiScale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
-	end
-	local function bindCamera()
-		if camConn then
-			camConn:Disconnect()
-			camConn = nil
-		end
-		local cam = workspace.CurrentCamera
-		if cam then
-			camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
-		end
-		rescale()
-	end
-	trove:Add(function()
-		if camConn then
-			camConn:Disconnect()
-			camConn = nil
-		end
-	end)
-	trove:Connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
-	bindCamera()
+	PanelLayout.bindScale(sg, trove)
 end
 
 local function popOnPress(trove: any, btn: GuiButton)
@@ -456,6 +429,7 @@ local function buildPanel(gui: ScreenGui, trove: any)
 		make("UIGradient", { Rotation = 90, Color = ColorSequence.new(C.panelTop, C.panelBot) }),
 		make("UISizeConstraint", { MaxSize = Vector2.new(720, 520) }),
 	})
+	PanelLayout.fit(panel, Vector2.zero, Vector2.new(720, 520)) -- always inside the safe area (phone test K3)
 	trove:Add(panel)
 	local scale: UIScale = make("UIScale", { Scale = 0.85, Parent = panel })
 	TweenService:Create(scale, POP, { Scale = 1 }):Play()

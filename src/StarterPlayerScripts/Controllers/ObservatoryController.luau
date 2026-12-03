@@ -20,6 +20,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
 
 local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
@@ -48,6 +49,7 @@ local PlotLocator = require(Controllers.PlotLocator)
 local TelescopeShot = require(Controllers.TelescopeShot)
 local TelescopeView = require(Controllers.TelescopeView)
 local TechUnlockController = require(Controllers.TechUnlockController)
+local PanelLayout = require(script.Parent.PanelLayout)
 local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
@@ -96,6 +98,10 @@ local returnAxis: Vector3? = nil -- the lens axis (out of the telescope)
 -- eased progress at each point, by point count: (sky, lens, tube back, player), (tube, back, player)
 local RETURN_KNOTS = { [2] = { 0, 1 }, [3] = { 0, 0.4, 1 }, [4] = { 0, 0.35, 0.6, 1 } }
 local RETURN_SECONDS = 0.5
+-- panel layout (phone test E2): title + sub line, then the CH tabs row (2+ chapters), then the map
+local TABS_Y, TABS_H = 50, 36
+local BODY_Y, BODY_Y_TABS = 66, 94
+local VIEW_MIN_H = 380 -- below this the map scrolls instead of squeezing its rows
 local panelView: any = nil
 local wallView: any = nil
 local wallFor: SurfaceGui? = nil
@@ -129,6 +135,14 @@ local function label(props: { [string]: any }): TextLabel
 	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
 	props.TextTruncate = props.TextTruncate or Enum.TextTruncate.AtEnd
 	return make("TextLabel", props)
+end
+
+-- the width a label() needs for `text` at `size` (GothamBold, the label font)
+local function textWidth(text: string, size: number): number
+	local ok, v = pcall(function()
+		return TextService:GetTextSize(text, size, Enum.Font.GothamBold, Vector2.new(4000, 200))
+	end)
+	return math.ceil((if ok then v.X else #text * size * 0.6) + 2)
 end
 
 local function isAtBase(): boolean
@@ -236,21 +250,27 @@ local function createView(parent: Instance, textScale: number, onSelect: ((strin
 			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 			Parent = frame,
 		})
+		-- (phone test E2) the zone name is never cut: its column is as wide as the name; the event
+		-- name takes what is left and shortens first, the timer keeps a fixed column on the right
+		local nameW = textWidth(row.name, ts(15))
+		local timerW = textWidth("88m 88s left", ts(15))
+		local iconW = ts(26)
 		label({
 			Name = "Zone",
 			Text = row.name,
 			TextSize = ts(15),
+			TextTruncate = Enum.TextTruncate.None,
 			Position = UDim2.fromOffset(12, 0),
-			Size = UDim2.new(0.34, -12, 1, 0),
+			Size = UDim2.new(0, nameW, 1, 0),
 			Parent = frame,
 		})
+		local eventX = 12 + nameW + 10
 		local icon = make("ImageLabel", {
 			Name = "Icon",
 			BackgroundTransparency = 1,
 			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.fromScale(0.36, 0.5),
-			Size = UDim2.fromScale(0.5, 0.7),
-			SizeConstraint = Enum.SizeConstraint.RelativeYY,
+			Position = UDim2.new(0, eventX, 0.5, 0),
+			Size = UDim2.fromOffset(iconW, iconW),
 			Visible = false,
 			Parent = frame,
 		})
@@ -259,8 +279,8 @@ local function createView(parent: Instance, textScale: number, onSelect: ((strin
 			Text = "Quiet sky",
 			TextSize = ts(14),
 			TextColor3 = C.muted,
-			Position = UDim2.fromScale(0.36, 0),
-			Size = UDim2.fromScale(0.38, 1),
+			Position = UDim2.fromOffset(eventX + iconW + 6, 0),
+			Size = UDim2.new(1, -(eventX + iconW + 6 + timerW + 18), 1, 0),
 			Parent = frame,
 		})
 		local timer = label({
@@ -268,8 +288,9 @@ local function createView(parent: Instance, textScale: number, onSelect: ((strin
 			Text = "",
 			TextSize = ts(15),
 			TextXAlignment = Enum.TextXAlignment.Right,
-			Position = UDim2.fromScale(0.74, 0),
-			Size = UDim2.new(0.26, -12, 1, 0),
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -12, 0, 0),
+			Size = UDim2.new(0, timerW, 1, 0),
 			Parent = frame,
 		})
 		bandOf[row.zoneId] = { frame = frame, stroke = stroke, icon = icon, title = title, timer = timer }
@@ -807,6 +828,7 @@ local function buildGui(): ScreenGui
 		Enabled = false,
 	})
 	trove:Add(sg)
+	PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
 	PanelClose.bind(trove, close)
 
 	-- the camera is the backdrop: only a soft vignette strip behind the panel, no full dim
@@ -831,11 +853,12 @@ local function buildGui(): ScreenGui
 			PaddingRight = UDim.new(0, 16),
 		}),
 	})
+	PanelLayout.fit(panel, Vector2.new(300, 300), Vector2.new(520, 560)) -- always inside the safe area (phone test K3)
 	label({
 		Name = "Title",
 		Text = "SKY MAP",
 		TextSize = 22,
-		Size = UDim2.new(1, -52, 0, 28),
+		Size = UDim2.new(1, -72, 0, 28),
 		Parent = panel,
 	})
 	subLabel = label({
@@ -844,10 +867,11 @@ local function buildGui(): ScreenGui
 		TextSize = 12,
 		TextColor3 = C.muted,
 		Position = UDim2.fromOffset(0, 28),
-		Size = UDim2.new(1, -52, 0, 16),
+		Size = UDim2.new(1, -72, 0, 16),
 		Parent = panel,
 	})
-	-- chapter tabs (only when more than one chapter is open), left of the X
+	-- chapter tabs (only when more than one chapter is open): their own row under the title, so the
+	-- title and the sub line keep the full width (phone test E2)
 	table.clear(chapterTabs)
 	for i = 1, #Chapters.list do
 		local tab = make("TextButton", {
@@ -858,9 +882,8 @@ local function buildGui(): ScreenGui
 			TextColor3 = C.muted,
 			BackgroundColor3 = C.inset,
 			AutoButtonColor = true,
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -48 - (#Chapters.list - i) * 62, 0, 0),
-			Size = UDim2.fromOffset(56, 40),
+			Position = UDim2.fromOffset((i - 1) * 72, TABS_Y),
+			Size = UDim2.fromOffset(64, TABS_H),
 			Visible = false,
 			Parent = panel,
 		}, { corner(10) })
@@ -878,24 +901,41 @@ local function buildGui(): ScreenGui
 		BackgroundColor3 = C.inset,
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromOffset(40, 40), -- phone-friendly touch target
+		Size = UDim2.fromOffset(60, 60), -- >= 39 px on a phone (0.65 scale)
 		Parent = panel,
 	}, { corner(10) })
 	trove:Connect(closeBtn.Activated, close)
 
-	local body = make("Frame", {
+	-- the sky map scrolls when the panel is shorter than the map needs (phone test K3/E2)
+	local body: ScrollingFrame = make("ScrollingFrame", {
 		Name = "Body",
 		Active = true,
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 54),
-		Size = UDim2.new(1, 0, 1, -54),
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, BODY_Y),
+		Size = UDim2.new(1, 0, 1, -BODY_Y),
+		CanvasSize = UDim2.fromScale(0, 1),
+		ScrollBarThickness = 6,
+		ScrollBarImageColor3 = C.cyan,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar,
 		Parent = panel,
 	})
 	trove:Add(body)
+	local function fitCanvas()
+		local s = PanelLayout.logicalSize(sg)
+		local scale = if s.Y > 0 then sg.AbsoluteSize.Y / s.Y else 1
+		local h = body.AbsoluteSize.Y / math.max(scale, 0.01)
+		body.CanvasSize = if h >= VIEW_MIN_H then UDim2.fromScale(0, 1) else UDim2.fromOffset(0, VIEW_MIN_H)
+	end
+	trove:Connect(body:GetPropertyChangedSignal("AbsoluteSize"), fitCanvas)
+	fitCanvas()
 
 	-- the eyepiece: what the telescope sees in the picked zone (#401)
 	local ep = TelescopeView.new(sg)
 	eyepiece = ep
+	-- on a narrow screen the eyepiece shrinks into the room left of the panel, never under it
+	trove:Add(ep.fitBeside(panel))
 	trove:Add(function()
 		ep.destroy()
 		if eyepiece == ep then
@@ -988,8 +1028,16 @@ function ObservatoryController.showChapter(ch: number)
 	if sub then
 		sub.Text = Chapters.get(chapter).name .. " · live, same for every player"
 	end
+	-- the tabs row only takes room when it shows
+	local withTabs = maxCh >= 2
+	if body then
+		local y = if withTabs then BODY_Y_TABS else BODY_Y
+		local b = body :: GuiObject
+		b.Position = UDim2.fromOffset(0, y)
+		b.Size = UDim2.new(1, 0, 1, -y)
+	end
 	for i, tab in chapterTabs do
-		tab.Visible = maxCh >= 2 and i <= maxCh
+		tab.Visible = withTabs and i <= maxCh
 		local sel = i == chapter
 		tab.BackgroundColor3 = if sel then C.cyan else C.inset
 		tab.TextColor3 = if sel then C.panel else C.muted

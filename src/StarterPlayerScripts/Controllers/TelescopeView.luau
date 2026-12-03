@@ -25,6 +25,8 @@ export type View = {
 	show: (chapter: number, zoneId: string, eventId: string?) -> (),
 	hide: () -> (),
 	destroy: () -> (),
+	-- keep the eyepiece in the room left of `panel` (shrinks on narrow screens); returns a disconnect
+	fitBeside: (panel: GuiObject) -> () -> (),
 }
 
 type Mover = (t: number, dt: number) -> ()
@@ -435,6 +437,34 @@ function TelescopeView.new(parent: Instance): View
 		destroy = function()
 			clear()
 			frame:Destroy()
+		end,
+		fitBeside = function(panel: GuiObject): () -> ()
+			local limit = frame:FindFirstChildOfClass("UISizeConstraint")
+			local function fit()
+				local sg = frame:FindFirstAncestorOfClass("ScreenGui")
+				if not sg or not limit or panel.AbsoluteSize.X < 1 or sg.AbsoluteSize.X < 1 then
+					return
+				end
+				local uiScale = sg:FindFirstChildOfClass("UIScale")
+				local s = if uiScale then math.max(uiScale.Scale, 0.01) else 1
+				local room = panel.AbsolutePosition.X - sg.AbsolutePosition.X -- px left of the panel
+				local margin = 16 * s
+				-- centred in that room, at most as wide as it (minus margins) and 560 logical
+				frame.Position = UDim2.fromScale((room / 2) / sg.AbsoluteSize.X, 0.54)
+				local maxD = math.max(40, (room - 2 * margin) / s)
+				limit.MaxSize = Vector2.new(math.min(560, maxD), math.min(560, maxD))
+			end
+			local conns = {
+				panel:GetPropertyChangedSignal("AbsolutePosition"):Connect(fit),
+				panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit),
+				frame:GetPropertyChangedSignal("Visible"):Connect(fit),
+			}
+			fit()
+			return function()
+				for _, c in conns do
+					c:Disconnect()
+				end
+			end
 		end,
 	}
 	return view

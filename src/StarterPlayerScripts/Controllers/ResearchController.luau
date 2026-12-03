@@ -28,6 +28,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PlotLocator = require(Controllers.PlotLocator)
+local PanelLayout = require(script.Parent.PanelLayout)
 local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
@@ -496,6 +497,7 @@ local function buildGui(): ScreenGui
 		Enabled = false,
 	})
 	trove:Add(sg)
+	PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
 	make("Frame", {
 		Name = "Dim",
 		BackgroundColor3 = Color3.fromRGB(4, 8, 16),
@@ -526,6 +528,7 @@ local function buildGui(): ScreenGui
 			PaddingRight = UDim.new(0, 16),
 		}),
 	})
+	PanelLayout.fit(panel, Vector2.new(300, 240), Vector2.new(720, 540)) -- always inside the safe area (phone test K3)
 
 	label({
 		Text = "STATION // RESEARCH",

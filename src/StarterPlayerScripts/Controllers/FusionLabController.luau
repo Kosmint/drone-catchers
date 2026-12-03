@@ -40,6 +40,7 @@ local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local VirtualGrid = require(Controllers.VirtualGrid)
 local ModalState = require(script.Parent.ModalState)
+local PanelLayout = require(script.Parent.PanelLayout)
 local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
@@ -780,6 +781,7 @@ local function build(): ScreenGui
 		Parent = player:WaitForChild("PlayerGui"),
 	})
 	trove:Add(sg)
+	PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
 	gui = sg
 	PanelClose.bind(trove, close)
 
@@ -802,6 +804,7 @@ local function build(): ScreenGui
 			PaddingRight = UDim.new(0, 16),
 		}),
 	})
+	PanelLayout.fit(panel, Vector2.new(420, 320), Vector2.new(640, 480)) -- always inside the safe area (phone test K3)
 	label({
 		Text = "FUSION",
 		Font = FONT_HEAVY,

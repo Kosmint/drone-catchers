@@ -16,6 +16,7 @@ local Trove = require(Shared.Util.Trove)
 local DataController = require(script.Parent.DataController)
 local FlightController = require(script.Parent.FlightController)
 local ModalState = require(script.Parent.ModalState)
+local PanelLayout = require(script.Parent.PanelLayout)
 local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
@@ -655,36 +656,8 @@ local function buildGui()
 	})
 	guiTrove:Add(gui)
 
-	-- Match HUDController UIScale so sizes stay identical on PC and phones
-	local uiScale: UIScale = make("UIScale", { Parent = gui })
-	local camConn: RBXScriptConnection? = nil
-	local function rescale()
-		local cam = workspace.CurrentCamera
-		if not cam then
-			return
-		end
-		local vp = cam.ViewportSize
-		uiScale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
-	end
-	local function bindCamera()
-		if camConn then
-			camConn:Disconnect()
-			camConn = nil
-		end
-		local cam = workspace.CurrentCamera
-		if cam then
-			camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
-		end
-		rescale()
-	end
-	guiTrove:Add(function()
-		if camConn then
-			camConn:Disconnect()
-			camConn = nil
-		end
-	end)
-	guiTrove:Connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
-	bindCamera()
+	-- the panel scale rule + safe area (PanelLayout, phone test K3)
+	PanelLayout.bindScale(gui, guiTrove)
 
 	-- Round gear button (top-left, >= 44 px at 0.65 mobile UIScale -> 70 px logical)
 	local gear: TextButton = make("TextButton", {
