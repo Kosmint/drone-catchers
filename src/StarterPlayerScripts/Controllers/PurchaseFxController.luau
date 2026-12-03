@@ -772,7 +772,8 @@ end
 -- Animation loop (runs only while at least one effect is active)
 ----------------------------------------------------------------------------
 local function triggerWalletPulse(wallet: GuiObject)
-	if not wallet.Parent then
+	-- a wallet hidden since the coins took off (Launch Console / Observatory opened, #443): no glow
+	if not wallet.Parent or not isVisibleOnScreen(wallet) then
 		return
 	end
 	local resolvedScale: UIScale
