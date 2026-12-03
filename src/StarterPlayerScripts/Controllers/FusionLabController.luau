@@ -376,25 +376,28 @@ local function buildCard(
 		make("UICorner", { CornerRadius = UDim.new(0, 8) }),
 		make("UIStroke", { Color = rarity.color, Transparency = if dim then 0.8 else 0.35, Thickness = 1.5 }),
 	}))
-	local nameText = if def
+	-- Placeholder cards (no creature, no explicit name) show no word: the rarity chip says it and the
+	-- card border carries the rarity colour. Text never shrinks below 10 px (phone floor).
+	local nameText: string? = if def
 		then (if mod then (mod.name .. " " .. def.name) else def.name)
-		else (if opts and opts.name then opts.name else rarity.name)
-	local nameLbl = label({
-		Name = "Name",
-		Text = nameText,
-		Font = FONT,
-		TextScaled = true,
-		TextWrapped = false,
-		TextColor3 = if mod then mod.color else C.fg,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextYAlignment = Enum.TextYAlignment.Center,
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 4, 1, -2),
-		Size = UDim2.new(1, -8, 0.2, 0),
-		Parent = card,
-	})
-	-- scaled down on small phones, but never bigger than body text on PC
-	make("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 1, Parent = nameLbl })
+		else (if opts and opts.name then opts.name else nil)
+	if nameText then
+		local nameLbl = label({
+			Name = "Name",
+			Text = nameText,
+			Font = FONT,
+			TextScaled = true,
+			TextWrapped = false,
+			TextColor3 = if mod then mod.color else C.fg,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			AnchorPoint = Vector2.new(0, 1),
+			Position = UDim2.new(0, 4, 1, -2),
+			Size = UDim2.new(1, -8, 0.25, 0),
+			Parent = card,
+		})
+		make("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 10, Parent = nameLbl })
+	end
 	local out: InputCard = { model = nil, offset = CFrame.identity }
 	if not def then
 		-- a job from before `inputs` was stored: a rarity placeholder
