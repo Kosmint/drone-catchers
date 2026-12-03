@@ -103,6 +103,7 @@ type CandidateEntry = {
 	familyColor: Color3,
 	boostAmount: number,
 	boostText: string,
+	boostLive: boolean,
 	stage: number,
 }
 
@@ -224,12 +225,12 @@ local function stroke(color: Color3, transp: number, thickness: number?): UIStro
 	})
 end
 
-local function makeLabel(props: { [string]: any }): TextLabel
+local function makeLabel(props: { [string]: any }, children: { Instance }?): TextLabel
 	props.BackgroundTransparency = 1
 	props.Font = props.Font or FONT
 	props.TextColor3 = props.TextColor3 or C.fg
 	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
-	return make("TextLabel", props)
+	return make("TextLabel", props, children)
 end
 
 local function textOn(bg: Color3): Color3
@@ -402,6 +403,7 @@ local function collectCandidates(creatures: { [string]: Types.OwnedCreature }, p
 					familyColor = familyColor,
 					boostAmount = amount,
 					boostText = describeSingleBoost(uid, owned),
+					boostLive = not (statDef and statDef.live == false),
 					stage = stage,
 				})
 			end
@@ -1166,12 +1168,12 @@ local function createCandidateSlot(parent: Frame): CandidateCardSlot
 		Font = FONT_HEAVY,
 		TextSize = 14,
 		TextColor3 = C.fg,
-		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextScaled = true, -- shrinks instead of an ellipsis
 		Position = UDim2.fromOffset(38, 8),
 		Size = UDim2.new(1, -130, 0, 18),
 		ZIndex = 6,
 		Parent = card,
-	})
+	}, { make("UITextSizeConstraint", { MaxTextSize = 14, MinTextSize = 8 }) })
 
 	local subLabel = makeLabel({
 		Name = "Sub",
@@ -1179,12 +1181,12 @@ local function createCandidateSlot(parent: Frame): CandidateCardSlot
 		Font = FONT_BODY,
 		TextSize = 11,
 		TextColor3 = C.muted,
-		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextScaled = true,
 		Position = UDim2.fromOffset(38, 26),
 		Size = UDim2.new(1, -130, 0, 15),
 		ZIndex = 6,
 		Parent = card,
-	})
+	}, { make("UITextSizeConstraint", { MaxTextSize = 11, MinTextSize = 8 }) })
 
 	local boostLabel = makeLabel({
 		Name = "Boost",
@@ -1192,9 +1194,10 @@ local function createCandidateSlot(parent: Frame): CandidateCardSlot
 		Font = FONT,
 		TextSize = 12,
 		TextColor3 = C.cyan,
-		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
 		Position = UDim2.fromOffset(12, 47),
-		Size = UDim2.new(1, -104, 0, 16),
+		Size = UDim2.new(1, -104, 0, 30),
 		ZIndex = 6,
 		Parent = card,
 	})
@@ -1206,7 +1209,7 @@ local function createCandidateSlot(parent: Frame): CandidateCardSlot
 		TextSize = 11,
 		TextColor3 = C.amber,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(12, 66),
+		Position = UDim2.fromOffset(12, 80),
 		Size = UDim2.new(1, -104, 0, 14),
 		ZIndex = 6,
 		Parent = card,
@@ -1273,6 +1276,7 @@ local function bindCandidateSlot(slot: CandidateCardSlot, entry: CandidateEntry,
 	slot.subLabel.TextColor3 = entry.rarity.color
 	slot.boostLabel.Text = entry.boostText
 	slot.boostLabel.TextColor3 = entry.familyColor
+	slot.boostLabel.TextTransparency = if entry.boostLive then 0 else 0.5
 
 	local canPlace = not currentSlotsFull and not busy
 	slot.placeBtn.BackgroundColor3 = if canPlace then C.cyan else C.disabled
@@ -1705,7 +1709,7 @@ local function buildPanel(): ScreenGui
 	candidateGrid = VirtualGrid.new({
 		scroll = gScroll,
 		trove = trove,
-		rowHeight = 86,
+		rowHeight = 100,
 		rowGap = 8,
 		colGap = 8,
 		minCellWidth = 200,

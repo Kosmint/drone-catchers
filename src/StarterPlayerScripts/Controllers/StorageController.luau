@@ -19,10 +19,12 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
 local Base = require(Shared.Config.Base)
+local Boosts = require(Shared.Config.Boosts)
 local Creatures = require(Shared.Config.Creatures)
 local Modifiers = require(Shared.Config.Modifiers)
 local Rarities = require(Shared.Config.Rarities)
 local Upgrades = require(Shared.Config.Upgrades)
+local CollectionRules = require(Shared.CollectionRules)
 local EconomyRules = require(Shared.EconomyRules)
 local Net = require(Shared.Net)
 local CreatureLook = require(Shared.CreatureLook)
@@ -64,7 +66,7 @@ local WIDE_PANEL = 820 -- inner width from which capacity + upgrade sit side by 
 -- creature cards: a 96 px creature thumbnail left; right of it three text lines (name, rarity +
 -- tags, value) and under them the BUDDY row. The BUDDY hit area is that whole row and nothing else:
 -- 68 logical px tall (44 px at the 0.65 phone scale), below the text, beside the thumbnail.
-local CARD_H = 120
+local CARD_H = 152
 local THUMB = 96
 local TEXT_X = 116 -- left edge of the text column
 local BUDDY_H = 68
@@ -126,6 +128,7 @@ type CreatureEntry = {
 	modifiers: { string },
 	inHabitat: boolean,
 	companion: boolean, -- equipped as a companion (#229)
+	boost: Creatures.Boost?,
 }
 
 type FilterPillWidget = {
@@ -152,6 +155,7 @@ type CreatureCardSlot = {
 	tokenLabel: TextLabel,
 	nameLabel: TextLabel,
 	rarityLabel: TextLabel, -- rich text: the rarity in its colour, then the tags
+	boostLabel: TextLabel, -- "+6% income" in the boost family's colour (dimmed while not live)
 	valueLabel: TextLabel,
 	buddyBtn: TextButton, -- the (invisible) 68 px hit area
 	buddyPill: TextLabel, -- what the player sees
@@ -300,12 +304,12 @@ local function addCornerTicks(parent: Instance, color: Color3, zIndex: number)
 	})
 end
 
-local function makeLabel(props: { [string]: any }): TextLabel
+local function makeLabel(props: { [string]: any }, children: { Instance }?): TextLabel
 	props.BackgroundTransparency = 1
 	props.Font = props.Font or FONT
 	props.TextColor3 = props.TextColor3 or C.fg
 	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
-	return make("TextLabel", props)
+	return make("TextLabel", props, children)
 end
 
 local function bindUiScale(sg: ScreenGui, trove: any): UIScale
@@ -544,6 +548,7 @@ local function collectCreatures(data: any): { CreatureEntry }
 				modifiers = mods,
 				inHabitat = inHabitat[uid] == true,
 				companion = buddies[uid] == true,
+				boost = if def then def.boost else nil,
 			})
 		end
 	end
@@ -737,9 +742,7 @@ local function formatTags(entry: CreatureEntry): string
 	if entry.inHabitat then
 		table.insert(parts, "Habitat")
 	end
-	if entry.companion then
-		table.insert(parts, "Buddy")
-	end
+	-- no "Buddy" tag: the BUDDY pill under the text already says it, and the line must not run out
 	return table.concat(parts, " · ")
 end
 
@@ -844,12 +847,12 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		Font = FONT_HEAVY,
 		TextSize = 15,
 		TextColor3 = C.fg,
-		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextScaled = true, -- shrinks instead of an ellipsis
 		Position = UDim2.fromOffset(TEXT_X, 7),
 		Size = UDim2.new(1, -(TEXT_X + 8), 0, 19),
 		ZIndex = 6,
 		Parent = card,
-	})
+	}, { make("UITextSizeConstraint", { MaxTextSize = 15, MinTextSize = 8 }) })
 
 	-- Rarity (in its colour) + modifiers / size / stage / habitat / buddy tags, one line
 	local rarityLbl = makeLabel({
@@ -859,8 +862,24 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		TextSize = 12,
 		TextColor3 = C.muted,
 		RichText = true,
-		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
 		Position = UDim2.fromOffset(TEXT_X, 26),
+		Size = UDim2.new(1, -(TEXT_X + 8), 0, 30),
+		ZIndex = 6,
+		Parent = card,
+	})
+
+	-- Boost line: what the creature does, in its family's colour and icon
+	local boostLbl = makeLabel({
+		Name = "Boost",
+		Text = "",
+		Font = FONT_HEAVY,
+		TextSize = 12,
+		TextColor3 = C.muted,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Position = UDim2.fromOffset(TEXT_X, 58),
 		Size = UDim2.new(1, -(TEXT_X + 8), 0, 15),
 		ZIndex = 6,
 		Parent = card,
@@ -874,7 +893,7 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		TextSize = 14,
 		TextColor3 = C.amber,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(TEXT_X, 40),
+		Position = UDim2.fromOffset(TEXT_X, 74),
 		Size = UDim2.new(1, -(TEXT_X + 8), 0, 15),
 		ZIndex = 6,
 		Parent = card,
@@ -931,6 +950,7 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 		tokenLabel = tokenLabel,
 		nameLabel = nameLbl,
 		rarityLabel = rarityLbl,
+		boostLabel = boostLbl,
 		valueLabel = valueLbl,
 		buddyBtn = buddyBtn,
 		buddyPill = buddyPill,
@@ -1053,6 +1073,11 @@ local function bindCreatureSlot(slot: CreatureCardSlot, entry: CreatureEntry, _i
 	local rarity = string.format('<font color="#%s">%s</font>', entry.rarityColor:ToHex(), entry.rarityName)
 	slot.rarityLabel.Text = if tags ~= "" then rarity .. " · " .. tags else rarity
 	slot.valueLabel.Text = NumberFormat.short(entry.value) .. " coins"
+	local boostText, boostFamily, boostLive = CollectionRules.boostLine(entry.boost)
+	local familyColors: { [string]: Color3 } = Boosts.familyColors :: any
+	slot.boostLabel.Text = boostText
+	slot.boostLabel.TextColor3 = familyColors[boostFamily] or C.muted
+	slot.boostLabel.TextTransparency = if boostLive then 0 else 0.5
 
 	local on = entry.companion
 	local isPending = pendingBuddyUids[entry.uid] == true
