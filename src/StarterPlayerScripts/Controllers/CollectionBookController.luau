@@ -22,6 +22,7 @@ local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
 local BaseEvents = require(Controllers.BaseEvents)
+local ModalState = require(Controllers.ModalState)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
@@ -1535,15 +1536,22 @@ function CollectionBookController.init()
 end
 
 function CollectionBookController.start()
+	-- the button hides under any open window, the Book's own included (see
+	-- SettingsController.updateVisibility)
+	local function refreshButton()
+		local btn = bookBtn
+		local show = isAtBase() and not ModalState.isCovered()
+		if btn and btn.Visible ~= show then
+			btn.Visible = show
+		end
+	end
+	ModalState.Changed:Connect(refreshButton)
 	-- Low-frequency base visibility check (no per-frame Heartbeat/RenderStepped work)
 	task.spawn(function()
 		while true do
 			task.wait(0.25)
 			local atBase = isAtBase()
-			local btn = bookBtn
-			if btn and btn.Visible ~= atBase then
-				btn.Visible = atBase
-			end
+			refreshButton()
 			if not atBase and isOpen then
 				close()
 			end

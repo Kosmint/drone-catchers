@@ -331,7 +331,8 @@ local function placeChip()
 	local s = math.max(sc.Scale, 0.01)
 	local screenW = sg.AbsoluteSize.X
 	local free = PanelLayout.topbarFree(SIDE_GAP, TOP_GAP)
-	local barH = math.min(free.Height, MAX_BAR_H) / s -- logical
+	-- logical, rounded: UDim offsets are whole numbers, and 44 / 0.8 = 54.999... would drop to 54
+	local barH = math.floor(math.min(free.Height, MAX_BAR_H) / s + 0.5)
 	local function widthFor(t: string, h: number): number
 		return math.min(CHIP_SIZE.X, h + textWidth(t) + 14)
 	end

@@ -566,11 +566,13 @@ end
 local function updateVisibility()
 	local inFlight = FlightController.state.active
 	local b, row = button, chipRow
+	-- hidden under any open window, its own included (see SettingsController.updateVisibility)
+	local show = not inFlight and not ModalState.isCovered()
 	if b then
-		b.Visible = not inFlight
+		b.Visible = show
 	end
 	if row then
-		row.Visible = not inFlight
+		row.Visible = show
 	end
 	if inFlight and panelOpen then
 		setPanelOpen(false)

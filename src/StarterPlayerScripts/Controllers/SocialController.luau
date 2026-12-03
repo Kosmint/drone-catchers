@@ -26,6 +26,7 @@ local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
 local BaseEvents = require(Controllers.BaseEvents)
+local ModalState = require(Controllers.ModalState)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
@@ -926,14 +927,21 @@ end
 
 function SocialController.start()
 	-- low-frequency base visibility + counts (no per-frame work)
+	-- the button hides under any open window, the Players panel included (see
+	-- SettingsController.updateVisibility)
+	local function refreshButton()
+		local btn = playersBtn
+		local show = isAtBase() and not ModalState.isCovered()
+		if btn and btn.Visible ~= show then
+			btn.Visible = show
+		end
+	end
+	ModalState.Changed:Connect(refreshButton)
 	task.spawn(function()
 		while true do
 			task.wait(POLL_SECONDS)
 			local atBase = isAtBase()
-			local btn = playersBtn
-			if btn and btn.Visible ~= atBase then
-				btn.Visible = atBase
-			end
+			refreshButton()
 			if not atBase and isOpen then
 				close()
 			end
