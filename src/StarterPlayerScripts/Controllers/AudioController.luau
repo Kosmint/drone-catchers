@@ -10,7 +10,7 @@
 -- Audio.musicMoodFade s. A level holds at least Audio.musicMoodHold s before the music comes back up.
 -- A track that comes back (base after a run) resumes where it stopped.
 -- The mood is read in currentMood() only (MoodController.current(), smoothed).
--- Volumes follow DataController.get().settings (musicVolume -> Music (x Audio.musicGain per track) + Ambience (ungained), sfxVolume -> SFX + UI).
+-- Volumes follow DataController.get().settings (musicVolume -> Music (x Audio.musicGain per track) + Ambience (x Audio.ambienceGain per zone, #403), sfxVolume -> SFX + UI).
 -- Triumph (#134): the music ducks while MoodController.triumph() is on and "TriumphSting" plays once,
 -- so a Legendary catch feels like a celebration even while the run is tense.
 
@@ -20,6 +20,7 @@ local SoundService = game:GetService("SoundService")
 
 local Shared = ReplicatedStorage.Shared
 local Audio = require(Shared.Config.Audio)
+local Chapters = require(Shared.Config.Chapters)
 local SfxLimiter = require(Shared.SfxLimiter)
 
 local Controllers = script.Parent
@@ -74,6 +75,12 @@ end
 
 local function setLayer(layer: Layer, id: string, gain: number?)
 	if id == layer.currentId then
+		-- same track, maybe a new level (two zones sharing a loop with different gains)
+		for _, v in layer.voices do
+			if v.id == id then
+				v.target = gain or 1
+			end
+		end
 		return
 	end
 	layer.currentId = id
@@ -349,7 +356,12 @@ local function tick(dt: number)
 	local now = os.clock()
 	local wanted = 1
 	if state.active then
-		local zoneId = if state.zoneId ~= "" then state.zoneId else "LowSky"
+		-- before the first flight step sets zoneId: the chapter's first zone, not Chapter 1's (#403)
+		local ch = Chapters.list[state.chapter]
+		local zoneId = if state.zoneId ~= ""
+			then state.zoneId
+			elseif ch and ch.zones[1] then ch.zones[1].id
+			else "LowSky"
 		-- one track for the whole run: never swapped by mood or zone; a chapter may have its own (#118)
 		local key = "flight" .. tostring(state.chapter)
 		local track = Audio.music[key] or Audio.music.flight

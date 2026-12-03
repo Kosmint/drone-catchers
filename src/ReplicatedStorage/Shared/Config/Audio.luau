@@ -47,7 +47,8 @@ Audio.musicMood = { calm = 1, tension = 0.8, danger = 0.62 }
 Audio.musicMoodFade = 4
 Audio.musicMoodHold = 20
 
--- looping ambience per zone (wind; SoundscapeController #70 adds calls). Crossfades on a zone change.
+-- looping ambience per zone (Chapter 1 wind, Chapter 2 hum; SoundscapeController #70 adds calls).
+-- Crossfades on a zone change.
 Audio.ambience = {
 	LowSky = "rbxassetid://9114057104", -- Desert Wind Whistley Light Gusts 1, 37 s
 	SunsetHeights = "rbxassetid://9114057128", -- Desert Wind Whistley Light Gusts 2, 92 s
