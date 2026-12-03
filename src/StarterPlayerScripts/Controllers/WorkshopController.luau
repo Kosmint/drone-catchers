@@ -164,6 +164,8 @@ local statusLabel: TextLabel? = nil
 local viewportFrame: ViewportFrame? = nil
 
 local rows: { RowWidgets } = {}
+local TECH_CARD_H = 158
+local TECH_CARD_DONE_H = 64 -- every tech bought: title + subtitle only
 local techCard: TechCardWidgets? = nil
 local buyingTech = false
 local confirmOverlay: Frame? = nil
@@ -639,6 +641,7 @@ function refreshTechCard(data: any, unlocked: boolean, atBase: boolean)
 		card.coinsLine.Visible = false
 		card.resetLine.Visible = false
 		card.buyButton.Visible = false
+		card.frame.Size = UDim2.new(1, 0, 0, TECH_CARD_DONE_H)
 		card.stroke.Color = if owned then C.success else C.disabled
 		return
 	end
@@ -650,6 +653,7 @@ function refreshTechCard(data: any, unlocked: boolean, atBase: boolean)
 	card.subtitle.Text =
 		string.format("Opens Chapter %d  ·  %s", nextTech.chapter, if chapter then chapter.name else "?")
 	card.subtitle.TextColor3 = C.cyan
+	card.frame.Size = UDim2.new(1, 0, 0, TECH_CARD_H)
 	card.engineLine.Visible = true
 	card.collectionLine.Visible = true
 	card.coinsLine.Visible = true
@@ -1083,7 +1087,7 @@ function buildTechCard(list: ScrollingFrame, trove: any): TechCardWidgets
 	local frame: Frame = make("Frame", {
 		Name = "PropulsionTech",
 		LayoutOrder = 1000,
-		Size = UDim2.new(1, 0, 0, 158),
+		Size = UDim2.new(1, 0, 0, TECH_CARD_H),
 		BackgroundColor3 = Color3.fromRGB(26, 24, 40),
 		BorderSizePixel = 0,
 		ZIndex = 4,
