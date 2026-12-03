@@ -18,6 +18,8 @@
 --     its children). A HitPad child (PanelLayout.padHit) counts as part of its button.
 --     A click catcher that fills its gui (>= 90 % of the gui's area: a window's backdrop) is not
 --     an overlap partner: it is meant to sit over everything below its window. Instead:
+--     An element under a higher gui's backdrop (a window opened over it) can't be tapped: it is
+--     left out of every check.
 --  a2. Over a backdrop: a clickable element of ANOTHER gui drawn on top of a visible backdrop
 --     (DisplayOrder >= the backdrop's gui) is an error: it stays tappable while the window is
 --     open (one window at a time). A gui that has its own backdrop is a window stacked on top
@@ -156,6 +158,27 @@ for _, sg in pg:GetChildren() do
 			end
 		end
 	end
+end
+
+-- drop what sits under a higher gui's backdrop: a window opened over it swallows those taps
+do
+	local open = {}
+	for _, it in items do
+		local under = false
+		for _, bd in items do
+			if bd.backdrop and bd.sg ~= it.sg and bd.sg.DisplayOrder > it.sg.DisplayOrder then
+				local ox, oy = overlap(it, bd)
+				if ox >= it.w - SLACK and oy >= it.h - SLACK then
+					under = true
+					break
+				end
+			end
+		end
+		if not under then
+			table.insert(open, it)
+		end
+	end
+	items = open
 end
 
 local errors, warnings = {}, {}

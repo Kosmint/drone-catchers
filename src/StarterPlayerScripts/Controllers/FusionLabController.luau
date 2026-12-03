@@ -785,6 +785,20 @@ local function build(): ScreenGui
 	gui = sg
 	PanelClose.bind(trove, close)
 
+	-- Fusion opens over the Evolution Lab: a backdrop of its own, so the Evolution panel around it
+	-- dims and can't be tapped while Fusion is open (one window at a time; UI overlap check)
+	make("TextButton", { -- swallows taps, never closes
+		Name = "Backdrop",
+		Text = "",
+		AutoButtonColor = false,
+		BackgroundColor3 = Color3.fromRGB(6, 10, 20),
+		BackgroundTransparency = 0.5,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 0,
+		Parent = sg,
+	})
+
 	local panel: Frame = make("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
