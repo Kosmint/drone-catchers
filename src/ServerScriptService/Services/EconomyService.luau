@@ -9,7 +9,8 @@
 --     Market.maxPerSale. All-or-nothing: one bad uid rejects the whole sale. Sold creatures also
 --     leave the habitat. Refused during a run (sell at the base). An equipped companion can't be
 --     sold (#229): unequip it first. Reasons: "bad", "no_data", "too_many", "not_owned", "busy",
---     "equipped", "not_on_plot" (character is not on its own plot, #278).
+--     "equipped", "in_habitat" (a creature placed in the Aquarium can't be sold, #422),
+--     "not_on_plot" (character is not on its own plot, #278).
 --
 -- API for other services (contract):
 --   EconomyService.sellValue(player, uid) -> number?   price the server would pay right now
@@ -24,7 +25,7 @@
 --     EconomyRules.incomePerSecond x elapsed; the fraction carries over per player, so small
 --     incomes still add up; whole coins only (DataService.addCoins)
 --   * offline: once per load, EconomyRules.offlineEarnings(now - lastOnline) is paid and the client
---     gets "OfflineEarnings"(coins, seconds) for the Welcome back card. lastOnline is moved to now
+--     gets "OfflineEarnings"(coins, seconds, capSeconds) for the Welcome back card. lastOnline is moved to now
 --     right away, so nothing in this session can pay the same time twice.
 --
 -- Aquarium boosts (Stage 6 #208, Shared/BoostRules), read live from the saved habitat:
@@ -33,7 +34,8 @@
 --   CreatureService), so a longer saved list never pays extra.
 -- Companions (#229): their bonus adds into the same totals under the same caps
 --   (CreatureService.totals / BoostRules.totalsWith). Auto-sell and storage overflow skip
---   equipped companions.
+--   equipped companions. Overflow never picks a creature placed in the Aquarium (if only those are
+--   over the cap nothing is sold); autoSell drops placed uids too (#422).
 --
 -- Pure helpers (scripts/tests/EconomyService.spec.luau): EconomyService.accrue, .overflowPick.
 
@@ -47,6 +49,7 @@ local Base = require(Shared.Config.Base)
 local EconomyRules = require(Shared.EconomyRules)
 local BoostRules = require(Shared.BoostRules)
 local ExpansionRules = require(Shared.ExpansionRules)
+local Expansions = require(Shared.Config.Expansions)
 local PotionRules = require(Shared.PotionRules)
 local ResearchRules = require(Shared.ResearchRules)
 local NumberFormat = require(Shared.Util.NumberFormat)
@@ -86,16 +89,19 @@ function EconomyService.accrue(prevCarry: number, perSecond: number, seconds: nu
 	return whole, math.clamp(total - whole, 0, 1)
 end
 
--- Which creatures storage overflow sells: the `extra` cheapest. Ties: creatures outside the
--- habitat go first, then the newest catch, then uid (so the pick is always the same).
+-- Which creatures storage overflow sells: the `extra` cheapest. Creatures in the aquarium are
+-- never picked (B5): if only they are over the cap, nothing is sold. Ties: the newest catch,
+-- then uid (so the pick is always the same).
 function EconomyService.overflowPick(entries: { OverflowEntry }, extra: number): { string }
-	local list = table.clone(entries)
+	local list: { OverflowEntry } = {}
+	for _, e in entries do
+		if not e.placed then
+			table.insert(list, e)
+		end
+	end
 	table.sort(list, function(a, b)
 		if a.price ~= b.price then
 			return a.price < b.price
-		end
-		if a.placed ~= b.placed then
-			return not a.placed
 		end
 		if a.caughtAt ~= b.caughtAt then
 			return a.caughtAt > b.caughtAt
@@ -145,7 +151,9 @@ local function sellMultOf(data: any, excluded: { [string]: boolean }?): number
 end
 
 local function offlineCapOf(data: any): number
-	return BoostRules.offlineCapSeconds(boostsOf(data)) + ResearchRules.offlineCapAdd(ResearchRules.effects(data))
+	return BoostRules.offlineCapSeconds(boostsOf(data))
+		+ ResearchRules.offlineCapAdd(ResearchRules.effects(data))
+		+ ExpansionRules.offlineCapBonus(data) -- Sky Garden +1 h (#430)
 end
 
 function EconomyService.board(): { EconomyRules.DemandEntry }
@@ -215,7 +223,17 @@ function EconomyService.autoSell(player: Player, uids: { string }): number
 	if not data then
 		return 0
 	end
-	return sell(player, data, uids)
+	local placed: { [string]: boolean } = {}
+	for _, uid in placedOf(data) do
+		placed[uid] = true
+	end
+	local filtered: { string } = {}
+	for _, uid in uids do
+		if not placed[uid] then
+			table.insert(filtered, uid)
+		end
+	end
+	return sell(player, data, filtered)
 end
 
 ----------------------------------------------------------------------------
@@ -230,9 +248,18 @@ function EconomyService.enforceStorage(player: Player): number
 	if extra <= 0 then
 		return 0
 	end
+	-- #430 fail safe: a Sky Garden owner's kept storage is not worked out yet (ExpansionService
+	-- settles it on load); sell nothing rather than sell what the old +25 storage covered
+	local base = (data :: any).base
+	if
+		ExpansionRules.owned(data, Expansions.keptStorageId)
+		and type(base) == "table"
+		and base.skyGardenStorageKept == nil
+	then
+		return 0
+	end
 	local inHabitat: { [string]: boolean } = {}
-	local placed: { string } = if data.habitat and data.habitat.placed then data.habitat.placed else {}
-	for _, uid in placed do
+	for _, uid in placedOf(data) do
 		inHabitat[uid] = true
 	end
 	local board = EconomyService.board()
@@ -256,6 +283,9 @@ function EconomyService.enforceStorage(player: Player): number
 		})
 	end
 	local uids = EconomyService.overflowPick(entries, extra)
+	if #uids == 0 then
+		return 0 -- only aquarium creatures are over the cap: the player keeps them
+	end
 	local coins = sell(player, data, uids)
 	if player.Parent then
 		Net.fire(
@@ -337,7 +367,7 @@ local function onLoaded(player: Player, data: any)
 	end
 	if DataService.addCoins(player, coins) and player.Parent then
 		-- a RemoteEvent queues until the client connects its listener, so the card is never missed
-		Net.fire(player, "OfflineEarnings", coins, seconds)
+		Net.fire(player, "OfflineEarnings", coins, seconds, cap)
 	end
 end
 
@@ -372,6 +402,10 @@ local function onSellCreatures(player: Player, uids: unknown): SellResult
 		return { ok = false, reason = "not_on_plot" } -- #278: stations work at home only
 	end
 	local equipped = equippedSet(data)
+	local inHabitat: { [string]: boolean } = {}
+	for _, placedUid in placedOf(data) do
+		inHabitat[placedUid] = true
+	end
 	local seen: { [string]: boolean } = {}
 	local clean: { string } = {}
 	local evolving = EvolutionRules.evolvingUidSet(data) -- a creature in the Evolution Lab can't be sold
@@ -388,6 +422,9 @@ local function onSellCreatures(player: Player, uids: unknown): SellResult
 		end
 		if equipped[uid] then
 			return { ok = false, reason = "equipped" }
+		end
+		if inHabitat[uid] then
+			return { ok = false, reason = "in_habitat" } -- aquarium creatures are protected like buddies
 		end
 		seen[uid] = true
 		table.insert(clean, uid)

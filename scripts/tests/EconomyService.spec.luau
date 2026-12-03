@@ -199,9 +199,18 @@ do
 	local pick = EconomyService.overflowPick(entries, 3)
 	check(#pick == 3, "picks exactly `extra`")
 	check(pick[1] == "d" and pick[2] == "b", "cheapest first; equal price: newest catch first")
-	check(pick[3] == "c", "habitat creature only after the cheaper non-habitat ones")
+	check(pick[3] == "e", "habitat creature is never picked: next non-habitat one instead")
+	check(
+		not table.find(EconomyService.overflowPick(entries, 99), "c"),
+		"habitat creature never picked, even for a huge extra"
+	)
 	check(#EconomyService.overflowPick(entries, 0) == 0, "no extra, nothing sold")
-	check(#EconomyService.overflowPick(entries, 99) == 5, "never more than owned")
+	check(#EconomyService.overflowPick(entries, 99) == 4, "never more than the unplaced ones")
+	local allPlaced = {
+		{ uid = "p", price = 1, placed = true, caughtAt = 1 },
+		{ uid = "q", price = 2, placed = true, caughtAt = 2 },
+	}
+	check(#EconomyService.overflowPick(allPlaced, 2) == 0, "all extras placed: nothing is sold")
 	check(entries[1].uid == "a", "input list is not reordered")
 	local again = EconomyService.overflowPick(entries, 3)
 	check(again[1] == pick[1] and again[2] == pick[2] and again[3] == pick[3], "same pick every time")
@@ -267,6 +276,32 @@ do
 
 	table.clear(fired)
 	check(EconomyService.enforceStorage(player) == 0 and #fired == 0, "under the cap: nothing sold, no toast")
+end
+
+-- #430 fail safe: a Sky Garden owner whose kept storage is not worked out yet loses nothing
+do
+	local player = { Parent = true }
+	local data = {
+		coins = 0,
+		creatures = {},
+		habitat = { slots = 2, placed = {} },
+		upgrades = { storage = 0 },
+		lastOnline = 0,
+		base = { unlockedStations = {}, expansions = { EastTerrace = true, SkyGarden = true } },
+	}
+	profiles[player] = data
+	local cap = EconomyRules.storageCap(data)
+	local cheap = anyCreatureIds()
+	for i = 1, cap + 4 do
+		data.creatures["c" .. i] = { id = cheap, stage = 1, caughtAt = i }
+	end
+	check(EconomyService.enforceStorage(player) == 0, "kept storage not settled: nothing sold")
+	check(EconomyRules.creatureCount(data.creatures) == cap + 4, "every creature still there")
+	data.base.skyGardenStorageKept = 4
+	check(EconomyService.enforceStorage(player) == 0, "settled with room for all: nothing sold")
+	data.base.skyGardenStorageKept = 1
+	check(EconomyService.enforceStorage(player) > 0, "settled: the usual overflow applies")
+	check(EconomyRules.creatureCount(data.creatures) == cap + 1, "down to the cap with the kept storage")
 end
 
 ----------------------------------------------------------------------------
@@ -397,7 +432,11 @@ do
 	for _, uid in { "s1", "s2", "x" } do
 		preview += EconomyRules.sellPrice(data.creatures[uid], board, previewMult)
 	end
-	check(EconomyService.autoSell(player, { "s1", "s2", "x" }) == preview, "preview total = coins paid")
+	local _ = preview
+	-- autoSell drops placed (aquarium) uids: only x is sold (#422)
+	local expectX = EconomyRules.sellPrice(data.creatures.x, board, EconomyRules.sellMultFor(data, { x = true }, now))
+	check(EconomyService.autoSell(player, { "s1", "s2", "x" }) == expectX, "autoSell sells only the unplaced creature")
+	check(data.creatures.s1 ~= nil and data.creatures.s2 ~= nil and data.creatures.x == nil, "placed ones stay")
 
 	-- cap reached: lower the cap, the helper and the service agree on the capped value
 	local player2, data2 = setup()
@@ -509,13 +548,19 @@ do
 	check(sv == exp1, "sellValue leaves the sold creature out of the bonus")
 	local expBoth = 2 * EconomyRules.sellPrice(data.creatures.k1, board, 1)
 	local r = handlers.SellCreatures(player, { "k1", "k2" })
-	check(r.ok == true and r.coins == expBoth, "selling the whole habitat pays no self-boost")
+	check(r.ok == false and r.reason == "in_habitat", "remote sale of aquarium creatures is refused (B5)")
+	check(data.creatures.k1 ~= nil and data.creatures.k2 ~= nil and data.coins == 0, "refused sale changes nothing")
+	local mixed = handlers.SellCreatures(player, { "k1", "ghost" })
+	check(mixed.ok == false, "one placed uid fails the whole request")
 	-- overflow / autoSell path
 	data.creatures = { k1 = { id = sellId, stage = 1 }, k2 = { id = sellId, stage = 1 } }
 	data.habitat.placed = { "k1", "k2" }
 	data.coins = 0
 	local paid = EconomyService.autoSell(player, { "k1", "k2" })
-	check(paid == expBoth and data.coins == expBoth, "autoSell pays no self-boost either")
+	check(paid == 0 and data.coins == 0 and data.creatures.k1 ~= nil, "autoSell never sells placed creatures (#422)")
+	data.habitat.placed = {}
+	paid = EconomyService.autoSell(player, { "k1", "k2" })
+	check(paid == expBoth and data.coins == expBoth, "autoSell pays no self-boost")
 	local _ = other
 end
 
