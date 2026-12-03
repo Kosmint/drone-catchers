@@ -1041,7 +1041,11 @@ end
 
 -- Windows about the launch and the sky, not money: the wallet hides under them (#443). Shops,
 -- Welcome Back and every other window keep it (it draws under the panels, UiLayers).
-local WALLET_HIDING_REASONS = { launchConsole = true, ["station:Observatory"] = true }
+-- The Observatory's reason is ModalState.stationReason(ObservatoryController's STATION_ID).
+local WALLET_HIDING_REASONS: { [string]: boolean } = {
+	launchConsole = true,
+	[ModalState.stationReason("Observatory")] = true,
+}
 
 -- The wallet follows the open reasons, not just "covered": the Launch Console can open while a
 -- shop is already up (covered stays true), so this runs on every reason change.
