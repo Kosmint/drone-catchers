@@ -7,7 +7,6 @@
 -- Touch: on-screen buttons are bound to the actions' "Touch" bindings at runtime
 -- (the HUD is built by code); the thumbstick feeds Move's Scriptable binding.
 
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -181,9 +180,6 @@ function InputController.setMode(m: string)
 	if stickGui then
 		stickGui.Enabled = m == "flight" and InputController.hasTouchControls()
 	end
-	-- Roblox's own walking thumbstick and jump button do nothing in flight (our stick steers) and
-	-- their idle ring sat on the cargo bay: hide them while flying (phone test 2026-12-03)
-	GuiService.TouchControlsEnabled = m ~= "flight"
 	if m ~= "flight" then
 		stickTouch = nil
 		if stickBase then

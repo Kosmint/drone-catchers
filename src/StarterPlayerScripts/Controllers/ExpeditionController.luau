@@ -8,6 +8,7 @@
 --   drone sim -> beam -> camera -> creatures (render culling uses the camera) -> HUD.
 -- Stage 1: no rocket yet (Stage 4); launch = fade into the sky with a drone deploy.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -66,6 +67,9 @@ local forcedResults: any = nil
 local savedMove: { walk: number, jump: number, jumpPower: number }? = nil
 local baseView: { cf: CFrame, fov: number }? = nil -- the base camera at launch (#357)
 local function setCharacterControls(enabled: boolean)
+	-- Roblox's own walking thumbstick and jump button do nothing while the character is frozen (our
+	-- stick steers the drone) and their idle ring sat on the cargo bay (phone test 2026-12-03)
+	GuiService.TouchControlsEnabled = enabled
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
