@@ -58,7 +58,7 @@ local OFFSET = {
 	storm = 4,
 	streaks = 3,
 	rift = 8,
-	nebula = 12, -- Chapter 2: behind the Moon / planet art, over the stars
+	nebula = 14, -- Chapter 2: behind the Moon (13) / planet (10) art, over the stars (19)
 	flare = 6,
 	comet = 11,
 	eclipse = 12.5,
@@ -608,26 +608,44 @@ local function addTint(s: Scene, name: string, offset: number, color: Color3, tr
 	table.insert(card.fades, { inst = f :: Instance, prop = "BackgroundTransparency", base = transparency })
 end
 
--- NEBULA BLOOM: 3-4 big pastel gas clouds sway slowly across the sky, sparkles in the gas
+-- NEBULA BLOOM (#429 B2: readability first): two soft pastel gas clouds at the left and right
+-- edges of the view, one low and one high, swaying slowly; the middle band where the drone and the
+-- creatures fly stays clear. A few sparkles drift near the drone.
+local NEBULA_SPOTS = {
+	-- card scale (the card is 1.2x the view: the view spans 0.083..0.917 of it)
+	-- left one low (the HUD panels fill the upper left), right one high (clear of BEAM / RECALL)
+	{ x = 0.13, y = 0.64, dx = -0.02, dy = 0.03 },
+	{ x = 0.87, y = 0.33, dx = 0.02, dy = -0.03 },
+}
 local function buildNebulaBloom(s: Scene)
 	local art = SkyEventArt.sprites.nebula
 	local card = newFullCard(s, "Nebula", OFFSET.nebula, 1.2, lowDirect())
-	local n = if Quality.isLow() then 2 else rng:NextInteger(3, 4)
+	local n = if Quality.isLow() then 1 else #NEBULA_SPOTS
 	for i = 1, n do
+		local spot = NEBULA_SPOTS[i]
 		local l = image(card.group, art)
 		l.AnchorPoint = Vector2.new(0.5, 0.5)
-		local x = (i - 0.5) / n + rng:NextNumber(-0.05, 0.05)
-		local y = rng:NextNumber(0.2, 0.7)
+		local x = spot.x + rng:NextNumber(-0.02, 0.02)
+		local y = spot.y + rng:NextNumber(-0.03, 0.03)
 		l.Position = UDim2.fromScale(x, y)
-		l.Size = UDim2.fromScale(rng:NextNumber(0.4, 0.55), 0)
+		l.Size = UDim2.fromScale(rng:NextNumber(0.36, 0.4), 0)
 		aspectOf(l, art.pxW / art.pxH, Enum.DominantAxis.Width)
-		l.Rotation = rng:NextNumber(-12, 12)
-		fadeImage(card, l, 0.35)
+		l.Rotation = rng:NextNumber(-10, 10)
+		-- soft edges: the cloud fades out toward both ends instead of stopping at a polygon edge
+		local g = Instance.new("UIGradient")
+		g.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.3, 0),
+			NumberSequenceKeypoint.new(0.7, 0),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		g.Parent = l
+		fadeImage(card, l, 0.45)
 		playTween(
 			s,
 			l,
 			TweenInfo.new(rng:NextNumber(14, 20), Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-			{ Position = UDim2.fromScale(x + 0.06, y - 0.04) }
+			{ Position = UDim2.fromScale(x + spot.dx, y + spot.dy) }
 		)
 	end
 	local p = newPart("NebulaSparks", Vector3.new(60, 30, 1))
@@ -637,32 +655,34 @@ local function buildNebulaBloom(s: Scene)
 	e.Speed = NumberRange.new(0.5, 2)
 	e.Size = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0),
-		NumberSequenceKeypoint.new(0.3, 1.6),
+		NumberSequenceKeypoint.new(0.3, 1.2),
 		NumberSequenceKeypoint.new(1, 0),
 	})
 	e.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 1),
-		NumberSequenceKeypoint.new(0.25, 0.2),
+		NumberSequenceKeypoint.new(0.25, 0.4),
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	e.Color = ColorSequence.new(SkyEventArt.colors.NebulaBloom)
-	rated(s, e, 6)
+	rated(s, e, 3)
 	table.insert(s.follows, { part = p, kind = "drone", depth = 0, sx = 0, sy = 0 })
 end
 
--- SOLAR FLARE: a flare starburst in the upper right, turning slowly and pulsing, a warm wash
+-- SOLAR FLARE: a flare starburst in the upper right corner, turning slowly and pulsing, a warm
+-- wash. #429 B2: smaller, softer and further into the corner, so creatures flying past it still read.
+local FLARE_X = 0.86
 local function buildSolarFlare(s: Scene)
 	local art = SkyEventArt.sprites.flare
-	local size = 330
+	local size = 260
 	local card = newCard(s, "Flare", OFFSET.flare, Vector2.new(art.pxW, art.pxH), {
-		sx = wUnits * 0.8,
-		sy = VIEW_UNITS * 0.2,
+		sx = wUnits * FLARE_X,
+		sy = VIEW_UNITS * 0.17,
 		w = size,
 		h = size,
 	}, true)
 	local l = image(card.group, art)
 	l.Size = UDim2.fromScale(1, 1)
-	fadeImage(card, l, 0.1)
+	fadeImage(card, l, 0.3)
 	s.rift = card -- the card the step turns
 	addTint(s, "FlareTint", OFFSET.tint, Color3.fromRGB(255, 150, 60), 0.88)
 	s.t = 0
@@ -670,14 +690,15 @@ local function buildSolarFlare(s: Scene)
 		local c = self.rift
 		if c then
 			c.rot = (c.rot + 4 * dt) % 360
-			c.sx = wUnits * 0.8
+			c.sx = wUnits * FLARE_X
 			local pulse = 1 + 0.08 * math.sin(self.t * 1.6) -- a gentle 4 s breathing
 			c.w, c.h = size * pulse, size * pulse
 		end
 	end
 end
 
--- COMET PASS: a comet crosses the upper sky from the right to the lower left in about 30 s
+-- COMET PASS: a comet crosses the upper sky from the right to the left in about 30 s. #429 B2: its
+-- path stays in the top fifth of the view, clear of the drone in the middle.
 local function buildCometPass(s: Scene)
 	local art = SkyEventArt.sprites.comet
 	local card = newFullCard(s, "Comet", OFFSET.comet, 1.2, lowDirect())
@@ -686,13 +707,13 @@ local function buildCometPass(s: Scene)
 	l.Size = UDim2.fromScale(0.42, 0)
 	aspectOf(l, art.pxW / art.pxH, Enum.DominantAxis.Width)
 	l.Rotation = 162 -- the art faces right; it flies to the lower left (tail trails up and right)
-	fadeImage(card, l, 0.05)
-	l.Position = UDim2.fromScale(1.3, 0.05)
+	fadeImage(card, l, 0.15)
+	l.Position = UDim2.fromScale(1.3, -0.06)
 	playTween(
 		s,
 		l,
 		TweenInfo.new(30, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1, false, 2),
-		{ Position = UDim2.fromScale(-0.3, 0.6) }
+		{ Position = UDim2.fromScale(-0.3, 0.46) }
 	)
 end
 

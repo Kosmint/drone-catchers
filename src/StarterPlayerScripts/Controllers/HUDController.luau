@@ -643,11 +643,13 @@ local function buildFlight()
 		Size = UDim2.fromOffset(480, 76),
 		BackgroundTransparency = 1,
 		GroupTransparency = 1,
+		ZIndex = 10, -- over every other flight HUD element (#429 B2)
 		Parent = flightFrame,
 	})
+	-- a near-opaque backing (#429 B2): the banner must read over any sky art (ISS, nebula, flare)
 	local bannerBg = make("Frame", {
 		BackgroundColor3 = C.panel,
-		BackgroundTransparency = 0.25,
+		BackgroundTransparency = 0.08,
 		BorderSizePixel = 0,
 		Size = UDim2.fromScale(1, 1),
 		Parent = bannerFrame,
@@ -655,8 +657,8 @@ local function buildFlight()
 	make("UIGradient", {
 		Transparency = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(0.18, 0.15),
-			NumberSequenceKeypoint.new(0.82, 0.15),
+			NumberSequenceKeypoint.new(0.14, 0.04),
+			NumberSequenceKeypoint.new(0.86, 0.04),
 			NumberSequenceKeypoint.new(1, 1),
 		}),
 		Parent = bannerBg,
@@ -709,7 +711,7 @@ local function buildFlight()
 		TextXAlignment = Enum.TextXAlignment.Center,
 		Position = UDim2.fromOffset(0, 30),
 		Size = UDim2.new(1, 0, 0, 40),
-		TextStrokeTransparency = 0.65,
+		TextStrokeTransparency = 0.3,
 		Parent = bannerFrame,
 	})
 
