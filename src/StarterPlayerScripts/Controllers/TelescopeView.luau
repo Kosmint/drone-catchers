@@ -25,6 +25,8 @@ export type View = {
 	show: (chapter: number, zoneId: string, eventId: string?) -> (),
 	hide: () -> (),
 	destroy: () -> (),
+	-- keep the eyepiece in the room left of `panel` (shrinks on narrow screens); returns a disconnect
+	fitBeside: (panel: GuiObject) -> () -> (),
 }
 
 type Mover = (t: number, dt: number) -> ()
@@ -435,6 +437,44 @@ function TelescopeView.new(parent: Instance): View
 		destroy = function()
 			clear()
 			frame:Destroy()
+		end,
+		fitBeside = function(panel: GuiObject): () -> ()
+			local limit = frame:FindFirstChildOfClass("UISizeConstraint")
+			local function fit()
+				local sg = frame:FindFirstAncestorOfClass("ScreenGui")
+				if not sg or not limit or panel.AbsoluteSize.X < 1 or sg.AbsoluteSize.X < 1 then
+					return
+				end
+				local uiScale = sg:FindFirstChildOfClass("UIScale")
+				local s = if uiScale then math.max(uiScale.Scale, 0.01) else 1
+				local room = panel.AbsolutePosition.X - sg.AbsolutePosition.X -- px left of the panel
+				local margin = 16 * s
+				-- centred in that room; diameter (logical): 66 % of the screen height (room for the
+				-- caption under it), at most the room's width minus margins, at most 560
+				frame.Position = UDim2.fromScale((room / 2) / sg.AbsoluteSize.X, 0.5)
+				local byHeight = 0.66 * sg.AbsoluteSize.Y / s
+				local byRoom = (room - 2 * margin) / s
+				local d = math.floor(math.max(40, math.min(560, byHeight, byRoom)))
+				frame.SizeConstraint = Enum.SizeConstraint.RelativeXY
+				frame.Size = UDim2.fromOffset(d, d)
+				limit.MaxSize = Vector2.new(560, 560)
+			end
+			local conns: { RBXScriptConnection } = {
+				panel:GetPropertyChangedSignal("AbsolutePosition"):Connect(fit),
+				panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit),
+				frame:GetPropertyChangedSignal("Visible"):Connect(fit),
+				frame:GetPropertyChangedSignal("Parent"):Connect(fit),
+			}
+			local sg0 = frame:FindFirstAncestorOfClass("ScreenGui")
+			if sg0 then
+				table.insert(conns, sg0:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit))
+			end
+			fit()
+			return function()
+				for _, c in conns do
+					c:Disconnect()
+				end
+			end
 		end,
 	}
 	return view

@@ -26,6 +26,7 @@ local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local PanelLayout = require(script.Parent.PanelLayout)
 local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
@@ -259,35 +260,7 @@ local function addCornerTicks(parent: Instance, color: Color3, zIndex: number)
 end
 
 local function bindUiScale(sg: ScreenGui, trove: any)
-	local uiScale: UIScale = make("UIScale", { Parent = sg })
-	local camConn: RBXScriptConnection? = nil
-	local function rescale()
-		local cam = workspace.CurrentCamera
-		if not cam then
-			return
-		end
-		local vp = cam.ViewportSize
-		uiScale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.65, 1.25)
-	end
-	local function bindCamera()
-		if camConn then
-			camConn:Disconnect()
-			camConn = nil
-		end
-		local cam = workspace.CurrentCamera
-		if cam then
-			camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
-		end
-		rescale()
-	end
-	trove:Add(function()
-		if camConn then
-			camConn:Disconnect()
-			camConn = nil
-		end
-	end)
-	trove:Connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
-	bindCamera()
+	PanelLayout.bindScale(sg, trove)
 end
 
 -- Crisp geometric open-book icon (no external image asset needed)
@@ -1107,6 +1080,7 @@ local function open()
 		}),
 		stroke(C.cyan, 0.42, 1.5),
 	})
+	PanelLayout.fit(card, Vector2.new(360, 320), Vector2.new(940, 600)) -- always inside the safe area (phone test K3)
 	addTopSheen(card, C.cyan, 12)
 	addCornerTicks(card, C.cyan, 12)
 

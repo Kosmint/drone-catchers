@@ -1030,6 +1030,13 @@ function HUDController.setPickerLocked(locked: boolean)
 	refreshChapterPicker()
 end
 
+-- The ONE launch chapter choice (phone test E3): the HUD tabs and the Launch Console both read
+-- and set it, so the console never launches a different chapter than the HUD shows.
+function HUDController.setLaunchChapter(ch: number)
+	launchPick = math.floor(ch)
+	refreshChapterPicker() -- clamps to the open chapters
+end
+
 -- The chapter the LAUNCH button should launch (the server checks it against maxChapter again).
 function HUDController.launchChapter(): number
 	return math.clamp(launchPick, 1, Stats.maxChapter(DataController.get()))
