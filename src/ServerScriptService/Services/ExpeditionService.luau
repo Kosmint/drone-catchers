@@ -219,6 +219,7 @@ end
 -- The slowest the client's battery can drain (#428): sunlit Chapter 2 zones cut the drain by
 -- sunlightRegen, so the bar can last 1 / floor times longer than the plain battery seconds. Every
 -- server battery deadline below uses batterySeconds, so a real player is never cut short.
+-- Sunlight is all or none per chapter (Chapters.spec checks it), so one sunlit zone cuts the whole run.
 local function drainFloorFor(chapter: number, totals: BoostRules.Totals): number
 	for _, z in Chapters.get(chapter).zones do
 		if z.sunlight then
@@ -427,7 +428,10 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		player,
 		chapter,
 		nowUnix,
-		stats.battery + Balance.expedition.deployGrace + Balance.expedition.timeoutExtra + SKY_EVENT_HORIZON_EXTRA
+		stats.battery / drainFloorFor(chapter, totals)
+			+ Balance.expedition.deployGrace
+			+ Balance.expedition.timeoutExtra
+			+ SKY_EVENT_HORIZON_EXTRA
 	)
 	local zoneEvents: SpawnGen.ZoneInputs = SkyEventRules.zoneInputs(skyEvents, chapter, nowUnix, luck)
 	local countMult = BoostRules.creaturesPerZoneMult(totals)
