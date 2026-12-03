@@ -684,8 +684,7 @@ local function release(l: Live)
 	end
 	clearModifierFx(l)
 	CreatureIdleRunner.detach(m)
-	l.flee = nil
-	l.fleeScale = 1
+	-- a flee keeps going off screen (only the trail goes); the scale is restored below
 	setFleeTrail(l, false)
 	if l.root then
 		l.root.CFrame = HIDDEN
@@ -2213,7 +2212,6 @@ local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number
 		l.flee = nil
 		l.fleeScale = 1
 		l.fleeCool = FleeMotion.COOLDOWN
-		setFleeTrail(l, false)
 		flee = nil
 	end
 	if flee then
@@ -2221,14 +2219,10 @@ local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number
 		l.x += ddx
 		l.y += ddy
 		l.fleeScale = scale
-		if flee.t >= FleeMotion.WINDUP then
-			setFleeTrail(l, true)
-		end
 		if over then
 			l.flee = nil
 			l.fleeScale = 1
 			l.fleeCool = FleeMotion.COOLDOWN
-			setFleeTrail(l, false)
 		end
 	else
 		l.fleeCool = math.max(0, l.fleeCool - dt)
@@ -2735,6 +2729,10 @@ function CreatureSimClient.update(
 				* CFrame.Angles(0, l.yaw, 0)
 				* CFrame.Angles(roll + heavyRoll + stretchRoll, 0, l.pitch + wobble + stretchPitch)
 			root.CFrame = cf
+			-- flee trail (#431): switched after the move, so a model just taken from the pool
+			-- (parked far away) never draws a streak to its spot
+			local fl = l.flee
+			setFleeTrail(l, fl ~= nil and fl.t >= FleeMotion.WINDUP)
 			local targetScale = l.scale
 			local snapScale = false
 			if l.caught then

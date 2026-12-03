@@ -46,7 +46,10 @@ function FleeMotion.start(dx: number, dy: number, radius: number, dartSpeed: num
 	if d > 1e-3 then
 		ux, uy = dx / d, dy / d
 	end
-	local dist = math.max(0, radius - d) + dartSpeed / FleeMotion.DECAY
+	-- the old dart moved at dartSpeed along (ux, uy * Y_SCALE): it needed (radius - d) / |that|
+	-- of "unscaled" travel to leave the radius, then the decay tail
+	local scaledLen = math.sqrt(ux * ux + (uy * FleeMotion.Y_SCALE) ^ 2)
+	local dist = math.max(0, radius - d) / scaledLen + dartSpeed / FleeMotion.DECAY
 	local avg = math.max(1, dartSpeed * FleeMotion.AVG_SHARE)
 	return {
 		t = 0,

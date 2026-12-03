@@ -81,6 +81,22 @@ for _, d in { 2, 8, 14, 16.5 } do
 	check(FleeMotion.duration(f) < 3, "a flee is short")
 end
 
+-- straight up: the old dart moved at dartSpeed * Y_SCALE until it left the radius, then decayed
+do
+	for _, d in { 5, 12 } do
+		local y, v = d, V * FleeMotion.Y_SCALE
+		while v > 0.02 do
+			y += v * DT
+			if y >= R then
+				v *= math.exp(-FleeMotion.DECAY * DT)
+			end
+		end
+		local f = FleeMotion.start(0, d, R, V, 1)
+		local _, fy = FleeMotion.offset(f, FleeMotion.duration(f))
+		near(fy, y - d, 1.0, ("vertical flee from d=%d covers the old distance"):format(d))
+	end
+end
+
 -- the path bends to the requested side and the vertical part is flatter
 do
 	local a = FleeMotion.start(10, 0, R, V, 1)
