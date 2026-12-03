@@ -449,16 +449,26 @@ function TelescopeView.new(parent: Instance): View
 				local s = if uiScale then math.max(uiScale.Scale, 0.01) else 1
 				local room = panel.AbsolutePosition.X - sg.AbsolutePosition.X -- px left of the panel
 				local margin = 16 * s
-				-- centred in that room, at most as wide as it (minus margins) and 560 logical
-				frame.Position = UDim2.fromScale((room / 2) / sg.AbsoluteSize.X, 0.54)
-				local maxD = math.max(40, (room - 2 * margin) / s)
-				limit.MaxSize = Vector2.new(math.min(560, maxD), math.min(560, maxD))
+				-- centred in that room; diameter (logical): 66 % of the screen height (room for the
+				-- caption under it), at most the room's width minus margins, at most 560
+				frame.Position = UDim2.fromScale((room / 2) / sg.AbsoluteSize.X, 0.5)
+				local byHeight = 0.66 * sg.AbsoluteSize.Y / s
+				local byRoom = (room - 2 * margin) / s
+				local d = math.floor(math.max(40, math.min(560, byHeight, byRoom)))
+				frame.SizeConstraint = Enum.SizeConstraint.RelativeXY
+				frame.Size = UDim2.fromOffset(d, d)
+				limit.MaxSize = Vector2.new(560, 560)
 			end
-			local conns = {
+			local conns: { RBXScriptConnection } = {
 				panel:GetPropertyChangedSignal("AbsolutePosition"):Connect(fit),
 				panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit),
 				frame:GetPropertyChangedSignal("Visible"):Connect(fit),
+				frame:GetPropertyChangedSignal("Parent"):Connect(fit),
 			}
+			local sg0 = frame:FindFirstAncestorOfClass("ScreenGui")
+			if sg0 then
+				table.insert(conns, sg0:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit))
+			end
 			fit()
 			return function()
 				for _, c in conns do

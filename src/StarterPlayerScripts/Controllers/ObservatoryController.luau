@@ -836,8 +836,8 @@ local function buildGui(): ScreenGui
 		Name = "Panel",
 		Active = true, -- sinks touches: a drag on the panel doesn't turn the sky behind it
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.71, 0.54), -- right of centre: the eyepiece (#401) sits on the left
-		Size = UDim2.fromScale(0.46, 0.74),
+		Position = UDim2.fromScale(0.71, 0.5), -- right of centre: the eyepiece (#401) sits on the left
+		Size = UDim2.fromScale(0.46, 0.9), -- PanelLayout.fit keeps it inside the safe area
 		BackgroundColor3 = C.panel,
 		BackgroundTransparency = 0,
 		BorderSizePixel = 0,
