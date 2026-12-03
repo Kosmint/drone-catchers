@@ -52,7 +52,18 @@ Audio.ambience = {
 	LowSky = "rbxassetid://9114057104", -- Desert Wind Whistley Light Gusts 1, 37 s
 	SunsetHeights = "rbxassetid://9114057128", -- Desert Wind Whistley Light Gusts 2, 92 s
 	EdgeOfSpace = "rbxassetid://9119462099", -- Spiraling Wind Data Tunnel Travelling 1, 18 s
+	-- Chapter 2 (#403): no wind in space. Near-silence: a soft low hum, quieter than Chapter 1's wind
+	LowOrbit = "rbxassetid://9119392328", -- Space Presence 1 (low, airy, steady, hollow), 46 s
+	MoonApproach = "rbxassetid://9119392620", -- Space Presence 2 (low, airy, steady, hollow), 46.7 s
+	AsteroidBelt = "rbxassetid://9112795583", -- Hollow Rumble 3 (deep steady drone), 122.5 s, kept very low
 }
+
+-- level of each zone's ambience loop (default 1). Chapter 2 is mostly silence (#403)
+Audio.ambienceGain = {
+	LowOrbit = 0.45,
+	MoonApproach = 0.4,
+	AsteroidBelt = 0.35,
+} :: { [string]: number }
 
 -- loops that controllers start and stop themselves (always quiet)
 Audio.loops = {

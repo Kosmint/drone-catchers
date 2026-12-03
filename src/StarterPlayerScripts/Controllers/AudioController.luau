@@ -354,7 +354,7 @@ local function tick(dt: number)
 		local key = "flight" .. tostring(state.chapter)
 		local track = Audio.music[key] or Audio.music.flight
 		setLayer(music, track, Audio.musicGain[key] or Audio.musicGain.flight)
-		setLayer(ambience, (Audio.ambience :: any)[zoneId] or "")
+		setLayer(ambience, (Audio.ambience :: any)[zoneId] or "", Audio.ambienceGain[zoneId])
 		wanted = (Audio.musicMood :: any)[currentMood()] or 1
 	else
 		setLayer(music, Audio.music.base, Audio.musicGain.base)
