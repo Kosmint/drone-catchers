@@ -19,10 +19,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
-local Balance = require(Shared.Config.Balance)
 local Creatures = require(Shared.Config.Creatures)
-local EvolutionRules = require(Shared.EvolutionRules)
 local Fusion = require(Shared.Config.Fusion)
+local FusionPick = require(Shared.FusionPick)
 local FusionRules = require(Shared.FusionRules)
 local Modifiers = require(Shared.Config.Modifiers)
 local Net = require(Shared.Net)
@@ -77,14 +76,10 @@ end
 
 local LOCK_TEXT: { [string]: string } = {
 	companion = "buddy",
-	habitat = "in aquarium",
+	habitat = "aquarium",
 	evolving = "evolving",
-	cargo = "in cargo",
+	cargo = "cargo",
 }
-local SIZE_INDEX: { [string]: number } = {}
-for i, s in Balance.sizes.list do
-	SIZE_INDEX[s.id] = i
-end
 
 type RarityChipWidget = {
 	button: TextButton,
@@ -122,6 +117,9 @@ local widgets: {
 	status: TextLabel?,
 	action: TextButton?,
 	active: Frame?,
+	preview: Frame?,
+	previewCards: Frame?,
+	previewLocked: TextLabel?,
 	activeTitle: TextLabel?,
 	activeCards: Frame?,
 	activeTimer: TextLabel?,
@@ -192,52 +190,10 @@ local function activeJob(data: any): any
 	return nil
 end
 
--- Free creatures of a rarity (least precious first) + how many are locked and why.
-local function candidates(data: any, rarityId: string): ({ string }, { [string]: number })
-	local free: { string } = {}
-	local locked: { [string]: number } = {}
-	if typeof(data) ~= "table" or typeof(data.creatures) ~= "table" then
-		return free, locked
-	end
-	local companions = EvolutionRules.equippedCompanionSet(data)
-	local habitat = EvolutionRules.habitatSet(data)
-	local evolving = EvolutionRules.evolvingUidSet(data)
-	for uid, owned in data.creatures do
-		local def = if typeof(owned) == "table" then Creatures.byId[owned.id] else nil
-		if def and def.rarity == rarityId then
-			local why: string? = nil
-			if companions[uid] then
-				why = "companion"
-			elseif habitat[uid] then
-				why = "habitat"
-			elseif evolving[uid] then
-				why = "evolving"
-			elseif (owned :: any).inCargo == true then
-				why = "cargo"
-			end
-			if why then
-				locked[why] = (locked[why] or 0) + 1
-			else
-				table.insert(free, uid)
-			end
-		end
-	end
-	local function score(uid: string): number
-		local o = data.creatures[uid]
-		local best = 0
-		for _, id in o.modifiers or {} do
-			best = math.max(best, EvolutionRules.modifierMult(id))
-		end
-		return best * 100 + (SIZE_INDEX[o.size] or 2) * 10 + (EvolutionRules.stageOf(o) - 1) * 1000
-	end
-	table.sort(free, function(a: string, b: string): boolean
-		local sa, sb = score(a), score(b)
-		if sa ~= sb then
-			return sa < sb
-		end
-		return a < b
-	end)
-	return free, locked
+-- Free creatures of a rarity (least precious first) + the locked ones and why (Shared/FusionPick).
+local function candidates(data: any, rarityId: string): ({ string }, { [string]: number }, { FusionPick.Locked })
+	local pick = FusionPick.candidates(data, rarityId)
+	return pick.free, pick.counts, pick.locked
 end
 
 local function setStatus(text: string, color: Color3)
@@ -382,7 +338,7 @@ local function startSpin()
 	end
 	local t0 = os.clock()
 	spinConn = RunService.Heartbeat:Connect(function()
-		local frame = widgets.active
+		local frame = if widgets.active and widgets.active.Visible then widgets.active else widgets.preview
 		if not isOpen or not frame or not frame.Visible then
 			stopSpin()
 			return
@@ -397,20 +353,32 @@ local function startSpin()
 	end)
 end
 
-local function buildCard(parent: Frame, i: number, input: FusionRules.Input?, rarity: Rarities.Rarity): InputCard
+type CardOpts = { dim: boolean?, name: string? }
+
+local function buildCard(
+	parent: Frame,
+	i: number,
+	input: FusionRules.Input?,
+	rarity: Rarities.Rarity,
+	opts: CardOpts?
+): InputCard
+	local dim = opts ~= nil and opts.dim == true
 	local def = if input then Creatures.byId[input.id] else nil
 	local mod = if input and input.modifier then Modifiers.byId[input.modifier] else nil
 	local card: Frame = cardTrove:Add(make("Frame", {
 		Name = "InputCard_" .. tostring(i),
 		LayoutOrder = i,
 		BackgroundColor3 = C.inset,
+		BackgroundTransparency = if dim then 0.6 else 0,
 		BorderSizePixel = 0,
 		Parent = parent,
 	}, {
 		make("UICorner", { CornerRadius = UDim.new(0, 8) }),
-		make("UIStroke", { Color = rarity.color, Transparency = 0.35, Thickness = 1.5 }),
+		make("UIStroke", { Color = rarity.color, Transparency = if dim then 0.8 else 0.35, Thickness = 1.5 }),
 	}))
-	local nameText = if def then (if mod then (mod.name .. " " .. def.name) else def.name) else rarity.name
+	local nameText = if def
+		then (if mod then (mod.name .. " " .. def.name) else def.name)
+		else (if opts and opts.name then opts.name else rarity.name)
 	local nameLbl = label({
 		Name = "Name",
 		Text = nameText,
@@ -435,6 +403,7 @@ local function buildCard(parent: Frame, i: number, input: FusionRules.Input?, ra
 			Font = FONT_HEAVY,
 			TextScaled = true,
 			TextColor3 = rarity.color,
+			TextTransparency = if dim then 0.6 else 0,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextYAlignment = Enum.TextYAlignment.Center,
 			Position = UDim2.fromScale(0.25, 0.1),
@@ -511,6 +480,82 @@ local function buildActive(job: any)
 	end
 end
 
+-- Setup view: the creatures that would be used, an arrow and a "?" card for the result (rarity colour).
+-- Missing slots are dimmed "?" cards; the locked creatures are listed underneath (name: reason).
+local function buildPreview(
+	free: { string },
+	locked: { FusionPick.Locked },
+	data: any,
+	inRarityId: string,
+	outRarityId: string
+)
+	local frame, cardsFrame, lockedLbl = widgets.preview, widgets.previewCards, widgets.previewLocked
+	if not frame or not cardsFrame or not lockedLbl then
+		return
+	end
+	local n = selCount
+	local used: { string } = {}
+	for i = 1, math.min(n, #free) do
+		used[i] = free[i]
+	end
+	local parts: { string } = {}
+	for _, l in locked do
+		local def = Creatures.byId[l.id]
+		table.insert(parts, string.format("%s: %s", if def then def.name else l.id, LOCK_TEXT[l.why] or l.why))
+	end
+	lockedLbl.Text = if #parts > 0 then ("Locked: " .. table.concat(parts, " · ")) else ""
+	lockedLbl.Visible = #parts > 0
+	cardsFrame.Size = UDim2.new(1, 0, 1, if #parts > 0 then -34 else 0)
+
+	local key = table.concat(used, ",") .. "|" .. n .. "|" .. inRarityId
+	if cardsKey == key and #cards > 0 then
+		return
+	end
+	clearCards()
+	cardTrove = Trove.new()
+	cardsKey = key
+	local inRarity = Rarities.byId[inRarityId] or Rarities.list[1]
+	local outRarity = Rarities.byId[outRarityId] or inRarity
+	local cells = n + 2
+	local cols = if n <= 3 then cells else math.ceil(cells / 2)
+	local rows = math.ceil(cells / cols)
+	local grid = cardsFrame:FindFirstChildOfClass("UIGridLayout")
+	if grid then
+		grid.CellSize = UDim2.new(1 / cols, -6, 1 / rows, -6)
+	end
+	local ownedCreatures = if typeof(data) == "table" and typeof(data.creatures) == "table" then data.creatures else {}
+	for i = 1, n do
+		local uid = used[i]
+		local owned = if uid then ownedCreatures[uid] else nil
+		local input: FusionRules.Input? = nil
+		if owned then
+			input = FusionRules.snapshotInputs(ownedCreatures, { uid })[1]
+		end
+		table.insert(cards, buildCard(cardsFrame, i, input, inRarity, { dim = input == nil }))
+	end
+	local arrowCell: Frame = cardTrove:Add(make("Frame", {
+		Name = "Arrow",
+		LayoutOrder = n + 1,
+		BackgroundTransparency = 1,
+		Parent = cardsFrame,
+	}))
+	label({
+		Text = "->",
+		Font = FONT_HEAVY,
+		TextScaled = true,
+		TextColor3 = C.muted,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		Size = UDim2.fromScale(1, 1),
+		Parent = arrowCell,
+	})
+	make(
+		"UITextSizeConstraint",
+		{ MaxTextSize = 28, MinTextSize = 8, Parent = arrowCell:FindFirstChildOfClass("TextLabel") }
+	)
+	table.insert(cards, buildCard(cardsFrame, n + 2, nil, outRarity, { name = "Result" }))
+end
+
 local function refreshJob(job: any)
 	local now = workspace:GetServerTimeNow()
 	local left = FusionRules.remaining(job, now)
@@ -571,7 +616,9 @@ function refresh()
 		startSpin()
 		return
 	end
-	clearCards()
+	if widgets.preview then
+		widgets.preview.Visible = false
+	end
 
 	local rarities = ownedRarities(data)
 	if not selRarity or not table.find(rarities, selRarity) then
@@ -621,12 +668,13 @@ function refresh()
 			widgets.odds.Text = ""
 		end
 		canStart = false
+		clearCards()
 		setAction("START FUSION", false)
 		return
 	end
 
 	local out = FusionRules.outputRarity(selRarity) :: string
-	local free, locked = candidates(data, selRarity)
+	local free, locked, lockedList = candidates(data, selRarity)
 	local lockedParts = {}
 	for why, n in locked do
 		table.insert(lockedParts, string.format("%d %s", n, LOCK_TEXT[why] or why))
@@ -645,6 +693,11 @@ function refresh()
 	if widgets.info then
 		widgets.info.Text = text
 	end
+	if widgets.preview then
+		widgets.preview.Visible = true
+	end
+	buildPreview(free, lockedList, data, selRarity, out)
+	startSpin()
 	local reason: string? = nil
 	local tooValuable = false
 	local floor: number? = nil
@@ -867,17 +920,52 @@ local function build(): ScreenGui
 	createCountChips(cRow)
 	widgets.info = label({
 		Position = UDim2.fromOffset(0, 168),
-		Size = UDim2.new(1, 0, 0, 56),
-		TextSize = 16,
+		Size = UDim2.new(0.46, 0, 0, 60),
+		TextSize = 15,
 		TextColor3 = C.fg,
 		Parent = panel,
 	})
 	widgets.odds = label({
-		Position = UDim2.fromOffset(0, 228),
-		Size = UDim2.new(1, 0, 0, 92),
-		TextSize = 14,
+		Position = UDim2.fromOffset(0, 232),
+		Size = UDim2.new(0.46, 0, 1, -232 - 58),
+		TextSize = 13,
 		TextColor3 = C.muted,
 		Parent = panel,
+	})
+	-- setup preview: input cards -> ? result card, locked list (right column, beside info + odds)
+	local preview: Frame = make("Frame", {
+		Name = "Preview",
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0.48, 0, 0, 168),
+		Size = UDim2.new(0.52, 0, 1, -168 - 58),
+		Visible = false,
+		Parent = panel,
+	})
+	widgets.preview = preview
+	widgets.previewCards = make("Frame", {
+		Name = "Cards",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Parent = preview,
+	}, {
+		make("UIGridLayout", {
+			CellPadding = UDim2.fromOffset(6, 6),
+			CellSize = UDim2.new(0.2, -6, 1, -6),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+		}),
+	})
+	widgets.previewLocked = label({
+		Name = "Locked",
+		TextSize = 12,
+		TextColor3 = C.muted,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, 32),
+		TextYAlignment = Enum.TextYAlignment.Bottom,
+		Visible = false,
+		Parent = preview,
 	})
 	-- active job view (same area as the chips + info + odds)
 	local active: Frame = make("Frame", {
