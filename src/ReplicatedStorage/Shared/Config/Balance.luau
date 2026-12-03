@@ -97,7 +97,8 @@ return {
 	},
 	expedition = {
 		-- seconds between launch and battery start on an ungraded launch (the timing report never
-		-- landed): countdown 3 + minigame timeout 4 + Rocket.ascentSeconds 7 + 1 slack (#353)
+		-- landed): countdown 3 + minigame timeout 4 + Rocket.ascentSeconds 7 + 1 slack (#353).
+		-- The ascent boost (#428) only shortens the 7, so the budget still holds.
 		deployGrace = 15,
 		batteryGrace = 6, -- extra seconds before the server assumes the battery died
 		timeoutExtra = 60, -- server force-ends a run this long after the battery must be empty

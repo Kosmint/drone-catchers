@@ -273,10 +273,15 @@ local function flyAfterReply(res: any)
 	LaunchEvents.MinigameResult:Fire(shownGrade)
 	LaunchEvents.Ignition:Fire()
 	setPadDisplay(false) -- the ascent (#154) flies its own clone from here on
-	LaunchEvents.AscentStart:Fire(nil, Rocket.ascentSeconds)
+	-- the server's ascent length (#428: ascent speed boost); display only, the server judges the window
+	local reported = tonumber(res.ascentSeconds) or Rocket.ascentSeconds
+	local ascentSeconds = if reported == reported
+		then math.clamp(reported, Rocket.ascentSeconds / 1.3, Rocket.ascentSeconds)
+		else Rocket.ascentSeconds
+	LaunchEvents.AscentStart:Fire(nil, ascentSeconds)
 	local ascentT0 = os.clock()
-	while os.clock() - ascentT0 < Rocket.ascentSeconds do
-		LaunchEvents.AscentProgress:Fire(math.min(1, (os.clock() - ascentT0) / Rocket.ascentSeconds))
+	while os.clock() - ascentT0 < ascentSeconds do
+		LaunchEvents.AscentProgress:Fire(math.min(1, (os.clock() - ascentT0) / ascentSeconds))
 		task.wait()
 	end
 	LaunchEvents.AscentProgress:Fire(1)
@@ -299,7 +304,15 @@ local function flyAfterReply(res: any)
 	end
 	-- luck and per-zone sky event inputs (#208, #283) from the launch reply: the server built
 	-- its plan with the same values
-	local plan = SpawnGen.build(res.seed, res.chapter, res.maxAltitude, nil, tonumber(res.luck), res.zoneEvents)
+	local plan = SpawnGen.build(
+		res.seed,
+		res.chapter,
+		res.maxAltitude,
+		nil,
+		tonumber(res.luck),
+		res.zoneEvents,
+		tonumber(res.countMult)
+	)
 
 	-- the screen is covered by clouds now: give the base its own light back before the flight
 	-- snapshots it (so the base looks right again after landing)

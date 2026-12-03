@@ -37,6 +37,7 @@ export type State = {
 	battery: number, -- seconds left
 	batteryMax: number,
 	batteryOnCatch: number, -- fraction of batteryMax given back per confirmed catch (aquarium boost, #208)
+	sunlightDrain: number, -- battery drain multiplier in sunlit zones (server's BoostRules.sunlightDrainMult, #428)
 	beaming: boolean,
 	peak: number,
 	maxAltitude: number,
@@ -67,6 +68,7 @@ local state: State = {
 	battery = 1,
 	batteryMax = 1,
 	batteryOnCatch = 0,
+	sunlightDrain = 1,
 	beaming = false,
 	peak = 0,
 	maxAltitude = 600,
@@ -578,6 +580,8 @@ function FlightController.begin(run: any)
 	state.battery = run.stats.battery
 	local back = tonumber(run.batteryOnCatch) or 0
 	state.batteryOnCatch = if back == back then math.clamp(back, 0, 1) else 0
+	local sun = tonumber(run.sunlightDrain) or 1
+	state.sunlightDrain = if sun == sun then math.clamp(sun, 0.5, 1) else 1
 	state.x, state.y = 0, F.deployAltitude
 	state.vx, state.vy = 0, F.deploySpeed
 	state.tilt, state.t, state.peak = 0, 0, state.y
@@ -783,6 +787,9 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 		local drainMult = if state.beaming then Balance.beam.batteryDrainMult else 1
 		for _, mult in drainMults do
 			drainMult *= mult
+		end
+		if state.sunlightDrain < 1 and Chapters.zoneAt(state.chapter, math.max(0, state.y)).sunlight then
+			drainMult *= state.sunlightDrain -- solar cells offset part of the drain (#428)
 		end
 		state.battery -= drainDt * drainMult
 		if state.battery <= 0 then
