@@ -35,6 +35,7 @@ local SpawnGen = require(Shared.SpawnGen)
 local SpawnWindow = require(Shared.SpawnWindow)
 local EventSpawns = require(Shared.EventSpawns)
 local EpicBlink = require(Shared.EpicBlink)
+local FleeMotion = require(Shared.FleeMotion)
 local PhaserRhythm = require(Shared.PhaserRhythm)
 local Mood = require(Shared.Mood)
 local Quality = require(Shared.Quality)
@@ -63,8 +64,11 @@ export type Live = {
 	x: number,
 	y: number,
 	vx: number, -- wander drift
-	dartX: number, -- skittish escape velocity
+	dartX: number, -- pack / enraged escape velocity (decays)
 	dartY: number,
+	flee: FleeMotion.Flee?, -- Skittish flee in progress (#431)
+	fleeCool: number, -- seconds before it can flee again
+	fleeScale: number, -- body squash/stretch of the flee (1 = none)
 	ph: number,
 	facing: number, -- 1 right, -1 left
 	yaw: number, -- smoothed render yaw
@@ -626,6 +630,52 @@ local function acquire(l: Live)
 	end
 end
 
+-- short glowing trail while a Skittish creature flees (#431); built once per pooled model
+local function setFleeTrail(l: Live, on: boolean)
+	local root = l.root
+	if not root then
+		return
+	end
+	local trail = root:FindFirstChild("FleeTrail") :: Trail?
+	if not trail then
+		if not on then
+			return
+		end
+		local h = math.max(0.4, root.Size.Y * 0.3)
+		local a0 = Instance.new("Attachment")
+		a0.Name = "FleeTrailTop"
+		a0.Position = Vector3.new(0, h, 0)
+		a0.Parent = root
+		local a1 = Instance.new("Attachment")
+		a1.Name = "FleeTrailBottom"
+		a1.Position = Vector3.new(0, -h, 0)
+		a1.Parent = root
+		local t = Instance.new("Trail")
+		t.Name = "FleeTrail"
+		t.Attachment0 = a0
+		t.Attachment1 = a1
+		t.Lifetime = 0.22
+		t.MinLength = 0.05
+		t.FaceCamera = true
+		t.LightEmission = 0.5
+		t.Transparency = NumberSequence.new(0.45, 1)
+		t.WidthScale = NumberSequence.new(1, 0)
+		t.Enabled = false
+		t.Parent = root
+		trail = t
+	end
+	local tr = trail :: Trail
+	if on then
+		tr.Color = ColorSequence.new(l.rarity.color)
+	end
+	if tr.Enabled ~= on then
+		tr.Enabled = on
+		if not on then
+			tr:Clear()
+		end
+	end
+end
+
 local function release(l: Live)
 	local m = l.model
 	if not m then
@@ -634,6 +684,9 @@ local function release(l: Live)
 	end
 	clearModifierFx(l)
 	CreatureIdleRunner.detach(m)
+	l.flee = nil
+	l.fleeScale = 1
+	setFleeTrail(l, false)
 	if l.root then
 		l.root.CFrame = HIDDEN
 	end
@@ -851,6 +904,9 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 		vx = initVx,
 		dartX = 0,
 		dartY = 0,
+		flee = nil,
+		fleeCool = 0,
+		fleeScale = 1,
 		ph = s.phase,
 		facing = initFacing,
 		yaw = if initFacing >= 0 then YAW_RIGHT else YAW_LEFT,
@@ -1887,7 +1943,11 @@ local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number
 			end
 			local frac = l.mimicBolt / MIMIC_BOLT_TIME
 			local beamSlow = if l.beamed then 0.35 else 1
-			local boltSpd = MIMIC_BOLT_SPEED * (0.6 + 0.4 * frac) * beamSlow
+			-- ease in over the first 0.15 s (it was full speed in one frame, #431)
+			local since = MIMIC_BOLT_TIME - l.mimicBolt
+			local ease = math.clamp(since / 0.15, 0, 1)
+			ease = ease * ease * (3 - 2 * ease)
+			local boltSpd = MIMIC_BOLT_SPEED * (0.6 + 0.4 * frac) * beamSlow * ease
 			local weave = math.sin(l.ph * 14) * 3.5 * frac
 			l.x += (l.mimicBoltX * boltSpd - l.mimicBoltY * weave) * dt
 			l.y += (l.mimicBoltY * boltSpd * 0.8 + l.mimicBoltX * weave) * dt
@@ -2143,14 +2203,49 @@ local function stepBehaviour(l: Live, dt: number, droneX: number, droneY: number
 		end
 	end
 
+	-- Skittish flee (#431): one animated flee (wind-up, eased curved dash) per scare, then a
+	-- cooldown; same distance as the old one-frame dart (Shared/FleeMotion)
 	local isSkittish = not packed and (b == "Skittish" or (b == "Mimic" and l.mimicState == "skittish"))
-	if isSkittish and l.progress < 0.05 and not l.pending then
-		local dx, dy = l.x - droneX, l.y - droneY
-		local d = math.sqrt(dx * dx + dy * dy)
-		if d < S.skittishRadius and d > 0.01 and droneSpeed > S.skittishTriggerSpeed then
-			l.dartX = dx / d * S.skittishDartSpeed
-			l.dartY = dy / d * S.skittishDartSpeed * 0.75
-			l.facing = if dx > 0 then 1 else -1
+	local grabbed = l.progress >= 0.05 or l.pending
+	local flee = l.flee
+	if flee and (grabbed or not isSkittish) then
+		-- the beam caught it mid-flee (or it stopped being skittish): the flee ends here
+		l.flee = nil
+		l.fleeScale = 1
+		l.fleeCool = FleeMotion.COOLDOWN
+		setFleeTrail(l, false)
+		flee = nil
+	end
+	if flee then
+		local ddx, ddy, scale, over = FleeMotion.step(flee, dt)
+		l.x += ddx
+		l.y += ddy
+		l.fleeScale = scale
+		if flee.t >= FleeMotion.WINDUP then
+			setFleeTrail(l, true)
+		end
+		if over then
+			l.flee = nil
+			l.fleeScale = 1
+			l.fleeCool = FleeMotion.COOLDOWN
+			setFleeTrail(l, false)
+		end
+	else
+		l.fleeCool = math.max(0, l.fleeCool - dt)
+		if isSkittish and not grabbed and l.fleeCool <= 0 then
+			local dx, dy = l.x - droneX, l.y - droneY
+			local d = math.sqrt(dx * dx + dy * dy)
+			if d < S.skittishRadius and d > 0.01 and droneSpeed > S.skittishTriggerSpeed then
+				-- the path bends toward the middle of its zone band (fleeing sideways), else by phase
+				local side = if (l.spawn.phase * 1000) % 2 < 1 then 1 else -1
+				local ux = dx / d
+				if math.abs(ux) > 0.3 then
+					local wantUp = l.y < (l.zoneFrom + l.zoneTo) * 0.5
+					side = if (ux > 0) == wantUp then 1 else -1
+				end
+				l.flee = FleeMotion.start(dx, dy, S.skittishRadius, S.skittishDartSpeed, side)
+				l.facing = if dx > 0 then 1 else -1 -- the yaw turns toward it during the wind-up
+			end
 		end
 	end
 	if l.dartX ~= 0 or l.dartY ~= 0 then
@@ -2678,6 +2773,8 @@ function CreatureSimClient.update(
 			elseif l.callSingLeft > 0 then
 				local su = 1 - l.callSingLeft / CALL_SING_TIME
 				targetScale = math.max(0.05, l.scale * (1 + 0.1 * math.sin(su * math.pi * 4)))
+			elseif l.fleeScale ~= 1 then
+				targetScale = math.max(0.05, l.scale * l.fleeScale) -- flee squash/stretch (#431)
 			else
 				snapScale = l.appliedScale ~= l.scale
 			end
