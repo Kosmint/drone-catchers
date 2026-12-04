@@ -13,6 +13,7 @@
 --   Heartbeat                 opens the rift at the run's flight start (RiftOpened, run.rift.openAt,
 --                             data.rifts + the `rift` progress event unless forced) and closes it
 --                             with "time" once `duration` is over (RiftClosed, run.rift.closeAt).
+--                             R3+ opens are announced through AnnounceService (#509).
 --   debug `rift <1-9>`        forces that tier on the player's next launch (refused without
 --                             creatures; used up by that launch).
 --
@@ -31,6 +32,7 @@ local Rocket = require(Shared.Config.Rocket)
 local LaunchRules = require(Shared.LaunchRules)
 local RiftRules = require(Shared.RiftRules)
 local RiftSpawns = require(Shared.RiftSpawns)
+local AnnounceService = require(script.Parent.AnnounceService)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local ProgressEvents = require(script.Parent.ProgressEvents)
@@ -140,6 +142,13 @@ local function open(player: Player, run: RunView)
 	end
 	if not rift.forced then
 		noteSeen(player, tier)
+		-- R3+ server banner, R6+ global (#509); a failing announcement never closes the rift
+		local ok, err = pcall(function()
+			AnnounceService.riftOpened(player, tier)
+		end)
+		if not ok then
+			warn(`[RiftService] announce failed for {player.Name}: {err}`)
+		end
 	end
 end
 

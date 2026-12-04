@@ -27,7 +27,7 @@ end
 -- commands that don't change progress: running them doesn't mark the profile as debug-touched
 -- (lbremove changes the boards, not the caller's profile)
 local READ_ONLY: { [string]: boolean } =
-	{ help = true, dump = true, habitat = true, save = true, setting = true, lbremove = true }
+	{ help = true, dump = true, habitat = true, save = true, setting = true, lbremove = true, announce = true }
 
 -- Each command: (player, arg) -> string result
 local commands: { [string]: (Player, any) -> string } = {}
