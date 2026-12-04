@@ -47,7 +47,13 @@ do
 	check(count(d.achievements) == 0, "default: no achievements")
 	check(d.quests.day == 0 and count(d.quests.offers) == 0 and count(d.quests.chains) == 0, "default quests")
 	check(#d.retention.missions.daily.list == 0 and #d.retention.missions.weekly.list == 0, "default missions")
-	check(d.tutorial.step == 0 and d.tutorial.done == false and d.tutorial.skipped == false, "default tutorial")
+	check(
+		d.tutorial.step == 0
+			and d.tutorial.done == false
+			and d.tutorial.skipped == false
+			and d.tutorial.started == false,
+		"default tutorial"
+	)
 	check(count(d.titles.owned) == 0 and d.titles.equipped == "", "default titles")
 end
 
@@ -169,10 +175,13 @@ end
 -- tutorial
 do
 	local d = fresh()
-	d.tutorial = { step = 99, done = "no", skipped = 1 }
+	d.tutorial = { step = 99, done = "no", skipped = 1, started = "yes" }
 	ProgressDataRules.normalize(d)
 	check(d.tutorial.step == #Tutorial.steps, "tutorial step clamped to the step count")
-	check(d.tutorial.done == false and d.tutorial.skipped == false, "tutorial flags are booleans")
+	check(
+		d.tutorial.done == false and d.tutorial.skipped == false and d.tutorial.started == false,
+		"tutorial flags are booleans"
+	)
 	local neg = fresh()
 	neg.tutorial.step = NAN
 	ProgressDataRules.normalize(neg)
@@ -190,6 +199,14 @@ do
 	midway.tutorial.step = 3
 	ProgressDataRules.normalize(midway)
 	check(midway.tutorial.done == false and midway.tutorial.step == 3, "a player mid-tutorial keeps going")
+	-- a new player whose tutorial was started (#473) and who flew before finishing step 1 keeps it
+	local started = fresh()
+	started.tutorial.started = true
+	started.stats.totalRuns = 2
+	ProgressDataRules.normalize(started)
+	check(started.tutorial.done == false and started.tutorial.started == true, "started tutorial: not marked done")
+	ProgressDataRules.normalize(started)
+	check(started.tutorial.done == false, "started tutorial: still not done on the next load")
 	local badRuns = fresh()
 	badRuns.stats.totalRuns = NAN
 	ProgressDataRules.normalize(badRuns)

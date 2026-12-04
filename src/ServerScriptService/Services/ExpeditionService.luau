@@ -333,24 +333,31 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 		if economy and economy:IsA("ModuleScript") then
 			(require(economy) :: any).enforceStorage(player)
 		end
-		-- progress (#463): every run end, plus "survived a sky event" when a sky event of this
-		-- chapter was on at some moment between the deploy and the end of the run (the launch
-		-- snapshot holds every occurrence the run can meet) and nothing hit the drone. Leaving the
-		-- game mid-run doesn't count as surviving, nor a run that never got past the launch.
-		ProgressEvents.fire(player, "recall", 1, {
-			hullLeft = run.hull,
-			hazardsHit = run.hitCount,
-			reason = reason,
-			exploded = exploded,
-		})
-		if run.hitCount == 0 and not exploded and reason ~= "left" and run.launchReply ~= nil then
-			local nowUnix, nowClock = os.time(), os.clock()
-			local endUnix = nowUnix - (nowClock - (recallAt or nowClock))
-			local deployUnix = nowUnix - (nowClock - run.startedAt)
-			for _, o in run.skyEvents do
-				if o.startsAt < endUnix and o.endsAt > deployUnix then
-					ProgressEvents.fire(player, "hazardSurvived", 1, { skyEvent = o.id })
-					break
+		-- progress (#463), only for a run that reached the deploy (run.startedAt = the deploy
+		-- moment after grading; a recall during the ascent or before the launch report never flew):
+		--   recall: every such run end
+		--   hazardSurvived: nothing hit the drone, it didn't explode, the player didn't leave, and
+		--   a sky event of the launch snapshot was on during [deploy, end) in a zone the server has
+		--   evidence the drone reached (RunBounds.eventFlownThrough, covered by RunBounds.spec)
+		local nowUnix, nowClock = os.time(), os.clock()
+		local endClock = recallAt or nowClock
+		if run.launchReply ~= nil and endClock > run.startedAt then
+			ProgressEvents.fire(player, "recall", 1, {
+				hullLeft = run.hull,
+				hazardsHit = run.hitCount,
+				reason = reason,
+				exploded = exploded,
+			})
+			if run.hitCount == 0 and not exploded and reason ~= "left" then
+				local eventId = RunBounds.eventFlownThrough(
+					run.skyEvents,
+					Chapters.get(run.chapter).zones,
+					nowUnix - (nowClock - run.startedAt),
+					nowUnix - (nowClock - endClock),
+					run.evidenceY
+				)
+				if eventId then
+					ProgressEvents.fire(player, "hazardSurvived", 1, { skyEvent = eventId })
 				end
 			end
 		end

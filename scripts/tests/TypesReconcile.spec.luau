@@ -109,7 +109,13 @@ check(
 		and #old.retention.missions.weekly.list == 0,
 	"retention gains empty daily / weekly missions"
 )
-check(old.tutorial.step == 2 and old.tutorial.done == false and old.tutorial.skipped == false, "tutorial gains skipped")
+check(
+	old.tutorial.step == 2
+		and old.tutorial.done == false
+		and old.tutorial.skipped == false
+		and old.tutorial.started == false,
+	"tutorial gains skipped and started"
+)
 check(typeof(old.titles.owned) == "table" and old.titles.equipped == "", "titles added")
 check(old.achievements.Catches.progress == 5, "achievement entries kept")
 local wrong: any = Types.deepCopy(Types.DEFAULT_PROFILE)

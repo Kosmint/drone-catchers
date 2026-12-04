@@ -5,7 +5,8 @@
 --   Rewards.grant(player, reward, source) -> boolean
 -- The whole reward is checked first (unknown keys, counts that are not whole, finite and > 0,
 -- unknown potions, a title that is not an achievement title): one bad field = nothing is paid.
--- Coins go through DataService.addCoins (so they count as coins earned), essence into
+-- Coins go through DataService.addCoins, so reward coins count as coins earned (stats.coinsEarned
+-- and the "coinsEarned" event) and toward coin goals; that is intended (#463). Essence into
 -- data.essence, potions through PotionRules.give, titles into data.titles.owned.
 -- `source` (e.g. "achievement:Catches:2") is printed in Studio only.
 

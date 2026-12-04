@@ -62,7 +62,8 @@ export type PlayerData = {
 		redeemedCodes: { [string]: any },
 		groupRewardClaimed: boolean,
 	},
-	tutorial: { step: number, done: boolean, skipped: boolean }, -- step = Config/Tutorial steps finished
+	-- step = Config/Tutorial steps finished; started = TutorialService began it for a new player (#473)
+	tutorial: { step: number, done: boolean, skipped: boolean, started: boolean },
 	titles: { owned: { [string]: boolean }, equipped: string }, -- Config/Achievements title ids; "" = none
 	settings: { musicVolume: number, sfxVolume: number, shake: boolean, launchAlerts: boolean },
 	social: { reactions: { [string]: number } },
@@ -103,7 +104,7 @@ local DEFAULT_PROFILE: PlayerData = {
 		redeemedCodes = {},
 		groupRewardClaimed = false,
 	},
-	tutorial = { step = 0, done = false, skipped = false },
+	tutorial = { step = 0, done = false, skipped = false, started = false },
 	titles = { owned = {}, equipped = "" },
 	settings = { musicVolume = 0.5, sfxVolume = 0.8, shake = true, launchAlerts = true },
 	social = { reactions = { Heart = 0, Star = 0, Clap = 0 } }, -- reactions received (#216)

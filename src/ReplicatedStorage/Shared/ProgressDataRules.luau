@@ -8,8 +8,8 @@
 --       chain steps <= the chain's step count, offer / mission progress <= the goal
 --     * mission lists are capped at Missions.perDay / perWeek (duplicate ids dropped)
 --     * `claimed` flags are booleans (anything but true = false)
---     * tutorial.step is clamped to 0..#Tutorial.steps; old players (no tutorial progress and
---       stats.totalRuns > 0) get tutorial.done = true, so only new players see it (#473)
+--     * tutorial.step is clamped to 0..#Tutorial.steps; players from before the tutorial
+--       (never started, no progress, stats.totalRuns > 0) get tutorial.done = true (#473)
 --     * titles.equipped must be owned, else ""
 --   derivedValues(data) -> { [stat] = number } for Achievements.derivedStats
 -- Covered by scripts/tests/ProgressDataRules.spec.luau.
@@ -137,11 +137,14 @@ local function normalizeTutorial(data: any)
 		step = whole(raw.step, #Tutorial.steps),
 		done = raw.done == true,
 		skipped = raw.skipped == true,
+		started = raw.started == true,
 	}
-	-- players from before the tutorial existed never see it (#473)
+	-- players from before the tutorial existed never see it (#473). TutorialService sets
+	-- started = true when a new player (totalRuns == 0) first loads, so this rule only ever
+	-- catches profiles from before the tutorial, never a new player who has since flown.
 	local stats = data.stats
 	local runs = if type(stats) == "table" then whole(stats.totalRuns) else 0
-	if t.step == 0 and not t.done and runs > 0 then
+	if not t.started and not t.done and t.step == 0 and runs > 0 then
 		t.done = true
 	end
 	data.tutorial = t

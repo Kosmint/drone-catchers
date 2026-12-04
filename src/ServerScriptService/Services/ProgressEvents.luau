@@ -12,8 +12,11 @@
 --   catch          ExpeditionService, per validated catch: creatureId, rarity, modifiers (list),
 --                  modifier (first modifier or nil), modified (boolean), zone, chapter, skyEvent?
 --   launch         ExpeditionService, once the launch is graded: perfect (boolean), chapter
---   recall         ExpeditionService, run end: hullLeft, hazardsHit, reason, exploded
---   hazardSurvived ExpeditionService, run end with 0 hits while a sky event was on: skyEvent
+--   recall         ExpeditionService, end of a run that reached the deploy: hullLeft, hazardsHit,
+--                  reason, exploded
+--   hazardSurvived ExpeditionService, end of such a run with 0 hits, no explosion, not left, while
+--                  a sky event was on in a zone the drone reached (RunBounds.eventFlownThrough):
+--                  skyEvent
 --   sell           EconomyService, Market sale (not auto-sell): count, highDemand, demandCount, coins
 --   coinsEarned    DataService.addCoins (amount > 0): coins
 --   place          CreatureService, aquarium: creatureId
@@ -21,6 +24,9 @@
 --   tech           TechService: techId
 --   evolve / fuse  EvolutionService / FusionService claim: rarity
 --   expansion      ExpansionService: id
+-- Farmable stats: `place` repeats freely (place / remove / place) and `recall` comes with every
+-- run, so build no cumulative or big-reward tracks on them (at most a small daily / weekly
+-- mission). `hazardSurvived` goals stay 1-3 with modest rewards.
 -- This module must not require DataService (DataService requires it).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
