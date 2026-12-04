@@ -7,12 +7,11 @@ pay-per-use DeepSeek API key (secret `DEEPSEEK_CODE_OAUTH_TOKEN`), so it gets sm
 
 ```
 Lead (muhammet842's Claude, local, Studio open, /loop 1h)
-  │  opens an Issue, labels it agent:claude / agent:gemini, assigns a person
+  │  opens an Issue, labels it agent:claude / agent:deepseek, assigns a person
   ▼
 agent:claude → Kosmint      GitHub Actions starts Kosmint's Claude at once (cloud)
 agent:deepseek → Kosmint    GitHub Actions starts Kosmint's DeepSeek at once (cloud, small jobs only)
-agent:gemini → Kosmint      Kosmint's PC: scripts/gemini-helper.ps1 picks it up within the hour
-agent:gemini → Cagan2112    Çağan's PC:  scripts/gemini-helper.ps1 picks it up within the hour
+agent:gemini               paused since 2026-12-04 (no Issues; scripts/gemini-helper.ps1 kept for later)
   │  helper comments "taking this", pushes a branch, opens a draft PR, marks it ready
   ▼
 Lead (next cycle): reviews, tests in Studio
@@ -27,8 +26,8 @@ The lead merges it (AGENTS.md "Who merges"); a human may play it first
 | Lead (muhammet842, Claude) | muhammet842's PC, Studio open | muhammet842's Claude subscription | `/loop 1h Read .github/agents/lead-loop.md and run one cycle.` |
 | Kosmint's Claude | GitHub Actions | Kosmint's Claude subscription (`CLAUDE_CODE_OAUTH_TOKEN`) | the assignment, immediately |
 | Kosmint's DeepSeek | GitHub Actions, OpenCode CLI | Kosmint's DeepSeek API key (`DEEPSEEK_CODE_OAUTH_TOKEN`), pay per use | the assignment, immediately |
-| Kosmint's Gemini | Kosmint's PC, Antigravity CLI (`agy`) | Kosmint's Google AI Pro subscription | `scripts/gemini-helper.ps1`, checks every hour |
-| Çağan's Gemini | Çağan's PC, Antigravity CLI (`agy`) | Çağan's Google AI Pro subscription | `scripts/gemini-helper.ps1`, checks every hour |
+| Kosmint's Gemini (paused since 2026-12-04) | Kosmint's PC, Antigravity CLI (`agy`) | Kosmint's Google AI Pro subscription | `scripts/gemini-helper.ps1`, checks every hour |
+| Çağan's Gemini (paused since 2026-12-04) | Çağan's PC, Antigravity CLI (`agy`) | Çağan's Google AI Pro subscription | `scripts/gemini-helper.ps1`, checks every hour |
 
 "Gemini helper" means the Antigravity agent (Gemini models). Gemini CLI no longer accepts Google AI
 Pro sign-ins (June 2026), so the runner uses the Antigravity CLI.
