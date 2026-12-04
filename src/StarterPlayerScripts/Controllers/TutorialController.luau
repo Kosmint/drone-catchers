@@ -8,6 +8,8 @@
 --     which is in view from the paths). Only the arrow: the card above already names the station,
 --     and a name pill over the console sat behind that card from the spawn. Not AlwaysOnTop: those billboards don't draw in this place
 --     (measured 2026-12-04: an AlwaysOnTop test card never showed, the same card without it did);
+--     while that station is off screen (the Market is behind the spawn), an arrow on the screen
+--     edge turns toward it;
 --   * in flight a glow on the right button (BEAM while catching, RECALL to fly home);
 --   * the WalkToConsole step is the only one the client reports (TutorialReport), when the
 --     character is near the console.
@@ -15,6 +17,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
@@ -40,6 +43,8 @@ local TutorialController = {}
 local TEXT_MIN = 17
 local CARD_W = 460
 local CARD_TOP = 84 -- logical px: under the sky event chip
+local CARD_TOP_FLIGHT = 8 -- in flight the chip sits on the right: the card goes up, off the play area
+local EDGE_MARGIN = 72 -- real px: the edge arrow keeps this far inside the screen
 local CONSOLE_REACH = 14 -- studs: close enough to the launch console for WalkToConsole
 local BEACON_RANGE = 400 -- studs: the arrow shows from anywhere on the plot
 
@@ -82,6 +87,8 @@ local confirmSkip = false
 local beacon: BillboardGui? = nil
 local beaconStep: string? = nil
 local beaconPart: BasePart? = nil -- the target part (the Adornee may move onto the station's Sign)
+local pointerGui: ScreenGui? = nil -- the edge arrow (own ScreenGui: real pixels, no UIScale)
+local edgeArrow: TextLabel? = nil
 local glowTrove: any = nil
 local glowStep: string? = nil
 local reported: { [string]: boolean } = {}
@@ -242,6 +249,72 @@ local function buildGui(trove: any)
 	PanelLayout.padHit(skip, onSkip)
 	sg.Parent = player:WaitForChild("PlayerGui")
 	gui, card, skipButton = sg, f, skip
+
+	local pg: ScreenGui = make("ScreenGui", {
+		Name = "TutorialPointer",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true, -- viewport pixels, as WorldToViewportPoint gives them
+		DisplayOrder = UiLayers.Hud,
+		Enabled = false,
+	})
+	trove:Add(pg)
+	edgeArrow = make("TextLabel", {
+		Name = "EdgeArrow",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(64, 64),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBlack,
+		Text = "▲",
+		TextColor3 = C.amber,
+		TextSize = 52,
+		TextStrokeColor3 = C.panel,
+		TextStrokeTransparency = 0.2,
+		Visible = false,
+		Parent = pg,
+	})
+	pg.Parent = player:WaitForChild("PlayerGui")
+	pointerGui = pg
+end
+
+-- every frame while the arrow is up: hidden while the station's arrow is on screen, otherwise on
+-- the screen edge in the station's direction (mirrored when it is behind the camera)
+local function updateEdgeArrow()
+	local arrow = edgeArrow
+	local b = beacon
+	if not (arrow and pointerGui and pointerGui.Enabled) then
+		return
+	end
+	local adornee = b and b.Adornee
+	local cam = workspace.CurrentCamera
+	if not (b and adornee and adornee:IsA("BasePart") and cam) then
+		arrow.Visible = false
+		return
+	end
+	local p, onScreen = cam:WorldToViewportPoint(adornee.Position + b.StudsOffsetWorldSpace)
+	local size = cam.ViewportSize
+	local inside = onScreen
+		and p.X >= EDGE_MARGIN
+		and p.X <= size.X - EDGE_MARGIN
+		and p.Y >= EDGE_MARGIN
+		and p.Y <= size.Y - EDGE_MARGIN
+	if inside then
+		arrow.Visible = false
+		return
+	end
+	local centre = size / 2
+	local d = Vector2.new(p.X, p.Y) - centre
+	if p.Z < 0 then
+		d = -d
+	end
+	if d.Magnitude < 1e-3 then
+		d = Vector2.new(0, 1)
+	end
+	local hx, hy = math.max(centre.X - EDGE_MARGIN, 1), math.max(centre.Y - EDGE_MARGIN, 1)
+	local k = math.min(hx / math.max(math.abs(d.X), 1e-3), hy / math.max(math.abs(d.Y), 1e-3))
+	local at = centre + d * k
+	arrow.Position = UDim2.fromOffset(at.X, at.Y)
+	arrow.Rotation = math.deg(math.atan2(d.Y, d.X)) + 90 -- the glyph points up
+	arrow.Visible = true
 end
 
 local function pop(target: GuiObject)
@@ -373,6 +446,9 @@ local function update()
 	end
 	if not stepId then
 		sg.Enabled = false
+		if pointerGui then
+			pointerGui.Enabled = false
+		end
 		clearBeacon()
 		clearGlow()
 		lastShown = nil
@@ -382,6 +458,9 @@ local function update()
 	local base = atBase()
 	local covered = base and ModalState.isCovered()
 	sg.Enabled = (flying or base) and not covered
+	if card then
+		card.Position = UDim2.new(0.5, 0, 0, if flying then CARD_TOP_FLIGHT else CARD_TOP)
+	end
 	if stepLabel and textLabel then
 		stepLabel.Text = `STEP {index} / {#Tutorial.steps}`
 		textLabel.Text = Tutorial.steps[index].text
@@ -403,6 +482,9 @@ local function update()
 		showBeacon(stepId, part)
 	else
 		clearBeacon()
+	end
+	if pointerGui then
+		pointerGui.Enabled = part ~= nil
 	end
 	if flying and GLOW[stepId] then
 		showGlow(stepId)
@@ -437,6 +519,7 @@ function TutorialController.start()
 		end
 	end)
 	ModalState.Changed:Connect(update)
+	RunService.RenderStepped:Connect(updateEdgeArrow)
 	task.spawn(function()
 		while true do
 			task.wait(0.25)
