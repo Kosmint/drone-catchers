@@ -116,7 +116,7 @@ SoundService
   - QA: debug `rift <1-9>` forces the player's next launch. It refuses a tier with no creatures. The forced tier is used up by that launch.
   - The result is stored in the run as `run.rift = { id, index, seed, forced }` and is **not** in the launch reply.
 - **Open:**
-  - The rift opens at the run's flight start: `run.startedAt` once the launch is graded (if that time is still ahead, RiftService waits for it), or launch time + the longest ascent when the client never grades.
+  - The rift opens at the run's flight start: `run.startedAt` once the launch is graded (if that time is still ahead, RiftService waits for it), or, when `run.graded` is false, `minigameAt + minigame.timeout + clock slack + 1 + ascentSeconds` (the same flight start ExpeditionService already assumes for an ungraded run).
   - The server then fires `RiftOpened(runId, { id, index, name, seed, duration, maxHits })` and stores `run.rift.openAt`.
   - `duration` counts from `openAt` and **includes** the entrance (screen effects ≤ 3 s, cinematics ≤ 8 s).
   - If the run ends before the open time, the rift is lost: no open, no progress.
@@ -126,10 +126,12 @@ SoundService
   - **Catch checks:** ExpeditionService checks rift ids **before** `EventSpawns.isEventId`. It raises the `ReportCatch` id bound to `Rifts.ID_OFFSET + 10000`, and accepts a rift catch only:
     - while this run's rift is open (`openAt + appearAt - slack` .. `min(closeAt, openAt + appearAt + lifetime) + slack`);
     - once per id;
-    - with the usual catch gap (CatchRules).
+    - with the usual catch gap (CatchRules), plus the usual cargo-full, hull, recall and EpicBlink checks.
+    - A rift catch does **not** call `noteEvidence` (its RiftSpace y is no altitude). It gets no sky-event or hazard multipliers, and its `catch` progress info has `zone = nil` plus `riftId`.
   - While the rift is open, catches from the normal plan are refused, and so are normal hazard and predator hits.
   - **Modifiers:** catches roll with `riftOnly` modifiers allowed when the rift's index is at least that modifier's rift index.
   - **Hazards:** none in the first version. `maxHits` and rift hazards come in a later Stage 11 Issue, with their own id range. Until then a rift closes only by `"time"` or `"ended"`.
+  - **Run clock:** keeps running on both sides (hazard schedule, sky events); only the battery pauses.
   - **Battery:** it does not drain inside. The server adds the measured `closeAt - openAt`, not `duration`, to every run deadline: finalize, the in-flight check, the timeout loop and the battery refill cap.
 - **Close:**
   - The server fires `RiftClosed(runId, reason)`: `"time"` when `duration` is over, or `"ended"` for a recall (`StartReturn`), hull 0, `EndRun`, a run replaced by a new launch, or the player leaving.

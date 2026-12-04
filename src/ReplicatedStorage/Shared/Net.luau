@@ -76,7 +76,8 @@ local DEFINITIONS: { [string]: Def } = {
 	-- Stage 11 Rift Ladder (contract, plan/01_ARCHITECTURE.md §4b), server -> client only, RiftService:
 	--   RiftOpened(runId, { id, index, name, seed, duration, maxHits }) when the ascent ends and the
 	--     launch rolled a rift (the client plays the entrance, then flies the rift zone)
-	--   RiftClosed(runId, reason: "time" | "hits" | "ended") the drone is back in the normal sky
+	--   RiftClosed(runId, reason: "time" | "ended") the drone is back in the normal sky ("hits" comes
+	--     with rift hazards, later)
 	RiftOpened = { kind = "event" },
 	RiftClosed = { kind = "event" },
 }
