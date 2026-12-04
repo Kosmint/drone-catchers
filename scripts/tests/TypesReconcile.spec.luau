@@ -87,6 +87,39 @@ badEssence.essence = "lots"
 Types.reconcile(badEssence, Types.DEFAULT_PROFILE)
 check(badEssence.essence == 0, "essence of the wrong type repaired")
 
+-- Stage 7.5 trade fields (#306)
+local oldSave: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+oldSave.trade = nil
+oldSave.tradeRecords = nil
+oldSave.appliedTrades = nil
+Types.reconcile(oldSave, Types.DEFAULT_PROFILE)
+check(oldSave.trade.giftsDay == 0 and oldSave.trade.giftsSent == 0, "missing trade gets the default gift counter")
+check(typeof(oldSave.tradeRecords) == "table" and #oldSave.tradeRecords == 0, "missing tradeRecords = {}")
+check(typeof(oldSave.appliedTrades) == "table" and next(oldSave.appliedTrades) == nil, "missing appliedTrades = {}")
+local badTrade: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+badTrade.trade = { giftsDay = "today", giftsSent = 0 / 0 }
+badTrade.tradeRecords = "x"
+badTrade.appliedTrades = 7
+Types.reconcile(badTrade, Types.DEFAULT_PROFILE)
+check(badTrade.trade.giftsDay == 0 and badTrade.trade.giftsSent == 0, "corrupt gift counter repaired")
+check(typeof(badTrade.tradeRecords) == "table" and typeof(badTrade.appliedTrades) == "table", "corrupt maps reset")
+local junkEntries: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+local goodRecord = { id = "t1", partner = 5, gave = { "u1" }, got = {}, at = 10 }
+junkEntries.tradeRecords = { goodRecord, 5, { id = 3 }, { id = "t2", partner = 1, gave = "u", got = {}, at = 1 } }
+junkEntries.appliedTrades = { t1 = 10, t2 = "x", t3 = 0 / 0, [4] = 1 }
+Types.reconcile(junkEntries, Types.DEFAULT_PROFILE)
+check(
+	#junkEntries.tradeRecords == 1 and junkEntries.tradeRecords[1].id == "t1",
+	"junk tradeRecords dropped, valid kept"
+)
+check(
+	junkEntries.appliedTrades.t1 == 10
+		and junkEntries.appliedTrades.t2 == nil
+		and junkEntries.appliedTrades.t3 == nil
+		and junkEntries.appliedTrades[4] == nil,
+	"junk appliedTrades dropped, valid kept"
+)
+
 print(string.format("TypesReconcile.spec: %d passed, %d failed", passed, failures))
 if failures > 0 then
 	process.exit(1)

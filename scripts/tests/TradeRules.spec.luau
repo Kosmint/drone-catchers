@@ -207,11 +207,52 @@ for i = 1, Trade.appliedKept + 5 do
 	TradeRules.applyTrade(P1, P2, "z" .. i, { "z" .. i }, {}, 100 + i, 1, 2)
 	P2.creatures["z" .. i] = nil -- keep the receiver under its storage cap
 end
-local nApplied = 0
-for _ in P1.appliedTrades do
-	nApplied += 1
+local function countApplied(p: any): number
+	local count = 0
+	for _ in p.appliedTrades do
+		count += 1
+	end
+	return count
 end
-check(nApplied == Trade.appliedKept, "applied ids capped at appliedKept")
+-- review L3: all of them are younger than APPLIED_MIN_AGE, so none is evicted and q1 still replays as
+-- a no-op (a pending side must stay recognised however many trades follow it)
+check(countApplied(P1) == 25 + Trade.appliedKept + 5, "ids younger than APPLIED_MIN_AGE are never evicted")
+local snapL3 = deepCopy(P1)
+check(TradeRules.applySide(P1, "q1", { "q1" }, {}, 2, 400) == true, "young replay past appliedKept ok")
+check(deepEq(P1, snapL3), "young replay past appliedKept changes nothing")
+-- one more trade past APPLIED_MIN_AGE: the old ids beyond appliedKept go now
+P1.creatures.late = creature()
+TradeRules.applyTrade(P1, P2, "late", { "late" }, {}, 400 + TradeRules.APPLIED_MIN_AGE, 1, 2)
+check(countApplied(P1) == Trade.appliedKept, "old applied ids capped at appliedKept")
+check(P1.appliedTrades.late ~= nil and P1.appliedTrades.q1 == nil, "newest kept, oldest evicted")
+-- recovery stamps the replay guard with the apply time, the record keeps the trade time
+local P4 = profile({})
+P4.creatures.old1 = creature()
+check(TradeRules.applySide(P4, "oldTrade", { "old1" }, {}, 2, 10, 5000000) == true, "late recovery applies")
+check(P4.appliedTrades.oldTrade == 5000000, "replay guard stamped with appliedAt")
+check(P4.tradeRecords[#P4.tradeRecords].at == 10, "record keeps the trade time")
+-- the size ceiling evicts even young ids
+local P3 = profile({})
+P3.appliedTrades = {}
+for i = 1, TradeRules.APPLIED_MAX + 3 do
+	P3.appliedTrades["y" .. i] = 1000 + i
+end
+P3.creatures.y0 = creature()
+TradeRules.applySide(P3, "ynew", { "y0" }, {}, 2, 2000)
+check(countApplied(P3) == TradeRules.APPLIED_MAX, "applied ids capped at APPLIED_MAX")
+check(P3.appliedTrades.ynew ~= nil and P3.appliedTrades.y1 == nil, "ceiling keeps the newest")
+
+-- after-trade cooldown (TradeService: Trade.afterTradeCooldown for both players after a finished trade)
+check(Trade.afterTradeCooldown == 20, "after-trade cooldown is 20 s")
+check(TradeRules.cooldownLeft(nil, 100) == 0, "no cooldown = 0")
+check(TradeRules.cooldownLeft(100 + Trade.afterTradeCooldown, 100) == 20, "fresh cooldown = full wait")
+check(TradeRules.cooldownLeft(120, 100.2) == 20, "partial second rounds up")
+check(TradeRules.cooldownLeft(120, 119.9) == 1, "last fraction still waits 1 s")
+check(TradeRules.cooldownLeft(120, 120) == 0, "over at the deadline")
+check(TradeRules.cooldownLeft(120, 500) == 0, "past the deadline = 0")
+check(TradeRules.cooldownLeft(0 / 0, 100) == 0, "NaN deadline = 0")
+check(TradeRules.cooldownLeft(math.huge, 100) == 0, "inf deadline = 0")
+check(TradeRules.cooldownLeft(120, 0 / 0) == 0, "NaN now = 0")
 
 -- corrupt gift counter is clamped
 local bad = profile({})
@@ -253,6 +294,18 @@ local okC, whyC = TradeRules.applySide(CA, "c1", {}, { a1 = creature() }, 2, 1)
 check(okC == false and whyC == "uid_collision" and deepEq(CA, snapCA), "got collision refused, no change")
 local okG, whyG = TradeRules.applySide(CA, "c2", { "ghost" }, {}, 2, 1)
 check(okG == false and whyG == "unknown_creature" and deepEq(CA, snapCA), "missing gave refused, no change")
+
+-- received modifiers join modifiersFound (#421) and stay after the creature is traded away again
+local MA = profile({ a1 = creature() })
+MA.modifiersFound = { Glossy = true }
+check(
+	TradeRules.applySide(MA, "m1", {}, { r1 = creature({ modifiers = { "Blazing", "bogus" } }) }, 2, 1) == true,
+	"mod receive ok"
+)
+check(MA.modifiersFound.Blazing == true and MA.modifiersFound.Glossy == true, "received modifier noted, old kept")
+check(MA.modifiersFound.bogus == nil, "unknown modifier id ignored")
+check(TradeRules.applySide(MA, "m2", { "r1" }, {}, 2, 2) == true, "mod give away ok")
+check(MA.modifiersFound.Blazing == true, "modifier kept after trading the creature away")
 
 if failures > 0 then
 	print(("TradeRules: %d failure(s), %d passed"):format(failures, passed))

@@ -5,12 +5,14 @@
 --   * policyAllows: Roblox paid-item trading rule, fails closed.
 --   * lockedUids / canOffer / canReceive: what may move and whether the receiver has room.
 --   * giftsLeft / recordGift: daily gift counter (UTC day).
+--   * cooldownLeft: whole seconds left on the after-trade cooldown.
 --   * applyTrade: validates BOTH sides first, then mutates; idempotent per tradeId. A gift is a trade
 --     with an empty giveB.
 
 local Shared = script.Parent
 local EconomyRules = require(Shared.EconomyRules)
 local EvolutionRules = require(Shared.EvolutionRules)
+local StationRules = require(Shared.StationRules)
 local Trade = require(Shared.Config.Trade)
 
 local TradeRules = {}
@@ -20,6 +22,11 @@ local TradeRules = {}
 TradeRules.NOT_TRADABLE = { "coins", "potions", "research", "expansions", "essence" } :: { string }
 
 local SECONDS_PER_DAY = 86400
+
+-- appliedTrades (the replay guard) keeps every id younger than this, even past Trade.appliedKept
+TradeRules.APPLIED_MIN_AGE = 30 * SECONDS_PER_DAY
+-- hard size ceiling for appliedTrades (profile size); past it the oldest go regardless of age
+TradeRules.APPLIED_MAX = 5000
 
 function TradeRules.policyAllows(info: any): boolean
 	return typeof(info) == "table" and info.IsPaidItemTradingAllowed == true
@@ -150,6 +157,19 @@ function TradeRules.giftsLeft(data: any, now: number): number
 	return Trade.giftsPerDay - sentToday(data, now)
 end
 
+-- Whole seconds (rounded up) until `untilAt`; 0 when there is no cooldown, it is over, or either
+-- value is not a finite number. Used for the after-trade cooldown (Trade.afterTradeCooldown).
+function TradeRules.cooldownLeft(untilAt: number?, now: number): number
+	if untilAt == nil or untilAt ~= untilAt or now ~= now or math.abs(untilAt) == math.huge then
+		return 0
+	end
+	local left = untilAt - now
+	if left <= 0 or left == math.huge then
+		return 0
+	end
+	return math.ceil(left)
+end
+
 -- Counts one sent gift against today's limit (call after a successful gift). Returns false at the limit.
 function TradeRules.recordGift(data: any, now: number): boolean
 	if TradeRules.giftsLeft(data, now) <= 0 then
@@ -186,16 +206,28 @@ local function pushRecord(data: any, record: any, tradeId: string, now: number)
 		table.insert(ids, id)
 	end
 	-- applied ids outlive the visible records (Trade.appliedKept) so an old replay is still recognised.
-	if #ids > Trade.appliedKept then
+	-- Beyond appliedKept the oldest go, but never one younger than APPLIED_MIN_AGE (review L3: a side
+	-- left pending while its player keeps trading must still be recognised when it replays at the next
+	-- join), unless the map is past the APPLIED_MAX size ceiling.
+	local count = #ids
+	if count > Trade.appliedKept then
 		table.sort(ids, function(a, b)
 			if applied[a] ~= applied[b] then
 				return applied[a] < applied[b]
 			end
 			return a < b
 		end)
-		for i = 1, #ids - Trade.appliedKept do
-			if ids[i] ~= tradeId then
-				applied[ids[i]] = nil
+		local cutoff = now - TradeRules.APPLIED_MIN_AGE
+		for _, id in ids do
+			if count <= Trade.appliedKept then
+				break
+			end
+			if applied[id] >= cutoff and count <= TradeRules.APPLIED_MAX then
+				break -- sorted oldest first: everything after this one is young too
+			end
+			if id ~= tradeId then
+				applied[id] = nil
+				count -= 1
 			end
 		end
 	end
@@ -229,14 +261,17 @@ end
 -- partner may be offline or on another server. `gotCreatures` holds the full creature tables (the
 -- receiving server can't read the giver's profile). Idempotent via appliedTrades[tradeId]. Validates
 -- first, then mutates: every `gave` uid must exist, no `got` uid may. Locks and storage are not
--- re-checked (the trade is already committed).
+-- re-checked (the trade is already committed). `now` is the trade's time (the visible record);
+-- `appliedAt` (default `now`) stamps the replay guard: recovery passes the real apply time, so an old
+-- trade recovered today is kept APPLIED_MIN_AGE from today.
 function TradeRules.applySide(
 	data: any,
 	tradeId: string,
 	gaveUids: { string },
 	gotCreatures: { [string]: any },
 	partnerUserId: number,
-	now: number
+	now: number,
+	appliedAt: number?
 ): (boolean, string?)
 	if typeof(tradeId) ~= "string" or tradeId == "" then
 		return false, "bad_trade_id"
@@ -268,12 +303,14 @@ function TradeRules.applySide(
 	end
 	for uid, c in gotCreatures do
 		data.creatures[uid] = deepCopy(c)
+		-- the Modifier Infuser remembers a traded-in modifier even if it is traded away again (#421)
+		StationRules.noteModifiers(data, c.modifiers)
 	end
 	pushRecord(
 		data,
 		{ id = tradeId, partner = partnerUserId, gave = copyList(gaveUids), got = sortedKeys(gotCreatures), at = now },
 		tradeId,
-		now
+		appliedAt or now
 	)
 	return true, nil
 end

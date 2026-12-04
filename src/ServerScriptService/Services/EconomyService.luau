@@ -35,7 +35,8 @@
 -- Companions (#229): their bonus adds into the same totals under the same caps
 --   (CreatureService.totals / BoostRules.totalsWith). Auto-sell and storage overflow skip
 --   equipped companions. Overflow never picks a creature placed in the Aquarium (if only those are
---   over the cap nothing is sold); autoSell drops placed uids too (#422).
+--   over the cap nothing is sold); autoSell drops placed uids (#422) and
+--   trade-locked ones (#306) too.
 --
 -- Pure helpers (scripts/tests/EconomyService.spec.luau): EconomyService.accrue, .overflowPick.
 
@@ -58,6 +59,7 @@ local BreweryRules = require(Shared.BreweryRules)
 local DataService = require(script.Parent.DataService)
 local CreatureService = require(script.Parent.CreatureService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
+local TradeLocks = require(script.Parent.TradeLocks)
 local BaseService = require(script.Parent.BaseService)
 
 local EconomyService = {}
@@ -229,7 +231,8 @@ function EconomyService.autoSell(player: Player, uids: { string }): number
 	end
 	local filtered: { string } = {}
 	for _, uid in uids do
-		if not placed[uid] then
+		-- never a placed creature (#422) or one offered in an open trade / gift (#306)
+		if not placed[uid] and not TradeLocks.isLocked(player, uid) then
 			table.insert(filtered, uid)
 		end
 	end
@@ -270,6 +273,9 @@ function EconomyService.enforceStorage(player: Player): number
 	for uid, owned in data.creatures do
 		if equipped[uid] then
 			continue -- equipped companions are never auto-sold
+		end
+		if TradeLocks.isLocked(player, uid) then
+			continue -- offered in an open trade / gift (#306)
 		end
 		local caughtAt = (owned :: any).caughtAt
 		if evolvingSet[uid] then
@@ -422,6 +428,9 @@ local function onSellCreatures(player: Player, uids: unknown): SellResult
 		end
 		if equipped[uid] then
 			return { ok = false, reason = "equipped" }
+		end
+		if TradeLocks.isLocked(player, uid) then
+			return { ok = false, reason = TradeLocks.REASON }
 		end
 		if inHabitat[uid] then
 			return { ok = false, reason = "in_habitat" } -- aquarium creatures are protected like buddies
