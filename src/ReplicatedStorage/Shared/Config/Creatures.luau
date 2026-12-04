@@ -17,6 +17,7 @@ export type Creature = {
 	lore: string,
 	color: Color3, -- body tint (placeholder visuals, UI accents)
 	look: string?, -- notes for the Blender creature kit (art/creatures-fable): silhouette, colours vs. zone sky
+	rift: string?, -- Config/Rifts id: only spawns inside that rift (RiftSpawns), never in a chapter zone
 }
 
 local Chapters = require(script.Parent.Chapters)
@@ -355,6 +356,41 @@ local list: { Creature } = {
 		lore = "A star-speckled orca that swims through space and splashes back.",
 		look = "Orca with a deep-indigo body full of tiny star specks and a glowing violet belly patch and "
 			.. "outline, so it reads on the black sky; Mythic red-orange accents.",
+	}, -- Rift creatures (Stage 11 #505, plan/02_CONTENT.md "Rift creatures"): only inside their rift
+	-- (Config/Rifts `creatures`, Shared/RiftSpawns), never in a chapter zone. Placeholder look.
+	-- R1 Anomaly: glitchy flicker
+	{
+		id = "GlitchMoth",
+		color = rgb(120, 255, 170),
+		name = "Glitch Moth",
+		zone = "RiftSpace",
+		rift = "Anomaly",
+		rarity = "Anomalous",
+		behavior = "Drifter",
+		boost = { family = "Luck", stat = "luck", amount = 0.15 },
+		lore = "Its wings skip a frame every time it flaps.",
+	},
+	{
+		id = "StaticKitten",
+		color = rgb(255, 90, 210),
+		name = "Static Kitten",
+		zone = "RiftSpace",
+		rift = "Anomaly",
+		rarity = "Anomalous",
+		behavior = "Skittish",
+		boost = { family = "Money", stat = "income", amount = 0.25 },
+		lore = "Purrs like a TV between channels. Pet it and your hair stands up.",
+	},
+	{
+		id = "FlickerFish",
+		color = rgb(150, 230, 255),
+		name = "Flicker Fish",
+		zone = "RiftSpace",
+		rift = "Anomaly",
+		rarity = "Anomalous",
+		behavior = "Phaser",
+		boost = { family = "Speed", stat = "droneSpeed", amount = 0.12 },
+		lore = "Swims in and out of the picture like a bad signal.",
 	},
 }
 

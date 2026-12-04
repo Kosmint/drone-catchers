@@ -41,7 +41,7 @@ Rifts.list = {
 		entrance = "screen",
 		duration = 60,
 		maxHits = 4,
-		creatures = {},
+		creatures = { "GlitchMoth", "StaticKitten", "FlickerFish" },
 	},
 	{
 		id = "Flicker",

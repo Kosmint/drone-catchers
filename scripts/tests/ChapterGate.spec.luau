@@ -144,11 +144,20 @@ do
 		check(full.Creatures.chapterOf(c.id) == 1, c.id .. " in upTo(1) is a Chapter 1 creature")
 	end
 	local ids1 = {}
+	local riftCount = 0 -- rift creatures (#505) have no chapter: upTo never lists them
 	for _, c in ch1.Creatures.list do
-		table.insert(ids1, c.id)
+		if c.rift == nil then
+			table.insert(ids1, c.id)
+		end
+	end
+	for _, c in full.Creatures.list do
+		if c.rift ~= nil then
+			riftCount += 1
+			check(full.Creatures.chapterOf(c.id) == nil, c.id .. ": a rift creature has no chapter")
+		end
 	end
 	check(deepEqual(ids, ids1), "upTo(1) = the Chapter 1 roster, same order")
-	check(#full.Creatures.upTo(2) == #full.Creatures.list, "upTo(2) = the whole roster")
+	check(#full.Creatures.upTo(2) == #full.Creatures.list - riftCount, "upTo(2) = the whole roster but rifts")
 	check(#full.Creatures.inChapter(2) == 11, "inChapter(2) has 11 creatures")
 	check(full.Creatures.chapterOf("OrbitMite") == 2, "chapterOf OrbitMite = 2")
 	check(full.Creatures.chapterOf("Nope") == nil, "chapterOf unknown = nil")
