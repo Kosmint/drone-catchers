@@ -14,6 +14,7 @@ local Drone = require(Shared.Config.Drone)
 local ZoneLighting = require(Shared.Config.ZoneLighting)
 local Quality = require(Shared.Quality)
 local DataController = require(script.Parent.DataController)
+local PostFxController = require(script.Parent.PostFxController)
 local Signal = require(Shared.Util.Signal)
 local CatchEvents = require(script.Parent.CatchEvents)
 
@@ -136,7 +137,7 @@ local sunRays: SunRaysEffect? = nil
 local savedLighting: { [Instance]: { [string]: any } } = {}
 local lightingTimer = 0
 
-local LIGHT_PROPS = { "ClockTime", "GeographicLatitude", "Brightness", "Ambient", "OutdoorAmbient", "GlobalShadows" }
+local LIGHT_PROPS = { "ClockTime", "GeographicLatitude", "Brightness", "Ambient", "OutdoorAmbient" }
 local ATMOS_PROPS = { "Density", "Offset", "Color", "Decay", "Glare", "Haze" }
 local CC_PROPS = { "Saturation", "Contrast", "Brightness", "TintColor" }
 
@@ -602,19 +603,9 @@ function FlightController.begin(run: any)
 	snapshot(Lighting, LIGHT_PROPS)
 	snapshot(atmosphere, ATMOS_PROPS)
 	snapshot(colorCorrection, CC_PROPS)
-	snapshot(sunRays, { "Intensity", "Enabled" })
-	-- GPU (#281): the flight sky is flat 2.5D art, so shadows, sun rays and depth of field add
-	-- nothing visible there but cost drawing time. restoreLighting() brings them back on landing.
-	Lighting.GlobalShadows = false
-	if sunRays then
-		sunRays.Enabled = false
-	end
-	for _, eff in Lighting:GetChildren() do
-		if eff:IsA("DepthOfFieldEffect") then
-			snapshot(eff, { "Enabled" })
-			eff.Enabled = false
-		end
-	end
+	snapshot(sunRays, { "Intensity" })
+	-- GPU (#281): PostFxController turns shadows, sun rays and depth of field off while flying.
+	PostFxController.setFlying(true)
 	collectFx()
 	applyLighting(presetAt(state.chapter, state.y))
 	lightingTimer = 0
@@ -646,6 +637,7 @@ function FlightController.finish()
 	table.clear(fxImages)
 	table.clear(skyLocks)
 	restoreLighting()
+	PostFxController.setFlying(false)
 end
 
 -- Push the drone with an acceleration (studs/s^2) for `seconds` of flight time (nil =
