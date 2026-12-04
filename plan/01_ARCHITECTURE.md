@@ -108,6 +108,18 @@ SoundService
 - Entrances: R1–R5 = screen-effect overlays (ScreenGui + post-processing); R6–R9 = scripted cinematics (camera choreography + VFX + audio timeline), built with a small reusable **Cinematic timeline** utility.
 - Rift roll: `RiftService` rolls server-side at launch with server `Random.new()`; result sent to the client only when the entrance starts.
 
+### Rift run contract (Stage 11, decided by the lead 2026-12-04)
+- **Data:** `Config/Rifts` (9 tiers: id, odds, rarity, entrance, duration, maxHits, creatures) and `Shared/RiftRules` (pure math). Profile: `data.rifts = { seen = { [riftId] = count }, best = riftId? }` (already in Types).
+- **Roll:** at `RequestLaunch`, ExpeditionService asks `RiftService.rollFor(player, run)`. That uses `RiftRules.roll(Rifts.list, run.luck, rng, Rifts.MIN_ODDS)` with a server `Random`, plus a QA-forced tier (debug `rift <1-9>` forces the player's next launch). The result is stored in the run and **not** sent in the launch reply.
+- **Open:** when the ascent ends (the run's flight starts: the `ReportLaunchTiming` reply, or the server's flight-start time if the client never reports), the server fires `RiftOpened(runId, { id, index, name, seed, duration, maxHits })`. From then on the run is "in the rift" until `duration` seconds have passed, `maxHits` hull hits were taken inside it, or the run ends.
+- **Inside:**
+  - The client plays the entrance (R1–R5 `RiftEntranceController`, R6–R9 cinematics), shows `DroneFeedController`, and flies the rift zone at `Workspace.RiftSpace`.
+  - Spawns come from a plan built by the same rules on both sides from `seed`, ids `Rifts.ID_OFFSET + n`, only the rift's `creatures`, all of the rift's rarity. ExpeditionService validates rift catches against that plan exactly as it validates SpawnGen spawns, so the client sends nothing new.
+  - The battery does not drain inside the rift (rift time is a bonus). Hull hits count as usual.
+- **Close:** the server fires `RiftClosed(runId, reason)` (`"time"`, `"hits"`, `"ended"`). The drone goes back to the normal sky at the altitude it left and the run goes on. What was caught stays in the cargo.
+- **Progress:** on open, `data.rifts.seen[id] += 1` and `best` is raised. `ProgressEvents.fire(player, "rift", 1, { riftId, index })` drives achievements. Announcements (R3+ server banner, R6+ global) and the leaderboard are later Stage 11 Issues.
+- **Never trusted from the client:** whether a rift happened, its tier, its seed, when it ends, and what spawns in it.
+
 ## 4c. Galaxy Aquarium (zero-g habitat)
 - An interior space on the base. On entering, the client switches the character to a **zero-g swim controller** (custom movement: Humanoid PlatformStand/physics-off + LinearVelocity, or a custom character mover), camera follows; leaving restores normal walking.
 - Creatures roam using lightweight boid-style wandering (client-side visuals; ownership/income are server data).
