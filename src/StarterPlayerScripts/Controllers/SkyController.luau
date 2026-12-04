@@ -60,7 +60,12 @@ local moonCard: ScreenCard? = nil
 local moonLabel: ImageLabel? = nil
 local earthCard: ScreenCard? = nil
 local earthLabels: { ImageLabel } = {} -- left + right tile
-local nearCloudGuis: { SurfaceGui } = {} -- depth > 1.1 pass, dropped on low tier
+-- world cards (clouds, rocks): SurfaceGui disabled while the card is off screen (each enabled
+-- SurfaceGui is a separate render pass); near = the depth > 1.1 cloud pass, dropped on low tier
+type CullCard = { gui: SurfaceGui, x: number, y: number, r: number, halfH: number, near: boolean }
+local cullCards: { CullCard } = {}
+local allowNear = true
+local lastGradAlt = math.huge
 -- Chapter 2 screen layers (#338)
 type Sprite = { card: ScreenCard, label: ImageLabel, art: { pxW: number, pxH: number } }
 local ch2Station: Sprite? = nil
@@ -160,7 +165,7 @@ end
 local function buildClouds()
 	local depths = { 0.4, 0.6, 0.85, 1, 1.25 }
 	local tone = SkyArt.cloudBaseTone
-	local allowNear = Quality.allowNearClouds()
+	allowNear = Quality.allowNearClouds()
 	for i = 0, 79 do
 		local d = depths[i % 5 + 1]
 		local alt = rng:NextNumber(300, 4300) -- demo units
@@ -180,11 +185,16 @@ local function buildClouds()
 		local base = Color3.new(1, 1, 1):Lerp(bot, 0.28)
 		img.ImageColor3 = Color3.new(math.min(1, base.R / tone), math.min(1, base.G / tone), math.min(1, base.B / tone))
 		img.ImageTransparency = if d > 1.1 then 0.5 else 0
-		if d > 1.1 then
-			-- always built so a tier change mid-flight can switch them both ways
-			g.Enabled = allowNear
-			table.insert(nearCloudGuis, g)
-		end
+		-- always built (even the near pass) so a tier change mid-flight can switch them both ways
+		g.Enabled = false -- SkyController.update culls it in
+		table.insert(cullCards, {
+			gui = g,
+			x = p.Position.X,
+			y = p.Position.Y,
+			r = math.max(w, h) / 2,
+			halfH = TAN * CAM_DIST / d,
+			near = d > 1.1,
+		})
 	end
 end
 
@@ -218,7 +228,17 @@ local function buildRocks()
 		local p = newPart("Rock", Vector3.new(size, size, 0.05))
 		p.CFrame = CFrame.new(ORIGIN.X + x * UNIT, ORIGIN.Y + alt * UNIT, ORIGIN.Z + planeZ(d))
 			* CFrame.Angles(0, 0, rng:NextNumber(0, math.pi * 2))
-		local img = newImage(newGui(p, Vector2.new(256, 256)), art.rocks[rng:NextInteger(1, #art.rocks)])
+		local rg = newGui(p, Vector2.new(256, 256))
+		rg.Enabled = false -- SkyController.update culls it in
+		table.insert(cullCards, {
+			gui = rg,
+			x = p.Position.X,
+			y = p.Position.Y,
+			r = size * 0.71, -- half the diagonal: rocks are rotated
+			halfH = TAN * CAM_DIST / d,
+			near = false,
+		})
+		local img = newImage(rg, art.rocks[rng:NextInteger(1, #art.rocks)])
 		local k = 0.5 + 0.5 * d
 		img.ImageColor3 = Color3.new(k, k * 0.97, k * 0.95)
 	end
@@ -360,7 +380,8 @@ function SkyController.finish()
 	end
 	savedCelestial = nil
 	table.clear(stars)
-	table.clear(nearCloudGuis)
+	table.clear(cullCards)
+	lastGradAlt = math.huge
 	starTwinkleAcc = STAR_TWINKLE_INTERVAL
 	lastStarCx, lastStarAlt, lastStarAspect = math.huge, math.huge, -1
 	gradientCard, gradient, starCard = nil, nil, nil
@@ -440,9 +461,13 @@ function SkyController.update(dt: number)
 
 	-- gradient: top = sky(alt + 330).top, bottom = sky(alt - 330).bot (demo drawSky)
 	if gradientCard and gradient then
-		local top = sky(alt + 330)
-		local _, bot = sky(alt - 330)
-		gradient.Color = ColorSequence.new(top, bot)
+		-- the colours only change with altitude (2 units of altitude is far below one colour step)
+		if math.abs(alt - lastGradAlt) > 2 then
+			lastGradAlt = alt
+			local top = sky(alt + 330)
+			local _, bot = sky(alt - 330)
+			gradient.Color = ColorSequence.new(top, bot)
+		end
 		-- 1.6x the flight view: the launch camera blend arrives with a wider FOV (40 vs 35) and the
 		-- card must still fill the screen (no base sky showing at the edges)
 		placeScreen(gradientCard, wUnits / 2, VIEW_UNITS / 2, wUnits * 1.6, VIEW_UNITS * 1.6)
@@ -461,8 +486,9 @@ function SkyController.update(dt: number)
 				starCard.gui.CanvasSize = Vector2.new(canvasW, 1240) -- keep the dots square
 			end
 			placeScreen(starCard, wUnits / 2, VIEW_UNITS / 2, wUnits, VIEW_UNITS)
-			local starsMoved = math.abs(cx - lastStarCx) > 1e-3
-				or math.abs(alt - lastStarAlt) > 1e-3
+			-- stars drift at 0.03x: 8 units of camera travel is a quarter of a demo unit (half a canvas px)
+			local starsMoved = math.abs(cx - lastStarCx) > 8
+				or math.abs(alt - lastStarAlt) > 8
 				or math.abs(aspect - lastStarAspect) > 1e-4
 			starTwinkleAcc += dt
 			local twinkleDue = starTwinkleAcc >= STAR_TWINKLE_INTERVAL
@@ -586,15 +612,21 @@ function SkyController.update(dt: number)
 	if chapter == 2 then
 		updateCh2(alt, cx)
 	end
+
+	-- world cards: only the ones inside the view (x1.3 margin for the launch FOV blend) are enabled
+	local camX, camY = camPos.X, camPos.Y
+	for _, c in cullCards do
+		local halfH = c.halfH * 1.3 + c.r
+		local halfW = c.halfH * 1.3 * aspect + c.r
+		local on = math.abs(c.x - camX) < halfW and math.abs(c.y - camY) < halfH and (allowNear or not c.near)
+		if c.gui.Enabled ~= on then
+			c.gui.Enabled = on
+		end
+	end
 end
 
 Quality.Changed:Connect(function()
-	local allowNear = Quality.allowNearClouds()
-	for _, g in nearCloudGuis do
-		if g.Parent then
-			g.Enabled = allowNear
-		end
-	end
+	allowNear = Quality.allowNearClouds() -- applied by the next update's culling pass
 end)
 
 return SkyController
