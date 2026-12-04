@@ -29,7 +29,13 @@ local counterTrack = {
 local engineTrack = {
 	id = "engine",
 	stat = "engineLevel",
+	derived = true,
 	tiers = { { goal = 5 }, { goal = 10 }, { goal = 20 } },
+}
+local counterNamedLikeDerived = {
+	id = "engineCounter",
+	stat = "engineLevel",
+	tiers = { { goal = 5 } },
 }
 
 -- progressOf: counter stats read entry.progress; derived stats read derived[stat]
@@ -42,34 +48,35 @@ check(AchievementRules.progressOf(engineTrack, nil, { engineLevel = 12 }) == 12,
 check(AchievementRules.progressOf(engineTrack, { progress = 999 }, nil) == 0, "derived ignores entry.progress")
 check(AchievementRules.progressOf(engineTrack, nil, {}) == 0, "derived missing -> 0")
 check(AchievementRules.progressOf(engineTrack, nil, { engineLevel = inf }) == 0, "derived inf -> 0")
+check(
+	AchievementRules.progressOf(counterNamedLikeDerived, { progress = 42 }, { engineLevel = 12 }) == 42,
+	"non-derived track named like a derived stat still reads entry.progress"
+)
 
 -- claimableTier: the next tier whose goal is met and not yet claimed
-check(AchievementRules.claimableTier(counterTrack, { progress = 50, claimedTier = 0 }, nil) == 1, "tier 1 claimable")
-check(AchievementRules.claimableTier(counterTrack, { progress = 150, claimedTier = 1 }, nil) == 2, "tier 2 next")
+check(AchievementRules.claimableTier(counterTrack, { progress = 50, claimed = 0 }, nil) == 1, "tier 1 claimable")
+check(AchievementRules.claimableTier(counterTrack, { progress = 150, claimed = 1 }, nil) == 2, "tier 2 next")
 check(
-	AchievementRules.claimableTier(counterTrack, { progress = 150, claimedTier = 2 }, nil) == nil,
+	AchievementRules.claimableTier(counterTrack, { progress = 150, claimed = 2 }, nil) == nil,
 	"tier 3 goal not met -> nil"
 )
 check(
-	AchievementRules.claimableTier(counterTrack, { progress = 2000, claimedTier = 3 }, nil) == nil,
+	AchievementRules.claimableTier(counterTrack, { progress = 2000, claimed = 3 }, nil) == nil,
 	"all tiers claimed -> nil"
 )
-check(AchievementRules.claimableTier(counterTrack, { progress = 2000 }, nil) == 1, "no claimedTier -> 0 (tier 1)")
+check(AchievementRules.claimableTier(counterTrack, { progress = 2000 }, nil) == 1, "no claimed -> 0 (tier 1)")
 check(AchievementRules.claimableTier(counterTrack, nil, nil) == nil, "missing entry -> nil")
+check(AchievementRules.claimableTier(counterTrack, { progress = 5, claimed = 0 }, nil) == nil, "goal not met -> nil")
 check(
-	AchievementRules.claimableTier(counterTrack, { progress = 5, claimedTier = 0 }, nil) == nil,
-	"goal not met -> nil"
-)
-check(
-	AchievementRules.claimableTier(engineTrack, { claimedTier = 2 }, { engineLevel = 12 }) == nil,
+	AchievementRules.claimableTier(engineTrack, { claimed = 2 }, { engineLevel = 12 }) == nil,
 	"derived: tier 3 not met"
 )
 check(
-	AchievementRules.claimableTier(engineTrack, { claimedTier = 0 }, { engineLevel = 12 }) == 1,
+	AchievementRules.claimableTier(engineTrack, { claimed = 0 }, { engineLevel = 12 }) == 1,
 	"derived: first claimable is tier 1"
 )
 check(
-	AchievementRules.claimableTier(engineTrack, { claimedTier = 1 }, { engineLevel = 12 }) == 2,
+	AchievementRules.claimableTier(engineTrack, { claimed = 1 }, { engineLevel = 12 }) == 2,
 	"derived: next after tier 1 is 2"
 )
 check(AchievementRules.claimableTier({ id = "x", stat = "y", tiers = {} }, {}, nil) == nil, "empty tiers -> nil")
@@ -91,15 +98,15 @@ check(AchievementRules.addProgress({ progress = nan }, 10).progress == 10, "junk
 
 -- readyCount: the number of tracks with a claimable tier (the "!" badge)
 local tracks = { counterTrack, engineTrack }
-local achievements = { catches = { progress = 150, claimedTier = 0 } }
+local achievements = { catches = { progress = 150, claimed = 0 } }
 local derived = { engineLevel = 12 }
 check(AchievementRules.readyCount(tracks, achievements, derived) == 2, "two tracks claimable")
-achievements.catches.claimedTier = 1
+achievements.catches.claimed = 1
 check(
 	AchievementRules.readyCount(tracks, achievements, derived) == 2,
 	"still two (tier 2 of catches + tier 2 of engine)"
 )
-achievements.catches.claimedTier = 2
+achievements.catches.claimed = 2
 check(AchievementRules.readyCount(tracks, achievements, derived) == 1, "one track claimable")
 check(AchievementRules.readyCount({}, achievements, derived) == 0, "no tracks -> 0")
 check(AchievementRules.readyCount(tracks, nil, nil) == 0, "no achievements -> 0")
