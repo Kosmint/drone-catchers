@@ -304,7 +304,7 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
 | 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 done (-22 % Ch2 flight GPU). Gate Issue after #448 | — |
 | 10 Achievements, Quests, Tutorial, Balance | 🔨 started 2026-12-04: contract (#479), pure modules (#475, #483), view helpers (#481), Achievement Board UI (#478), quest NPC homes + board station (#487) and the balance decision (#486) merged. services 1/2 (#489), quest dialog (#490), hardening (#492) and the Missions + Daily Reward panel (#494) merged. QuestService (#493) and the tutorial (#496) merged; only #497 (tab dot, Çağan's Gemini) left; gate Issue next | — |
-| 11 Luck & Rift Ladder | 🔨 prep started 2026-12-04: contract PR #502 (Config/Rifts, RiftOpened/RiftClosed, run contract in 01_ARCHITECTURE §4b), #499 RiftRules (DeepSeek), #500 Drone Feed (Kosmint's Gemini), #501 entrances R1–R5 (queued for Çağan's Gemini) | — |
+| 11 Luck & Rift Ladder | 🔨 prep started 2026-12-04: contract (#502: Config/Rifts, RiftOpened/RiftClosed, run contract in 01_ARCHITECTURE §4b; sensitive, reviewed twice) and RiftRules (#503, DeepSeek) merged. Open: #505 RiftService + ExpeditionService integration (Kosmint's Claude, model:guclu), #506 Timeline (DeepSeek), #500 Drone Feed (Kosmint's Gemini), #501 entrances R1–R5 (queued for Çağan's Gemini after #497) | — |
 | 12 Monetization, Skins, Retention | ⏳ | — |
 | 13 Buffer | ⏳ | — |
 | 14 Polish & Release | ⏳ | — |
