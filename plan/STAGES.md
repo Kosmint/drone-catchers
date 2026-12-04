@@ -139,12 +139,12 @@ Direction since 2026-11-25: the flight copies the **approved browser demo** (fla
 **Gate:** events make the user want to launch *now*; packs are challenging but fair.
 
 ## Stage 9 — Chapter 2: Near Space (≈2.5 days)
-- [ ] Orbital Booster tech unlock cinematic + Rocket T3.
-- [ ] Zones 2.1/2.2/2.3 presets + parallax; **3D planets/Moon** at a high bar (not "AI-ish").
-- [ ] Hazards: debris, satellites, micrometeoroids, radiation belt, asteroid collisions; ascent debris dodging.
-- [ ] Ch2 events: Nebula Bloom, Solar Flare, Comet Pass, Eclipse, Blood Moon.
-- [ ] 11 Ch2 creatures × 3 stages (Mythic, Celestial; Nebula modifier), Ch2 packs.
-- [ ] Space music set + space soundscape; Drone T2.
+- [x] Orbital Booster tech unlock cinematic + Rocket T3 (#337 → PR #374; reset warning + confirm #376).
+- [ ] Zones 2.1/2.2/2.3 presets + parallax (PR #375). Earth and Moon stay **2D** at a high bar, no 3D (decided on #338/#404); richer Moon art #448 waits for its upload.
+- [x] Hazards: debris, satellites, micrometeoroids, radiation belt, asteroid collisions; ascent debris dodging (#339 → PR #379).
+- [x] Ch2 events: Nebula Bloom, Solar Flare, Comet Pass, Eclipse, Blood Moon (#341 → PR #380, #381 → PR #383).
+- [x] 11 Ch2 creatures × 3 stages (Mythic, Celestial; Nebula modifier), Ch2 packs (#340 → PR #387, packs PR #383).
+- [x] Space music set + space soundscape; Drone T2 (PR #445, PR #450, PR #405). Sound picks: the humans listen once.
 **Gate:** reaching space feels like a big moment; Ch2 clearly a new world.
 
 ## Stage 10 — Achievements, Quest NPCs, Tutorial, Balancing (≈1.5 days)
