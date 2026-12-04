@@ -6,7 +6,7 @@
 -- API:
 --   Quality.tier() -> "low" | "mid" | "high"
 --   Quality.Changed -> Signal (fires with the new tier)
---   Quality.isLow(), Quality.allowOptionalLights(), Quality.allowNearClouds(),
+--   Quality.isLow(), Quality.allowOptionalLights(), Quality.allowNearClouds(), Quality.allowPostFx(),
 --   Quality.allowAmbientHighlights(), Quality.particleRate(rate), Quality.particleBurst(n),
 --   Quality.maxAquariumIdle(), Quality.highlightBudget(),
 --   Quality.reportHighlights(source, distSqs, alwaysOn?), Quality.highlightCutoff(),
@@ -177,6 +177,10 @@ end
 
 function Quality.allowNearClouds(): boolean
 	return QualityRules.allowNearClouds(effectiveTier())
+end
+
+function Quality.allowPostFx(): boolean
+	return QualityRules.allowPostFx(effectiveTier())
 end
 
 function Quality.allowAmbientHighlights(): boolean

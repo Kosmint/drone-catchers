@@ -64,6 +64,15 @@ local DEFINITIONS: { [string]: Def } = {
 	-- Stage 7 Fusion (#263, FusionService)
 	StartFusion = { kind = "function", rate = 1, burst = 3 },
 	ClaimFusion = { kind = "function", rate = 1, burst = 3 },
+	-- Stage 10 progress (contract #463); every reply is { ok, reason?, ... }. Progress never comes
+	-- from a remote: these only claim what the server already counted (ProgressEvents).
+	ClaimAchievement = { kind = "function", rate = 2, burst = 4 }, -- (trackId: string), AchievementService
+	EquipTitle = { kind = "function", rate = 1, burst = 3 }, -- (titleId: string, owned), AchievementService
+	ClaimQuest = { kind = "function", rate = 1, burst = 3 }, -- (npcId: string, near the NPC), QuestService
+	ClaimMission = { kind = "function", rate = 2, burst = 4 }, -- (kind: "daily"|"weekly", index: 1..3), RetentionService
+	ClaimDailyReward = { kind = "function", rate = 1, burst = 2 }, -- (), once per UTC day, RetentionService
+	TutorialReport = { kind = "function", rate = 1, burst = 2 }, -- (stepId: client-only step), TutorialService
+	SkipTutorial = { kind = "function", rate = 1, burst = 2 }, -- (), TutorialService
 }
 
 local FOLDER_NAME = "Remotes"

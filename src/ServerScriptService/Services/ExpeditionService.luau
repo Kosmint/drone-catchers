@@ -61,6 +61,7 @@ local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local CreatureService = require(script.Parent.CreatureService)
 local BaseService = require(script.Parent.BaseService)
+local ProgressEvents = require(script.Parent.ProgressEvents)
 
 type CargoItem = { spawnId: number, creature: string, modifiers: { string }, size: string, value: number }
 
@@ -82,6 +83,7 @@ type Run = {
 	hull: number, -- hull points left (armor stat at launch)
 	hazards: { HazardSchedule.Event }, -- this run's timed hazards (same schedule as the client)
 	hazardHits: HazardRules.HitLog, -- accepted hits per hazard event
+	hitCount: number, -- accepted hazard + predator hits this run (ProgressEvents, #463)
 	events: EventSpawns.Plan, -- conditional spawns from this run's sky events (#142)
 	predatorHits: { [number]: number }, -- last accepted predator bump time per spawnId
 	-- highest flight-space y (studs) of an accepted catch, hazard or predator hit: the server's
@@ -331,6 +333,34 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 		if economy and economy:IsA("ModuleScript") then
 			(require(economy) :: any).enforceStorage(player)
 		end
+		-- progress (#463), only for a run that reached the deploy (run.startedAt = the deploy
+		-- moment after grading; a recall during the ascent or before the launch report never flew):
+		--   recall: every such run end
+		--   hazardSurvived: nothing hit the drone, it didn't explode, the player didn't leave, and
+		--   a sky event of the launch snapshot was on during [deploy, end) in a zone the server has
+		--   evidence the drone reached (RunBounds.eventFlownThrough, covered by RunBounds.spec)
+		local nowUnix, nowClock = os.time(), os.clock()
+		local endClock = recallAt or nowClock
+		if run.launchReply ~= nil and endClock > run.startedAt then
+			ProgressEvents.fire(player, "recall", 1, {
+				hullLeft = run.hull,
+				hazardsHit = run.hitCount,
+				reason = reason,
+				exploded = exploded,
+			})
+			if run.hitCount == 0 and not exploded and reason ~= "left" then
+				local eventId = RunBounds.eventFlownThrough(
+					run.skyEvents,
+					Chapters.get(run.chapter).zones,
+					nowUnix - (nowClock - run.startedAt),
+					nowUnix - (nowClock - endClock),
+					run.evidenceY
+				)
+				if eventId then
+					ProgressEvents.fire(player, "hazardSurvived", 1, { skyEvent = eventId })
+				end
+			end
+		end
 	end
 
 	return {
@@ -464,6 +494,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		hull = stats.armor,
 		hazards = hazards,
 		hazardHits = {},
+		hitCount = 0,
 		events = EventSpawns.build(plan, hazards),
 		predatorHits = {},
 		minigame = minigame,
@@ -542,6 +573,7 @@ local function onReportLaunchTiming(
 		local late = { ok = true, grade = "Good", maxAltitude = run.maxAltitude, battery = run.batteryMax }
 		run.launchReply = late
 		BaseService.noteLaunch(player, "Good")
+		ProgressEvents.fire(player, "launch", 1, { perfect = false, chapter = run.chapter })
 		return late
 	end
 	local press: number? = if Guard.number(pressAt, 0, 60) then pressAt :: number else nil
@@ -567,6 +599,7 @@ local function onReportLaunchTiming(
 	local reply = { ok = true, grade = grade, maxAltitude = run.maxAltitude, battery = run.stats.battery }
 	run.launchReply = reply
 	BaseService.noteLaunch(player, grade)
+	ProgressEvents.fire(player, "launch", 1, { perfect = grade == "Perfect", chapter = run.chapter })
 	return reply
 end
 
@@ -715,6 +748,18 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 		run.cargo,
 		{ spawnId = spawn.id, creature = spawn.creature, modifiers = modifiers, size = size, value = value }
 	)
+	ProgressEvents.fire(player, "catch", 1, {
+		creatureId = spawn.creature,
+		rarity = rarity.id,
+		modifiers = table.clone(modifiers),
+		modifier = modifiers[1], -- first modifier: lets a filter like { modifier = "Glossy" } match
+		modified = #modifiers > 0,
+		zone = spawn.zone,
+		chapter = run.chapter,
+		-- the event on in this zone now: the launch snapshot, else the live timetable (long runs)
+		skyEvent = SkyEventRules.conditionAt(run.skyEvents, spawn.zone, os.time())
+			or SkyEventRules.conditionAt(SkyEventRules.snapshot(run.chapter, os.time(), 0), spawn.zone, os.time()),
+	})
 	-- battery back (#208): the allowance grows by the seconds the client adds to its bar
 	-- (FlightController.addBattery), capped at a full bar right now: allowance <= elapsed + max,
 	-- so a modified client can't bank bonus from catches made at full battery.
@@ -760,6 +805,7 @@ local function onHazardHit(player: Player, runId: unknown, hazardId: unknown): H
 	end
 	HazardRules.record(run.hazardHits, id, elapsed)
 	noteEvidence(run, run.hazards[id].y)
+	run.hitCount += 1
 	run.hull = math.max(0, run.hull - run.hazards[id].damage)
 	-- destroyed = hull 0: the client plays the explosion and ends the run; finalize then
 	-- applies the emergency capsule (#66) whatever reason the client sends
@@ -806,6 +852,7 @@ local function onPredatorHit(player: Player, runId: unknown, spawnId: unknown): 
 	end
 	run.predatorHits[spawn.id] = now
 	noteEvidence(run, spawn.y)
+	run.hitCount += 1
 	run.hull = math.max(0, run.hull - 1)
 	return { ok = true, hull = run.hull, hullMax = run.stats.armor, destroyed = run.hull <= 0 }
 end

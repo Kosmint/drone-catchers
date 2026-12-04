@@ -43,6 +43,7 @@ local Creatures = require(Shared.Config.Creatures)
 local CreatureLook = require(Shared.CreatureLook)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
+local ProgressEvents = require(script.Parent.ProgressEvents)
 
 local CreatureService = {}
 
@@ -249,6 +250,7 @@ local function onPlace(player: Player, uid: unknown): Result
 	end
 	table.insert(placed, id)
 	DataService.changed(player, "habitat")
+	ProgressEvents.fire(player, "place", 1, { creatureId = data.creatures[id].id })
 	return { ok = true, placed = table.clone(placed) }
 end
 
