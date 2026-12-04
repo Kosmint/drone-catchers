@@ -5,6 +5,7 @@
 --   * policyAllows: Roblox paid-item trading rule, fails closed.
 --   * lockedUids / canOffer / canReceive: what may move and whether the receiver has room.
 --   * giftsLeft / recordGift: daily gift counter (UTC day).
+--   * cooldownLeft: whole seconds left on the after-trade cooldown.
 --   * applyTrade: validates BOTH sides first, then mutates; idempotent per tradeId. A gift is a trade
 --     with an empty giveB.
 
@@ -154,6 +155,19 @@ end
 -- giftsSent (negative / NaN) is clamped to 0..giftsPerDay so a broken save can't grant extra gifts.
 function TradeRules.giftsLeft(data: any, now: number): number
 	return Trade.giftsPerDay - sentToday(data, now)
+end
+
+-- Whole seconds (rounded up) until `untilAt`; 0 when there is no cooldown, it is over, or either
+-- value is not a finite number. Used for the after-trade cooldown (Trade.afterTradeCooldown).
+function TradeRules.cooldownLeft(untilAt: number?, now: number): number
+	if untilAt == nil or untilAt ~= untilAt or now ~= now or math.abs(untilAt) == math.huge then
+		return 0
+	end
+	local left = untilAt - now
+	if left <= 0 or left == math.huge then
+		return 0
+	end
+	return math.ceil(left)
 end
 
 -- Counts one sent gift against today's limit (call after a successful gift). Returns false at the limit.

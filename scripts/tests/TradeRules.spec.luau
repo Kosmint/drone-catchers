@@ -242,6 +242,18 @@ TradeRules.applySide(P3, "ynew", { "y0" }, {}, 2, 2000)
 check(countApplied(P3) == TradeRules.APPLIED_MAX, "applied ids capped at APPLIED_MAX")
 check(P3.appliedTrades.ynew ~= nil and P3.appliedTrades.y1 == nil, "ceiling keeps the newest")
 
+-- after-trade cooldown (TradeService: Trade.afterTradeCooldown for both players after a finished trade)
+check(Trade.afterTradeCooldown == 20, "after-trade cooldown is 20 s")
+check(TradeRules.cooldownLeft(nil, 100) == 0, "no cooldown = 0")
+check(TradeRules.cooldownLeft(100 + Trade.afterTradeCooldown, 100) == 20, "fresh cooldown = full wait")
+check(TradeRules.cooldownLeft(120, 100.2) == 20, "partial second rounds up")
+check(TradeRules.cooldownLeft(120, 119.9) == 1, "last fraction still waits 1 s")
+check(TradeRules.cooldownLeft(120, 120) == 0, "over at the deadline")
+check(TradeRules.cooldownLeft(120, 500) == 0, "past the deadline = 0")
+check(TradeRules.cooldownLeft(0 / 0, 100) == 0, "NaN deadline = 0")
+check(TradeRules.cooldownLeft(math.huge, 100) == 0, "inf deadline = 0")
+check(TradeRules.cooldownLeft(120, 0 / 0) == 0, "NaN now = 0")
+
 -- corrupt gift counter is clamped
 local bad = profile({})
 bad.trade = { giftsDay = 0, giftsSent = -50 }

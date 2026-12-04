@@ -20,6 +20,9 @@
 --     player whose trade is committing can't launch
 --   * after a decline, an expiry or the sender's own cancel the same sender can't request or gift that target for
 --     PAIR_COOLDOWN seconds; a target already in a request is "target_busy" for everyone else
+--   * after a finished trade or gift, both players wait Trade.afterTradeCooldown seconds before they
+--     can send or receive a new request / gift: "trade_cooldown" / "target_trade_cooldown", with
+--     `wait` = whole seconds left (one trade costs ~10 UpdateAsync; this keeps the DataStore budget)
 --   * any DataService.changed(player, creatures | habitat | companions | lab) of a player in a trade
 --     resets both confirmations (and the countdown) and drops offered uids that are no longer
 --     offerable; a gift whose creature is no longer offerable is cancelled. Commit re-validates anyway.
@@ -85,6 +88,7 @@ local PAIR_COOLDOWN = 120 -- seconds a declined / expired / cancelled sender wai
 
 local activityOf: { [Player]: Activity } = {}
 local cooldownUntil: { [Player]: { [Player]: number } } = {} -- [sender][target] = os.clock() deadline
+local tradeCooldownUntil: { [Player]: number } = {} -- os.clock() deadline after a finished trade / gift
 
 local function offerOf(s: Session, p: Player): { string }
 	local list = s.offers[p]
@@ -104,9 +108,10 @@ local function newId(): string
 	return HttpService:GenerateGUID(false)
 end
 
-local function refuse(player: Player, what: string, reason: string): Reply
+-- `wait`: whole seconds left, for the cooldown reasons only
+local function refuse(player: Player, what: string, reason: string, waitSeconds: number?): Reply
 	print(("[TradeService] %s refused for %s: %s"):format(what, player.Name, reason))
-	return { ok = false, reason = reason }
+	return { ok = false, reason = reason, wait = waitSeconds }
 end
 
 -- another player on this server, from a client-sent UserId
@@ -366,7 +371,9 @@ local function afterApply(p1: Player, p2: Player, gift: boolean)
 		for _, p in { p1, p2 } do
 			DataService.changed(p, "creatures")
 			DataService.changed(p, "tradeRecords")
-			DataService.changed(p, "modifiersFound")
+			if not (gift and p == p1) then -- a gift sender receives nothing
+				DataService.changed(p, "modifiersFound")
+			end
 		end
 		if gift then
 			DataService.changed(p1, "trade")
@@ -468,6 +475,11 @@ local function runCommit(act: Activity, p1: Player, p2: Player, giveA: { string 
 					if ok then "done" else tostring(reason)
 				)
 			)
+			if ok then
+				local untilAt = os.clock() + Trade.afterTradeCooldown
+				tradeCooldownUntil[p1] = untilAt
+				tradeCooldownUntil[p2] = untilAt
+			end
 			close(act, if ok then "done" else (reason or "failed"))
 		end,
 	})
@@ -499,7 +511,8 @@ local function sessionFor(player: Player, tradeId: unknown): Session?
 	return nil
 end
 
-local function pairCheck(player: Player, targetUserId: unknown): (Player?, string?)
+-- The target, or nil + reason (+ whole seconds left for the after-trade cooldown reasons).
+local function pairCheck(player: Player, targetUserId: unknown): (Player?, string?, number?)
 	local target = playerFrom(targetUserId)
 	if not target then
 		return nil, "offline"
@@ -513,6 +526,15 @@ local function pairCheck(player: Player, targetUserId: unknown): (Player?, strin
 	end
 	if DataService.get(target) == nil or canTrade[target] ~= true then
 		return nil, "target_not_allowed"
+	end
+	local now = os.clock()
+	local myWait = TradeRules.cooldownLeft(tradeCooldownUntil[player], now)
+	if myWait > 0 then
+		return nil, "trade_cooldown", myWait -- client: "Wait %d s before the next trade"
+	end
+	local theirWait = TradeRules.cooldownLeft(tradeCooldownUntil[target], now)
+	if theirWait > 0 then
+		return nil, "target_trade_cooldown", theirWait
 	end
 	local cooled = cooldownUntil[player]
 	if cooled and cooled[target] and os.clock() < cooled[target] then
@@ -528,9 +550,9 @@ local function pairCheck(player: Player, targetUserId: unknown): (Player?, strin
 end
 
 local function onTradeRequest(player: Player, targetUserId: unknown): Reply
-	local target, why = pairCheck(player, targetUserId)
+	local target, why, waitSeconds = pairCheck(player, targetUserId)
 	if not target then
-		return refuse(player, "TradeRequest", why or "invalid")
+		return refuse(player, "TradeRequest", why or "invalid", waitSeconds)
 	end
 	local r: Request = {
 		kind = "request",
@@ -655,9 +677,9 @@ local function onGiftOffer(player: Player, targetUserId: unknown, uid: unknown):
 	if not validUid(uid) then
 		return refuse(player, "GiftOffer", "bad_offer")
 	end
-	local target, why = pairCheck(player, targetUserId)
+	local target, why, waitSeconds = pairCheck(player, targetUserId)
 	if not target then
-		return refuse(player, "GiftOffer", why or "invalid")
+		return refuse(player, "GiftOffer", why or "invalid", waitSeconds)
 	end
 	local data = DataService.get(player)
 	local targetData = DataService.get(target)
@@ -857,6 +879,7 @@ function TradeService.init()
 		canTrade[player] = nil
 		policyOverride[player] = nil
 		cooldownUntil[player] = nil
+		tradeCooldownUntil[player] = nil
 		for _, targets in cooldownUntil do
 			targets[player] = nil
 		end
