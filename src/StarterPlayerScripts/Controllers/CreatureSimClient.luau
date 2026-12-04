@@ -1670,6 +1670,18 @@ end
 -- Anything else ("fast", "full", "early", no reply): let it go again, the beam can retry.
 function CreatureSimClient.rejectCatch(l: Live, reason: string?)
 	l.pending = false
+	local stash = riftStash
+	if reason == "rift" and stash and not RiftSpawns.isRiftId(l.spawn.id) then
+		-- a normal-sky catch that was in flight when the rift opened (#505): it waits outside too
+		local i = table.find(live, l)
+		if i then
+			l.progress, l.beamed = 0, false
+			release(l)
+			table.remove(live, i)
+			table.insert(stash, l)
+		end
+		return
+	end
 	if reason and FINAL_REJECT[reason] then
 		l.leaving = LEAVE_TIME
 		l.progress = 0
