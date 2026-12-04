@@ -29,6 +29,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PanelLayout = require(Controllers.PanelLayout)
+local PlotLocator = require(Controllers.PlotLocator)
 local UiLayers = require(Controllers.UiLayers)
 
 local player = Players.LocalPlayer
@@ -85,6 +86,8 @@ local openAnchor: BasePart? = nil
 local isBusy = false
 local greeting: { [string]: number } = {} -- npcId -> line index picked when the card opened
 local prompts: { [ProximityPrompt]: string } = {} -- prompt -> npcId
+local anchorTroves: { [Instance]: any } = {} -- tagged anchor -> its connections
+local thanked: string? = nil -- npcId whose claim just paid: keep the reward line on screen
 
 local ui: {
 	card: Frame?,
@@ -274,7 +277,9 @@ local function refresh()
 	end
 	if offer.claimed then
 		setClaim("claimed")
-		setStatus("Done for today. New quest tomorrow!", C.success)
+		if thanked ~= npcId then
+			setStatus("Done for today. New quest tomorrow!", C.success)
+		end
 	elseif offer.progress >= quest.goal then
 		setClaim("claim")
 	else
@@ -288,6 +293,7 @@ local function close()
 	end
 	openNpc = nil
 	openAnchor = nil
+	thanked = nil
 	if gui then
 		gui.Enabled = false
 	end
@@ -320,6 +326,7 @@ local function claim()
 			return
 		end
 		if ok and typeof(res) == "table" and res.ok then
+			thanked = npcId
 			setStatus("+" .. Stage10View.rewardText(quest.reward) .. "  Thank you!", C.success)
 			if ui.card then
 				pop(ui.card)
@@ -381,10 +388,17 @@ local function buildGui(): ScreenGui
 			return
 		end
 		local room = PanelLayout.logicalSize(sg).X - 2 * TOUCH_SIDE
-		cons.MaxSize = Vector2.new(math.max(CARD_MIN.X, math.min(cons.MaxSize.X, room)), cons.MaxSize.Y)
+		local want = Vector2.new(math.max(CARD_MIN.X, math.min(cons.MaxSize.X, room)), cons.MaxSize.Y)
+		if want ~= cons.MaxSize then
+			cons.MaxSize = want
+		end
 	end
 	sideRoom()
 	trove:Connect(sg:GetPropertyChangedSignal("AbsoluteSize"), function()
+		task.defer(sideRoom)
+	end)
+	-- PanelLayout's refit (on a viewport change) puts the wide MaxSize back: narrow it again
+	trove:Connect(cons:GetPropertyChangedSignal("MaxSize"), function()
 		task.defer(sideRoom)
 	end)
 
@@ -400,6 +414,17 @@ local function buildGui(): ScreenGui
 		ZIndex = 0,
 		Parent = card,
 	}, { make("UIStroke", { Color = C.cyan, Transparency = 0.35, Thickness = 1.8 }) })
+	-- covers the tail's lower half and the card's top border under it, so the tail opens into the card
+	make("Frame", {
+		Name = "TailJoin",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromOffset(50, -14),
+		Size = UDim2.fromOffset(20, 15),
+		BackgroundColor3 = C.panel,
+		BorderSizePixel = 0,
+		ZIndex = 2,
+		Parent = card,
+	})
 
 	-- portrait
 	local portrait: Frame = make("Frame", {
@@ -607,6 +632,7 @@ function QuestDialogController.open(npcId: string, anchor: BasePart?)
 	if openNpc ~= npcId then
 		greeting[npcId] = math.random(1, math.max(1, #npc.lines))
 	end
+	thanked = nil
 	openNpc = npcId
 	openAnchor = anchor
 	setStatus("", C.muted)
@@ -631,28 +657,52 @@ end
 ----------------------------------------------------------------------------
 -- prompt discovery (CollectionService tag "QuestNpc" on each NPC's anchor Part)
 ----------------------------------------------------------------------------
+local function unhookAnchor(inst: Instance)
+	local t = anchorTroves[inst]
+	if t then
+		anchorTroves[inst] = nil
+		t:Clean()
+	end
+	for prompt in prompts do
+		if prompt:IsDescendantOf(inst) then
+			prompts[prompt] = nil
+		end
+	end
+end
+
 local function hookAnchor(inst: Instance)
 	local npcId = inst:GetAttribute("NpcId")
 	if type(npcId) ~= "string" or not Quests.npcs[npcId] then
 		return
 	end
+	if anchorTroves[inst] then
+		return
+	end
+	if not inst:IsA("BasePart") then
+		warn(`[QuestDialog] {inst:GetFullName()} is tagged {TAG} but is not a Part; walking away won't close the card`)
+	end
 	local anchor = if inst:IsA("BasePart") then inst else nil
+	local trove = Trove.new()
+	anchorTroves[inst] = trove
 	local function hook(d: Instance)
 		if not d:IsA("ProximityPrompt") or prompts[d] then
 			return
 		end
 		prompts[d] = npcId
-		d.Triggered:Connect(function()
-			QuestDialogController.open(npcId, anchor)
+		trove:Connect(d.Triggered, function()
+			-- every plot has its own NPCs; only the player's own ones talk
+			if PlotLocator.owns(inst) then
+				QuestDialogController.open(npcId, anchor)
+			end
 		end)
-		d.Destroying:Once(function()
+		trove:Connect(d.Destroying, function()
 			prompts[d] = nil
 		end)
 	end
 	for _, d in inst:GetDescendants() do
 		hook(d)
 	end
-	inst.DescendantAdded:Connect(hook)
+	trove:Connect(inst.DescendantAdded, hook)
 end
 
 local function walkedAway(): boolean
@@ -680,6 +730,7 @@ function QuestDialogController.start()
 		hookAnchor(inst)
 	end
 	CollectionService:GetInstanceAddedSignal(TAG):Connect(hookAnchor)
+	CollectionService:GetInstanceRemovedSignal(TAG):Connect(unhookAnchor)
 
 	-- like the stations: prompts only at the base; the open NPC's prompt hides behind the card
 	task.spawn(function()
@@ -687,7 +738,8 @@ function QuestDialogController.start()
 			task.wait(0.25)
 			local atBase = isAtBase()
 			for prompt, npcId in prompts do
-				local want = atBase and npcId ~= openNpc
+				-- other players' (and empty) plots keep their NPC prompts off
+				local want = atBase and npcId ~= openNpc and PlotLocator.owns(prompt)
 				if prompt.Enabled ~= want then
 					prompt.Enabled = want
 				end
