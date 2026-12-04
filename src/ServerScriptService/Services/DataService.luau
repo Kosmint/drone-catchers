@@ -25,6 +25,7 @@ local Balance = require(Shared.Config.Balance)
 local PotionRules = require(Shared.PotionRules)
 local StationRules = require(Shared.StationRules)
 local ProgressDataRules = require(Shared.ProgressDataRules)
+local ExpansionRules = require(Shared.ExpansionRules)
 local ProgressEvents = require(script.Parent.ProgressEvents)
 
 local IS_STUDIO = RunService:IsStudio()
@@ -106,6 +107,7 @@ local function sanitize(data: any)
 	PotionRules.normalizeInPlace(data.potions)
 	StationRules.backfillModifiers(data) -- additive: owned creatures' modifiers join the history (#421)
 	ProgressDataRules.normalize(data) -- Stage 10 progress fields (#463)
+	ExpansionRules.raiseBaseSlots(data) -- start boost slots 2 -> 3 (2026-12-04), only ever raises
 end
 
 -- strip server-only fields before sending to the client
