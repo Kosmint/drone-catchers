@@ -4,7 +4,9 @@
 --   * one short line at a time in a small card at the top centre ("STEP 2 / 7" + the text from
 --     Config/Tutorial) with a Skip button (asks once more before it skips);
 --   * at the base a bobbing arrow over the next station (launch console, Market, Galaxy Aquarium,
---     Drone Hangar), drawn through walls so it can always be found;
+--     Drone Hangar), placed like the station status cards (StationBillboard: just above the Sign,
+--     which is in view from the paths). Not AlwaysOnTop: those billboards don't draw in this place
+--     (measured 2026-12-04: an AlwaysOnTop test card never showed, the same card without it did);
 --   * in flight a glow on the right button (BEAM while catching, RECALL to fly home);
 --   * the WalkToConsole step is the only one the client reports (TutorialReport), when the
 --     character is near the console.
@@ -26,6 +28,7 @@ local FlightController = require(Controllers.FlightController)
 local ModalState = require(Controllers.ModalState)
 local PanelLayout = require(Controllers.PanelLayout)
 local PlotLocator = require(Controllers.PlotLocator)
+local StationBillboard = require(Controllers.StationBillboard)
 local UiLayers = require(Controllers.UiLayers)
 
 local player = Players.LocalPlayer
@@ -37,6 +40,7 @@ local TEXT_MIN = 17
 local CARD_W = 460
 local CARD_TOP = 84 -- logical px: under the sky event chip
 local CONSOLE_REACH = 14 -- studs: close enough to the launch console for WalkToConsole
+local BEACON_RANGE = 400 -- studs: the arrow shows from anywhere on the plot
 
 local C = {
 	panel = Color3.fromRGB(11, 18, 32),
@@ -76,6 +80,7 @@ local confirmSkip = false
 
 local beacon: BillboardGui? = nil
 local beaconStep: string? = nil
+local beaconPart: BasePart? = nil -- the target part (the Adornee may move onto the station's Sign)
 local glowTrove: any = nil
 local glowStep: string? = nil
 local reported: { [string]: boolean } = {}
@@ -252,11 +257,11 @@ local function clearBeacon()
 		beacon:Destroy()
 		beacon = nil
 	end
-	beaconStep = nil
+	beaconStep, beaconPart = nil, nil
 end
 
 local function showBeacon(stepId: string, part: BasePart)
-	if beacon and beaconStep == stepId and beacon.Adornee == part then
+	if beacon and beaconStep == stepId and beaconPart == part then
 		return
 	end
 	clearBeacon()
@@ -264,14 +269,26 @@ local function showBeacon(stepId: string, part: BasePart)
 	local name = if prompt and prompt.ObjectText ~= "" then string.upper(prompt.ObjectText) else ""
 	local b: BillboardGui = make("BillboardGui", {
 		Name = "TutorialBeacon",
-		Adornee = part,
-		AlwaysOnTop = true,
 		LightInfluence = 0,
 		ResetOnSpawn = false,
 		Size = UDim2.fromOffset(170, 112),
-		StudsOffsetWorldSpace = Vector3.new(0, 7, 0),
-		MaxDistance = 1000,
 	})
+	-- above the station's Sign; the launch pad has no Sign: then just above the console, the
+	-- arrow's tip on its top edge
+	local root = PlotLocator.root()
+	local station: Instance = part
+	while root and station.Parent and station.Parent ~= root do
+		station = station.Parent :: Instance
+	end
+	if station.Parent ~= root then
+		station = part -- not under the plot: no Sign lookup outside the target
+	end
+	StationBillboard.place(b, part, station)
+	if b.Adornee == part then
+		b.StudsOffsetWorldSpace = Vector3.new(0, part.Size.Y / 2 + 0.3, 0)
+		b.SizeOffset = Vector2.new(0, 0.5)
+	end
+	b.MaxDistance = BEACON_RANGE
 	if name ~= "" then
 		make("TextLabel", {
 			Name = "Name",
@@ -311,7 +328,7 @@ local function showBeacon(stepId: string, part: BasePart)
 		{ Position = UDim2.new(0.5, 0, 0, 42) }
 	):Play()
 	b.Parent = player:WaitForChild("PlayerGui")
-	beacon, beaconStep = b, stepId
+	beacon, beaconStep, beaconPart = b, stepId, part
 end
 
 ----------------------------------------------------------------------------
