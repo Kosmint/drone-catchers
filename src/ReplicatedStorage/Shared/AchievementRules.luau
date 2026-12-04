@@ -4,14 +4,14 @@
 -- track definitions, the per-track achievement entry and the "derived" stats it needs. No Roblox
 -- services, no remotes. Covered by scripts/tests/AchievementRules.spec.luau.
 --
--- Shapes (contract #463):
---   track   = { id = string, stat = string, tiers = { { goal = number, ... }, ... } }
---   entry   = { progress = number, claimedTier = number }   -- per-track, keyed by track.id
---   derived = { engineLevel = number, collectionCount = number, modifiersFound = number }
+-- Shapes (contract #463, Config/Achievements + Types):
+--   track   = { id = string, stat = string, derived = boolean?, tiers = { { goal = number, ... }, ... } }
+--   entry   = { progress = number, claimed = number }   -- data.achievements[track.id]
+--   derived = ProgressDataRules.derivedValues(data)     -- { engineLevel = n, collectionCount = n, ... }
 --
--- A track whose `stat` is one of the derived stats below reads progress from `derived[stat]`;
--- every other track is a counter and reads `entry.progress`. Tiers are 1-indexed; `claimedTier` is
--- the index of the highest tier already claimed (0 = none). `rewardIndex`/`onLogin` are StreakRules.
+-- A track with `derived = true` reads its progress from `derived[track.stat]` (a value read from the
+-- profile); every other track is a counter and reads `entry.progress`. Tiers are 1-indexed and
+-- claimed in order; `claimed` is the index of the highest tier already claimed (0 = none).
 
 export type Tier = {
 	goal: number,
@@ -20,24 +20,18 @@ export type Tier = {
 export type Track = {
 	id: string,
 	stat: string,
+	derived: boolean?,
 	tiers: { Tier },
 }
 
 export type Entry = {
 	progress: number?,
-	claimedTier: number?,
+	claimed: number?,
 }
 
 export type Derived = { [string]: number? }
 
 local AchievementRules = {}
-
--- Derived stats: progress comes from the passed-in `derived` table, not a stored counter.
-local DERIVED_STATS: { [string]: boolean } = {
-	engineLevel = true,
-	collectionCount = true,
-	modifiersFound = true,
-}
 
 -- Whole, non-negative number or nil. NaN, ±inf, negatives and non-numbers are junk (nil).
 local function whole(n: any): number?
@@ -47,27 +41,25 @@ local function whole(n: any): number?
 	return nil
 end
 
--- Current progress of a track: `derived[track.stat]` for derived stats, `entry.progress` otherwise.
+-- Current progress of a track: `derived[track.stat]` for derived tracks, `entry.progress` otherwise.
 function AchievementRules.progressOf(track: Track?, entry: Entry?, derived: Derived?): number
-	if track and DERIVED_STATS[track.stat] then
+	if track and track.derived == true then
 		return whole(derived and derived[track.stat]) or 0
 	end
 	return whole(entry and entry.progress) or 0
 end
 
--- The next tier index whose goal is met but not yet claimed, or nil if none (or the track is empty).
+-- The next tier (claimed + 1) when its goal is met, or nil (nothing to claim, or all claimed).
 function AchievementRules.claimableTier(track: Track?, entry: Entry?, derived: Derived?): number?
 	local tiers = track and track.tiers
-	if not tiers then
+	if type(tiers) ~= "table" then
 		return nil
 	end
-	local progress = AchievementRules.progressOf(track, entry, derived)
-	local claimed = whole(entry and entry.claimedTier) or 0
-	for i, tier in ipairs(tiers) do
-		local goal = whole(tier and tier.goal)
-		if goal ~= nil and progress >= goal and i > claimed then
-			return i
-		end
+	local claimed = whole(entry and entry.claimed) or 0
+	local nextTier = tiers[claimed + 1]
+	local goal = whole(nextTier and nextTier.goal)
+	if goal ~= nil and AchievementRules.progressOf(track, entry, derived) >= goal then
+		return claimed + 1
 	end
 	return nil
 end
