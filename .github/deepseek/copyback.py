@@ -8,9 +8,10 @@ Run by the workflow (never by the agent), always with `python3 -I`.
   python3 -I copyback.py check <repo dir> <main rev>
       Reads NUL-separated staged paths on stdin and exits 1 if any is not allowed.
 
-"Existing" always means "in <main rev>" (the merge-base of the helper branch with main), never
-"in the helper branch": a NEW shared module DeepSeek added on its own branch stays editable there
-(review fixes), while every module that is on main stays protected.
+"Existing" means "on main": in <main rev> (the merge-base of the helper branch with main) OR in the
+current origin/main, never "in the helper branch". A NEW shared module DeepSeek added on its own
+branch stays editable there (review fixes); every module on main stays protected. Paths compare
+case-insensitively (Windows clones would map `economyRules.luau` onto `EconomyRules.luau`).
 
 Rules (paths relative to the repo root):
   - scripts/tests/<Name>.spec.luau            new or changed
@@ -47,7 +48,7 @@ def allowed(rel: str, existed: bool) -> bool:
     if SPEC.fullmatch(rel) or CLIENT.fullmatch(rel):
         return True
     if SHARED.fullmatch(rel):
-        if rel.startswith("src/ReplicatedStorage/Shared/Config/"):
+        if rel.casefold().startswith("src/replicatedstorage/shared/config/"):
             return False
         return (not existed) or rel in SAFE_EXISTING
     return False
@@ -90,9 +91,15 @@ def files_at(repo: str, rev: str) -> set:
         check=True, capture_output=True).stdout.decode("utf-8", "surrogateescape").split("\0"))
 
 
+def on_main(repo: str, main_rev: str) -> set:
+    """Casefolded paths on main: the branch's merge-base plus the current origin/main."""
+    paths = files_at(repo, main_rev) | files_at(repo, "refs/remotes/origin/main")
+    return {p.casefold() for p in paths if p}
+
+
 def copy(agent: str, repo: str, out: str, main_rev: str) -> None:
     agent, repo = os.path.realpath(agent), os.path.realpath(repo)
-    on_main = files_at(repo, main_rev)
+    main_files = on_main(repo, main_rev)
     copied, refused = [], []
     for dirpath, dirnames, filenames in os.walk(agent, followlinks=False):
         dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d)) and d != ".deepseek"]
@@ -109,7 +116,7 @@ def copy(agent: str, repo: str, out: str, main_rev: str) -> None:
             if os.path.lexists(dest) and old is None:
                 refused.append(rel)  # destination is a link or not a regular file
                 continue
-            if not allowed(rel, rel in on_main) or len(data) > MAX_FILE or not is_text(data):
+            if not allowed(rel, rel.casefold() in main_files) or len(data) > MAX_FILE or not is_text(data):
                 refused.append(rel)
                 continue
             os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -134,10 +141,10 @@ def copy(agent: str, repo: str, out: str, main_rev: str) -> None:
 
 
 def check(repo: str, main_rev: str) -> int:
-    existing = files_at(repo, main_rev)
+    existing = on_main(repo, main_rev)
     bad = 0
     for rel in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0"):
-        if rel and not allowed(rel, rel in existing):
+        if rel and not allowed(rel, rel.casefold() in existing):
             print("not allowed:", repr(rel))
             bad = 1
     return bad
