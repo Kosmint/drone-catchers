@@ -366,6 +366,7 @@ local function afterApply(p1: Player, p2: Player, gift: boolean)
 		for _, p in { p1, p2 } do
 			DataService.changed(p, "creatures")
 			DataService.changed(p, "tradeRecords")
+			DataService.changed(p, "modifiersFound")
 		end
 		if gift then
 			DataService.changed(p1, "trade")

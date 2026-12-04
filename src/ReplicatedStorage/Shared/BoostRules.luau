@@ -181,6 +181,37 @@ function BoostRules.evolveTimeMult(t: Totals): number
 	return less(t, "evolveTime")
 end
 
+-- A boost fraction that is safe to use: junk (NaN, negative, not a number) = 0, capped at the
+-- stat's cap even if a caller built the totals by hand. Used by the Chapter 2 helpers below.
+local function cleanFraction(t: Totals, stat: string): number
+	local v = t[stat]
+	if type(v) ~= "number" or v ~= v or v <= 0 then
+		return 0
+	end
+	return math.min(v, Boosts.stats[stat].cap)
+end
+
+-- Research Station job time multiplier (Time, less, cap 0.5): x(1 - researchTime).
+function BoostRules.researchTimeMult(t: Totals): number
+	return 1 - cleanFraction(t, "researchTime")
+end
+
+-- Ascent speed multiplier (Speed, more, cap 0.3): the climb takes Rocket.ascentSeconds / this.
+function BoostRules.ascentSpeedMult(t: Totals): number
+	return 1 + cleanFraction(t, "ascentSpeed")
+end
+
+-- Battery drain multiplier in a sunlit zone (Protection, cap 0.2): solar cells offset that share
+-- of the drain. 1 = no change.
+function BoostRules.sunlightDrainMult(t: Totals): number
+	return 1 - cleanFraction(t, "sunlightRegen")
+end
+
+-- Creature count multiplier per zone (Luck, more, cap 0.3): x(1 + creaturesPerZone).
+function BoostRules.creaturesPerZoneMult(t: Totals): number
+	return 1 + cleanFraction(t, "creaturesPerZone")
+end
+
 -- Fraction of max battery given back per catch (0 = none).
 function BoostRules.batteryOnCatch(t: Totals): number
 	return t.batteryOnCatch or 0

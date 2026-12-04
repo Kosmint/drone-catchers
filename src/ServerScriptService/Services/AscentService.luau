@@ -5,7 +5,7 @@
 --    The seed is not secret: the client already gets it with the launch reply.
 --  * AscentDebrisHit(runId, index) -> { ok, maxAltitude? }: validates the run, the index, once per
 --    index, at most Rocket.debris.maxHits per run, and only inside the ascent window
---    [startedAt - ascentSeconds, startedAt]; then lowers the run's max altitude by
+--    [startedAt - run.ascentSeconds, startedAt]; then lowers the run's max altitude by
 --    Rocket.debris.altitudePenalty.
 -- Studio only: workspace attribute ForceAscentDebris = true turns debris on in every chapter.
 
@@ -43,7 +43,7 @@ local function onHit(player: Player, runId: unknown, index: unknown): { ok: bool
 		return { ok = false }
 	end
 	local now = os.clock()
-	if now < run.startedAt - Rocket.ascentSeconds - WINDOW_SLACK or now > run.startedAt + WINDOW_SLACK then
+	if now < run.startedAt - run.ascentSeconds - WINDOW_SLACK or now > run.startedAt + WINDOW_SLACK then
 		return { ok = false }
 	end
 	local existing = hits[player]

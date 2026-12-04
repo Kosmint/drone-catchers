@@ -368,6 +368,28 @@ do
 	)
 end
 
+-- creatures per zone boost (#428): more active spawns, rounded down, never past x1.3, junk = none
+do
+	local function activeSum(pl: any): number
+		local n = 0
+		for _, zp in pl.zones do
+			n += zp.active
+		end
+		return n
+	end
+	local base = SpawnGen.build(4242, 2, 600)
+	local boosted = SpawnGen.build(4242, 2, 600, nil, nil, nil, 1.3)
+	check(activeSum(boosted) > activeSum(base), "countMult 1.3 adds active spawns")
+	for i, zp in boosted.zones do
+		local b = base.zones[i].active
+		check(zp.active >= b and zp.active <= math.floor(b * 1.3 + 1e-9), "zone count within base..base x1.3")
+	end
+	check(samePlan(base, SpawnGen.build(4242, 2, 600, nil, nil, nil, 1)), "countMult 1 = unchanged")
+	check(samePlan(base, SpawnGen.build(4242, 2, 600, nil, nil, nil, 0 / 0)), "NaN countMult = unchanged")
+	check(samePlan(base, SpawnGen.build(4242, 2, 600, nil, nil, nil, -3)), "negative countMult = unchanged")
+	check(samePlan(boosted, SpawnGen.build(4242, 2, 600, nil, nil, nil, 99)), "huge countMult is capped at 1.3")
+end
+
 if failures > 0 then
 	print(("%d test(s) failed"):format(failures))
 	process.exit(1)

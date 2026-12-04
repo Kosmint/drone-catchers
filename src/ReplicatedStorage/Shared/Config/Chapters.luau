@@ -11,6 +11,7 @@ export type Zone = {
 	kmFrom: number,
 	kmTo: number,
 	baseValue: number, -- creature value base for this zone
+	sunlight: boolean?, -- true = no air blocks the sun: BoostRules.sunlightDrainMult applies here (#428)
 }
 
 export type Chapter = {
@@ -53,7 +54,16 @@ local chapters: { Chapter } = {
 		name = "Near Space",
 		tech = "OrbitalBooster",
 		zones = {
-			{ id = "LowOrbit", name = "Low Orbit", from = 0, to = 200, kmFrom = 100, kmTo = 2000, baseValue = 150 },
+			{
+				id = "LowOrbit",
+				name = "Low Orbit",
+				from = 0,
+				to = 200,
+				kmFrom = 100,
+				kmTo = 2000,
+				baseValue = 150,
+				sunlight = true,
+			},
 			{
 				id = "MoonApproach",
 				name = "Moon Approach",
@@ -62,6 +72,7 @@ local chapters: { Chapter } = {
 				kmFrom = 2000,
 				kmTo = 380000,
 				baseValue = 400,
+				sunlight = true,
 			},
 			{
 				id = "AsteroidBelt",
@@ -71,6 +82,7 @@ local chapters: { Chapter } = {
 				kmFrom = 380000,
 				kmTo = 500000,
 				baseValue = 1000,
+				sunlight = true,
 			},
 		},
 	},

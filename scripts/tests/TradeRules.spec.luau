@@ -283,6 +283,18 @@ check(okC == false and whyC == "uid_collision" and deepEq(CA, snapCA), "got coll
 local okG, whyG = TradeRules.applySide(CA, "c2", { "ghost" }, {}, 2, 1)
 check(okG == false and whyG == "unknown_creature" and deepEq(CA, snapCA), "missing gave refused, no change")
 
+-- received modifiers join modifiersFound (#421) and stay after the creature is traded away again
+local MA = profile({ a1 = creature() })
+MA.modifiersFound = { Glossy = true }
+check(
+	TradeRules.applySide(MA, "m1", {}, { r1 = creature({ modifiers = { "Blazing", "bogus" } }) }, 2, 1) == true,
+	"mod receive ok"
+)
+check(MA.modifiersFound.Blazing == true and MA.modifiersFound.Glossy == true, "received modifier noted, old kept")
+check(MA.modifiersFound.bogus == nil, "unknown modifier id ignored")
+check(TradeRules.applySide(MA, "m2", { "r1" }, {}, 2, 2) == true, "mod give away ok")
+check(MA.modifiersFound.Blazing == true, "modifier kept after trading the creature away")
+
 if failures > 0 then
 	print(("TradeRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)

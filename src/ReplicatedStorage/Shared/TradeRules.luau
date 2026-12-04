@@ -11,6 +11,7 @@
 local Shared = script.Parent
 local EconomyRules = require(Shared.EconomyRules)
 local EvolutionRules = require(Shared.EvolutionRules)
+local StationRules = require(Shared.StationRules)
 local Trade = require(Shared.Config.Trade)
 
 local TradeRules = {}
@@ -288,6 +289,8 @@ function TradeRules.applySide(
 	end
 	for uid, c in gotCreatures do
 		data.creatures[uid] = deepCopy(c)
+		-- the Modifier Infuser remembers a traded-in modifier even if it is traded away again (#421)
+		StationRules.noteModifiers(data, c.modifiers)
 	end
 	pushRecord(
 		data,

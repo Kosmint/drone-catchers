@@ -26,6 +26,7 @@ local FusionRules = require(Shared.FusionRules)
 local Guard = require(Shared.Util.Guard)
 local Stats = require(Shared.Stats)
 local Types = require(Shared.Types)
+local StationRules = require(Shared.StationRules)
 
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
@@ -161,6 +162,7 @@ local function onClaimFusion(player: Player): Reply
 		modifiers = table.clone(result.modifiers),
 		size = result.size,
 	}
+	StationRules.noteModifiers(data, result.modifiers) -- the Infuser remembers it after a sale (#421)
 	local entry = data.collection[result.creatureId]
 	if typeof(entry) ~= "table" then
 		entry = { caught = 0, maxStage = 1, firstCaughtAt = now }
@@ -171,6 +173,7 @@ local function onClaimFusion(player: Player): Reply
 	DataService.changed(player, "creatures")
 	DataService.changed(player, "lab")
 	DataService.changed(player, "collection")
+	DataService.changed(player, "modifiersFound")
 	return {
 		ok = true,
 		uid = uid,
