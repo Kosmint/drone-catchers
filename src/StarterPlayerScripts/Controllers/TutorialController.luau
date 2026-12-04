@@ -44,7 +44,8 @@ local TEXT_MIN = 17
 local CARD_W = 460
 local CARD_TOP = 84 -- logical px: under the sky event chip
 local CARD_TOP_FLIGHT = 8 -- in flight the chip sits on the right: the card goes up, off the play area
-local EDGE_MARGIN = 72 -- real px: the edge arrow keeps this far inside the screen
+local EDGE_MARGIN = 60 -- real px: the edge arrow keeps this far inside the screen
+local EDGE_Y = 0.45 -- the edge arrow's height on the screen (fraction)
 local CONSOLE_REACH = 14 -- studs: close enough to the launch console for WalkToConsole
 local BEACON_RANGE = 400 -- studs: the arrow shows from anywhere on the plot
 
@@ -266,7 +267,7 @@ local function buildGui(trove: any)
 		Font = Enum.Font.GothamBlack,
 		Text = "▲",
 		TextColor3 = C.amber,
-		TextSize = 52,
+		TextSize = 60,
 		TextStrokeColor3 = C.panel,
 		TextStrokeTransparency = 0.2,
 		Visible = false,
@@ -276,8 +277,9 @@ local function buildGui(trove: any)
 	pointerGui = pg
 end
 
--- every frame while the arrow is up: hidden while the station's arrow is on screen, otherwise on
--- the screen edge in the station's direction (mirrored when it is behind the camera)
+-- every frame while the arrow is up: hidden while the station's arrow is on screen, otherwise a
+-- "turn this way" arrow on the left or right screen edge (just above the middle: clear of the HUD
+-- corners, the left button column and the phone thumbstick), bobbing toward the station
 local function updateEdgeArrow()
 	local arrow = edgeArrow
 	local b = beacon
@@ -290,7 +292,8 @@ local function updateEdgeArrow()
 		arrow.Visible = false
 		return
 	end
-	local p, onScreen = cam:WorldToViewportPoint(adornee.Position + b.StudsOffsetWorldSpace)
+	local world = adornee.Position + b.StudsOffsetWorldSpace
+	local p, onScreen = cam:WorldToViewportPoint(world)
 	local size = cam.ViewportSize
 	local inside = onScreen
 		and p.X >= EDGE_MARGIN
@@ -301,19 +304,11 @@ local function updateEdgeArrow()
 		arrow.Visible = false
 		return
 	end
-	local centre = size / 2
-	local d = Vector2.new(p.X, p.Y) - centre
-	if p.Z < 0 then
-		d = -d
-	end
-	if d.Magnitude < 1e-3 then
-		d = Vector2.new(0, 1)
-	end
-	local hx, hy = math.max(centre.X - EDGE_MARGIN, 1), math.max(centre.Y - EDGE_MARGIN, 1)
-	local k = math.min(hx / math.max(math.abs(d.X), 1e-3), hy / math.max(math.abs(d.Y), 1e-3))
-	local at = centre + d * k
-	arrow.Position = UDim2.fromOffset(at.X, at.Y)
-	arrow.Rotation = math.deg(math.atan2(d.Y, d.X)) + 90 -- the glyph points up
+	local right = cam.CFrame:PointToObjectSpace(world).X >= 0
+	local bob = 8 * math.sin(os.clock() * 6)
+	local x = if right then size.X - EDGE_MARGIN + bob else EDGE_MARGIN - bob
+	arrow.Position = UDim2.fromOffset(x, size.Y * EDGE_Y)
+	arrow.Rotation = if right then 90 else -90 -- the glyph points up
 	arrow.Visible = true
 end
 
