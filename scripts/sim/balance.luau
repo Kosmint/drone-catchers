@@ -980,8 +980,10 @@ end
 
 -- Chapter lengths: Ch1 = start -> Orbital Booster, Ch2 = Orbital Booster -> Ch2 Engine Lv 30
 local function chapterTable(res, skillList, ev, slots)
-	print("| skill | Chapter 1 (min) | Chapter 2 (min) | evolutions (median) |")
-	print("|---|---:|---:|---:|")
+	-- seeds that never finished a chapter (12 h cap) are shown as "n/N done" so a median over the
+	-- finishers can't hide them
+	print("| skill | Chapter 1 (min) | Ch1 done | Chapter 2 (min) | Ch2 done | evolutions (median) |")
+	print("|---|---:|---:|---:|---:|---:|")
 	for _, sk in skillList do
 		local c1, c2, evo = {}, {}, {}
 		for _, S in res[ev][slots][sk.id] do
@@ -995,7 +997,18 @@ local function chapterTable(res, skillList, ev, slots)
 		end
 		local m1 = if #c1 * 2 > opts.seeds then median(c1) else nil
 		local m2 = if #c2 * 2 > opts.seeds then median(c2) else nil
-		print(("| %s | %s | %s | %d |"):format(sk.id, fmtMin(m1), fmtMin(m2), median(evo) or 0))
+		print(
+			("| %s | %s | %d/%d | %s | %d/%d | %.1f |"):format(
+				sk.id,
+				fmtMin(m1),
+				#c1,
+				opts.seeds,
+				fmtMin(m2),
+				#c2,
+				opts.seeds,
+				median(evo) or 0
+			)
+		)
 	end
 end
 

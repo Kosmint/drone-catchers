@@ -1545,7 +1545,7 @@ local function buildPanel(): ScreenGui
 	end
 	slotCountLabel = makeLabel({
 		Name = "SlotCount",
-		Text = "0 / 2 SLOTS",
+		Text = ("0 / %d SLOTS"):format(Boosts.slots.start),
 		Font = FONT_HEAVY,
 		TextSize = fs(15),
 		TextColor3 = C.cyan,

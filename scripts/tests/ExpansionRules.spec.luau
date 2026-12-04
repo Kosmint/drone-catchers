@@ -68,7 +68,7 @@ check(ExpansionRules.nextId(data({ EastTerrace = true, SkyGarden = true, LabWing
 
 -- bonuses derive from flags
 check(ExpansionRules.slotsFor(data({})) == Boosts.slots.start, "no expansions: start slots")
-check(ExpansionRules.slotsFor(data({ EastTerrace = true })) == Boosts.slots.start + 1, "2 -> 3 slots")
+check(ExpansionRules.slotsFor(data({ EastTerrace = true })) == Boosts.slots.start + 1, "first deed: start + 1 slots")
 local all = { EastTerrace = true, SkyGarden = true, LabWing = true }
 check(ExpansionRules.slotsFor(data(all)) == Boosts.slots.start + 3, "all three: +3 slots")
 check(ExpansionRules.slotBonus(data(all)) == 3, "slot bonus 3")

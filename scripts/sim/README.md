@@ -35,7 +35,7 @@ Modelled (a greedy player, see `SKILLS` at the top of the script):
 - evolution, one lab slot: when the lab is free it evolves the creature that adds the most income
   (Stage 2 x2.5 / Stage 3 x6 value, aquarium x2) if it has the stage-1 duplicates (not from the
   aquarium) and the coins, and the coins pay back within 30 min of the extra income; the creature
-  in the lab is never sold.
+  in the lab is never sold. Evolutions count as purchases in the grind-wall table.
 
 ## Not modelled (the sim is a bit slow / pessimistic because of this)
 Fusion, Research, potions, trade, Scanner / Hull / Fuel / Heat Shield,
