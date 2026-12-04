@@ -36,11 +36,28 @@ end
 do
 	check(TutorialRules.nextStep(steps, 1, "launch", {}) == 2, "Launch advances on a launch event")
 	check(TutorialRules.nextStep(steps, 1, "catch", {}) == 1, "Launch does not advance on a catch event")
-	check(TutorialRules.nextStep(steps, 2, "catch", { rarity = "Common" }) == 3, "Catch3 advances on a common catch")
 	check(TutorialRules.nextStep(steps, 3, "recall", {}) == 4, "Recall advances on a recall event")
 	check(TutorialRules.nextStep(steps, 4, "sell", {}) == 5, "SellOne advances on a sell event")
 	check(TutorialRules.nextStep(steps, 5, "place", {}) == 6, "PlaceOne advances on a place event")
-	check(TutorialRules.nextStep(steps, 6, "upgrade", {}) == 7, "BuyDroneUpgrade advances on an upgrade event")
+end
+
+-- nextStep: BuyDroneUpgrade only advances for a drone.* upgrade
+do
+	check(TutorialRules.nextStep(steps, 6, "upgrade", { kind = "drone.speed" }) == 7, "a drone.speed upgrade advances")
+	check(TutorialRules.nextStep(steps, 6, "upgrade", { kind = "drone.engine" }) == 7, "any drone.* upgrade advances")
+	check(
+		TutorialRules.nextStep(steps, 6, "upgrade", { kind = "rocket.engine" }) == 6,
+		"a rocket.engine upgrade does not advance"
+	)
+	check(
+		TutorialRules.nextStep(steps, 6, "upgrade", { kind = "base.generator" }) == 6,
+		"a base.* upgrade does not advance"
+	)
+	check(TutorialRules.nextStep(steps, 6, "upgrade", {}) == 6, "an upgrade with no kind does not advance")
+	check(
+		TutorialRules.nextStep(steps, 6, "upgrade", { kind = "drone" }) == 6,
+		"kind 'drone' without a dot does not advance"
+	)
 end
 
 -- nextStep: the client step never advances from an event
@@ -56,23 +73,57 @@ do
 	check(TutorialRules.nextStep(steps, 5, "launch", {}) == 5, "launch while on PlaceOne -> no change")
 end
 
--- nextStep: Catch3 counts commons only
+-- nextStep: Catch3 needs 3 catches of any rarity (counter passed in and returned)
 do
-	check(TutorialRules.nextStep(steps, 2, "catch", { rarity = "Common" }) == 3, "a common catch advances Catch3")
-	check(TutorialRules.nextStep(steps, 2, "catch", { rarity = "Rare" }) == 2, "a Rare catch does not count")
-	check(TutorialRules.nextStep(steps, 2, "catch", { rarity = "Uncommon" }) == 2, "an Uncommon catch does not count")
-	check(TutorialRules.nextStep(steps, 2, "catch", {}) == 2, "a catch with no rarity does not count")
-	check(TutorialRules.nextStep(steps, 2, "catch", nil) == 2, "a catch with no info does not count")
+	local idx, caught
+	idx, caught = TutorialRules.nextStep(steps, 2, "catch", { rarity = "Common" }, 0)
+	check(idx == 2 and caught == 1, "1st catch does not move Catch3, caughtNow 1")
+	idx, caught = TutorialRules.nextStep(steps, 2, "catch", { rarity = "Common" }, caught)
+	check(idx == 2 and caught == 2, "2nd catch does not move Catch3, caughtNow 2")
+	idx, caught = TutorialRules.nextStep(steps, 2, "catch", { rarity = "Common" }, caught)
+	check(idx == 3 and caught == 3, "3rd catch moves Catch3 on")
+
+	idx, caught = TutorialRules.nextStep(steps, 2, "catch", { rarity = "Rare" }, 0)
+	check(idx == 2 and caught == 1, "a Rare catch counts toward Catch3")
+	idx, caught = TutorialRules.nextStep(steps, 2, "catch", {}, 0)
+	check(idx == 2 and caught == 1, "a catch with no rarity still counts")
+end
+
+-- nextStep: junk caughtSoFar counts as 0
+do
+	local idx, caught
+	idx, caught = TutorialRules.nextStep(steps, 2, "catch", { rarity = "Common" }, nan)
+	check(idx == 2 and caught == 1, "NaN caughtSoFar counts as 0")
+	idx, caught = TutorialRules.nextStep(steps, 2, "catch", { rarity = "Common" }, -4)
+	check(idx == 2 and caught == 1, "negative caughtSoFar counts as 0")
+	idx, caught = TutorialRules.nextStep(steps, 2, "catch", { rarity = "Common" }, 1.9)
+	check(idx == 2 and caught == 2, "fractional caughtSoFar floors to 1")
+end
+
+-- nextStep: a non-catch event while on Catch3 preserves the counter
+do
+	local idx, caught
+	idx, caught = TutorialRules.nextStep(steps, 2, "recall", {}, 2)
+	check(idx == 2 and caught == 2, "a recall while on Catch3 keeps the counter")
+	idx, caught = TutorialRules.nextStep(steps, 2, "catch", { rarity = "Common" }, caught)
+	check(idx == 3 and caught == 3, "the preserved 2nd catch reaches 3 on the next catch")
 end
 
 -- nextStep: at the end, or junk input
 do
-	check(TutorialRules.nextStep(steps, 7, "upgrade", {}) == 7, "all steps done -> no change")
-	check(TutorialRules.nextStep(steps, 99, "upgrade", {}) == 99, "past the end stays put")
-	check(TutorialRules.nextStep(steps, -3, "launch", {}) == 0, "negative current -> 0")
-	check(TutorialRules.nextStep(steps, nan, "launch", {}) == 0, "NaN current -> 0")
-	check(TutorialRules.nextStep(steps, 1, nil, {}) == 1, "nil event -> no change")
-	check(TutorialRules.nextStep(nil, 1, "launch", {}) == 1, "nil steps -> no change")
+	local idx, caught
+	idx, caught = TutorialRules.nextStep(steps, 7, "upgrade", { kind = "drone.speed" })
+	check(idx == 7 and caught == 0, "all steps done -> no change")
+	idx, caught = TutorialRules.nextStep(steps, 99, "upgrade", { kind = "drone.speed" })
+	check(idx == 99 and caught == 0, "past the end stays put")
+	idx, caught = TutorialRules.nextStep(steps, -3, "launch", {})
+	check(idx == 0 and caught == 0, "negative current -> 0")
+	idx, caught = TutorialRules.nextStep(steps, nan, "launch", {})
+	check(idx == 0 and caught == 0, "NaN current -> 0")
+	idx, caught = TutorialRules.nextStep(steps, 1, nil, {})
+	check(idx == 1 and caught == 0, "nil event -> no change")
+	idx, caught = TutorialRules.nextStep(nil, 1, "launch", {})
+	check(idx == 1 and caught == 0, "nil steps -> no change")
 end
 
 if failures > 0 then
