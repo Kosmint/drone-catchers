@@ -3,10 +3,12 @@
 -- come from Config/Tutorial and are passed in, so this module reads nothing from player data and
 -- uses no Roblox services. Covered by scripts/tests/TutorialRules.spec.luau.
 --
---   nextStep(stepIds, current, eventStat, info) -> newIndex
+--   nextStep(stepIds, current, eventStat, info, caughtSoFar) -> (newIndex, caughtNow)
 --       Only the event of the current step advances it: an event for any other step is ignored,
 --       and the client step (WalkToConsole) never advances from an event (the client reports it
---       itself). Catch3 only counts common catches (rarity = "Common").
+--       itself). Catch3 needs CATCH_GOAL catches of any rarity: the profile has no counter, so the
+--       caller keeps `caughtSoFar` in memory and passes back the returned `caughtNow` (0 on every
+--       other step). BuyDroneUpgrade needs an `upgrade` whose info.kind starts with "drone.".
 --   isClientStep(stepId) -> boolean   (only WalkToConsole)
 
 local TutorialRules = {}
@@ -20,6 +22,8 @@ local STEP_STAT: { [string]: string } = {
 	PlaceOne = "place",
 	BuyDroneUpgrade = "upgrade",
 }
+
+local CATCH_GOAL = 3
 
 local CLIENT_STEPS: { [string]: boolean } = { WalkToConsole = true }
 
@@ -42,33 +46,36 @@ function TutorialRules.nextStep(
 	stepIds: { string }?,
 	current: number?,
 	eventStat: string?,
-	info: { [string]: any }?
-): number
+	info: { [string]: any }?,
+	caughtSoFar: number?
+): (number, number)
 	local cur = whole(current) or 0
 	if type(stepIds) ~= "table" or cur >= #stepIds then
-		return cur
+		return cur, 0
 	end
 	local stepId = stepIds[cur + 1]
-	if type(stepId) ~= "string" then
-		return cur
+	if type(stepId) ~= "string" or TutorialRules.isClientStep(stepId) then
+		return cur, 0
 	end
-	if TutorialRules.isClientStep(stepId) then
-		return cur
-	end
+	local caught = if stepId == "Catch3" then whole(caughtSoFar) or 0 else 0
 	local stat = STEP_STAT[stepId]
-	if stat == nil then
-		return cur
-	end
-	if type(eventStat) ~= "string" or eventStat ~= stat then
-		return cur
+	if stat == nil or type(eventStat) ~= "string" or eventStat ~= stat then
+		return cur, caught
 	end
 	if stepId == "Catch3" then
-		local rarity = if type(info) == "table" then info.rarity else nil
-		if rarity ~= "Common" then
-			return cur
+		caught += 1
+		if caught < CATCH_GOAL then
+			return cur, caught
+		end
+		return cur + 1, caught
+	end
+	if stepId == "BuyDroneUpgrade" then
+		local kind = if type(info) == "table" then info.kind else nil
+		if type(kind) ~= "string" or string.sub(kind, 1, 6) ~= "drone." then
+			return cur, 0
 		end
 	end
-	return cur + 1
+	return cur + 1, 0
 end
 
 return TutorialRules

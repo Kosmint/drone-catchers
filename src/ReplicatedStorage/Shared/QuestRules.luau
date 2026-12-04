@@ -107,9 +107,10 @@ function QuestRules.rollOffers(
 	return offers
 end
 
--- After the current chain step is claimed, the stored step count advances by one and the chain may
--- finish. `step` is the steps finished so far (data.quests.chains[chainId]). Returns (newStep,
--- finished); an unknown chain gives (0, false) and a finished chain stays at its step count.
+-- After the current chain step is claimed, the stored step count advances by one. `step` is the
+-- steps finished so far (data.quests.chains[chainId]). Returns (newStep, justFinished):
+-- justFinished is true only for the claim that completes the chain (the chain reward is granted
+-- once). An unknown chain gives (0, false); an already finished chain stays at (total, false).
 function QuestRules.chainAfterClaim(chains: { [string]: Chain }?, chainId: string?, step: number?): (number, boolean)
 	if type(chainId) ~= "string" then
 		return 0, false
@@ -117,11 +118,11 @@ function QuestRules.chainAfterClaim(chains: { [string]: Chain }?, chainId: strin
 	local chain = if chains then chains[chainId] else nil
 	local steps = if chain then chain.steps else nil
 	local total = if type(steps) == "table" then #steps else 0
-	local nextStep = (whole(step) or 0) + 1
-	if nextStep > total then
-		nextStep = total
+	local done = whole(step) or 0
+	if done >= total then
+		return total, false -- already finished (or no steps): never "finished" a second time
 	end
-	return nextStep, total > 0 and nextStep >= total
+	return done + 1, done + 1 == total
 end
 
 return QuestRules
