@@ -115,15 +115,16 @@ entrance (and its sign) toward the spawn, and a lit path runs straight from the 
               EvolutionLab        Aquarium        PotionBrewery
                (-47, 55)      (0, 50, dome r23)     (47, 55)
                        \     [Richest] [Rarest+High]   /
-                        \   (-12,27)    (12,27)      /
+                        \   (-12,27)    (12,27)      /  Merchant (40,30)
    LabWing      Storage  \         |                /  Market       EastTerrace
    bridge W ==  (-44, 17) ----------SPAWN(0,0)------- (44, 17)  == bridge E
-   (expansion)  Hangar   /        plaza r13       \    Workshop    (expansion,
-               (-44,-20)/              |           \   (44,-20)    Research Stn)
+   (expansion,  Hangar   /        plaza r13       \    Workshop    (expansion,
+   Engineer)   (-44,-20)/              |           \   (44,-20)    Research Stn)
                        /          LaunchPad          \
    Observatory   ModifierInfuser   (0,-36)    LuckReactor   SkyGarden
    island SW  ==   (-32,-64)    ramp eye (0,-25)  (38,-60)   == bridge SE
-   (free)                                                       (expansion)
+   (free,             Achievements                          (expansion,
+   Astronomer)         (-16,-75)                             Collector)
                                 S (-Z)
 ```
 
@@ -137,6 +138,11 @@ entrance (and its sign) toward the spawn, and a lit path runs straight from the 
 | ModifierInfuser / LuckReactor | (-32, -64) / (38, -60) | south corners. The Infuser path bends at (-22, -36) around the launch ring. The Reactor sits a little off-mirror so the launch gantry doesn't hide it from the ramp |
 | Observatory | island SW (-88, -89) | free island; its line of sight from the spawn and the ramp stays clear |
 | Research Station | East Terrace (expansion) | checked from its own path only (the land is bought) |
+| AchievementBoard | (-16, -75) | free-standing kiosk (sign "ACHIEVEMENTS", prompt tag `AchievementBoard`), faces the spawn; its short lit path branches off the Infuser path at (-20, -41). (-12, -66) was planned but failed: from the ramp the rocket body hides the sign's right end, and it sat 7.3 studs from the Infuser |
+| MerchantStall (quest NPC) | (40, 30) | the Merchant's cart beside the Market, turned to the spawn |
+| AstronomerNook (quest NPC) | (-89, -75) | on the Observatory island, beside its entrance, facing the Observatory path |
+| CollectorHome (quest NPC) | Sky Garden, (112, -96) | cottage on a new rock ledge outside the garden rim at -21°; the rim barrier stays, the Talk prompt sits on the garden side of it. Inside the expansion model: only there when the land is owned |
+| EngineerShed (quest NPC) | Lab Wing, (-125, -27) | open workshop on a new tech ledge outside the Lab Wing rim at -101° (between its two south EdgeStones); same barrier rule as the Collector. Inside the expansion model |
 
 **Leaderboards:** Richest at (-12, 27), and a two-screen tower (RarestFind with HighestAltitude on top) at (12, 27). Both flank the aquarium door and face the spawn; nothing stands behind them.
 
