@@ -21,6 +21,7 @@ local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
 local Base = require(Shared.Config.Base)
 local Modifiers = require(Shared.Config.Modifiers)
+local ModifierGrid = require(Shared.ModifierGrid)
 local Upgrades = require(Shared.Config.Upgrades)
 local EconomyRules = require(Shared.EconomyRules)
 local StationRules = require(Shared.StationRules)
@@ -292,37 +293,40 @@ local function refreshChips(def: StationDef, p: Panel, data: any)
 		)
 		return
 	end
-	p.chipsHint.Text = if #found == 0
-		then "Catch creatures with modifiers to light up the Infuser"
-		else ("MODIFIERS FOUND  %d / %d"):format(#found, #Modifiers.list)
-	for i, id in found do
-		local m = Modifiers.byId[id]
+	local have, total = ModifierGrid.counts(found)
+	p.chipsHint.Text = if have == 0
+		then ("MODIFIERS FOUND  0 / %d  |  catch creatures with modifiers to light them up"):format(total)
+		else ("MODIFIERS FOUND  %d / %d"):format(have, total)
+	for i, cell in ModifierGrid.cells(found) do
 		local chip: Frame = make("Frame", {
-			Name = id,
+			Name = cell.id,
 			LayoutOrder = i,
 			BackgroundColor3 = C.panelBot,
+			BackgroundTransparency = if cell.found then 0 else 0.55,
 			BorderSizePixel = 0,
 			ZIndex = 5,
 			Parent = p.chips,
-		}, { corner(8), stroke(m.color, 0.15, 1.4) })
-		make("Frame", {
-			Name = "Dot",
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 8, 0.5, 0),
-			Size = UDim2.fromOffset(10, 10),
-			BackgroundColor3 = m.color,
-			BorderSizePixel = 0,
-			ZIndex = 6,
-			Parent = chip,
-		}, { make("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+		}, { corner(8), stroke(if cell.found then cell.color else C.muted, if cell.found then 0.15 else 0.7, 1.4) })
+		if cell.found then
+			make("Frame", {
+				Name = "Bar",
+				Position = UDim2.fromOffset(0, 0),
+				Size = UDim2.new(1, 0, 0, 3),
+				BackgroundColor3 = cell.color,
+				BorderSizePixel = 0,
+				ZIndex = 6,
+				Parent = chip,
+			})
+		end
 		label({
 			Name = "Name",
-			Text = m.name,
+			Text = if cell.found then cell.name else "?",
 			Font = FONT,
-			TextSize = 11,
-			TextColor3 = C.fg,
-			Position = UDim2.fromOffset(22, 0),
-			Size = UDim2.new(1, -26, 1, 0),
+			TextSize = 12,
+			TextColor3 = if cell.found then C.fg else C.muted,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Position = UDim2.fromOffset(3, 0),
+			Size = UDim2.new(1, -6, 1, 0),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			ZIndex = 6,
 			Parent = chip,
@@ -675,13 +679,13 @@ local function buildPanel(def: StationDef): Panel
 		Name = "Chips",
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(0, 232),
-		Size = UDim2.new(1, 0, 0, 70), -- 3 rows x 5 chips >= every modifier
+		Size = UDim2.new(1, 0, 0, 72), -- 2 rows x 7 cells = all 14 modifiers
 		ClipsDescendants = true,
 		ZIndex = 3,
 		Parent = panel,
 	}, {
 		make("UIGridLayout", {
-			CellSize = UDim2.new(0.2, -4, 0, 20), -- always 5 per row
+			CellSize = UDim2.new(1 / 7, -5, 0, 33), -- always 7 per row
 			CellPadding = UDim2.fromOffset(5, 5),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
