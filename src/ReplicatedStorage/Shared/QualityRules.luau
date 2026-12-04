@@ -181,6 +181,11 @@ function QualityRules.allowNearClouds(tier: Tier): boolean
 	return tier ~= "low"
 end
 
+-- Bloom / SunRays / DepthOfField and the base's global shadows (#281). ColorCorrection stays on.
+function QualityRules.allowPostFx(tier: Tier): boolean
+	return tier ~= "low"
+end
+
 function QualityRules.allowAmbientHighlights(tier: Tier): boolean
 	return tier ~= "low"
 end

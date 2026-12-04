@@ -220,6 +220,8 @@ check(
 check(not QualityRules.allowOptionalLights("low"), "optional lights off on low")
 check(QualityRules.allowNearClouds("high") and QualityRules.allowNearClouds("mid"), "near clouds on mid/high")
 check(not QualityRules.allowNearClouds("low"), "near clouds off on low")
+check(QualityRules.allowPostFx("high") and QualityRules.allowPostFx("mid"), "post fx on mid/high")
+check(not QualityRules.allowPostFx("low"), "post fx off on low")
 check(
 	QualityRules.allowAmbientHighlights("high") and QualityRules.allowAmbientHighlights("mid"),
 	"highlights on mid/high"
