@@ -126,6 +126,9 @@ local function onLoaded(player: Player, _data: any)
 end
 
 local function onProgress(player: Player, stat: string, amount: number, info: { [string]: any })
+	if player.Parent == nil then
+		return -- late event after leaving: don't recreate per-player state
+	end
 	local data: any = DataService.get(player)
 	if not data or type(data.retention) ~= "table" then
 		return
@@ -234,6 +237,10 @@ function RetentionService.init()
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastDay[player] = nil
 		toasted[player] = nil
+		task.delay(30, function()
+			lastDay[player] = nil
+			toasted[player] = nil
+		end)
 	end)
 end
 
@@ -244,7 +251,13 @@ function RetentionService.start()
 		for _, player in Players:GetPlayers() do
 			local data: any = DataService.get(player)
 			if data then
-				refreshIfDue(player, data)
+				local ok, err = pcall(function(): any
+					refreshIfDue(player, data)
+					return nil
+				end)
+				if not ok then
+					warn("[RetentionService] midnight refresh failed:", err)
+				end
 			end
 		end
 	end
