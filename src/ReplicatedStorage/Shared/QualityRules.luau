@@ -199,6 +199,11 @@ function QualityRules.lowGuiOff(distance: number): boolean
 	return distance > QualityRules.LOW_GUI_RADIUS
 end
 
+-- Shop night lights (tag NightLight): on only when it is night and the tier is not low (#281).
+function QualityRules.nightLightOn(night: number, tier: Tier): boolean
+	return night > 0.02 and tier ~= "low"
+end
+
 function QualityRules.allowAmbientHighlights(tier: Tier): boolean
 	return tier ~= "low"
 end

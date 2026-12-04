@@ -21,6 +21,8 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config.DayNight)
 local DayNight = require(Shared.DayNight)
+local Quality = require(Shared.Quality)
+local QualityRules = require(Shared.QualityRules)
 
 local FlightController = require(script.Parent.FlightController)
 local CloudTransition = require(script.Parent.CloudTransition)
@@ -54,6 +56,16 @@ local function hookLamp(inst: Instance)
 	end
 end
 
+-- one owner for NightLight `Enabled`: dark by day, and always off on the low tier (#281)
+local function applyNightLights(night: number)
+	local tier: QualityRules.Tier = if Quality.isLow() then "low" else "high"
+	for light in nightLights do
+		local full = light:GetAttribute("NightBrightness")
+		light.Brightness = night * (if typeof(full) == "number" then full else 1)
+		light.Enabled = QualityRules.nightLightOn(night, tier)
+	end
+end
+
 local function apply(s: DayNight.Sample)
 	Lighting.ClockTime = s.clockTime
 	Lighting.Brightness = s.brightness
@@ -71,11 +83,7 @@ local function apply(s: DayNight.Sample)
 	local night = math.clamp(s.night, 0, 1)
 	if night ~= lastNight then
 		lastNight = night
-		for light in nightLights do
-			local full = light:GetAttribute("NightBrightness")
-			light.Brightness = night * (if typeof(full) == "number" then full else 1)
-			light.Enabled = night > 0.02
-		end
+		applyNightLights(night)
 		for part in nightGlows do
 			local target = part:GetAttribute("NightTransparency")
 			local t = if typeof(target) == "number" then target else 0
@@ -153,6 +161,11 @@ function BaseDayNightController.start()
 	end)
 	CollectionService:GetInstanceRemovedSignal("NightGlow"):Connect(function(inst: Instance)
 		nightGlows[inst :: any] = nil
+	end)
+	Quality.Changed:Connect(function()
+		if lastNight ~= nil then
+			applyNightLights(lastNight)
+		end
 	end)
 	RunService.Heartbeat:Connect(step)
 	step(math.huge) -- set the right light at once, not after the first period

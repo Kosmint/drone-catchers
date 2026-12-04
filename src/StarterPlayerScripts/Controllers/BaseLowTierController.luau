@@ -1,6 +1,7 @@
 --!strict
 -- BaseLowTierController (#281, base low-tier): on Quality.isLow() the base gets cheaper to draw.
---   1. every Light (Point/Spot/Surface) under the own plot is turned off;
+--   1. every Light (Point/Spot/Surface) under the own plot is turned off, except `NightLight`s
+--      (BaseDayNightController owns those and switches them off on low);
 --   2. every ParticleEmitter under the own plot that emits continuously (Rate > 0) runs at
 --      Quality.particleRate(Rate) (script-driven bursts already go through particleBurst);
 --   3. world SurfaceGuis further than QualityRules.LOW_GUI_RADIUS studs from the camera are
@@ -8,6 +9,7 @@
 -- Everything we changed is remembered and put back when the tier leaves low. A value that some other
 -- script changed in the meantime is left alone. High and mid quality: nothing happens.
 
+local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -35,6 +37,11 @@ local function isLight(inst: Instance): boolean
 	return inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight")
 end
 
+-- lights tagged NightLight belong to BaseDayNightController (it also turns them off on low)
+local function isNightLight(inst: Instance): boolean
+	return CollectionService:HasTag(inst, "NightLight")
+end
+
 local function lowerLight(inst: Instance)
 	local light = inst :: PointLight -- Light subclasses share Enabled
 	if light.Enabled then
@@ -54,7 +61,9 @@ end
 
 local function lowerPlotItem(inst: Instance)
 	if isLight(inst) then
-		lowerLight(inst)
+		if not isNightLight(inst) then
+			lowerLight(inst)
+		end
 	elseif inst:IsA("ParticleEmitter") then
 		lowerEmitter(inst)
 	end
