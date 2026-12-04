@@ -17,7 +17,9 @@ export type StatDef = {
 
 local Boosts = {}
 
-Boosts.slots = { start = 2, max = 10 } -- data.habitat.slots (expansions / gamepass raise it)
+-- start 3 since 2026-12-04 (balance decision, #474 sim); older saves below 3 are raised on load
+-- (ExpansionRules.raiseBaseSlots). Expansions add their bonus on top (ExpansionRules.slotsFor).
+Boosts.slots = { start = 3, max = 10 } -- data.habitat.slots
 Boosts.stageMult = { 1, 1.5, 2.5, 4 } -- evolution stage 1..4 (design: x1.5 / x2.5)
 
 Boosts.stats = {

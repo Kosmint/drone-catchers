@@ -35,13 +35,14 @@ local ExpansionRules = load(S_.ExpansionRules)
 local StationRules = load(S_.StationRules)
 local ResearchRules = load(S_.ResearchRules)
 local SkyEventRules = load(S_.SkyEventRules)
+local EvolutionRules = load(S_.EvolutionRules)
 
 local F = Balance.flight
 
 ----------------------------------------------------------------------------
 -- options
 ----------------------------------------------------------------------------
-local opts = { seeds = 2, hours = 12, skill = nil, events = "both", set = {} }
+local opts = { seeds = 2, hours = 12, skill = nil, events = "both", evolve = true, slots = { 2, 3 }, set = {} }
 do
 	local a = process.args
 	local i = 1
@@ -56,6 +57,13 @@ do
 			local k, v = string.match(a[i + 1] or "", "^(%w+)=([%d%.eE+-]+)$")
 			assert(k and tonumber(v), "--set needs name=number")
 			opts.set[k] = tonumber(v)
+			i += 1
+		elseif a[i] == "--evolve" then
+			opts.evolve = a[i + 1] ~= "off"
+			i += 1
+		elseif a[i] == "--slots" then
+			local n = math.floor(tonumber(a[i + 1]) or 3)
+			opts.slots = { n }
 			i += 1
 		elseif a[i] == "--hours" then
 			opts.hours = tonumber(a[i + 1]) or 12
@@ -277,6 +285,7 @@ local function newState(skill, startSlots, eventsOn, seed)
 		mile = {},
 		runs = 0,
 		savingForTech = false,
+		lab = nil, -- the running evolution { uid, endsAt, toStage } (one lab slot)
 	}
 end
 
@@ -355,6 +364,9 @@ local function sellOrder(S, board)
 	for _, uid in S.data.habitat.placed do
 		placed[uid] = true
 	end
+	if S.lab then
+		placed[S.lab.uid] = true -- the creature in the lab can't be sold
+	end
 	local list = {}
 	for uid, o in S.data.creatures do
 		if not placed[uid] then
@@ -421,6 +433,91 @@ local function storageOverflow(S)
 	for i = 1, math.min(over, #order) do
 		sellOne(S, order[i].uid, board, mult)
 	end
+end
+
+----------------------------------------------------------------------------
+-- evolution (one lab slot): the player evolves the creature that adds the most income, when the
+-- coins pay back within EVOLVE_PAYBACK seconds of that extra income
+----------------------------------------------------------------------------
+local EVOLVE_PAYBACK = 30 * 60
+
+local function finishEvolution(S)
+	local job = S.lab
+	if not job or S.t < job.endsAt then
+		return
+	end
+	S.lab = nil
+	local o = S.data.creatures[job.uid]
+	if o then
+		o.stage = job.toStage
+		S.evolutions = (S.evolutions or 0) + 1
+	end
+end
+
+local function startEvolution(S)
+	if not opts.evolve or S.lab then
+		return
+	end
+	local d = S.data
+	local placed = {}
+	for _, uid in d.habitat.placed do
+		placed[uid] = true
+	end
+	-- stage-1 duplicates per species that are free to sacrifice (not in the aquarium)
+	local free = {}
+	for uid, o in d.creatures do
+		if (o.stage or 1) == 1 and not placed[uid] then
+			free[o.id] = free[o.id] or {}
+			table.insert(free[o.id], { uid = uid, v = valueOf(o) })
+		end
+	end
+	local totals = EconomyRules.boostTotals(d)
+	local divisor = Balance.economy.incomeDivisor
+	local best, bestGain = nil, 0
+	for uid, o in d.creatures do
+		local stage = o.stage or 1
+		local q = EvolutionRules.quoteFor(o.id, stage, totals)
+		local pool = free[o.id]
+		if q and pool then
+			local n = #pool
+			if stage == 1 and not placed[uid] then
+				n -= 1 -- the target itself is in the pool
+			end
+			if n >= q.duplicates and d.coins >= q.coins then
+				local now = valueOf(o)
+				local after = Stats.creatureValue(o.id, o.modifiers, o.size, q.toStage)
+				local extra = (after - now) / divisor * (if placed[uid] then 2 else 1)
+				if extra * EVOLVE_PAYBACK >= q.coins and extra > bestGain then
+					best, bestGain = { uid = uid, q = q }, extra
+				end
+			end
+		end
+	end
+	if not best then
+		return
+	end
+	local target = d.creatures[best.uid]
+	local pool = {}
+	for _, e in free[target.id] do
+		if e.uid ~= best.uid then
+			table.insert(pool, e)
+		end
+	end
+	table.sort(pool, function(a, b)
+		if a.v ~= b.v then
+			return a.v < b.v
+		end
+		return a.uid < b.uid
+	end)
+	for i = 1, best.q.duplicates do
+		d.creatures[pool[i].uid] = nil
+	end
+	d.coins -= best.q.coins
+	S.lab = { uid = best.uid, endsAt = S.t + best.q.duration, toStage = best.q.toStage }
+	table.insert(
+		S.purchases,
+		{ t = S.t, label = ("Evolve %s to %d"):format(target.id, best.q.toStage), cost = best.q.coins }
+	)
 end
 
 ----------------------------------------------------------------------------
@@ -686,7 +783,10 @@ local function simulate(skill, startSlots, eventsOn, seed)
 				d.collection[o.id] = { caught = 1, maxStage = 1, firstCaughtAt = 1 }
 			end
 		end
+		finishEvolution(S)
 		storageOverflow(S)
+		placeHabitat(S)
+		startEvolution(S)
 		placeHabitat(S)
 		buyLoop(S)
 		if S.mile.collection == nil then
@@ -768,7 +868,7 @@ local function runAll()
 	end
 	for _, ev in evModes do
 		results[ev] = {}
-		for _, slots in { 2, 3 } do
+		for _, slots in opts.slots do
 			results[ev][slots] = {}
 			for _, sk in skills do
 				local list = {}
@@ -878,25 +978,70 @@ local function coinsTable(results, skills, ev, slots)
 	end
 end
 
+-- Chapter lengths: Ch1 = start -> Orbital Booster, Ch2 = Orbital Booster -> Ch2 Engine Lv 30
+local function chapterTable(res, skillList, ev, slots)
+	-- seeds that never finished a chapter (12 h cap) are shown as "n/N done" so a median over the
+	-- finishers can't hide them
+	print("| skill | Chapter 1 (min) | Ch1 done | Chapter 2 (min) | Ch2 done | evolutions (median) |")
+	print("|---|---:|---:|---:|---:|---:|")
+	for _, sk in skillList do
+		local c1, c2, evo = {}, {}, {}
+		for _, S in res[ev][slots][sk.id] do
+			if S.mile.tech then
+				table.insert(c1, S.mile.tech)
+				if S.mile.engine2 then
+					table.insert(c2, S.mile.engine2 - S.mile.tech)
+				end
+			end
+			table.insert(evo, S.evolutions or 0)
+		end
+		local m1 = if #c1 * 2 > opts.seeds then median(c1) else nil
+		local m2 = if #c2 * 2 > opts.seeds then median(c2) else nil
+		print(
+			("| %s | %s | %d/%d | %s | %d/%d | %.1f |"):format(
+				sk.id,
+				fmtMin(m1),
+				#c1,
+				opts.seeds,
+				fmtMin(m2),
+				#c2,
+				opts.seeds,
+				median(evo) or 0
+			)
+		)
+	end
+end
+
 local started = os.clock()
 local results, skills = runAll()
 
-print(("# Balance simulation (%d seeds per cell, %g h cap, greedy player)"):format(opts.seeds, opts.hours))
+print(
+	("# Balance simulation (%d seeds per cell, %g h cap, greedy player, evolution %s)"):format(
+		opts.seeds,
+		opts.hours,
+		if opts.evolve then "on" else "off"
+	)
+)
 for k, v in opts.set do
 	print(("what-if: %s = %g"):format(k, v))
 end
-print("Targets: Chapter 1 = 45-75 min (until Orbital Booster), Chapter 2 = 2-3 h.\n")
+print("Targets: Chapter 1 = 45-75 min (until Orbital Booster), Chapter 2 = 2-3 h." .. string.char(10))
 for _, ev in evModes do
 	local evLabel = if ev then "events ON (High Demand board + sky events)" else "events OFF"
-	for _, slots in { 2, 3 } do
+	for _, slots in opts.slots do
+		print(("## %s, start slots = %d: chapter lengths"):format(evLabel, slots))
+		chapterTable(results, skills, ev, slots)
+		print("")
 		print(("## %s, start slots = %d: milestones"):format(evLabel, slots))
 		milestoneTable(results, skills, ev, slots)
 		print("")
 	end
-	print(("## %s: start slots 2 vs 3"):format(evLabel))
-	compareTable(results, skills, ev)
-	print("")
-	for _, slots in { 2, 3 } do
+	if #opts.slots == 2 then
+		print(("## %s: start slots 2 vs 3"):format(evLabel))
+		compareTable(results, skills, ev)
+		print("")
+	end
+	for _, slots in opts.slots do
 		print(("## %s, start slots = %d: grind walls (seed 1)"):format(evLabel, slots))
 		wallsTable(results, skills, ev, slots)
 		print("")

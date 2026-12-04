@@ -205,7 +205,7 @@ Luck cap total ×50 (initial; tune).
 | Cargo | 5 slots | +1 slot | |
 | Scanner | 60 studs | +6 studs | reveals Hidden |
 | Armor | 1 hit | +1 hit every 3 lvls | |
-Cost: `base * 1.35^(level-1)`; base differs per stat (Battery 50, Speed 60, Beam 80, Range 70, Cargo 100, Scanner 90, Armor 120).
+Cost: `base * 1.2^(level-1)` (was 1.35 until the 2026-12-04 balance decision); base differs per stat (Battery 50, Speed 60, Beam 80, Range 70, Cargo 100, Scanner 90, Armor 120).
 
 ### Rocket (Workshop)
 | Upgrade | Effect |
@@ -219,7 +219,7 @@ Cost: `base * 1.35^(level-1)`; base differs per stat (Battery 50, Speed 60, Beam
 Rocket visual tiers: T1 scrappy welded rocket → T2 clean white rocket → T3 orbital booster with side boosters → T4 ion ship (glowing blue engines) → T5 warp vessel (ring) → T6 jump ship → T7 singularity craft. Engine levels add visible details within a tier (fins, stripes, lights).
 
 ### Base
-- Habitat slots: 2 → 10 (expansions).
+- Habitat slots: 3 → 10 (expansions; start was 2 until 2026-12-04).
 - Storage cap: 50 → 500.
 - Expansions: East Wing (Evolution Lab), Observatory Hill, Research Wing, Grand Habitat, Decor Garden.
 - Launch cooldown: 20 s base (mostly to pace; reduced by boosts).

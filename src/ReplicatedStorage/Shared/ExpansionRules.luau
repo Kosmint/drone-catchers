@@ -8,6 +8,7 @@
 --   * validateBuy(data, id, bestAltitudeOk) -> ok, reason
 --       reasons: unknown, owned, requires, locked, coins, busy (busy is the service's, see below)
 --   * slotBonus(data) / slotsFor(data): boost slots (habitat.slots + bonus, clamped to Boosts max)
+--   * raiseBaseSlots(data): lifts a saved habitat.slots below Boosts.slots.start up to it (load)
 --   * storageBonus(data) (includes keptStorage), researchSlots(data), offlineCapBonus(data)
 --   * keptStorage(data): the Sky Garden storage an owner from before #430 keeps (0..25)
 --   * keepOnLoad(count, capWithoutKept): how much of it to keep, worked out once (#430)
@@ -135,6 +136,20 @@ function ExpansionRules.slotsFor(data: any): number
 	local s = habitat.slots
 	local base = if type(s) == "number" and s == s then math.floor(s) else Boosts.slots.start
 	return math.clamp(base + ExpansionRules.slotBonus(data), 0, Boosts.slots.max)
+end
+
+-- Saves from before the start went 2 -> 3 (balance decision 2026-12-04) get the new start. Only ever
+-- raises: a stored value at or above the start is left alone. Returns true when it changed the save.
+function ExpansionRules.raiseBaseSlots(data: any): boolean
+	if type(data) ~= "table" or type(data.habitat) ~= "table" then
+		return false
+	end
+	local s = data.habitat.slots
+	if type(s) == "number" and s == s and s >= Boosts.slots.start then
+		return false
+	end
+	data.habitat.slots = Boosts.slots.start
+	return true
 end
 
 return ExpansionRules

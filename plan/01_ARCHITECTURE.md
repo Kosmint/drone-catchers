@@ -123,7 +123,7 @@ PlayerData = {
   drone = { battery = 1, speed = 1, beamStrength = 1, beamRange = 1, cargo = 1, scanner = 1, armor = 1 },
   creatures = { [uid] = { id = "CloudPuff", stage = 1, caughtAt = os.time(), modifiers = { "Blazing" }, size = "Normal" } },
   modifierInfuserLevel = 0,
-  habitat = { slots = 2, placed = { uid1, uid2 } },
+  habitat = { slots = 3, placed = { uid1, uid2 } }, -- start 3 (Config/Boosts) since 2026-12-04
   collection = { [creatureId] = { caught = n, maxStage = s, firstCaughtAt = t } },
   base = { unlockedStations = {...}, expansions = {...} },
   research = { active = { id, endsAt }, done = { ... } },

@@ -78,7 +78,7 @@ local DEFAULT_PROFILE: PlayerData = {
 	rocket = { engine = 1, fuel = 1, heatShield = 0, gravityShield = 0, tech = "Chemical" },
 	drone = { battery = 1, speed = 1, beamStrength = 1, beamRange = 1, cargo = 1, scanner = 1, armor = 1 },
 	creatures = {},
-	habitat = { slots = 2, placed = {} },
+	habitat = { slots = 3, placed = {} }, -- = Config/Boosts.slots.start
 	companions = { slots = 1, equipped = {} }, -- equipped creature uids (#229, Config/Companions)
 	collection = {},
 	modifiersFound = {},

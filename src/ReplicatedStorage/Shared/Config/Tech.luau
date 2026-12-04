@@ -31,11 +31,12 @@ Tech.list = {
 		name = "Orbital Booster",
 		chapter = 2,
 		requires = "Chemical",
-		-- about 2x the last Engine level (29 -> 30 costs ~1.24M): a big goal, not a wall
-		cost = 2_500_000,
-		-- a Chapter 2 run earns ~15x a Chapter 1 run (zone baseValue 150/400/1000 vs 10/25/60), so the
-		-- Engine costs 15x too: Lv 1 = 1,500 and Lv 1->30 = 64,821,300 (#400). Revisit end of Stage 9.
-		engineCostMult = 15,
+		-- balance decision 2026-12-04 (#474 sim): 250k, a short save after Engine Lv 30 (was 2.5M)
+		cost = 250_000,
+		-- Chapter 2 Engine prices: Lv 1 = 35,000, Lv 29 -> 30 = 5.77M, Lv 1 -> 30 = 34,436,850 in all.
+		-- Picked with scripts/sim/balance.luau so Chapter 2 (Booster -> Engine Lv 30) takes an average
+		-- player 2-3 h (#400 started at x15 with growth 1.4; growth 1.2 made that far too short).
+		engineCostMult = 350,
 		collectionChapter = 1,
 		collectionPct = 0.6,
 		-- Assets.Rockets.T3 (lead, Studio v372) = Config/Rocket tier T3 (fromTech); T2 if the model is missing
