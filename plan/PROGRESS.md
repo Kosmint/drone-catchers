@@ -300,7 +300,7 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 7.5 Gifts & Trading | 🔨 TradeRules merged, TradeService in review (#307) | — |
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
 | 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 in progress (#460 merged). Gate Issue after #448 | — |
-| 10 Achievements, Quests, Tutorial, Balance | 🔨 started 2026-12-04: contract merged (#479); pure modules #475 (#464) and view helpers #481 (#476), Achievement Board UI #478 (#469) in review; #465 (pure modules 2/2) and the services #466/#467 wait unassigned until their helper's current PR is approved (one assigned Issue per helper, lead-loop §5); lead: #472, #471, #470, #473 | — |
+| 10 Achievements, Quests, Tutorial, Balance | 🔨 started 2026-12-04: contract merged (#479); pure modules #475 (#464, AchievementRules + StreakRules) merged; view helpers #481 (#476) and Achievement Board UI #478 (#469) in review; DeepSeek API out of credit (#26), the lead does its fixes; #465 (pure modules 2/2) and the services #466/#467 wait unassigned until their helper's current PR is approved (one assigned Issue per helper, lead-loop §5); lead: #472, #471, #470, #473 | — |
 | 11 Luck & Rift Ladder | ⏳ | — |
 | 12 Monetization, Skins, Retention | ⏳ | — |
 | 13 Buffer | ⏳ | — |
