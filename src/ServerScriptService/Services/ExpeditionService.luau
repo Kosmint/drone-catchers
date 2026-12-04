@@ -5,7 +5,8 @@
 --  ReportLaunchTiming(runId, pressAt?) -> { grade, maxAltitude, battery } (once; Stage 4 #150)
 --  ReportCatch(runId, spawnId)     -> { modifiers, size, value, batteryAllowance } (server rolls
 --                                     both; batteryAllowance = run's total flight seconds)
---                                     (spawnId > EventSpawns.ID_OFFSET = sky-event spawn, #142)
+--                                     (spawnId > EventSpawns.ID_OFFSET = sky-event spawn, #142;
+--                                     RiftSpawns ids above Rifts.ID_OFFSET = rift spawn, #505)
 --  EndRun(runId, reason, peakAlt)  -> results; cargo moves into the inventory
 --                                     (hull 0 = exploded: the capsule saves half, #66)
 -- The client simulates flight; the server validates every catch against the same
@@ -22,6 +23,11 @@
 -- never sends one. At launch it becomes SpawnGen per-zone inputs (conditional creatures + luck
 -- per zone, sent as `zoneEvents` so the client builds the same plan); each catch boosts modifier
 -- rolls with the events on in the spawn's zone at that moment.
+--
+-- Rifts (Stage 11 #505, contract plan/01_ARCHITECTURE.md §4b): RiftService rolls at launch into
+-- run.rift and opens / closes it on the server clock. While it is open only its own spawns
+-- (Shared/RiftSpawns) can be caught, normal hazard / predator hits are refused and the battery
+-- pauses: every battery deadline adds the measured closeAt - openAt (riftPause).
 
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
@@ -57,11 +63,14 @@ local ResearchRules = require(Shared.ResearchRules)
 local SkyEventRules = require(Shared.SkyEventRules)
 local SkyEventSchedule = require(Shared.SkyEventSchedule)
 local SkyEvents = require(Shared.Config.SkyEvents)
+local Rifts = require(Shared.Config.Rifts)
+local RiftSpawns = require(Shared.RiftSpawns)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local CreatureService = require(script.Parent.CreatureService)
 local BaseService = require(script.Parent.BaseService)
 local ProgressEvents = require(script.Parent.ProgressEvents)
+local RiftService = require(script.Parent.RiftService)
 
 type CargoItem = { spawnId: number, creature: string, modifiers: { string }, size: string, value: number }
 
@@ -107,6 +116,7 @@ type Run = {
 	-- sky events (Stage 8 #283), snapshotted at launch
 	skyEvents: { SkyEventSchedule.Occurrence }, -- occurrences that can be on during this run
 	zoneEvents: SpawnGen.ZoneInputs, -- SpawnGen per-zone inputs at launch (also sent to the client)
+	rift: RiftService.RunRift?, -- this run's rift (#505), set by RiftService.rollFor; never sent at launch
 }
 
 local ExpeditionService = {}
@@ -163,14 +173,29 @@ end
 ----------------------------------------------------------------------------
 -- rolls (server RNG only)
 ----------------------------------------------------------------------------
-local function rollModifiers(chapter: number, chance: number, mults: { [string]: number }): { string }
+-- riftIndex: the rift tier a rift catch was made in (#505): riftOnly modifiers of that tier or
+-- lower can roll; nil = a normal catch (no riftOnly modifiers)
+local function riftAllows(m: Modifiers.Modifier, riftIndex: number?): boolean
+	if m.riftOnly == nil then
+		return true
+	end
+	local tier = Rifts.byId[m.riftOnly]
+	return riftIndex ~= nil and tier ~= nil and riftIndex >= tier.index
+end
+
+local function rollModifiers(
+	chapter: number,
+	chance: number,
+	mults: { [string]: number },
+	riftIndex: number?
+): { string }
 	-- chance = BoostRules.modifierChance (Modifier Infuser, #208); potions/events hook in later
 	if rng:NextNumber() >= math.min(chance, Modifiers.MAX_CHANCE) then
 		return {}
 	end
 	local entries = {}
 	for _, m in Modifiers.list do
-		if m.riftOnly == nil and (m.minChapter == nil or m.minChapter <= chapter) then
+		if riftAllows(m, riftIndex) and (m.minChapter == nil or m.minChapter <= chapter) then
 			table.insert(entries, { item = m.id, weight = m.weight * (mults[m.id] or 1) })
 		end
 	end
@@ -236,6 +261,23 @@ local function batterySeconds(run: Run): number
 	return run.stats.battery / run.drainFloor
 end
 
+-- Seconds the battery was paused inside the rift (#505): the measured closeAt - openAt (up to
+-- `now` while it is still open), 0 without an opened rift. Added to every battery deadline.
+local function riftPause(run: Run, now: number): number
+	local rift = run.rift
+	local openAt = if rift then rift.openAt else nil
+	if not rift or not openAt then
+		return 0
+	end
+	return math.max(0, math.min(rift.closeAt or now, now) - openAt)
+end
+
+-- The rift is open right now (opened and not closed yet).
+local function riftOpen(run: Run): boolean
+	local rift = run.rift
+	return rift ~= nil and rift.openAt ~= nil and rift.closeAt == nil
+end
+
 -- Still in the launch sequence (countdown, minigame, ascent): nothing can be caught or hit yet.
 local function launching(run: Run, now: number): boolean
 	local M = Rocket.minigame
@@ -253,13 +295,18 @@ local function finalize(player: Player, reason: string, peakAltitude: number?): 
 	end
 	runs[player] = nil
 	BaseService.setInFlight(player, false)
+	RiftService.onRunEnded(player, run.id) -- an open rift closes "ended"; one not open yet is lost
 
 	-- the battery stops counting at Recall (#67): a player who recalled in time is never towed
 	-- because the exit took a moment
 	local recallAt = run.recallAt
-	local elapsed = (if recallAt then recallAt else os.clock()) - run.startedAt
+	local endAt = if recallAt then recallAt else os.clock()
+	local elapsed = endAt - run.startedAt
 	local exploded = run.hull <= 0
-	local batteryLimit = batterySeconds(run) + deployGraceFor(run) + Balance.expedition.batteryGrace
+	local batteryLimit = batterySeconds(run)
+		+ deployGraceFor(run)
+		+ Balance.expedition.batteryGrace
+		+ riftPause(run, endAt)
 	local towed = not exploded
 		and (reason == "battery" or elapsed > batteryLimit or (reason == "timeout" and recallAt == nil))
 
@@ -408,7 +455,8 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 	if runs[player] then
 		-- a stale run (client lost it) is closed generously before a new one starts
 		local r = runs[player]
-		if os.clock() - r.startedAt < batterySeconds(r) + deployGraceFor(r) then
+		local now = os.clock()
+		if now - r.startedAt < batterySeconds(r) + deployGraceFor(r) + riftPause(r, now) then
 			return { ok = false, reason = "inflight" }
 		end
 		finalize(player, "timeout")
@@ -512,6 +560,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		zoneEvents = zoneEvents,
 	}
 	runs[player] = run
+	RiftService.rollFor(player, run) -- run.rift (#505); the client hears of it only on RiftOpened
 	if PotionRules.consumeRun(potions) then
 		DataService.changed(player, "potions")
 	end
@@ -622,7 +671,8 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	if run.hull <= 0 then
 		return { ok = false, reason = "destroyed" } -- the drone exploded: no more catches
 	end
-	if not Guard.int(spawnId, 1, EventSpawns.MAX_ID) then
+	-- the bound covers rift ids (#505): Rifts.ID_OFFSET + 10000
+	if not Guard.int(spawnId, 1, RiftSpawns.MAX_ID) then
 		return { ok = false, reason = "bad" }
 	end
 	local id = spawnId :: number
@@ -630,10 +680,52 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	local spawn: SpawnGen.Spawn
 	local zp: SpawnGen.ZonePlan? = nil
 	local nextIndex: number? = nil
-	local reachFrom: number
+	local reachFrom: number? = nil -- nil = no altitude check (rift spawns)
 	local appearAt: number? = nil -- event spawns: when it entered the sky (run clock)
 	local packMult = 1 -- pack role bonus on the modifier chance (#285), from the server's own plan
-	if EventSpawns.isEventId(id) then
+	local riftIndex: number? = nil -- set for a rift catch (#505)
+	local riftId: string? = nil
+	-- rift spawns first: their ids are above EventSpawns.ID_OFFSET too (#505)
+	if id > Rifts.ID_OFFSET then
+		local rift = run.rift
+		local openAt = if rift then rift.openAt else nil
+		local rs = if rift then RiftSpawns.get(rift.spawns, id) else nil
+		if not rift or not openAt or not rs then
+			return { ok = false, reason = "gone" } -- no such rift spawn in this run (or never opened)
+		end
+		if run.caught[id] then
+			return { ok = false, reason = "gone" }
+		end
+		local shown = openAt + rs.appearAt
+		local closesAt = math.min(rift.closeAt or (openAt + rift.duration), shown + rs.lifetime)
+		if now < shown - EventSpawns.SLACK_EARLY then
+			return { ok = false, reason = "early" }
+		end
+		if now > closesAt + EventSpawns.SLACK_LATE then
+			return { ok = false, reason = "late" }
+		end
+		local def = Creatures.byId[rs.creatureId]
+		if not def then
+			return { ok = false, reason = "gone" }
+		end
+		spawn = {
+			id = id,
+			creature = rs.creatureId,
+			zone = def.zone,
+			index = 0, -- not in a zone queue
+			group = id, -- never a swarm burst
+			slot = 1,
+			x = rs.x,
+			y = rs.y,
+			phase = rs.phase,
+		}
+		appearAt = shown - run.startedAt -- on the run clock, like an event spawn
+		riftIndex = rift.index
+		riftId = rift.id
+	elseif riftOpen(run) then
+		-- inside the rift only its own creatures can be caught (normal plan and sky events wait)
+		return { ok = false, reason = "rift" }
+	elseif EventSpawns.isEventId(id) then
 		-- conditional spawn (#142): it must exist in this run's event list, be in the sky by
 		-- the server clock (its window + slack) and not be caught yet; no zone queue
 		local verdict = EventSpawns.canCatch(run.events, id, now - run.startedAt, run.caught)
@@ -683,7 +775,10 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 		return { ok = false, reason = "early" }
 	end
 	-- could the drone have climbed to this zone yet? (beam range reaches above the drone)
-	if not RunBounds.canReachZone(reachFrom, now - run.startedAt, run.stats.speed, run.stats.beamRange) then
+	if
+		reachFrom ~= nil
+		and not RunBounds.canReachZone(reachFrom, now - run.startedAt, run.stats.speed, run.stats.beamRange)
+	then
 		return { ok = false, reason = "unreachable" }
 	end
 	-- Heavy creatures resist longer (Config/Creatures resistMult, #68); same rule as the beam
@@ -723,25 +818,30 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	end
 	run.lastCatchAt = now
 	run.lastGroup = spawn.group
-	noteEvidence(run, spawn.y)
+	if riftIndex == nil then
+		noteEvidence(run, spawn.y) -- a rift's y is no altitude (#505)
+	end
 	if inBurst then
 		run.burstCount += 1
 	else
 		run.burstStart, run.burstCount = now, 1
 	end
 
-	-- hazards on now + sky events on in this spawn's zone now (#283; overlaps take the max)
-	local mults = SkyEventRules.mergeMults(
-		HazardRewards.modifierMults(run.hazards, now - run.startedAt, spawn.y),
-		SkyEventRules.modifierMults(run.skyEvents, spawn.zone, os.time())
-	)
-	-- a long run (battery refills) can outlast the launch snapshot: the world event on right now
-	-- counts too (server clock and timetable only; duplicates merge by max)
-	mults = SkyEventRules.mergeMults(
-		mults,
-		SkyEventRules.modifierMults(SkyEventRules.snapshot(run.chapter, os.time(), 0), spawn.zone, os.time())
-	)
-	local modifiers = rollModifiers(run.chapter, run.modifierChance * packMult, mults)
+	local mults: { [string]: number } = {}
+	if riftIndex == nil then
+		-- hazards on now + sky events on in this spawn's zone now (#283; overlaps take the max)
+		mults = SkyEventRules.mergeMults(
+			HazardRewards.modifierMults(run.hazards, now - run.startedAt, spawn.y),
+			SkyEventRules.modifierMults(run.skyEvents, spawn.zone, os.time())
+		)
+		-- a long run (battery refills) can outlast the launch snapshot: the world event on right now
+		-- counts too (server clock and timetable only; duplicates merge by max)
+		mults = SkyEventRules.mergeMults(
+			mults,
+			SkyEventRules.modifierMults(SkyEventRules.snapshot(run.chapter, os.time(), 0), spawn.zone, os.time())
+		)
+	end
+	local modifiers = rollModifiers(run.chapter, run.modifierChance * packMult, mults, riftIndex)
 	local size = rollSize()
 	local value = Stats.creatureValue(spawn.creature, modifiers, size, 1)
 	table.insert(
@@ -754,11 +854,17 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 		modifiers = table.clone(modifiers),
 		modifier = modifiers[1], -- first modifier: lets a filter like { modifier = "Glossy" } match
 		modified = #modifiers > 0,
-		zone = spawn.zone,
+		zone = if riftId then nil else spawn.zone, -- a rift catch has no zone, it has riftId (#505)
 		chapter = run.chapter,
+		riftId = riftId,
 		-- the event on in this zone now: the launch snapshot, else the live timetable (long runs)
-		skyEvent = SkyEventRules.conditionAt(run.skyEvents, spawn.zone, os.time())
-			or SkyEventRules.conditionAt(SkyEventRules.snapshot(run.chapter, os.time(), 0), spawn.zone, os.time()),
+		skyEvent = if riftId
+			then nil
+			else SkyEventRules.conditionAt(run.skyEvents, spawn.zone, os.time()) or SkyEventRules.conditionAt(
+				SkyEventRules.snapshot(run.chapter, os.time(), 0),
+				spawn.zone,
+				os.time()
+			),
 	})
 	-- battery back (#208): the allowance grows by the seconds the client adds to its bar
 	-- (FlightController.addBattery), capped at a full bar right now: allowance <= elapsed + max,
@@ -769,7 +875,8 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	-- elapsed doesn't subtract the deploy grace, so the cap is a bit more lenient still.
 	if run.batteryOnCatch > 0 then
 		local battery = run.stats.battery
-		local full = (now - run.startedAt) * run.drainFloor + run.batteryMax
+		-- the battery doesn't drain inside the rift (#505): its paused seconds don't count
+		local full = (now - run.startedAt - riftPause(run, now)) * run.drainFloor + run.batteryMax
 		run.stats.battery = math.max(battery, math.min(battery + run.batteryOnCatch * run.batteryMax, full))
 	end
 	return { ok = true, modifiers = modifiers, size = size, value = value, batteryAllowance = run.stats.battery }
@@ -797,6 +904,9 @@ local function onHazardHit(player: Player, runId: unknown, hazardId: unknown): H
 	if not Guard.int(hazardId, 1, 100000) then
 		return { ok = false, reason = "bad" }
 	end
+	if riftOpen(run) then
+		return { ok = false, reason = "rift" } -- the normal sky's hazards don't reach the rift (#505)
+	end
 	local id = hazardId :: number
 	local elapsed = os.clock() - run.startedAt
 	local verdict = HazardRules.canHit(run.hazards, id, elapsed, run.hazardHits)
@@ -807,6 +917,9 @@ local function onHazardHit(player: Player, runId: unknown, hazardId: unknown): H
 	noteEvidence(run, run.hazards[id].y)
 	run.hitCount += 1
 	run.hull = math.max(0, run.hull - run.hazards[id].damage)
+	if run.hull <= 0 then
+		RiftService.onRunEnded(player, run.id) -- hull 0 ends the run (#505)
+	end
 	-- destroyed = hull 0: the client plays the explosion and ends the run; finalize then
 	-- applies the emergency capsule (#66) whatever reason the client sends
 	return { ok = true, hull = run.hull, hullMax = run.stats.armor, destroyed = run.hull <= 0 }
@@ -832,6 +945,9 @@ local function onPredatorHit(player: Player, runId: unknown, spawnId: unknown): 
 	if not Guard.int(spawnId, 1, 100000) then
 		return { ok = false, reason = "bad" }
 	end
+	if riftOpen(run) then
+		return { ok = false, reason = "rift" } -- the normal sky's predators don't reach the rift (#505)
+	end
 	local spawn = run.plan.byId[spawnId :: number]
 	if not spawn or run.caught[spawn.id] then
 		return { ok = false, reason = "gone" }
@@ -854,6 +970,9 @@ local function onPredatorHit(player: Player, runId: unknown, spawnId: unknown): 
 	noteEvidence(run, spawn.y)
 	run.hitCount += 1
 	run.hull = math.max(0, run.hull - 1)
+	if run.hull <= 0 then
+		RiftService.onRunEnded(player, run.id) -- hull 0 ends the run (#505)
+	end
 	return { ok = true, hull = run.hull, hullMax = run.stats.armor, destroyed = run.hull <= 0 }
 end
 
@@ -867,6 +986,7 @@ local function onStartReturn(player: Player, runId: unknown): { ok: boolean }
 	if not run.recallAt then
 		run.recallAt = os.clock()
 	end
+	RiftService.onRunEnded(player, run.id) -- a recall ends the rift ("ended", #505)
 	return { ok = true }
 end
 
@@ -1002,7 +1122,10 @@ function ExpeditionService.start()
 			local ok, err = pcall(function()
 				if
 					now - run.startedAt
-					> batterySeconds(run) + deployGraceFor(run) + Balance.expedition.timeoutExtra
+					> batterySeconds(run)
+						+ deployGraceFor(run)
+						+ Balance.expedition.timeoutExtra
+						+ riftPause(run, now)
 				then
 					local results = finalize(player, "timeout")
 					if results and player.Parent then

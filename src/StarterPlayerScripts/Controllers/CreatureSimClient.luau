@@ -34,6 +34,7 @@ local SkyArt = require(Shared.Config.SkyArt)
 local SpawnGen = require(Shared.SpawnGen)
 local SpawnWindow = require(Shared.SpawnWindow)
 local EventSpawns = require(Shared.EventSpawns)
+local RiftSpawns = require(Shared.RiftSpawns)
 local EpicBlink = require(Shared.EpicBlink)
 local FleeMotion = require(Shared.FleeMotion)
 local PhaserRhythm = require(Shared.PhaserRhythm)
@@ -344,6 +345,12 @@ local ALERT_FX_TIME = 0.7
 local runSeed = 0
 local eventPlan: EventSpawns.Plan = { list = {}, byId = {} } -- this run's sky-event spawns
 local eventNext = 1 -- first eventPlan.list entry not activated yet (sorted by appearAt)
+-- rift (#505): its spawns as event-style entries on the run clock; the normal sky's creatures
+-- wait in `riftStash` (not drawn, not updated, not beamable) until the rift closes
+local riftPlan: { EventSpawns.EventSpawn } = {}
+local riftNext = 1
+local riftStash: { Live }? = nil
+local RIFT_BAND_PAD = 4 -- studs above / below the spawn band the rift creatures may wander
 local viewCamX, viewCamY = 0, 0 -- camera centre this frame (flight coords), set in update()
 local predatorMoodOn = false
 
@@ -1354,6 +1361,7 @@ function CreatureSimClient.finish()
 	packClock = 0
 	eventPlan = { list = {}, byId = {} }
 	eventNext = 1
+	riftPlan, riftNext, riftStash = {}, 1, nil -- stashed models were released when the rift opened
 	if folder then
 		folder:Destroy()
 	end
@@ -1371,6 +1379,85 @@ function CreatureSimClient.finish()
 		Mood.release("Predator")
 	end
 	-- keep pooled models (already parented to nil by release) across runs
+end
+
+-- Rift opened (#505, RiftOpened): the normal sky's creatures step aside (kept for later; ones
+-- being caught finish first) and the rift's spawns (Shared/RiftSpawns, same list as the server)
+-- come in around the drone's lane. `clock0` = the run clock (HazardClient.clock) at the open,
+-- `duration` = the rift's seconds, (anchorX, anchorY) = where the drone was.
+function CreatureSimClient.beginRift(
+	spawns: { RiftSpawns.RiftSpawn },
+	clock0: number,
+	duration: number,
+	anchorX: number,
+	anchorY: number
+)
+	CreatureSimClient.endRift()
+	local stash: { Live } = {}
+	local keep: { Live } = {}
+	for _, l in live do
+		if l.caught or l.pending or l.ghostLeft > 0 then
+			table.insert(keep, l)
+		else
+			l.beamed, l.progress = false, 0
+			release(l)
+			table.insert(stash, l)
+		end
+	end
+	table.clear(live)
+	for _, l in keep do
+		table.insert(live, l)
+	end
+	riftStash = stash
+	riftPlan = {}
+	riftNext = 1
+	local band = RiftSpawns.HALF_HEIGHT + RIFT_BAND_PAD
+	for _, rs in spawns do
+		local def = Creatures.byId[rs.creatureId]
+		if def then
+			table.insert(riftPlan, {
+				spawn = {
+					id = rs.id,
+					creature = rs.creatureId,
+					zone = def.zone,
+					index = 0, -- not in a zone queue
+					group = rs.id, -- never a swarm burst
+					slot = 1,
+					x = anchorX + rs.x,
+					y = anchorY + rs.y,
+					phase = rs.phase,
+				},
+				eventId = 0,
+				appearAt = clock0 + rs.appearAt,
+				leaveAt = clock0 + math.min(rs.appearAt + rs.lifetime, duration),
+				from = anchorY - band,
+				to = anchorY + band,
+			})
+		end
+	end
+end
+
+-- Rift closed (#505, RiftClosed): rift creatures not being caught leave, the normal sky's
+-- creatures come back where they were.
+function CreatureSimClient.endRift()
+	local stash = riftStash
+	if not stash then
+		return
+	end
+	for i = #live, 1, -1 do
+		local l = live[i]
+		if RiftSpawns.isRiftId(l.spawn.id) and not l.caught and not l.pending then
+			release(l)
+			live[i] = live[#live]
+			live[#live] = nil
+		end
+	end
+	for _, l in stash do
+		table.insert(live, l)
+	end
+	riftStash = nil
+	riftPlan = {}
+	riftNext = 1
 end
 
 local realList: { Live } = {}
@@ -1583,6 +1670,18 @@ end
 -- Anything else ("fast", "full", "early", no reply): let it go again, the beam can retry.
 function CreatureSimClient.rejectCatch(l: Live, reason: string?)
 	l.pending = false
+	local stash = riftStash
+	if reason == "rift" and stash and not RiftSpawns.isRiftId(l.spawn.id) then
+		-- a normal-sky catch that was in flight when the rift opened (#505): it waits outside too
+		local i = table.find(live, l)
+		if i then
+			l.progress, l.beamed = 0, false
+			release(l)
+			table.remove(live, i)
+			table.insert(stash, l)
+		end
+		return
+	end
 	if reason and FINAL_REJECT[reason] then
 		l.leaving = LEAVE_TIME
 		l.progress = 0
@@ -2484,7 +2583,18 @@ function CreatureSimClient.update(
 	end
 	-- Conditional (#142): sky-event spawns enter and leave by the hazard clock
 	local hazardClock = HazardClient.clock()
-	while eventNext <= #eventPlan.list and eventPlan.list[eventNext].appearAt <= hazardClock do
+	-- rift (#505): its creatures pop in by the run clock; sky-event spawns wait until it closes
+	while riftStash and riftNext <= #riftPlan and riftPlan[riftNext].appearAt <= hazardClock do
+		local es = riftPlan[riftNext]
+		riftNext += 1
+		if hazardClock < es.leaveAt then
+			local l = activate(es.spawn, es)
+			if math.abs(l.x - camX) < VIEW_X and math.abs(l.y - camY) < VIEW_Y then
+				playBlinkFx(blinkFx[3], l.x, l.y, l.rarity.color)
+			end
+		end
+	end
+	while not riftStash and eventNext <= #eventPlan.list and eventPlan.list[eventNext].appearAt <= hazardClock do
 		local es = eventPlan.list[eventNext]
 		eventNext += 1
 		if hazardClock < es.leaveAt then

@@ -39,7 +39,8 @@ end
 -- 1-4. every non-conditional creature has a Blender script with the right id and rarity,
 -- and a built parts json.
 for _, c in Creatures.list do
-	if c.condition ~= nil then
+	-- rift creatures (#505) use the placeholder look until their art lands (plan/PROGRESS.md)
+	if c.condition ~= nil or c.rift ~= nil then
 		continue
 	end
 	local pyPath = PY_DIR .. "/" .. c.id .. ".py"
