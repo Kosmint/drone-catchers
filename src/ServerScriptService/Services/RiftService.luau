@@ -160,6 +160,15 @@ local function step()
 		end)
 		if not ok then
 			warn(`[RiftService] step failed for {player.Name}: {err}`)
+			-- a rift that opened must still close, or riftOpen stays true for the rest of the run;
+			-- close() sets closeAt before it fires RiftClosed, so a failing fire can't undo that
+			local closed = pcall(function()
+				close(player, run, "ended")
+			end)
+			local rift = run.rift
+			if not closed and rift and rift.openAt and not rift.closeAt then
+				rift.closeAt = os.clock()
+			end
 			active[player] = nil
 		end
 	end
