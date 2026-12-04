@@ -8,9 +8,9 @@
 -- The server decides everything (ClaimAchievement / EquipTitle); this asks and redraws from
 -- `data.achievements` and `data.titles`. Closes via X / Esc / B only (PanelClose).
 --
--- #463 (Config/Achievements) and #464 (AchievementRules) may not be merged yet: both are loaded with
--- a soft require and the controller stays idle until Config/Achievements exists. The claimable
--- check falls back to an inline copy of the rule (progress >= goal of the next unclaimed tier).
+-- Config/Achievements and ProgressDataRules are merged (#463). AchievementRules (#475) may not be:
+-- it is soft-required, and claimableTier falls back to an inline copy of the rule (progress >= goal
+-- of the next unclaimed tier; derived tracks read their value from ProgressDataRules.derivedValues).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -19,8 +19,10 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
+local Config = require(Shared.Config.Achievements)
 local Net = require(Shared.Net)
 local NumberFormat = require(Shared.Util.NumberFormat)
+local ProgressDataRules = require(Shared.ProgressDataRules)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
@@ -39,6 +41,9 @@ local AchievementBoardController = {}
 local STATION_ID = "AchievementBoard"
 local TAG = "AchievementBoard"
 local CATEGORIES = { "Rocket", "Collection", "Rarity", "Rifts", "Skill", "Economy" }
+
+-- short tab captions where the category name is too wide for a phone
+local TAB_NAMES: { [string]: string } = { Collection = "Collect" }
 
 -- Text must be >= 10.5 real px; the panel scale floor is 0.65, so no TextSize below 17 (17 * 0.65 = 11).
 local TEXT_MIN = 17
@@ -62,7 +67,14 @@ local C = {
 type Part = { letter: string, color: Color3, text: string }
 type Reward = { coins: number?, essence: number?, potions: { [string]: number }?, title: string? }
 type Tier = { goal: number, reward: Reward }
-type Track = { id: string, name: string?, category: string, stat: string?, tiers: { Tier } }
+type Track = {
+	id: string,
+	name: string?,
+	category: string,
+	stat: string?,
+	derived: boolean?,
+	tiers: { Tier },
+}
 
 -- soft requires (see the header): nil until the modules are merged
 local function softRequire(parent: Instance?, name: string): any?
@@ -77,14 +89,10 @@ local function softRequire(parent: Instance?, name: string): any?
 	return nil
 end
 
-local Config: any? = softRequire(Shared:FindFirstChild("Config"), "Achievements")
 local Rules: any? = softRequire(Shared, "AchievementRules")
 
 local function tracksOf(): { Track }
-	if Config and typeof(Config.tracks) == "table" then
-		return Config.tracks
-	end
-	return {}
+	return (Config :: any).tracks
 end
 
 local gui: ScreenGui? = nil
@@ -132,25 +140,33 @@ end
 ----------------------------------------------------------------------------
 -- data helpers
 ----------------------------------------------------------------------------
-local function entry(data: any, id: string): (number, number)
+local function entryOf(data: any, id: string): any
 	local all = if typeof(data) == "table" then data.achievements else nil
 	local e = if typeof(all) == "table" then all[id] else nil
-	if typeof(e) ~= "table" then
-		return 0, 0
+	if typeof(e) == "table" then
+		return e
 	end
-	local progress = if typeof(e.progress) == "number" then e.progress else 0
-	local claimed = if typeof(e.claimed) == "number" then e.claimed else 0
-	return progress, claimed
+	return nil
+end
+
+-- (progress, claimed) of a track; derived tracks read their value from the profile
+local function progressOf(track: Track, e: any, derived: { [string]: number }): (number, number)
+	local claimed = if e and typeof(e.claimed) == "number" then e.claimed else 0
+	if track.derived then
+		return derived[track.stat or ""] or 0, claimed
+	end
+	return if e and typeof(e.progress) == "number" then e.progress else 0, claimed
 end
 
 -- the tier index that can be claimed now, or nil
-local function claimableTier(track: Track, progress: number, claimed: number): number?
+local function claimableTier(track: Track, e: any, derived: { [string]: number }): number?
 	if Rules and typeof(Rules.claimableTier) == "function" then
-		local ok, res = pcall(Rules.claimableTier, track, progress, claimed)
+		local ok, res = pcall(Rules.claimableTier, track, e, derived)
 		if ok and (res == nil or typeof(res) == "number") then
 			return res
 		end
 	end
+	local progress, claimed = progressOf(track, e, derived)
 	local nextTier = track.tiers[claimed + 1]
 	if nextTier and progress >= nextTier.goal then
 		return claimed + 1
@@ -159,7 +175,7 @@ local function claimableTier(track: Track, progress: number, claimed: number): n
 end
 
 local function prettyTitle(id: string): string
-	local names = if Config and typeof(Config.titles) == "table" then Config.titles else nil
+	local names: any = (Config :: any).titles
 	local named = if names then names[id] else nil
 	if typeof(named) == "string" then
 		return named
@@ -338,13 +354,13 @@ end
 -- redraw
 ----------------------------------------------------------------------------
 local function actionButton(parent: Instance, text: string, color: Color3, textColor: Color3, onClick: (() -> ())?)
-	local btn: TextButton = make("TextButton", {
+	-- inert pills (DONE / goal) are plain labels, not buttons, so no touch-size rule applies
+	local btn: any = make(if onClick then "TextButton" else "TextLabel", {
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -12, 0.5, 0),
 		Size = UDim2.fromOffset(150, BTN_H),
 		BackgroundColor3 = color,
 		BorderSizePixel = 0,
-		AutoButtonColor = onClick ~= nil,
 		Font = Enum.Font.GothamBlack,
 		Text = text,
 		TextColor3 = textColor,
@@ -358,10 +374,11 @@ local function actionButton(parent: Instance, text: string, color: Color3, textC
 	return btn
 end
 
-local function buildTrackRow(scroll: Instance, track: Track, order: number, data: any)
-	local progress, claimed = entry(data, track.id)
+local function buildTrackRow(scroll: Instance, track: Track, order: number, data: any, derived: { [string]: number })
+	local e = entryOf(data, track.id)
+	local progress, claimed = progressOf(track, e, derived)
 	local tierCount = #track.tiers
-	local claimable = claimableTier(track, progress, claimed)
+	local claimable = claimableTier(track, e, derived)
 	local allDone = claimed >= tierCount
 	local shownTier = math.min(claimed + 1, tierCount)
 	local tier = track.tiers[shownTier]
@@ -505,12 +522,13 @@ local function buildTrackRow(scroll: Instance, track: Track, order: number, data
 			requestClaim(track, claimable, row)
 		end)
 	else
-		actionButton(row, "LOCKED", C.disabled, C.muted, nil)
+		actionButton(row, NumberFormat.short(math.max(0, goal - shown)) .. " TO GO", C.disabled, C.muted, nil)
 	end
 end
 
 local function updateTabs()
 	local data = DataController.get() or {}
+	local derived = ProgressDataRules.derivedValues(data)
 	for _, cat in CATEGORIES do
 		local btn = tabButtons[cat]
 		if btn then
@@ -518,15 +536,15 @@ local function updateTabs()
 			local ready = 0
 			for _, track in tracksOf() do
 				if track.category == cat then
-					local progress, claimed = entry(data, track.id)
-					if claimableTier(track, progress, claimed) then
+					if claimableTier(track, entryOf(data, track.id), derived) then
 						ready += 1
 					end
 				end
 			end
 			btn.BackgroundColor3 = if active then C.cyan else C.inset
 			btn.TextColor3 = if active then C.panel else C.fg
-			btn.Text = if ready > 0 then cat .. " •" else cat
+			local name = TAB_NAMES[cat] or cat
+			btn.Text = if ready > 0 then name .. " •" else name
 		end
 	end
 end
@@ -538,16 +556,17 @@ local function buildRows()
 	end
 	local keep = scroll.CanvasPosition
 	for _, c in scroll:GetChildren() do
-		if not c:IsA("UIListLayout") then
+		if not (c:IsA("UIListLayout") or c:IsA("UIPadding")) then
 			c:Destroy()
 		end
 	end
 	local data = DataController.get() or {}
+	local derived = ProgressDataRules.derivedValues(data)
 	local order = 0
 	for _, track in tracksOf() do
 		if track.category == currentCategory then
 			order += 1
-			buildTrackRow(scroll, track, order, data)
+			buildTrackRow(scroll, track, order, data, derived)
 		end
 	end
 	if order == 0 then
@@ -567,7 +586,7 @@ local function buildTitles()
 		return
 	end
 	for _, c in scroll:GetChildren() do
-		if not c:IsA("UIListLayout") then
+		if not (c:IsA("UIListLayout") or c:IsA("UIPadding")) then
 			c:Destroy()
 		end
 	end
@@ -749,7 +768,7 @@ local function buildGui(): ScreenGui
 			BackgroundColor3 = C.inset,
 			BorderSizePixel = 0,
 			Font = Enum.Font.GothamBold,
-			Text = cat,
+			Text = TAB_NAMES[cat] or cat,
 			TextColor3 = C.fg,
 			TextSize = TEXT_MIN,
 			TextScaled = false,
@@ -798,6 +817,7 @@ local function buildGui(): ScreenGui
 		Parent = panel,
 	}, {
 		make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
+		make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4) }),
 	})
 	titlesScroll = make("ScrollingFrame", {
 		Name = "Titles",
@@ -824,7 +844,7 @@ local function buildGui(): ScreenGui
 end
 
 function AchievementBoardController.open()
-	if not isAtBase() or Config == nil then
+	if not isAtBase() then
 		return
 	end
 	local existing = gui
