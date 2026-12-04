@@ -87,6 +87,46 @@ badEssence.essence = "lots"
 Types.reconcile(badEssence, Types.DEFAULT_PROFILE)
 check(badEssence.essence == 0, "essence of the wrong type repaired")
 
+-- Stage 10 contract (#463): old profiles gain the new progress fields, existing values are kept
+local old: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+old.quests = {}
+old.retention = { loginStreak = 4, lastLoginDay = 20000, redeemedCodes = { X = true }, groupRewardClaimed = true }
+old.tutorial = { step = 2, done = false }
+old.titles = nil
+old.achievements = { Catches = { progress = 5, claimed = 0 } }
+Types.reconcile(old, Types.DEFAULT_PROFILE)
+check(
+	old.quests.day == 0 and typeof(old.quests.offers) == "table" and typeof(old.quests.chains) == "table",
+	"old quests = {} gains day, offers and chains"
+)
+check(old.retention.loginStreak == 4 and old.retention.lastLoginDay == 20000, "old retention values kept")
+check(old.retention.redeemedCodes.X == true and old.retention.groupRewardClaimed == true, "codes and group kept")
+check(old.retention.lastRewardDay == 0, "retention gains lastRewardDay")
+check(
+	old.retention.missions.daily.day == 0
+		and #old.retention.missions.daily.list == 0
+		and old.retention.missions.weekly.week == 0
+		and #old.retention.missions.weekly.list == 0,
+	"retention gains empty daily / weekly missions"
+)
+check(
+	old.tutorial.step == 2
+		and old.tutorial.done == false
+		and old.tutorial.skipped == false
+		and old.tutorial.started == false,
+	"tutorial gains skipped and started"
+)
+check(typeof(old.titles.owned) == "table" and old.titles.equipped == "", "titles added")
+check(old.achievements.Catches.progress == 5, "achievement entries kept")
+local wrong: any = Types.deepCopy(Types.DEFAULT_PROFILE)
+wrong.quests = "x"
+wrong.titles = 5
+wrong.retention.missions = false
+Types.reconcile(wrong, Types.DEFAULT_PROFILE)
+check(typeof(wrong.quests) == "table" and wrong.quests.day == 0, "wrong-typed quests repaired")
+check(typeof(wrong.titles) == "table" and wrong.titles.equipped == "", "wrong-typed titles repaired")
+check(typeof(wrong.retention.missions.daily) == "table", "wrong-typed missions repaired")
+
 print(string.format("TypesReconcile.spec: %d passed, %d failed", passed, failures))
 if failures > 0 then
 	process.exit(1)

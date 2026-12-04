@@ -2,7 +2,8 @@
 -- RunBounds: server plausibility bounds for a run (pure, no Roblox APIs).
 -- ExpeditionService uses them to reject catches that come too fast or from zones
 -- the drone can't have reached yet, and to cap the reported peak altitude (also by the
--- server's own evidence: evidenceCeiling).
+-- server's own evidence: evidenceCeiling) and to decide which sky event a run flew through
+-- (eventFlownThrough, progress #463).
 -- Unit tests: scripts/tests/RunBounds.spec.luau (run with lune).
 --
 -- Reachability: the drone starts at `flight.deployAltitude` and its speed is capped
@@ -13,6 +14,7 @@
 -- in the player's favour. Slack covers bobbing and frame steps.
 local Balance = require(script.Parent.Config.Balance)
 local Chapters = require(script.Parent.Config.Chapters)
+local SkyEventSchedule = require(script.Parent.SkyEventSchedule)
 
 local F = Balance.flight
 local E = Balance.expedition
@@ -55,6 +57,35 @@ function RunBounds.evidenceCeiling(zones: { Chapters.Zone }, evidenceY: number?)
 		end
 	end
 	return zones[n].to
+end
+
+-- Sky event a run really flew through without a hit (#463, ProgressEvents "hazardSurvived"):
+-- the first occurrence that overlaps the flight window [deployAt, endAt) (unix seconds) in a
+-- zone the server has evidence the drone reached. endAt <= deployAt = the run ended before the
+-- deploy (recalled during the ascent): nothing. evidenceY = highest flight-space y of an
+-- accepted catch or hit (nil = none: only the bottom zone counts), so a catch in the event's
+-- zone counts as reaching it. Unknown zones never count.
+function RunBounds.eventFlownThrough(
+	events: { SkyEventSchedule.Occurrence },
+	zones: { Chapters.Zone },
+	deployAt: number,
+	endAt: number,
+	evidenceY: number?
+): string?
+	if not (endAt > deployAt) or #zones == 0 then
+		return nil
+	end
+	local top = if evidenceY then evidenceY else zones[1].from
+	for _, o in events do
+		if o.startsAt < endAt and o.endsAt > deployAt then
+			for _, z in zones do
+				if z.id == o.zone and top >= z.from then
+					return o.id
+				end
+			end
+		end
+	end
+	return nil
 end
 
 -- Minimum seconds between two separate catches: a pull takes resist / beamStrength
