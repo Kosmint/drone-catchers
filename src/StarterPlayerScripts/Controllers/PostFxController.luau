@@ -1,22 +1,30 @@
 --!strict
--- PostFxController (#281): on the "low" quality tier the GPU-heavy lighting extras are off:
--- BloomEffect, SunRaysEffect, DepthOfFieldEffect and Lighting.GlobalShadows. ColorCorrectionEffect
--- stays (the zone presets need it for the SurfaceGui art). Anything that turns them back on while the
--- tier is low (FlightController restoring its snapshot after a flight) is switched off again at once.
--- Going back to mid/high restores what each one had before we touched it.
+-- PostFxController (#281): single owner of the four GPU-heavy lighting flags: BloomEffect,
+-- SunRaysEffect, DepthOfFieldEffect (Enabled) and Lighting.GlobalShadows. ColorCorrectionEffect is
+-- not touched (the zone presets need it for the SurfaceGui art).
+-- Wanted value = authored and quality allows post fx and not (flying and flag is flight-off).
+-- "Authored" is read once in hook(), before we change anything. Flight-off flags: GlobalShadows,
+-- SunRays, DoF (the flat 2.5D sky gains nothing from them); Bloom stays on in flight.
+-- FlightController calls setFlying() and never touches these flags itself.
 
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Quality = require(ReplicatedStorage.Shared.Quality)
+local QualityRules = require(ReplicatedStorage.Shared.QualityRules)
 
 local PostFxController = {}
 
 local hooked: { [Instance]: boolean } = {}
-local saved: { [Instance]: boolean } = {} -- value before we forced it off
+local authored: { [Instance]: boolean } = {}
+local flying = false
 
 local function isTarget(inst: Instance): boolean
 	return inst:IsA("BloomEffect") or inst:IsA("SunRaysEffect") or inst:IsA("DepthOfFieldEffect")
+end
+
+local function isFlightOff(inst: Instance): boolean
+	return inst == Lighting or inst:IsA("SunRaysEffect") or inst:IsA("DepthOfFieldEffect")
 end
 
 local function getFlag(inst: Instance): boolean
@@ -32,17 +40,9 @@ local function setFlag(inst: Instance, v: boolean)
 end
 
 local function apply(inst: Instance)
-	if Quality.allowPostFx() then
-		local was = saved[inst]
-		if was ~= nil then
-			saved[inst] = nil
-			setFlag(inst, was)
-		end
-	elseif getFlag(inst) then
-		if saved[inst] == nil then
-			saved[inst] = true
-		end
-		setFlag(inst, false)
+	local wanted = QualityRules.postFxWanted(authored[inst], Quality.tier(), flying, isFlightOff(inst))
+	if getFlag(inst) ~= wanted then
+		setFlag(inst, wanted)
 	end
 end
 
@@ -51,12 +51,10 @@ local function hook(inst: Instance)
 		return
 	end
 	hooked[inst] = true
+	authored[inst] = getFlag(inst)
 	local prop = if inst == Lighting then "GlobalShadows" else "Enabled"
 	inst:GetPropertyChangedSignal(prop):Connect(function()
-		-- only react to others turning it back on while low; our own setFlag(false) lands here too
-		if not Quality.allowPostFx() and getFlag(inst) then
-			apply(inst)
-		end
+		apply(inst) -- no-op when the value already is the wanted one (our own set lands here too)
 	end)
 	apply(inst)
 end
@@ -65,6 +63,14 @@ local function applyAll()
 	for inst in hooked do
 		apply(inst)
 	end
+end
+
+function PostFxController.setFlying(on: boolean)
+	if flying == on then
+		return
+	end
+	flying = on
+	applyAll()
 end
 
 function PostFxController.init()
