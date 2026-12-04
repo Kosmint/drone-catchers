@@ -24,6 +24,7 @@
 --   tech           TechService: techId
 --   evolve / fuse  EvolutionService / FusionService claim: rarity
 --   expansion      ExpansionService: id
+--   rift           RiftService, when a rolled rift opens (not a QA-forced one): riftId, index
 -- Farmable stats: `place` repeats freely (place / remove / place) and `recall` comes with every
 -- run, so build no cumulative or big-reward tracks on them (at most a small daily / weekly
 -- mission). `hazardSurvived` goals stay 1-3 with modest rewards.
@@ -47,6 +48,7 @@ ProgressEvents.stats = {
 	evolve = true,
 	fuse = true,
 	expansion = true,
+	rift = true,
 } :: { [string]: boolean }
 
 local signal = Signal.new()
