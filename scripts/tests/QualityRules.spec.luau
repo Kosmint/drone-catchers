@@ -220,6 +220,8 @@ check(
 check(not QualityRules.allowOptionalLights("low"), "optional lights off on low")
 check(QualityRules.allowNearClouds("high") and QualityRules.allowNearClouds("mid"), "near clouds on mid/high")
 check(not QualityRules.allowNearClouds("low"), "near clouds off on low")
+check(QualityRules.allowPostFx("high") and QualityRules.allowPostFx("mid"), "post fx on mid/high")
+check(not QualityRules.allowPostFx("low"), "post fx off on low")
 check(
 	QualityRules.allowAmbientHighlights("high") and QualityRules.allowAmbientHighlights("mid"),
 	"highlights on mid/high"
@@ -303,6 +305,19 @@ check(QualityRules.parseOverride("mid") == "mid", "override mid")
 check(QualityRules.parseOverride("high") == "high", "override high")
 check(QualityRules.parseOverride("ultra") == nil, "unknown override ignored")
 check(QualityRules.parseOverride(nil) == nil, "missing override ignored")
+
+-- 10. post-fx wanted value
+local W = QualityRules.postFxWanted
+check(W(true, "high", false, true) == true, "high + base: on")
+check(W(true, "high", true, true) == false, "high + flying: flight-off flag is off")
+check(W(true, "high", true, false) == true, "high + flying: bloom stays on")
+check(W(true, "low", false, false) == false, "low + base: off")
+check(W(true, "low", true, false) == false, "low + flying: off")
+check(W(false, "high", false, true) == false, "authored off stays off")
+check(W(true, "low", true, true) == false, "low, flying: off")
+check(W(true, "high", true, true) == false, "low -> high mid-flight: still off")
+check(W(true, "high", false, true) == true, "then landed on high: back on")
+check(W(true, "low", false, true) == false, "high, flew, low mid-flight, landed: off at base")
 
 if failures > 0 then
 	print(("QualityRules: %d failure(s), %d passed"):format(failures, passed))

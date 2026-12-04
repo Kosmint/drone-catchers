@@ -83,8 +83,17 @@ local CreatureStub = {
 	end,
 }
 
+-- ProgressEvents (#463): records what the service fires
+local progress: { { player: any, stat: string, amount: number, info: any } } = {}
+local ProgressStub = {
+	fire = function(player: any, stat: string, amount: number, info: any)
+		table.insert(progress, { player = player, stat = stat, amount = amount, info = info })
+	end,
+}
+
 local stubNodes = {
 	DataService = { _stub = DataStub },
+	ProgressEvents = { _stub = ProgressStub },
 	CreatureService = { _stub = CreatureStub },
 	ExpeditionService = { _stub = ExpeditionStub },
 	BaseService = { _stub = BaseStub },
@@ -618,9 +627,20 @@ do
 	}
 	profiles[player] = data
 	check(per > 0, "the first creature gives essence")
+	table.clear(progress)
 	local r = handlers.SellCreatures(player, { "a", "b" })
 	check(r.ok == true and data.essence == per * 2, "remote sale pays essence per creature")
+	local ev = progress[1]
+	check(
+		#progress == 1 and ev.stat == "sell" and ev.amount == 2 and ev.info.count == 2 and ev.info.coins == r.coins,
+		"a Market sale fires one sell progress event (#463)"
+	)
+	check(
+		ev ~= nil and type(ev.info.highDemand) == "boolean" and ev.info.highDemand == (ev.info.demandCount > 0),
+		"sell event: highDemand matches demandCount"
+	)
 	EconomyService.autoSell(player, { "c" })
+	check(#progress == 1, "auto-sell fires no sell progress event")
 	check(data.essence == per * 3, "auto-sell pays the same essence (modifiers and size don't count)")
 	check(EconomyService.autoSell(player, { "c" }) == 0 and data.essence == per * 3, "nothing sold, no essence")
 	local rejected = handlers.SellCreatures(player, { "ghost" })

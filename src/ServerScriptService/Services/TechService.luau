@@ -26,6 +26,7 @@ local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
 local BaseService = require(script.Parent.BaseService)
+local ProgressEvents = require(script.Parent.ProgressEvents)
 
 local TechService = {}
 
@@ -91,6 +92,7 @@ local function buy(player: Player, techId: string): BuyResult
 	if not okRefresh then
 		warn("[TechService] refreshEngine failed: " .. tostring(errRefresh))
 	end
+	ProgressEvents.fire(player, "tech", 1, { techId = t.id })
 	return result
 end
 

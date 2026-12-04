@@ -60,8 +60,12 @@ stuck after the next cycle: list it in the report; reassigning needs a human's O
 
 ## 5. New work
 Only Issues from the approved plan (`plan/STAGES.md`), in the current stage.
-- Per helper (Kosmint/Claude, Kosmint/Gemini, Çağan/Gemini): at most **one** Issue in progress.
-  Open the next one when its previous PR has `lider-onayi` or is merged.
+- Helpers: Kosmint/Claude and Kosmint/DeepSeek (the Gemini helpers are paused since 2026-12-04; no
+  `agent:gemini` Issues). Per helper: at most **one** assigned Issue in progress. Assign the next one
+  only when its previous PR has `lider-onayi` or is merged (assigning starts a run at once; parallel
+  runs collide, and DeepSeek's single concurrency group drops waiting runs). Write the planned order
+  in the Issues and leave the queued ones unassigned until their turn. A helper's planned queue is at
+  most **3** Issues; past that, the lead takes the extra work itself.
 - Write the Issue so a helper can finish it alone: goal, files it owns, contract to use, acceptance
   checks, what to put in the PR. Only open it when its dependencies are merged.
 - **Model tier** (AUTOMATION.md "Model tiers"): add `model:guclu` before assigning when the Issue is
@@ -69,8 +73,8 @@ Only Issues from the approved plan (`plan/STAGES.md`), in the current stage.
   complex logic (flight physics, deterministic spawns), or work that already failed once on the
   normal tier. Everything else stays normal (no label). Strong models are expensive: use them
   sparingly.
-- Add the agent label first, then assign. **Assigning starts the helper** (Claude at once, Gemini
-  within the hour). Give Gemini the work that doesn't block others, since it starts later.
+- Add the agent label first, then assign. **Assigning starts the helper** (Claude and DeepSeek at
+  once). UI work goes to Kosmint's Claude, pure modules and specs to DeepSeek.
 - Your own work (`studio`, assigned to muhammet842) you do yourself in this session.
 - When a stage's items are done and pass its gate checks, open the gate Issue (summary,
   screenshots, decisions made) and start the next stage in the same cycle: its contract first, then
