@@ -5,6 +5,10 @@
 --     usual dark HUD panel; the rift rarity's colours (Config/Rarities) are on the border (with a slow
 --     shimmer) and a thin accent bar, never on the text, so dark rarities (Static, Abyssal, Null) read;
 --   * global (R6+) banners are bigger and carry an "ACROSS ALL SERVERS" line;
+--   * it fits between the top-left button row (Settings, Potions, DAILY) and the Credits panel, both
+--     measured live (phone review on PR #511); the text wraps at that width, so a long name goes to
+--     two lines instead of widening it. If that space is narrower than MIN_GAP, the banner goes just
+--     under the Credits panel instead, centred;
 --   * each shows SHOW_SECONDS; more wait in a queue of at most MAX_QUEUE (a new one drops the oldest
 --     waiting one; one that waited longer than MAX_WAIT is dropped too);
 --   * hidden while a window is open (ModalState) and while this player's own rift entrance /
@@ -15,6 +19,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
@@ -38,8 +43,23 @@ local MAX_QUEUE = 3
 local MAX_WAIT = 60 -- s a banner may wait in the queue before it is old news
 local TICK = 0.1
 local TOP = 60 -- logical px from the safe-area top: under the sky-event chip (<= 52 at any scale)
-local SIZE_SERVER = Vector2.new(460, 50)
-local SIZE_GLOBAL = Vector2.new(580, 78)
+local WIDTH_SERVER = 460 -- logical px at most
+local WIDTH_GLOBAL = 580
+local MIN_GAP = 260 -- logical px: a narrower space between the button row and Credits -> under Credits
+local GAP = 10 -- logical px kept free next to the buttons / the Credits panel
+local PAD_X = 12
+local PAD_TOP = 9 -- under the accent bar
+local PAD_BOTTOM = 7
+local TEXT_SIZE = 22
+local TEXT_SIZE_GLOBAL = 24
+local SUB_HEIGHT = 18
+local FONT = Enum.Font.FredokaOne
+-- the top-left button row (ScreenGui, button); the right edge of the visible ones is the left bound
+local LEFT_ROW = {
+	{ "Settings", "GearButton" },
+	{ "Potions", "PotionsButton" },
+	{ "MissionsButton", "DailyButton" },
+}
 local MAX_NAME_BYTES = 160
 local ENTRANCE_SECONDS = { screen = 3, cinematic = 8 }
 local ENTRANCE_SLACK = 1
@@ -75,7 +95,7 @@ type Refs = {
 	shine: UIGradient,
 	text: TextLabel,
 	sub: TextLabel,
-	width: UISizeConstraint,
+	panelScale: UIScale,
 }
 local refs: Refs? = nil
 local shimmerTween: Tween? = nil
@@ -101,13 +121,13 @@ local function build(): Refs
 		Enabled = false,
 	})
 	trove:Add(gui)
-	PanelLayout.bindScale(gui, trove)
+	local panelScale = PanelLayout.bindScale(gui, trove)
 
 	local group = make("CanvasGroup", {
 		Name = "Banner",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, TOP),
-		Size = UDim2.fromOffset(SIZE_SERVER.X, SIZE_SERVER.Y),
+		Size = UDim2.fromOffset(WIDTH_SERVER, 50),
 		BackgroundColor3 = PANEL,
 		BackgroundTransparency = 0.08,
 		BorderSizePixel = 0,
@@ -115,7 +135,6 @@ local function build(): Refs
 		GroupTransparency = 1,
 	}, gui)
 	make("UICorner", { CornerRadius = UDim.new(0, 12) }, group)
-	local width = make("UISizeConstraint", {}, group)
 	-- thin accent bar along the top in the rarity's colours (the CanvasGroup clips it to the corners)
 	local bar = make("Frame", {
 		Name = "Accent",
@@ -146,21 +165,21 @@ local function build(): Refs
 		Name = "Text",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Font = Enum.Font.FredokaOne,
+		Position = UDim2.new(0.5, 0, 0, PAD_TOP),
+		Font = FONT,
 		TextColor3 = FG,
-		TextScaled = true,
+		TextSize = TEXT_SIZE,
 		TextWrapped = true,
 		Text = "",
 	}, group)
-	make("UITextSizeConstraint", { MaxTextSize = 26, MinTextSize = 10 }, text)
 	make("UIStroke", { Thickness = 1.5, Color = PANEL }, text)
 
 	local sub = make("TextLabel", {
 		Name = "Sub",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -6),
-		Size = UDim2.new(1, -24, 0, 18),
+		Position = UDim2.new(0.5, 0, 1, -PAD_BOTTOM),
+		Size = UDim2.new(1, -2 * PAD_X, 0, SUB_HEIGHT),
 		Font = Enum.Font.GothamBlack,
 		TextColor3 = FG,
 		TextScaled = true,
@@ -179,7 +198,7 @@ local function build(): Refs
 		shine = shine,
 		text = text,
 		sub = sub,
-		width = width,
+		panelScale = panelScale,
 	}
 	refs = r
 	return r
@@ -199,6 +218,76 @@ local function lift(c: Color3): Color3
 	return c:Lerp(LIFT_TO, (MIN_LUMA - l) / (luma(LIFT_TO) - l))
 end
 
+-- is `obj` drawn (it and every ancestor visible, its ScreenGui enabled)?
+local function shown(obj: Instance): boolean
+	local o: Instance? = obj
+	while o do
+		if o:IsA("ScreenGui") then
+			return o.Enabled
+		elseif o:IsA("GuiObject") and not o.Visible then
+			return false
+		end
+		o = o.Parent
+	end
+	return false
+end
+
+-- where the banner goes, in logical px of our ScreenGui: centre X, top Y and the width it may use.
+-- Measured live from the button row and the Credits panel, so it holds at any HUD scale and screen.
+local function place(r: Refs, maxWidth: number): (number, number, number)
+	local pg = r.gui.Parent
+	local s = math.max(r.panelScale.Scale, 0.01)
+	local origin = r.gui.AbsolutePosition
+	local screenW = PanelLayout.logicalSize(r.gui).X
+	local left = PanelLayout.MARGIN
+	local right = screenW - PanelLayout.MARGIN
+	local walletBottom: number? = nil
+	if pg then
+		for _, pair in LEFT_ROW do
+			local sg = pg:FindFirstChild(pair[1])
+			local btn = sg and sg:FindFirstChild(pair[2])
+			if btn and btn:IsA("GuiObject") and shown(btn) then
+				local edge = (btn.AbsolutePosition.X + btn.AbsoluteSize.X - origin.X) / s
+				left = math.max(left, edge + GAP)
+			end
+		end
+		local hud = pg:FindFirstChild("HUD")
+		local base = hud and hud:FindFirstChild("Base")
+		local wallet = base and base:FindFirstChild("Wallet")
+		if wallet and wallet:IsA("GuiObject") and shown(wallet) then
+			right = math.min(right, (wallet.AbsolutePosition.X - origin.X) / s - GAP)
+			walletBottom = (wallet.AbsolutePosition.Y + wallet.AbsoluteSize.Y - origin.Y) / s
+		end
+	end
+	local room = right - left
+	local below = walletBottom
+	if room < MIN_GAP and below then
+		-- too narrow between them: just under the Credits panel, centred on the screen
+		return screenW / 2, below + GAP, math.min(maxWidth, screenW - 2 * PanelLayout.MARGIN)
+	end
+	return (left + right) / 2, TOP, math.min(maxWidth, math.max(room, 1))
+end
+
+-- size and place the banner for `e` (the text wraps at the width it gets; a long name -> 2 lines)
+local function layout(r: Refs, e: Entry)
+	local cx, y, w = place(r, if e.global then WIDTH_GLOBAL else WIDTH_SERVER)
+	local textSize = if e.global then TEXT_SIZE_GLOBAL else TEXT_SIZE
+	local inner = math.max(w - 2 * PAD_X, 1)
+	local fit = TextService:GetTextSize(r.text.Text, textSize, FONT, Vector2.new(inner, 1e4))
+	local textH = math.max(math.ceil(fit.Y), textSize)
+	local h = PAD_TOP + textH + PAD_BOTTOM + (if e.global then SUB_HEIGHT + 2 else 0)
+	r.text.TextSize = textSize
+	r.text.Size = UDim2.fromOffset(inner, textH)
+	local size = UDim2.fromOffset(w, h)
+	if r.group.Size ~= size then
+		r.group.Size = size
+	end
+	local pos = UDim2.fromOffset(cx, y)
+	if r.group.Position ~= pos then
+		r.group.Position = pos
+	end
+end
+
 -- fill the banner for `e` (colours, text, size) and pop it in
 local function present(e: Entry)
 	local r = refs or build()
@@ -209,21 +298,10 @@ local function present(e: Entry)
 	local colors = ColorSequence.new(c1, c2)
 	r.accent.Color = colors
 	r.shine.Color = colors -- the stroke itself is white, so the gradient shows the rarity colours as is
-	local size = if e.global then SIZE_GLOBAL else SIZE_SERVER
-	r.group.Size = UDim2.fromOffset(size.X, size.Y)
-	-- never wider than the logical screen (phones)
-	local room = PanelLayout.logicalSize(r.gui).X - 2 * PanelLayout.MARGIN
-	r.width.MaxSize = Vector2.new(math.max(200, room), math.huge)
 	r.text.Text = `⚡ {e.name} opened the {e.tier.name}!`
-	if e.global then
-		r.text.Position = UDim2.new(0.5, 0, 0, 8)
-		r.text.Size = UDim2.new(1, -24, 0, 40)
-	else
-		r.text.Position = UDim2.new(0.5, 0, 0, 7)
-		r.text.Size = UDim2.new(1, -24, 1, -14)
-	end
 	r.sub.Visible = e.global
 	r.gui.Enabled = true
+	layout(r, e)
 	r.group.GroupTransparency = 1
 	r.scale.Scale = 0.85
 	TweenService:Create(r.group, POP, { GroupTransparency = 0 }):Play()
@@ -315,6 +393,8 @@ local function run()
 				if not visible then
 					present(cur)
 					visible = true
+				elseif refs then
+					layout(refs :: Refs, cur) -- follows rotation, a window resize, DAILY appearing
 				end
 				remaining -= dt
 				if remaining <= 0 then
