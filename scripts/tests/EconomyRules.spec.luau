@@ -139,7 +139,7 @@ check(EconomyRules.levelOf(data, "base", "storage") == 0, "base levels live in d
 -- upgradeTotal (#376): the engine re-buy shown in the Propulsion Tech confirm
 local engineMax = Upgrades.rocket.engine.maxLevel
 local engineTotal = EconomyRules.upgradeTotal("rocket", "engine", 1, engineMax)
-check(engineTotal == 4321420, "engine 1 -> 30 costs 4,321,420 (got " .. tostring(engineTotal) .. ")")
+check(engineTotal == 98391, "engine 1 -> 30 costs 98,391 (got " .. tostring(engineTotal) .. ")")
 local stepSum = 0
 for l = 1, engineMax - 1 do
 	stepSum += EconomyRules.quote({ coins = 1e12, rocket = { engine = l } }, "rocket", "engine").cost
@@ -165,7 +165,7 @@ check(EconomyRules.upgradeTotal("rocket", "engine", -math.huge, 30) == 0, "-inf 
 check(EconomyRules.upgradeTotal("rocket", "engine", nil :: any, 30) == 0, "nil -> 0")
 check(EconomyRules.upgradeTotal("rocket", "engine", 1, "30" :: any) == 0, "string -> 0")
 
--- engine price scales with the tech (#400)
+-- engine price scales with the tech (#400; growth 1.2 and x350 since the 2026-12-04 balance decision)
 local ob = { coins = 1e12, rocket = { tech = "OrbitalBooster", engine = 1 } }
 check(
 	EconomyRules.quote({ coins = 1e12, rocket = { tech = "Chemical", engine = 1 } }, "rocket", "engine").cost == 100,
@@ -175,17 +175,17 @@ check(
 	EconomyRules.quote({ coins = 1e12, rocket = { engine = 1 } }, "rocket", "engine").cost == 100,
 	"no tech = Chemical price"
 )
-check(EconomyRules.quote(ob, "rocket", "engine").cost == 1500, "OrbitalBooster Lv 1 = 1,500")
+check(EconomyRules.quote(ob, "rocket", "engine").cost == 35000, "OrbitalBooster Lv 1 = 35,000")
 check(
-	EconomyRules.upgradeTotal("rocket", "engine", 1, engineMax, "OrbitalBooster") == 64821300,
-	"OrbitalBooster total 64,821,300"
+	EconomyRules.upgradeTotal("rocket", "engine", 1, engineMax, "OrbitalBooster") == 34436850,
+	"OrbitalBooster total 34,436,850"
 )
-check(EconomyRules.upgradeTotal("rocket", "engine", 1, engineMax, "Chemical") == 4321420, "Chemical total unchanged")
+check(EconomyRules.upgradeTotal("rocket", "engine", 1, engineMax, "Chemical") == 98391, "Chemical total unchanged")
 local obSum = 0
 for l = 1, engineMax - 1 do
 	obSum += EconomyRules.quote({ coins = 1e12, rocket = { tech = "OrbitalBooster", engine = l } }, "rocket", "engine").cost
 end
-check(obSum == 64821300, "OrbitalBooster quotes sum to the confirm total")
+check(obSum == 34436850, "OrbitalBooster quotes sum to the confirm total")
 check(
 	EconomyRules.quote({ coins = 1e12, rocket = { tech = "OrbitalBooster" } }, "rocket", "fuel").cost
 		== EconomyRules.quote({ coins = 1e12, rocket = {} }, "rocket", "fuel").cost,
@@ -197,7 +197,7 @@ local p10 = EconomyRules.bulkPlan({ coins = 1e12, rocket = { engine = 1 } }, "ro
 check(p10.levels == 10 and p10.level == 11 and p10.reason == nil, "x10 buys 10 levels")
 check(p10.spent == EconomyRules.upgradeTotal("rocket", "engine", 1, 11), "x10 = sum of the single steps")
 local pMax = EconomyRules.bulkPlan({ coins = 1e12, rocket = { engine = 1 } }, "rocket", "engine", math.huge)
-check(pMax.levels == engineMax - 1 and pMax.level == engineMax and pMax.spent == 4321420, "Max stops at the cap")
+check(pMax.levels == engineMax - 1 and pMax.level == engineMax and pMax.spent == 98391, "Max stops at the cap")
 check(pMax.reason == "max", "Max reports max")
 local poor = EconomyRules.bulkPlan({ coins = 1000, rocket = { engine = 1 } }, "rocket", "engine", math.huge)
 check(poor.spent <= 1000 and poor.reason == "coins", "Max stops at the coins")
@@ -206,7 +206,7 @@ check(
 	"the next level is not affordable after Max"
 )
 local pobMax = EconomyRules.bulkPlan(ob, "rocket", "engine", math.huge)
-check(pobMax.spent == 64821300, "Max with OrbitalBooster pays the scaled total")
+check(pobMax.spent == 34436850, "Max with OrbitalBooster pays the scaled total")
 check(
 	EconomyRules.bulkPlan({ coins = 5, rocket = { engine = 1 } }, "rocket", "engine", 10).levels == 0,
 	"no coins -> 0 levels"

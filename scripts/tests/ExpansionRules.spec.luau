@@ -68,7 +68,7 @@ check(ExpansionRules.nextId(data({ EastTerrace = true, SkyGarden = true, LabWing
 
 -- bonuses derive from flags
 check(ExpansionRules.slotsFor(data({})) == Boosts.slots.start, "no expansions: start slots")
-check(ExpansionRules.slotsFor(data({ EastTerrace = true })) == Boosts.slots.start + 1, "2 -> 3 slots")
+check(ExpansionRules.slotsFor(data({ EastTerrace = true })) == Boosts.slots.start + 1, "first deed: start + 1 slots")
 local all = { EastTerrace = true, SkyGarden = true, LabWing = true }
 check(ExpansionRules.slotsFor(data(all)) == Boosts.slots.start + 3, "all three: +3 slots")
 check(ExpansionRules.slotBonus(data(all)) == 3, "slot bonus 3")
@@ -157,6 +157,32 @@ check(not ExpansionRules.owned(data({ Ghost = true }), "Ghost"), "unknown id is 
 -- a stored huge coins value or NaN coins does not pass
 ok, reason = ExpansionRules.validateBuy(data({}, 0 / 0), "EastTerrace", true)
 check(not ok and reason == "coins", "NaN coins")
+
+-- raiseBaseSlots: start slots 2 -> 3 (balance decision 2026-12-04), only ever raises
+check(Boosts.slots.start == 3, "start boost slots = 3")
+do
+	local old = data({}, 0, 2)
+	old.habitat.placed = { "a", "b" }
+	check(ExpansionRules.raiseBaseSlots(old) == true and old.habitat.slots == 3, "old save 2 -> 3")
+	check(#old.habitat.placed == 2 and old.habitat.placed[1] == "a", "placed creatures are kept")
+	check(ExpansionRules.raiseBaseSlots(old) == false and old.habitat.slots == 3, "second load: no change")
+	local withDeed = data({ EastTerrace = true }, 0, 2)
+	ExpansionRules.raiseBaseSlots(withDeed)
+	check(ExpansionRules.slotsFor(withDeed) == 4, "deed bonus stays on top: 3 + 1")
+	for _, v in { 3, 4, 7, 10, 99, math.huge } do
+		local d = data({}, 0, v)
+		check(ExpansionRules.raiseBaseSlots(d) == false and d.habitat.slots == v, "kept at " .. tostring(v))
+	end
+	for _, v in { 0, 1, 2.9, -5, 0 / 0 } do
+		local d = data({}, 0, v)
+		check(ExpansionRules.raiseBaseSlots(d) == true and d.habitat.slots == 3, "raised from " .. tostring(v))
+	end
+	for _, junk in { nil, 1, "x", {}, { habitat = 5 } } do
+		check(ExpansionRules.raiseBaseSlots(junk) == false, "junk data: no change, no error")
+	end
+	local strSlots = { habitat = { slots = "2", placed = {} } }
+	check(ExpansionRules.raiseBaseSlots(strSlots) == true and strSlots.habitat.slots == 3, "string slots -> start")
+end
 
 print(("ExpansionRules: %d passed, %d failed"):format(passed, failures))
 if failures > 0 then

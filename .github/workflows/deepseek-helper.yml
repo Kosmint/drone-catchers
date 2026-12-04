@@ -272,8 +272,11 @@ jobs:
             SLUG=$(printf '%s' "$TITLE" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-//; s/-$//' | cut -c1-32 | sed 's/-$//')
             BRANCH="deepseek/${ISSUE}-${SLUG:-work}"
             git -c core.hooksPath=/dev/null checkout -q -b "$BRANCH"
+            MB=$(git rev-parse HEAD)
           fi
           echo "name=$BRANCH" >> "$GITHUB_OUTPUT"
+          # "already on main" for copyback.py (protected modules), used by the copy and the guard
+          echo "mainbase=$MB" >> "$GITHUB_OUTPUT"
           echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Git identity
@@ -431,6 +434,8 @@ jobs:
 
       - name: Stop the sandbox, collect the work
         if: always()
+        env:
+          MAINBASE: ${{ steps.branch.outputs.mainbase }}
         run: |
           set -uo pipefail
           for u in "$AGENT_USER" "$PROXY_USER"; do
@@ -451,20 +456,21 @@ jobs:
           # copy back from a root-made snapshot (nothing of the agent's can change it meanwhile)
           sudo cp -a --no-dereference "$WORK" "$RUNNER_TEMP/snap" || { echo "::error::could not snapshot the work copy"; exit 1; }
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/snap"
-          python3 -I "$RUNNER_TEMP/ds/copyback.py" copy "$RUNNER_TEMP/snap" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/out"
+          python3 -I "$RUNNER_TEMP/ds/copyback.py" copy "$RUNNER_TEMP/snap" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/out" "$MAINBASE"
 
       # Nothing leaves the runner before this passes: allowed paths only, no copy of the key.
       - name: Guard (paths + key scan)
         env:
           KEY: ${{ secrets.DEEPSEEK_CODE_OAUTH_TOKEN }}
           BASE: ${{ steps.branch.outputs.base }}
+          MAINBASE: ${{ steps.branch.outputs.mainbase }}
         run: |
           set -euo pipefail
           [ -n "$KEY" ] || { echo "::error::DEEPSEEK_CODE_OAUTH_TOKEN is empty"; exit 1; }
           git -c core.hooksPath=/dev/null -c core.fsmonitor=false add -A
           bad=0
           git -c core.fsmonitor=false diff --cached --name-only -z --no-renames "$BASE" \
-            | python3 -I "$RUNNER_TEMP/ds/copyback.py" check . "$BASE" || bad=1
+            | python3 -I "$RUNNER_TEMP/ds/copyback.py" check . "$MAINBASE" || bad=1
           keyfile=$(mktemp); chmod 600 "$keyfile"; printf '%s\n' "$KEY" > "$keyfile"
           names=$(mktemp); { git ls-files -co; ls -A "$RUNNER_TEMP/out" 2>/dev/null || true; } > "$names"
           leak=0
