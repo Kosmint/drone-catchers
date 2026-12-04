@@ -5,7 +5,8 @@
 --     Config/Tutorial) with a Skip button (asks once more before it skips);
 --   * at the base a bobbing arrow over the next station (launch console, Market, Galaxy Aquarium,
 --     Drone Hangar), placed like the station status cards (StationBillboard: just above the Sign,
---     which is in view from the paths). Not AlwaysOnTop: those billboards don't draw in this place
+--     which is in view from the paths). Only the arrow: the card above already names the station,
+--     and a name pill over the console sat behind that card from the spawn. Not AlwaysOnTop: those billboards don't draw in this place
 --     (measured 2026-12-04: an AlwaysOnTop test card never showed, the same card without it did);
 --   * in flight a glow on the right button (BEAM while catching, RECALL to fly home);
 --   * the WalkToConsole step is the only one the client reports (TutorialReport), when the
@@ -265,13 +266,11 @@ local function showBeacon(stepId: string, part: BasePart)
 		return
 	end
 	clearBeacon()
-	local prompt = part:FindFirstChildWhichIsA("ProximityPrompt", true)
-	local name = if prompt and prompt.ObjectText ~= "" then string.upper(prompt.ObjectText) else ""
 	local b: BillboardGui = make("BillboardGui", {
 		Name = "TutorialBeacon",
 		LightInfluence = 0,
 		ResetOnSpawn = false,
-		Size = UDim2.fromOffset(170, 112),
+		Size = UDim2.fromOffset(90, 84),
 	})
 	-- above the station's Sign; the launch pad has no Sign: then just above the console, the
 	-- arrow's tip on its top edge
@@ -289,30 +288,11 @@ local function showBeacon(stepId: string, part: BasePart)
 		b.SizeOffset = Vector2.new(0, 0.5)
 	end
 	b.MaxDistance = BEACON_RANGE
-	if name ~= "" then
-		make("TextLabel", {
-			Name = "Name",
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.fromScale(0.5, 0),
-			Size = UDim2.fromOffset(0, 28),
-			AutomaticSize = Enum.AutomaticSize.X,
-			BackgroundColor3 = C.panel,
-			BackgroundTransparency = 0.1,
-			Font = Enum.Font.GothamBlack,
-			Text = name,
-			TextColor3 = C.amber,
-			TextSize = 18,
-			Parent = b,
-		}, {
-			corner(8),
-			make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }),
-		})
-	end
 	local arrow: TextLabel = make("TextLabel", {
 		Name = "Arrow",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 30),
-		Size = UDim2.fromOffset(80, 70),
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.fromOffset(90, 74),
 		BackgroundTransparency = 1,
 		Font = Enum.Font.GothamBlack,
 		Text = "▼",
@@ -325,7 +305,7 @@ local function showBeacon(stepId: string, part: BasePart)
 	TweenService:Create(
 		arrow,
 		TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-		{ Position = UDim2.new(0.5, 0, 0, 42) }
+		{ Position = UDim2.new(0.5, 0, 0, 10) }
 	):Play()
 	b.Parent = player:WaitForChild("PlayerGui")
 	beacon, beaconStep, beaconPart = b, stepId, part
