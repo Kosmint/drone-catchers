@@ -563,18 +563,31 @@ local function buildGui(): ScreenGui
 	trove:Connect(claimBtn.Activated, claim)
 	PanelLayout.padHit(claimBtn, claim)
 
-	ui.status = label({
+	-- a dark pill above the card, so the message reads over any sky or floor colour
+	local status = label({
 		Name = "Status",
 		Text = "",
 		Font = Enum.Font.GothamBlack,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 0, -6),
-		Size = UDim2.new(1, -120, 0, 24),
-		TextStrokeTransparency = 0.4,
+		Position = UDim2.new(0.5, 0, 0, -8),
+		Size = UDim2.fromOffset(0, 32),
+		AutomaticSize = Enum.AutomaticSize.X,
 		Visible = false,
 		Parent = card,
 	})
+	status.BackgroundTransparency = 0.08
+	status.BackgroundColor3 = C.panel
+	corner(16).Parent = status
+	make("UIPadding", { PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14), Parent = status })
+	make("UIStroke", {
+		Color = C.cyan,
+		Transparency = 0.5,
+		Thickness = 1.2,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = status,
+	})
+	ui.status = status
 
 	sg.Parent = player:WaitForChild("PlayerGui")
 	return sg
