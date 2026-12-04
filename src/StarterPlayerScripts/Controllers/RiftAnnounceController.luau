@@ -1,8 +1,9 @@
 --!strict
 -- RiftAnnounceController (Stage 11 #509): the rift announcement banner (AnnounceService ->
 -- RiftAnnounce({ name, riftId, index, global })).
---   * top centre, under the sky-event chip: "⚡ <name> opened the <Rift name>!", tinted with the rift
---     rarity's colours (Config/Rarities), with a slow shimmer on its border;
+--   * top centre, under the sky-event chip: "⚡ <name> opened the <Rift name>!" in light text on the
+--     usual dark HUD panel; the rift rarity's colours (Config/Rarities) are on the border (with a slow
+--     shimmer) and a thin accent bar, never on the text, so dark rarities (Static, Abyssal, Null) read;
 --   * global (R6+) banners are bigger and carry an "ACROSS ALL SERVERS" line;
 --   * each shows SHOW_SECONDS; more wait in a queue of at most MAX_QUEUE (a new one drops the oldest
 --     waiting one; one that waited longer than MAX_WAIT is dropped too);
@@ -45,7 +46,11 @@ local ENTRANCE_SLACK = 1
 local DEPLOY_WAIT = 20 -- s: a RiftOpened that came before the deploy holds banners at most this long
 
 local PANEL = Color3.fromRGB(11, 18, 32)
+local FG = Color3.fromRGB(237, 244, 255)
 local WHITE = Color3.new(1, 1, 1)
+local LIFT_TO = Color3.fromRGB(190, 200, 220) -- near-black rarity colours are lifted towards this
+local MIN_LUMA = 0.5 -- below this a rarity colour would vanish on the dark panel
+local ACCENT_HEIGHT = 4
 local POP = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local FADE = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 local SHIMMER = TweenInfo.new(2.4, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1)
@@ -65,7 +70,7 @@ type Refs = {
 	gui: ScreenGui,
 	group: CanvasGroup,
 	scale: UIScale,
-	fill: UIGradient,
+	accent: UIGradient,
 	stroke: UIStroke,
 	shine: UIGradient,
 	text: TextLabel,
@@ -103,7 +108,7 @@ local function build(): Refs
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, TOP),
 		Size = UDim2.fromOffset(SIZE_SERVER.X, SIZE_SERVER.Y),
-		BackgroundColor3 = WHITE,
+		BackgroundColor3 = PANEL,
 		BackgroundTransparency = 0.08,
 		BorderSizePixel = 0,
 		Active = false,
@@ -111,9 +116,17 @@ local function build(): Refs
 	}, gui)
 	make("UICorner", { CornerRadius = UDim.new(0, 12) }, group)
 	local width = make("UISizeConstraint", {}, group)
-	local fill = make("UIGradient", { Rotation = 0 }, group)
+	-- thin accent bar along the top in the rarity's colours (the CanvasGroup clips it to the corners)
+	local bar = make("Frame", {
+		Name = "Accent",
+		BackgroundColor3 = WHITE,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, ACCENT_HEIGHT),
+		Active = false,
+	}, group)
+	local accent = make("UIGradient", { Rotation = 0 }, bar)
 	local stroke = make("UIStroke", {
-		Thickness = 2.5,
+		Thickness = 3,
 		Color = WHITE,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	}, group)
@@ -134,13 +147,13 @@ local function build(): Refs
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
 		Font = Enum.Font.FredokaOne,
-		TextColor3 = WHITE,
+		TextColor3 = FG,
 		TextScaled = true,
 		TextWrapped = true,
 		Text = "",
 	}, group)
 	make("UITextSizeConstraint", { MaxTextSize = 26, MinTextSize = 10 }, text)
-	make("UIStroke", { Thickness = 1.5, Color = Color3.fromRGB(20, 14, 30) }, text)
+	make("UIStroke", { Thickness = 1.5, Color = PANEL }, text)
 
 	local sub = make("TextLabel", {
 		Name = "Sub",
@@ -149,19 +162,19 @@ local function build(): Refs
 		Position = UDim2.new(0.5, 0, 1, -6),
 		Size = UDim2.new(1, -24, 0, 18),
 		Font = Enum.Font.GothamBlack,
-		TextColor3 = WHITE,
+		TextColor3 = FG,
 		TextScaled = true,
 		Text = "ACROSS ALL SERVERS",
 	}, group)
 	make("UITextSizeConstraint", { MaxTextSize = 16 }, sub)
-	make("UIStroke", { Thickness = 1, Color = Color3.fromRGB(20, 14, 30) }, sub)
+	make("UIStroke", { Thickness = 1, Color = PANEL }, sub)
 
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	local r: Refs = {
 		gui = gui,
 		group = group,
 		scale = scale,
-		fill = fill,
+		accent = accent,
 		stroke = stroke,
 		shine = shine,
 		text = text,
@@ -172,15 +185,30 @@ local function build(): Refs
 	return r
 end
 
+local function luma(c: Color3): number
+	return 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B
+end
+
+-- a rarity colour bright enough to show on the dark panel (Null's black, Abyssal's navy are lifted)
+local function lift(c: Color3): Color3
+	local l = luma(c)
+	if l >= MIN_LUMA then
+		return c
+	end
+	-- just enough towards LIFT_TO to reach MIN_LUMA (keeps the hue as much as possible)
+	return c:Lerp(LIFT_TO, (MIN_LUMA - l) / (luma(LIFT_TO) - l))
+end
+
 -- fill the banner for `e` (colours, text, size) and pop it in
 local function present(e: Entry)
 	local r = refs or build()
 	local rarity = Rarities.byId[e.tier.rarity]
-	local c1 = if rarity then rarity.color else WHITE
-	local c2 = if rarity and rarity.color2 then rarity.color2 else c1
-	-- the panel colour carries the tint so white text stays readable on any rarity (Null, Hollow)
-	r.fill.Color = ColorSequence.new(c1:Lerp(PANEL, 0.55), c2:Lerp(PANEL, 0.55))
-	r.stroke.Color = c1:Lerp(c2, 0.5):Lerp(WHITE, 0.35)
+	local c1 = lift(if rarity then rarity.color else WHITE)
+	local c2 = lift(if rarity and rarity.color2 then rarity.color2 else c1)
+	-- the rarity colours go on the border and the accent bar only; the text stays light on the panel
+	local colors = ColorSequence.new(c1, c2)
+	r.accent.Color = colors
+	r.shine.Color = colors -- the stroke itself is white, so the gradient shows the rarity colours as is
 	local size = if e.global then SIZE_GLOBAL else SIZE_SERVER
 	r.group.Size = UDim2.fromOffset(size.X, size.Y)
 	-- never wider than the logical screen (phones)
@@ -195,7 +223,6 @@ local function present(e: Entry)
 		r.text.Size = UDim2.new(1, -24, 1, -14)
 	end
 	r.sub.Visible = e.global
-	r.sub.TextColor3 = c2:Lerp(WHITE, 0.6)
 	r.gui.Enabled = true
 	r.group.GroupTransparency = 1
 	r.scale.Scale = 0.85
