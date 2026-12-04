@@ -183,8 +183,8 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - #452 (#451): the sky-event horizon uses the boosted (sunlit) run length, so late events aren't cut; a new spec checks that sunlight is all-or-none per chapter. Other players' rockets still use the base ascent time.
   - #457: sparse panels found in the survey (Workshop tech card, Potions card height, Book grid).
 - [x] 2026-12-04 day: #434 (fusion setup cards), #442 (aquarium phone layout), #458, #459 merged. Old gates #183, #186, #204, #261, #303, #371 closed; their phone items are on the single human list on #26. Start boost slots stay 2 (the Stage 10 balance simulation compares 2 and 3).
-- [ ] #281 phone perf 3 (Kosmint's Claude): flight lighting profile (#460, Ch1 flight GPU about -14 %) and post FX off on low (#461, one owner: `PostFxController`) merged. Base measured on this PC (Q21 0.97 ms, Q9 0.52, Q1 0.34; no single effect over 0.13 ms, GuiScene about half). #480 (low tier: plot lights, emitter rates, far SurfaceGuis) in review. Numbers on #281.
-- [x] 2026-12-04: #462 (plan Stage 9), #474 (balance simulation: Ch1 takes about 8-11 h against the 45-75 min target; numbers not applied, muhammet842 decides on #26), #477 (Gemini paused) and #479 (Stage 10 contract) merged.
+- [ ] #281 phone perf 3 (Kosmint's Claude): flight lighting profile (#460, Ch1 flight GPU about -14 %) and post FX off on low (#461, one owner: `PostFxController`) merged. Base measured on this PC (lead comment on #281: Q21 0.97 ms, Q9 0.52, Q1 0.34; no single effect over 0.13 ms, GuiScene about half). #480 (low tier: plot lights, emitter rates, far SurfaceGuis) in review. Numbers on #281.
+- [x] 2026-12-04: #462 (plan Stage 9), #474 (balance simulation: with the current Config, Ch1 takes about 8 h 42 min to 10 h against the 45-75 min target; the suggested numbers are not applied, muhammet842 decides on #26, lead report 2026-12-04), #477 (Gemini paused) and #479 (Stage 10 contract) merged.
 - Draft Issues #336–#342: contract (Ch2 data behind the chapter gate), Orbital Booster + Rocket T3, Ch2 sky + 3D Earth/Moon, Ch2 hazards, Ch2 creatures, Ch2 events, space music + Drone T2. They start after the Stage 8 gate.
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
@@ -300,7 +300,7 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 7.5 Gifts & Trading | 🔨 TradeRules merged, TradeService in review (#307) | — |
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
 | 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 in progress (#460 merged). Gate Issue after #448 | — |
-| 10 Achievements, Quests, Tutorial, Balance | 🔨 started 2026-12-04: contract merged (#479); pure modules #475/#481, Achievement Board UI #478 in review; services #466/#467 and #465 queued (one Issue per helper); lead: #472, #471, #470, #473 | — |
+| 10 Achievements, Quests, Tutorial, Balance | 🔨 started 2026-12-04: contract merged (#479); pure modules #475 (#464) and view helpers #481 (#476), Achievement Board UI #478 (#469) in review; #465 (pure modules 2/2) and the services #466/#467 wait unassigned until their helper's current PR is approved (one assigned Issue per helper, lead-loop §5); lead: #472, #471, #470, #473 | — |
 | 11 Luck & Rift Ladder | ⏳ | — |
 | 12 Monetization, Skins, Retention | ⏳ | — |
 | 13 Buffer | ⏳ | — |
