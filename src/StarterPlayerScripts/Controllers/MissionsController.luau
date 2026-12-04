@@ -1,7 +1,8 @@
 --!strict
 -- MissionsController (Stage 10 #470): the Missions + Daily Reward panel (plan/00_GAME_DESIGN.md §12).
---   * a "DAILY" button on the left HUD edge, under the Players button (own ScreenGui, nothing else
---     changes); a "!" badge when something can be claimed; hidden under any open window (ModalState)
+--   * a "DAILY" button in the HUD's top row, right of the Potions flask (own ScreenGui, nothing else
+--     changes; not a 4th button in the left column: that runs into the phone thumbstick, see
+--     PotionsController); a "!" badge when something can be claimed; hidden under any open window
 --   * login streak strip: 7 day tiles (Config/DailyRewards), today's tile is the CLAIM button
 --     -> Net.invoke("ClaimDailyReward"); claimed days say DONE, day 7 (the Luck Potion) is wider
 --   * Daily / Weekly tabs: 3 mission rows each (Config/Missions text, progress bar, reward,
@@ -68,7 +69,7 @@ local C = {
 }
 
 type Reward = { coins: number?, essence: number?, potions: { [string]: number }?, title: string? }
-type Entry = { id: string, progress: number, claimed: boolean }
+type Entry = { id: string, progress: number, claimed: boolean, index: number } -- index = the server's list index
 
 local missionById: { [string]: Missions.Mission } = {}
 for _, m in Missions.daily do
@@ -91,6 +92,9 @@ local streakLabel: TextLabel? = nil
 local tilesFrame: Frame? = nil
 local rowsScroll: ScrollingFrame? = nil
 local tabButtons: { [string]: TextButton } = {}
+
+local rowRefs: { [number]: { fill: Frame, count: TextLabel, goal: number } } = {} -- list index -> row parts
+local lastKey: string? = nil -- the panel layout key; the same key updates progress in place
 
 local menuButton: TextButton? = nil
 local menuBadge: Frame? = nil
@@ -149,24 +153,31 @@ local function entries(kind: string): { Entry }
 	local list = if type(slot) == "table" then slot.list else nil
 	local out: { Entry } = {}
 	if type(list) == "table" then
-		for _, e in list do
+		for i, e in list do
 			if type(e) == "table" and type(e.id) == "string" then
 				local p = if type(e.progress) == "number" and e.progress == e.progress then e.progress else 0
-				table.insert(out, { id = e.id, progress = p, claimed = e.claimed == true })
+				table.insert(out, { id = e.id, progress = p, claimed = e.claimed == true, index = i })
 			end
 		end
 	end
 	return out
 end
 
-local function dailyState(): (boolean, number)
+-- (can claim today, today's reward slot 1..7, streak). Just after UTC midnight the server's refresh
+-- may not have run yet: the streak is then worked out the way the server will (StreakRules.onLogin).
+local function dailyState(): (boolean, number, number)
 	local r = retention()
 	if not r then
-		return false, 1
+		return false, 1, 1
 	end
-	local canClaim = StreakRules.canClaim(r.lastRewardDay, today())
-	local slot = StreakRules.rewardIndex(r.loginStreak, #DailyRewards.rewards)
-	return canClaim, slot
+	local day = today()
+	local streak: any = r.loginStreak
+	if r.lastLoginDay ~= day then
+		streak = StreakRules.onLogin(r.lastLoginDay, r.loginStreak, day, DailyRewards.missedResetsTo)
+	end
+	local canClaim = StreakRules.canClaim(r.lastRewardDay, day)
+	local slot = StreakRules.rewardIndex(streak, #DailyRewards.rewards)
+	return canClaim, slot, if type(streak) == "number" and streak == streak then streak else 1
 end
 
 local function missionReady(e: Entry): boolean
@@ -313,7 +324,15 @@ end
 
 local refresh: () -> ()
 
-local function request(remote: string, args: { any }, target: GuiObject?, reward: Reward?, okText: string)
+-- `rewardOf(reply)` (optional) picks the reward the server actually paid, for the "+reward" text
+local function request(
+	remote: string,
+	args: { any },
+	target: GuiObject?,
+	reward: Reward?,
+	okText: string,
+	rewardOf: ((any) -> Reward?)?
+)
 	if isBusy then
 		return
 	end
@@ -329,7 +348,8 @@ local function request(remote: string, args: { any }, target: GuiObject?, reward
 			return
 		end
 		if ok and typeof(res) == "table" and res.ok then
-			celebrate(rect, "+" .. Stage10View.rewardText(reward))
+			local paid = if rewardOf then rewardOf(res) or reward else reward
+			celebrate(rect, "+" .. Stage10View.rewardText(paid))
 			setStatus(okText, C.success)
 		else
 			local reason = if ok and typeof(res) == "table" and type(res.reason) == "string" then res.reason else ""
@@ -352,11 +372,10 @@ local function buildTiles()
 			c:Destroy()
 		end
 	end
-	local r = retention()
-	local canClaim, slot = dailyState()
+	local canClaim, slot, rawStreak = dailyState()
 	local tiles = Stage10View.streakTiles(DailyRewards.rewards, slot, not canClaim)
 	if streakLabel then
-		local streak = if r and type(r.loginStreak) == "number" then math.max(1, math.floor(r.loginStreak)) else 1
+		local streak = math.max(1, math.floor(rawStreak))
 		streakLabel.Text = if streak == 1 then "Day 1. Come back tomorrow!" else `{streak} days in a row!`
 	end
 	-- six tiles of width w and a 1.35w day-7 tile across the strip
@@ -437,7 +456,16 @@ local function buildTiles()
 		end
 		if isToday then
 			local function claimDaily()
-				request("ClaimDailyReward", {}, tile, DailyRewards.rewards[t.day], "Daily reward claimed!")
+				request(
+					"ClaimDailyReward",
+					{},
+					tile,
+					DailyRewards.rewards[t.day],
+					"Daily reward claimed!",
+					function(res)
+						return if type(res.day) == "number" then DailyRewards.rewards[res.day] else nil
+					end
+				)
 			end
 			tile.Activated:Connect(claimDaily)
 			-- a gentle pulse so the eye finds the one tile that does something
@@ -500,14 +528,14 @@ local function buildRow(scroll: Instance, kind: string, index: number, e: Entry)
 		BorderSizePixel = 0,
 		Parent = row,
 	}, { corner(6) })
-	make("Frame", {
+	local fill: Frame = make("Frame", {
 		Name = "Fill",
 		Size = UDim2.fromScale(if done then 1 else fraction, 1),
 		BackgroundColor3 = if done or ready then C.success else C.cyan,
 		BorderSizePixel = 0,
 		Parent = track,
 	}, { corner(6) })
-	label({
+	local count = label({
 		Name = "Count",
 		Text = text,
 		TextXAlignment = Enum.TextXAlignment.Right,
@@ -516,6 +544,9 @@ local function buildRow(scroll: Instance, kind: string, index: number, e: Entry)
 		Size = UDim2.fromOffset(86, 22),
 		Parent = row,
 	})
+	if not done then
+		rowRefs[index] = { fill = fill, count = count, goal = m.goal }
+	end
 	label({
 		Name = "Reward",
 		Text = "Reward: " .. Stage10View.rewardText(m.reward),
@@ -572,9 +603,10 @@ local function buildRows()
 			c:Destroy()
 		end
 	end
+	table.clear(rowRefs)
 	local list = entries(currentKind)
-	for i, e in list do
-		buildRow(scroll, currentKind, i, e)
+	for _, e in list do
+		buildRow(scroll, currentKind, e.index, e)
 	end
 	if #list == 0 then
 		label({
@@ -619,15 +651,54 @@ local function updateBadge()
 	end
 end
 
+-- What decides the layout: tiles, tabs, which rows and their buttons. Progress alone (e.g. coins
+-- earned every income tick for a coin mission) doesn't change it and is updated in place, so the
+-- list doesn't jump back to the top and a tap isn't lost to a rebuild.
+local function layoutKey(): string
+	local canClaim, slot, streak = dailyState()
+	local parts = { currentKind, tostring(canClaim), tostring(slot), tostring(streak) }
+	for _, kind in { "daily", "weekly" } do
+		for _, e in entries(kind) do
+			table.insert(parts, `{kind}:{e.index}:{e.id}:{e.claimed}:{missionReady(e)}`)
+		end
+	end
+	return table.concat(parts, "|")
+end
+
+local function updateProgress()
+	for _, e in entries(currentKind) do
+		local ref = rowRefs[e.index]
+		if ref and ref.fill.Parent then
+			local text, fraction = Stage10View.progressText(e.progress, ref.goal)
+			ref.count.Text = text
+			ref.fill.Size = UDim2.fromScale(fraction, 1)
+		end
+	end
+end
+
 function refresh()
 	updateBadge()
 	if not isOpen then
+		lastKey = nil
 		return
 	end
+	local key = layoutKey()
+	if key == lastKey then
+		updateProgress()
+		updateReset()
+		return
+	end
+	local sameKind = lastKey ~= nil and string.sub(lastKey, 1, #currentKind + 1) == currentKind .. "|"
+	lastKey = key
+	local scroll = rowsScroll
+	local keep = if scroll and sameKind then scroll.CanvasPosition else Vector2.zero
 	buildTiles()
 	updateTabs()
 	buildRows()
 	updateReset()
+	if scroll then
+		scroll.CanvasPosition = keep
+	end
 end
 
 local function close()
@@ -635,6 +706,7 @@ local function close()
 		return
 	end
 	isOpen = false
+	lastKey = nil
 	if gui then
 		gui.Enabled = false
 	end
@@ -788,9 +860,8 @@ local function buildGui(): ScreenGui
 		tabButtons[kind] = btn
 		local function pick()
 			currentKind = kind
-			updateTabs()
-			buildRows()
-			updateReset()
+			lastKey = nil
+			refresh()
 			if rowsScroll then
 				rowsScroll.CanvasPosition = Vector2.zero
 			end
@@ -868,7 +939,7 @@ function MissionsController.isOpen(): boolean
 end
 
 ----------------------------------------------------------------------------
--- the HUD button (left edge, under the Players button at y = 176, h = 70)
+-- the HUD button: top row, right of the Potions flask (PotionsController BUTTON_X 98 + 70 + 12)
 ----------------------------------------------------------------------------
 local function buildMenuButton(trove: any)
 	local sg: ScreenGui = make("ScreenGui", {
@@ -887,7 +958,7 @@ local function buildMenuButton(trove: any)
 		BackgroundColor3 = C.panel,
 		BackgroundTransparency = 0.14,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(16, 258),
+		Position = UDim2.fromOffset(180, 12),
 		Size = UDim2.fromOffset(70, 70),
 		Visible = false,
 		Parent = sg,
