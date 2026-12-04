@@ -234,6 +234,7 @@ local function freshData(expansions: { [string]: boolean }?): any
 	return {
 		coins = 0,
 		base = { expansions = expansions or {} },
+		potions = { owned = {} },
 		quests = { day = 0, offers = {}, chains = {} },
 	}
 end
@@ -347,6 +348,34 @@ do
 	check(r.ok == false and #grants == 2, "no second chain reward")
 	debugCommands.quests(player, "nextday")
 	check(data.quests.offers.Merchant.claimed == false, "a new day brings a fresh offer")
+end
+
+-- a chain reward with potions is never lost: no potions table = refused before anything is marked
+do
+	reset()
+	data.quests.chains.MerchantDeal = 2
+	data.quests.offers.Merchant = { questId = Quests.chains.MerchantDeal.steps[3], progress = 0, claimed = false }
+	data.quests.offers.Merchant.progress = Quests.quests[data.quests.offers.Merchant.questId].goal
+	data.potions = nil
+	local r = handlers.ClaimQuest(player, "Merchant")
+	check(r.ok == false and r.reason == "failed" and #grants == 0, "no potions table: the claim fails")
+	check(
+		data.quests.offers.Merchant.claimed == false and data.quests.chains.MerchantDeal == 2,
+		"and nothing is marked"
+	)
+end
+
+-- a newer stored day (a fast-clock server) keeps its offers and claims
+do
+	reset()
+	local newer = math.floor(now / 86400) + 1
+	data.quests.day = newer
+	data.quests.offers.Merchant.claimed = true
+	for _, h in loadedHandlers do
+		h(player, data)
+	end
+	check(data.quests.offers.Merchant.claimed == true, "a newer stored day is not re-rolled")
+	check(data.quests.day == newer, "and the stored day stays")
 end
 
 -- a quest that is not the chain's next step doesn't move the chain

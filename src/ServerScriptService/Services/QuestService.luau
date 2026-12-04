@@ -84,7 +84,10 @@ local function refresh(player: Player, data: any, day: number)
 		return
 	end
 	local changed = false
-	if q.day ~= day then
+	-- roll only when the stored day is older: a slow-clock server must not re-roll (and re-pay) a
+	-- day a fast-clock server already moved past
+	local stored = q.day
+	if type(stored) ~= "number" or stored < day then
 		q.day = day
 		q.offers = {}
 		changed = true
@@ -129,6 +132,9 @@ local function matchInfo(quest: any, info: { [string]: any }): { [string]: any }
 end
 
 local function onProgress(player: Player, stat: string, amount: number, info: { [string]: any })
+	if player.Parent == nil then
+		return -- leaving: late events must not write lastDay after the cleanup
+	end
 	local data: any = DataService.get(player)
 	if not data or type(data.quests) ~= "table" then
 		return
@@ -230,6 +236,13 @@ function QuestService.claim(player: Player, npcId: unknown): Reply
 	if not Rewards.valid(quest.reward) or (chainReward ~= nil and not Rewards.valid(chainReward)) then
 		return { ok = false, reason = "failed" }
 	end
+	-- Rewards.grant refuses potions without data.potions.owned: check before marking anything
+	if
+		(quest.reward.potions ~= nil or (chainReward ~= nil and chainReward.potions ~= nil))
+		and (type(data.potions) ~= "table" or type(data.potions.owned) ~= "table")
+	then
+		return { ok = false, reason = "failed" }
+	end
 	-- mark first (no yield until the grants are done), so a second fire finds it claimed
 	offer.claimed = true
 	if chainId then
@@ -286,6 +299,10 @@ function QuestService.init()
 	DebugService.commands.quests = debugQuests
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastDay[player] = nil
+		-- the run is finalized during PlayerRemoving; clear again for anything written after
+		task.delay(30, function()
+			lastDay[player] = nil
+		end)
 	end)
 end
 
@@ -296,7 +313,12 @@ function QuestService.start()
 		for _, player in Players:GetPlayers() do
 			local data: any = DataService.get(player)
 			if data then
-				refreshIfDue(player, data)
+				local ok, err = pcall(function()
+					refreshIfDue(player, data)
+				end)
+				if not ok then
+					warn(`[QuestService] refresh failed for {player.Name}: {err}`)
+				end
 			end
 		end
 	end

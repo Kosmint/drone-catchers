@@ -611,7 +611,16 @@ local function quests(ctx: Ctx)
 			QuestService.claim(player, bad)
 		end
 		QuestService.claim(player, "NoSuchNpc")
+		-- move the character far from every NPC for this check (no yield), then put it back
+		local root = if player.Character then player.Character:FindFirstChild("HumanoidRootPart") else nil
+		local home = if root and root:IsA("BasePart") then root.CFrame else nil
+		if root and root:IsA("BasePart") and home then
+			root.CFrame = home + Vector3.new(0, 5000, 0)
+		end
 		reply = QuestService.claim(player, npcId)
+		if root and root:IsA("BasePart") and home then
+			root.CFrame = home
+		end
 		check(
 			ctx.log,
 			"quests",
