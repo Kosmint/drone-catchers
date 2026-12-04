@@ -7,7 +7,7 @@ pay-per-use DeepSeek API key (secret `DEEPSEEK_CODE_OAUTH_TOKEN`), so it gets sm
 
 ```
 Lead (muhammet842's Claude, local, Studio open, /loop 1h)
-  │  opens an Issue, labels it agent:claude / agent:deepseek, assigns a person
+  │  opens an Issue, labels it agent:claude / agent:deepseek / agent:gemini, assigns a person
   ▼
 agent:claude → Kosmint      GitHub Actions starts Kosmint's Claude at once (cloud)
 agent:deepseek → Kosmint    GitHub Actions starts Kosmint's DeepSeek at once (cloud, small jobs only)
