@@ -61,9 +61,11 @@ stuck after the next cycle: list it in the report; reassigning needs a human's O
 ## 5. New work
 Only Issues from the approved plan (`plan/STAGES.md`), in the current stage.
 - Helpers: Kosmint/Claude and Kosmint/DeepSeek (the Gemini helpers are paused since 2026-12-04; no
-  `agent:gemini` Issues). Each works on **one** Issue at a time. A helper may have a queue of up to
-  **3** assigned Issues, with the order written in the Issues; past 3, the lead takes the extra work
-  itself.
+  `agent:gemini` Issues). Per helper: at most **one** assigned Issue in progress. Assign the next one
+  only when its previous PR has `lider-onayi` or is merged (assigning starts a run at once; parallel
+  runs collide, and DeepSeek's single concurrency group drops waiting runs). Write the planned order
+  in the Issues and leave the queued ones unassigned until their turn. A helper's planned queue is at
+  most **3** Issues; past that, the lead takes the extra work itself.
 - Write the Issue so a helper can finish it alone: goal, files it owns, contract to use, acceptance
   checks, what to put in the PR. Only open it when its dependencies are merged.
 - **Model tier** (AUTOMATION.md "Model tiers"): add `model:guclu` before assigning when the Issue is
