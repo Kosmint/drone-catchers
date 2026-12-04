@@ -270,7 +270,7 @@ local function showBeacon(stepId: string, part: BasePart)
 		Name = "TutorialBeacon",
 		LightInfluence = 0,
 		ResetOnSpawn = false,
-		Size = UDim2.fromOffset(90, 84),
+		Size = UDim2.fromOffset(90, 70),
 	})
 	-- above the station's Sign; the launch pad has no Sign: then just above the console, the
 	-- arrow's tip on its top edge
@@ -292,12 +292,13 @@ local function showBeacon(stepId: string, part: BasePart)
 		Name = "Arrow",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.fromOffset(90, 74),
+		Size = UDim2.fromOffset(90, 62),
+		TextYAlignment = Enum.TextYAlignment.Bottom, -- the tip near the card's bottom edge
 		BackgroundTransparency = 1,
 		Font = Enum.Font.GothamBlack,
 		Text = "▼",
 		TextColor3 = C.amber,
-		TextSize = 64,
+		TextSize = 72,
 		TextStrokeColor3 = C.panel,
 		TextStrokeTransparency = 0.2,
 		Parent = b,
@@ -305,7 +306,7 @@ local function showBeacon(stepId: string, part: BasePart)
 	TweenService:Create(
 		arrow,
 		TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-		{ Position = UDim2.new(0.5, 0, 0, 10) }
+		{ Position = UDim2.new(0.5, 0, 0, 8) }
 	):Play()
 	b.Parent = player:WaitForChild("PlayerGui")
 	beacon, beaconStep, beaconPart = b, stepId, part
