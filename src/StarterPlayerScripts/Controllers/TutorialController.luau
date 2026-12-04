@@ -1,8 +1,10 @@
 --!strict
 -- TutorialController (Stage 10 #473): the first-run tutorial on screen (plan/00_GAME_DESIGN.md §14).
 -- A view of data.tutorial (TutorialService decides every step):
---   * one short line at a time in a small card at the top centre ("STEP 2 / 7" + the text from
---     Config/Tutorial) with a Skip button (asks once more before it skips);
+--   * one short line at a time in a small card ("STEP 2 / 7" + the text from Config/Tutorial) with
+--     a Skip button (asks once more before it skips). At the base it sits just above the launch
+--     buttons, so it never covers the station arrows in the upper half of the view (at the top it
+--     hid the console's arrow on a phone); in flight it goes to the top, off the play area;
 --   * at the base a bobbing arrow over the next station (launch console, Market, Galaxy Aquarium,
 --     Drone Hangar), placed like the station status cards (StationBillboard: just above the Sign,
 --     which is in view from the paths). Only the arrow: the card above already names the station,
@@ -42,7 +44,8 @@ local TutorialController = {}
 -- Text must be >= 10.5 real px; the scale floor is 0.65, so no TextSize below 17 (17 * 0.65 = 11).
 local TEXT_MIN = 17
 local CARD_W = 460
-local CARD_TOP = 84 -- logical px: under the sky event chip
+local CARD_TOP = 84 -- logical px: under the sky event chip (only until the HUD's launch buttons exist)
+local CARD_GAP = 10 -- real px between the card and the launch buttons under it
 local CARD_TOP_FLIGHT = 8 -- in flight the chip sits on the right: the card goes up, off the play area
 local EDGE_MARGIN = 60 -- real px: the edge arrow keeps this far inside the screen
 local EDGE_Y = 0.55 -- the edge arrow's height on the screen (fraction): under the left button column
@@ -438,6 +441,34 @@ end
 ----------------------------------------------------------------------------
 local lastShown: string? = nil
 
+-- the card's (anchor Y, logical Y): at the base its bottom edge just above the top of the HUD's
+-- lower launch group (chapter picker / LAUNCH), measured on screen; in flight at the top
+local function cardPlace(flying: boolean): (number, number)
+	if flying then
+		return 0, CARD_TOP_FLIGHT
+	end
+	local sg = gui
+	local hud = player.PlayerGui:FindFirstChild("HUD")
+	local base = hud and hud:FindFirstChild("Base")
+	if not (sg and hud and hud:IsA("ScreenGui") and base and base:IsA("GuiObject")) then
+		return 0, CARD_TOP
+	end
+	local top = math.huge
+	for _, c in base:GetChildren() do
+		-- the lower half only (the wallet sits in the top corner of the same frame)
+		if c:IsA("GuiObject") and c.Visible and c.AbsolutePosition.Y > base.AbsoluteSize.Y * 0.4 then
+			top = math.min(top, c.AbsolutePosition.Y)
+		end
+	end
+	local scaleObj = sg:FindFirstChild("PanelScale")
+	local scale = if scaleObj and scaleObj:IsA("UIScale") and scaleObj.Scale > 0 then scaleObj.Scale else 1
+	if top == math.huge then
+		return 0, CARD_TOP
+	end
+	local real = hud.AbsolutePosition.Y + top - sg.AbsolutePosition.Y - CARD_GAP
+	return 1, real / scale
+end
+
 local function update()
 	local stepId, index = currentStep()
 	local sg = gui
@@ -459,7 +490,9 @@ local function update()
 	local covered = base and ModalState.isCovered()
 	sg.Enabled = (flying or base) and not covered
 	if card then
-		card.Position = UDim2.new(0.5, 0, 0, if flying then CARD_TOP_FLIGHT else CARD_TOP)
+		local anchorY, y = cardPlace(flying)
+		card.AnchorPoint = Vector2.new(0.5, anchorY)
+		card.Position = UDim2.new(0.5, 0, 0, y)
 	end
 	if stepLabel and textLabel then
 		stepLabel.Text = `STEP {index} / {#Tutorial.steps}`
