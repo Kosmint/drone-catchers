@@ -1,0 +1,450 @@
+--!strict
+-- TutorialController (Stage 10 #473): the first-run tutorial on screen (plan/00_GAME_DESIGN.md §14).
+-- A view of data.tutorial (TutorialService decides every step):
+--   * one short line at a time in a small card at the top centre ("STEP 2 / 7" + the text from
+--     Config/Tutorial) with a Skip button (asks once more before it skips);
+--   * at the base a bobbing arrow over the next station (launch console, Market, Galaxy Aquarium,
+--     Drone Hangar), drawn through walls so it can always be found;
+--   * in flight a glow on the right button (BEAM while catching, RECALL to fly home);
+--   * the WalkToConsole step is the only one the client reports (TutorialReport), when the
+--     character is near the console.
+-- Hidden under any open window at the base (ModalState), shown again when it closes.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage.Shared
+local Net = require(Shared.Net)
+local Tutorial = require(Shared.Config.Tutorial)
+local Trove = require(Shared.Util.Trove)
+
+local Controllers = script.Parent
+local DataController = require(Controllers.DataController)
+local ExpeditionController = require(Controllers.ExpeditionController)
+local FlightController = require(Controllers.FlightController)
+local ModalState = require(Controllers.ModalState)
+local PanelLayout = require(Controllers.PanelLayout)
+local PlotLocator = require(Controllers.PlotLocator)
+local UiLayers = require(Controllers.UiLayers)
+
+local player = Players.LocalPlayer
+
+local TutorialController = {}
+
+-- Text must be >= 10.5 real px; the scale floor is 0.65, so no TextSize below 17 (17 * 0.65 = 11).
+local TEXT_MIN = 17
+local CARD_W = 460
+local CARD_TOP = 84 -- logical px: under the sky event chip
+local CONSOLE_REACH = 14 -- studs: close enough to the launch console for WalkToConsole
+
+local C = {
+	panel = Color3.fromRGB(11, 18, 32),
+	inset = Color3.fromRGB(16, 26, 46),
+	fg = Color3.fromRGB(237, 244, 255),
+	muted = Color3.fromRGB(160, 180, 212),
+	cyan = Color3.fromRGB(57, 213, 255),
+	amber = Color3.fromRGB(255, 184, 77),
+	danger = Color3.fromRGB(255, 77, 106),
+}
+
+-- where each base step points: path under the player's plot to the station prompt's part
+local TARGETS: { [string]: { string } } = {
+	WalkToConsole = { "LaunchPad", "Console" },
+	Launch = { "LaunchPad", "Console" },
+	SellOne = { "Market", "Prompt" },
+	PlaceOne = { "Aquarium", "Prompt" },
+	BuyDroneUpgrade = { "Hangar", "Prompt" },
+}
+-- which flight HUD button glows (HUD.Flight.<name>)
+local GLOW: { [string]: string } = {
+	Catch3 = "Beam",
+	Recall = "Recall",
+}
+
+local stepById: { [string]: number } = {}
+for i, s in Tutorial.steps do
+	stepById[s.id] = i
+end
+
+local gui: ScreenGui? = nil
+local card: Frame? = nil
+local stepLabel: TextLabel? = nil
+local textLabel: TextLabel? = nil
+local skipButton: TextButton? = nil
+local confirmSkip = false
+
+local beacon: BillboardGui? = nil
+local beaconStep: string? = nil
+local glowTrove: any = nil
+local glowStep: string? = nil
+local reported: { [string]: boolean } = {}
+
+local function make(class: string, props: { [string]: any }, children: { Instance }?): any
+	local inst = Instance.new(class)
+	for k, v in props do
+		(inst :: any)[k] = v
+	end
+	if children then
+		for _, c in children do
+			c.Parent = inst
+		end
+	end
+	return inst
+end
+
+local function corner(r: number): Instance
+	return make("UICorner", { CornerRadius = UDim.new(0, r) })
+end
+
+----------------------------------------------------------------------------
+-- state
+----------------------------------------------------------------------------
+-- the current step id, or nil when the tutorial isn't running
+local function currentStep(): (string?, number)
+	local data = DataController.get()
+	local t = if type(data) == "table" then data.tutorial else nil
+	if type(t) ~= "table" or t.started ~= true or t.done == true or t.skipped == true then
+		return nil, 0
+	end
+	local index = (if type(t.step) == "number" then math.floor(t.step) else 0) + 1
+	local step = Tutorial.steps[index]
+	return if step then step.id else nil, index
+end
+
+local function inFlight(): boolean
+	return FlightController.state.active == true
+end
+
+local function atBase(): boolean
+	return ExpeditionController.isAtBase() and not inFlight()
+end
+
+local function targetPart(stepId: string): BasePart?
+	local path = TARGETS[stepId]
+	local node: Instance? = PlotLocator.root()
+	if not (path and node) then
+		return nil
+	end
+	for _, name in path do
+		node = (node :: Instance):FindFirstChild(name)
+		if not node then
+			return nil
+		end
+	end
+	local n = node :: Instance
+	if n:IsA("BasePart") then
+		return n
+	elseif n:IsA("Model") then
+		return n.PrimaryPart or n:FindFirstChildWhichIsA("BasePart", true)
+	end
+	return nil
+end
+
+----------------------------------------------------------------------------
+-- the hint card
+----------------------------------------------------------------------------
+local function buildGui(trove: any)
+	local sg: ScreenGui = make("ScreenGui", {
+		Name = "TutorialUI",
+		ResetOnSpawn = false,
+		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = UiLayers.Hud,
+		Enabled = false,
+	})
+	trove:Add(sg)
+	PanelLayout.bindScale(sg, trove)
+	local f: Frame = make("Frame", {
+		Name = "Card",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, CARD_TOP),
+		Size = UDim2.fromOffset(CARD_W, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = C.panel,
+		BackgroundTransparency = 0.08,
+		BorderSizePixel = 0,
+		Parent = sg,
+	}, {
+		corner(14),
+		make("UIStroke", { Color = C.cyan, Transparency = 0.3, Thickness = 1.8 }),
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 10),
+			PaddingBottom = UDim.new(0, 10),
+			PaddingLeft = UDim.new(0, 16),
+			PaddingRight = UDim.new(0, 16),
+		}),
+	})
+	stepLabel = make("TextLabel", {
+		Name = "Step",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, -96, 0, 20),
+		Font = Enum.Font.GothamBlack,
+		Text = "",
+		TextColor3 = C.cyan,
+		TextSize = TEXT_MIN,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = f,
+	})
+	textLabel = make("TextLabel", {
+		Name = "Text",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, 24),
+		Size = UDim2.new(1, -96, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Font = Enum.Font.GothamBold,
+		Text = "",
+		TextColor3 = C.fg,
+		TextSize = 20,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = f,
+	})
+	local skip: TextButton = make("TextButton", {
+		Name = "Skip",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(84, 44),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		Text = "Skip",
+		TextColor3 = C.muted,
+		TextSize = TEXT_MIN,
+		Parent = f,
+	}, { corner(10) })
+	local function onSkip()
+		if not confirmSkip then
+			confirmSkip = true
+			skip.Text = "Sure?"
+			skip.TextColor3 = C.danger
+			task.delay(3, function()
+				if confirmSkip and skip.Parent then
+					confirmSkip = false
+					skip.Text = "Skip"
+					skip.TextColor3 = C.muted
+				end
+			end)
+			return
+		end
+		confirmSkip = false
+		task.spawn(function()
+			pcall(Net.invoke, "SkipTutorial")
+		end)
+	end
+	trove:Connect(skip.Activated, onSkip)
+	PanelLayout.padHit(skip, onSkip)
+	sg.Parent = player:WaitForChild("PlayerGui")
+	gui, card, skipButton = sg, f, skip
+end
+
+local function pop(target: GuiObject)
+	local s = target:FindFirstChildOfClass("UIScale") or make("UIScale", { Parent = target })
+	s.Scale = 1.08
+	TweenService:Create(s, TweenInfo.new(0.3, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+end
+
+----------------------------------------------------------------------------
+-- the base arrow
+----------------------------------------------------------------------------
+local function clearBeacon()
+	if beacon then
+		beacon:Destroy()
+		beacon = nil
+	end
+	beaconStep = nil
+end
+
+local function showBeacon(stepId: string, part: BasePart)
+	if beacon and beaconStep == stepId and beacon.Adornee == part then
+		return
+	end
+	clearBeacon()
+	local prompt = part:FindFirstChildWhichIsA("ProximityPrompt", true)
+	local name = if prompt and prompt.ObjectText ~= "" then string.upper(prompt.ObjectText) else ""
+	local b: BillboardGui = make("BillboardGui", {
+		Name = "TutorialBeacon",
+		Adornee = part,
+		AlwaysOnTop = true,
+		LightInfluence = 0,
+		ResetOnSpawn = false,
+		Size = UDim2.fromOffset(170, 112),
+		StudsOffsetWorldSpace = Vector3.new(0, 7, 0),
+		MaxDistance = 1000,
+	})
+	if name ~= "" then
+		make("TextLabel", {
+			Name = "Name",
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.fromScale(0.5, 0),
+			Size = UDim2.fromOffset(0, 28),
+			AutomaticSize = Enum.AutomaticSize.X,
+			BackgroundColor3 = C.panel,
+			BackgroundTransparency = 0.1,
+			Font = Enum.Font.GothamBlack,
+			Text = name,
+			TextColor3 = C.amber,
+			TextSize = 18,
+			Parent = b,
+		}, {
+			corner(8),
+			make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }),
+		})
+	end
+	local arrow: TextLabel = make("TextLabel", {
+		Name = "Arrow",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 30),
+		Size = UDim2.fromOffset(80, 70),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBlack,
+		Text = "▼",
+		TextColor3 = C.amber,
+		TextSize = 64,
+		TextStrokeColor3 = C.panel,
+		TextStrokeTransparency = 0.2,
+		Parent = b,
+	})
+	TweenService:Create(
+		arrow,
+		TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{ Position = UDim2.new(0.5, 0, 0, 42) }
+	):Play()
+	b.Parent = player:WaitForChild("PlayerGui")
+	beacon, beaconStep = b, stepId
+end
+
+----------------------------------------------------------------------------
+-- the flight button glow
+----------------------------------------------------------------------------
+local function clearGlow()
+	if glowTrove then
+		glowTrove:Clean()
+		glowTrove = nil
+	end
+	glowStep = nil
+end
+
+local function showGlow(stepId: string)
+	if glowStep == stepId then
+		return
+	end
+	clearGlow()
+	local hud = player:FindFirstChildOfClass("PlayerGui") and player.PlayerGui:FindFirstChild("HUD")
+	local flight = hud and hud:FindFirstChild("Flight")
+	local btn = flight and flight:FindFirstChild(GLOW[stepId] or "")
+	if not (btn and btn:IsA("GuiObject")) then
+		return
+	end
+	local trove = Trove.new()
+	local ring: Frame = trove:Add(make("Frame", {
+		Name = "TutorialGlow",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, 14, 1, 14),
+		BackgroundTransparency = 1,
+		ZIndex = (btn :: GuiObject).ZIndex + 5,
+		Parent = btn,
+	}, {
+		corner(999),
+		make("UIStroke", { Name = "Stroke", Color = C.amber, Thickness = 4, Transparency = 0 }),
+	}))
+	local stroke = ring:FindFirstChild("Stroke") :: UIStroke
+	local tween = TweenService:Create(
+		stroke,
+		TweenInfo.new(0.55, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{ Transparency = 0.75, Thickness = 7 }
+	)
+	tween:Play()
+	trove:Add(function()
+		tween:Cancel()
+	end)
+	glowTrove, glowStep = trove, stepId
+end
+
+----------------------------------------------------------------------------
+-- update
+----------------------------------------------------------------------------
+local lastShown: string? = nil
+
+local function update()
+	local stepId, index = currentStep()
+	local sg = gui
+	if not sg then
+		return
+	end
+	if not stepId then
+		sg.Enabled = false
+		clearBeacon()
+		clearGlow()
+		lastShown = nil
+		return
+	end
+	local flying = inFlight()
+	local base = atBase()
+	local covered = base and ModalState.isCovered()
+	sg.Enabled = (flying or base) and not covered
+	if stepLabel and textLabel then
+		stepLabel.Text = `STEP {index} / {#Tutorial.steps}`
+		textLabel.Text = Tutorial.steps[index].text
+	end
+	if lastShown ~= stepId then
+		lastShown = stepId
+		confirmSkip = false
+		if skipButton then
+			skipButton.Text = "Skip"
+			skipButton.TextColor3 = C.muted
+		end
+		if card and sg.Enabled then
+			pop(card)
+		end
+	end
+	-- arrow at the base, glow in flight
+	local part = if base and not covered then targetPart(stepId) else nil
+	if part then
+		showBeacon(stepId, part)
+	else
+		clearBeacon()
+	end
+	if flying and GLOW[stepId] then
+		showGlow(stepId)
+	else
+		clearGlow()
+	end
+	-- the one client step: near the launch console
+	if stepId == "WalkToConsole" and base and not reported[stepId] then
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		local console = targetPart("WalkToConsole")
+		if root and root:IsA("BasePart") and console then
+			local d = (root.Position - console.Position) * Vector3.new(1, 0, 1)
+			if d.Magnitude <= CONSOLE_REACH then
+				reported[stepId] = true
+				task.spawn(function()
+					local ok, res = pcall(Net.invoke, "TutorialReport", stepId)
+					if not (ok and typeof(res) == "table" and res.ok) then
+						reported[stepId] = nil -- try again on the next tick
+					end
+				end)
+			end
+		end
+	end
+end
+
+function TutorialController.start()
+	buildGui(Trove.new())
+	DataController.Changed:Connect(function(key: string)
+		if key == "tutorial" then
+			update()
+		end
+	end)
+	ModalState.Changed:Connect(update)
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			update()
+		end
+	end)
+end
+
+return TutorialController
