@@ -1,6 +1,6 @@
 # PROGRESS
 
-**Current stage:** Stage 9 — Chapter 2: Near Space (started 2026-12-01; all done except the Moon art #448, gate Issue after it), Stage 10 — Achievements, Quest NPCs, Tutorial, Balancing (started 2026-12-04: contract #463 first, then #464–#473; order on #463), and Stage 7.5 — Gifts & Trading (TradeService #307 is approved and waits for the two-player Studio test; a human starts it). Gates #183, #186, #204, #261, #303 and #371 are closed; what still needs a real phone is on the single human list on #26.
+**Current stage:** Stage 9 — Chapter 2: Near Space (started 2026-12-01; all done except the Moon art #448, gate Issue after it), Stage 10 — Achievements, Quest NPCs, Tutorial, Balancing (started 2026-12-04: contract merged in #479, then #464–#473; order on #463), and Stage 7.5 — Gifts & Trading (TradeService #307 is approved and waits for the two-player Studio test; a human starts it). Gates #183, #186, #204, #261, #303 and #371 are closed; what still needs a real phone is on the single human list on #26.
 
 **Stage 3:** closed 2026-11-29 (gate #183). **Stage 4:** closed 2026-11-29 (gate #186). **Stage 5:** closed 2026-11-29 (gate #204). Since 2026-11-29 the lead may merge PRs that touch no human files (AGENTS.md "Who merges", PR #182).
 
@@ -183,7 +183,8 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - #452 (#451): the sky-event horizon uses the boosted (sunlit) run length, so late events aren't cut; a new spec checks that sunlight is all-or-none per chapter. Other players' rockets still use the base ascent time.
   - #457: sparse panels found in the survey (Workshop tech card, Potions card height, Book grid).
 - [x] 2026-12-04 day: #434 (fusion setup cards), #442 (aquarium phone layout), #458, #459 merged. Old gates #183, #186, #204, #261, #303, #371 closed; their phone items are on the single human list on #26. Start boost slots stay 2 (the Stage 10 balance simulation compares 2 and 3).
-- [ ] #281 phone perf 3 (Kosmint's Claude): flight lighting profile merged (#460, Ch1 flight GPU about -14 %); post FX on low (#461) in review; sky cards and Rock guis next. Baseline numbers on #281.
+- [ ] #281 phone perf 3 (Kosmint's Claude): flight lighting profile (#460, Ch1 flight GPU about -14 %) and post FX off on low (#461, one owner: `PostFxController`) merged. Base measured on this PC (Q21 0.97 ms, Q9 0.52, Q1 0.34; no single effect over 0.13 ms, GuiScene about half). #480 (low tier: plot lights, emitter rates, far SurfaceGuis) in review. Numbers on #281.
+- [x] 2026-12-04: #462 (plan Stage 9), #474 (balance simulation: Ch1 takes about 8-11 h against the 45-75 min target; numbers not applied, muhammet842 decides on #26), #477 (Gemini paused) and #479 (Stage 10 contract) merged.
 - Draft Issues #336–#342: contract (Ch2 data behind the chapter gate), Orbital Booster + Rocket T3, Ch2 sky + 3D Earth/Moon, Ch2 hazards, Ch2 creatures, Ch2 events, space music + Drone T2. They start after the Stage 8 gate.
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
@@ -299,13 +300,15 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 7.5 Gifts & Trading | 🔨 TradeRules merged, TradeService in review (#307) | — |
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
 | 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 in progress (#460 merged). Gate Issue after #448 | — |
-| 10 Achievements, Quests, Tutorial, Balance | 🔨 started 2026-12-04: contract #463, Issues #464–#473 | — |
+| 10 Achievements, Quests, Tutorial, Balance | 🔨 started 2026-12-04: contract merged (#479); pure modules #475/#481, Achievement Board UI #478 in review; services #466/#467 and #465 queued (one Issue per helper); lead: #472, #471, #470, #473 | — |
 | 11 Luck & Rift Ladder | ⏳ | — |
 | 12 Monetization, Skins, Retention | ⏳ | — |
 | 13 Buffer | ⏳ | — |
 | 14 Polish & Release | ⏳ | — |
 
 ## Decisions log
+- 2026-12-04 (muhammet842): Gemini is not an active helper (#477). No `agent:gemini` Issues; UI work goes to Kosmint's Claude, pure modules to DeepSeek, and the lead takes work when a helper's queue is longer than 3. The lead merges every PR itself (AGENTS.md "Who merges"). Studio scripts are never patched by hand: Rojo (port 34873) or wait.
+- 2026-12-04 (lead, reversible): the Achievement Board station goes on the south rim west of the launch pad (the plaza is full; plan/03 §7 row with #472).
 - 2026-12-02 (muhammet842): Orbital Booster price stays 2.5M for now. The real cost is about 6.8M, because the engine reset needs 4.32M to get back to Lv 30. Chapter 2 does not open to players before the reset warning and confirm step (#376). No new release until Chapter 2 content (#339–#342) and #376 are done; ask muhammet842 before any publish. Balance is revisited at the end of Stage 9.
 - 2026-12-01 (muhammet842, #357): Recall = a 3–4 s exit (dive out of frame + launch clouds + back at the base); no steering, hazards end at Recall, heat follows the dive. Replaces the steered re-entry and #54 decision 5. `plan/STAGES.md` Stage 3 "Re-entry descent" line is for the humans to update.
 - 2026-11-30 (humans, #277/#287/#270): potion ceiling 2 h / 10 runs; overall ×4 cap on income/sell boosts with High Demand on top; no self-boost on sale; evolving creatures may stay in the aquarium / be a buddy; Fusion output ≥ 1.25× the real input value (modifier escalates first, then size; "too_valuable" disables Fuse); the Research Station stays on the East Terrace (research opens with the terrace, a hologram/board shows it before).
@@ -379,6 +382,7 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 
   Sky event stings and loops (#284) will be added here too.
 - Chapter 2 Moon: richer 2D art in draft PR #448, waiting for a human to upload `art/out/ch2/moon_big.png` (the MCP `upload_image` is blocked). The Earth part of #404 waits on the same upload.
+- Achievement Board panel (#478): reward icons are letter chips (C/E/P/T) until icon art exists.
 - Sky event visuals (#284) use first-pass sprites from `art/sky_events.py` (PR #308); they are tuned in flight once the code lands.
 
 ## Known issues
