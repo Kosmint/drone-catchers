@@ -269,6 +269,14 @@ local function run()
 			end
 		end
 		local isBlocked = blocked()
+		-- a banner a window interrupted for too long is old news too
+		if isBlocked and current and now - (current :: Entry).at > MAX_WAIT then
+			current = nil
+			if visible then
+				hideNow()
+				visible = false
+			end
+		end
 		local cur = current
 		if cur then
 			if isBlocked then
@@ -302,7 +310,10 @@ local function push(e: Entry)
 	while #queue > MAX_QUEUE do
 		table.remove(queue, 1) -- the oldest waiting one
 	end
-	if not runner then
+	-- a runner that errored is dead but still set: start a fresh one (never stuck for the session)
+	local r = runner
+	if not r or coroutine.status(r) == "dead" then
+		current = nil
 		runner = task.spawn(run)
 	end
 end
