@@ -192,6 +192,13 @@ function QualityRules.postFxWanted(authored: boolean, tier: Tier, flying: boolea
 	return authored and QualityRules.allowPostFx(tier) and not (flying and flightOff)
 end
 
+-- Low tier: world SurfaceGuis further than this from the camera are disabled (#281).
+QualityRules.LOW_GUI_RADIUS = 120
+
+function QualityRules.lowGuiOff(distance: number): boolean
+	return distance > QualityRules.LOW_GUI_RADIUS
+end
+
 function QualityRules.allowAmbientHighlights(tier: Tier): boolean
 	return tier ~= "low"
 end
