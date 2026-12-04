@@ -3,7 +3,8 @@
 -- Each NPC offers one quest a day (rolled per UTC day, data.quests.offers[npcId]); an unfinished
 -- chain offers its next step instead. Rules: Shared/QuestRules; server: QuestService.
 --   npcs   : home = Config/Expansions id the NPC lives on (only there when that land is owned);
---            no home = always there (Astronomer: Observatory, Merchant: next to the Market)
+--            no home = always there (Astronomer: Observatory, Merchant: next to the Market);
+--            lines = greetings the quest dialog picks from (QuestDialogController, #471)
 --   quests : { npc, stat, filter?, goal, reward, text }; stat = a ProgressEvents stat, filter =
 --            every key must equal the same key in the event's info (subset match)
 --   chains : { npc, steps = { questId, ... } (same npc), reward } given when the last step is claimed
@@ -11,7 +12,7 @@
 -- Reward sizes are first guesses; the balance simulation (#468) tunes them.
 
 export type Reward = { coins: number?, essence: number?, potions: { [string]: number }?, title: string? }
-export type Npc = { name: string, home: string? }
+export type Npc = { name: string, home: string?, lines: { string } }
 export type Quest = {
 	npc: string,
 	stat: string,
@@ -25,10 +26,40 @@ export type Chain = { npc: string, steps: { string }, reward: Reward }
 local Quests = {}
 
 Quests.npcs = {
-	Collector = { name = "the Collector", home = "SkyGarden" },
-	Engineer = { name = "the Engineer", home = "LabWing" },
-	Astronomer = { name = "the Astronomer" },
-	Merchant = { name = "the Merchant" },
+	Collector = {
+		name = "the Collector",
+		home = "SkyGarden",
+		lines = {
+			"Oh, a visitor! Mind the jars, they're full of sky critters.",
+			"Every shelf needs a shiny new friend. Can you help?",
+			"I heard a rare one hums in the clouds today!",
+		},
+	},
+	Engineer = {
+		name = "the Engineer",
+		home = "LabWing",
+		lines = {
+			"Hey, pilot! My wrench and I have a job for you.",
+			"A good rocket needs a good flyer. Let's test you!",
+			"Careful, that bench is still warm from my last build.",
+		},
+	},
+	Astronomer = {
+		name = "the Astronomer",
+		lines = {
+			"The stars are talking tonight. Want to listen with me?",
+			"I map the sky, and you catch what lives in it!",
+			"Look up! Something sparkly is coming soon.",
+		},
+	},
+	Merchant = {
+		name = "the Merchant",
+		lines = {
+			"Welcome, welcome! Business is buzzing today.",
+			"Sell smart, earn big. I'll show you how!",
+			"Psst, the market loves a good deal. Got one for me?",
+		},
+	},
 } :: { [string]: Npc }
 
 -- stable order for rolls and UI lists
