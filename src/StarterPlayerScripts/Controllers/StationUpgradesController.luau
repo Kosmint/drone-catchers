@@ -23,7 +23,13 @@ local Base = require(Shared.Config.Base)
 local Modifiers = require(Shared.Config.Modifiers)
 local ModifierGrid = require(Shared.ModifierGrid)
 local Upgrades = require(Shared.Config.Upgrades)
+local BoostRules = require(Shared.BoostRules)
 local EconomyRules = require(Shared.EconomyRules)
+local ExpansionRules = require(Shared.ExpansionRules)
+local PotionRules = require(Shared.PotionRules)
+local Rarities = require(Shared.Config.Rarities)
+local Rifts = require(Shared.Config.Rifts)
+local RiftOddsView = require(Shared.RiftOddsView)
 local StationRules = require(Shared.StationRules)
 local Net = require(Shared.Net)
 local NumberFormat = require(Shared.Util.NumberFormat)
@@ -32,6 +38,7 @@ local Trove = require(Shared.Util.Trove)
 local Controllers = script.Parent
 local AudioController = require(Controllers.AudioController)
 local BaseEvents = require(Controllers.BaseEvents)
+local CompanionController = require(Controllers.CompanionController)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
@@ -99,6 +106,14 @@ local DEFS: { StationDef } = {
 	},
 }
 
+type OddsRow = { base: TextLabel, now: TextLabel, tag: TextLabel }
+
+type OddsView = {
+	luck: TextLabel,
+	rows: { OddsRow },
+	shown: string, -- what the labels currently show; refreshOdds rewrites only when it changes
+}
+
 type Panel = {
 	gui: ScreenGui,
 	trove: any,
@@ -115,6 +130,7 @@ type Panel = {
 	cost: TextLabel,
 	buy: TextButton,
 	status: TextLabel,
+	odds: OddsView?, -- Reactor only (Stage 11 #513)
 }
 
 type StationHook = {
@@ -223,6 +239,56 @@ local function statTexts(def: StationDef, data: any): (string, string)
 	end
 	local now, nxt = StationRules.luck(data)
 	return luckText(now), luckText(nxt)
+end
+
+-- The luck ExpeditionService snapshots at launch (reactor + aquarium/buddy + luck potion, capped).
+-- Returns (luck, reactorOnly): reactorOnly when the creature data isn't here yet.
+local function launchLuck(data: any): (number, boolean)
+	local lvl = levelOf(data, defById.LuckReactor)
+	if type(data) ~= "table" or type(data.creatures) ~= "table" then
+		return BoostRules.luck(lvl, {}), true
+	end
+	local habitat = if type(data.habitat) == "table" then data.habitat else {}
+	local placed = if type(habitat.placed) == "table" then habitat.placed else nil
+	local totals = BoostRules.totalsWith(
+		data.creatures,
+		placed,
+		ExpansionRules.slotsFor(data),
+		CompanionController.equipped(),
+		CompanionController.slots()
+	)
+	local fx = PotionRules.effects(PotionRules.normalize(data.potions), math.floor(workspace:GetServerTimeNow()))
+	return BoostRules.luck(lvl, totals, PotionRules.mult(fx, "luck")), false
+end
+
+-- Rift Odds rows: text only changes when the luck (or a potion running out) changes the numbers.
+local function refreshOdds(p: Panel, data: any)
+	local o = p.odds
+	if not o then
+		return
+	end
+	local luck, reactorOnly = launchLuck(data)
+	local rows = RiftOddsView.rows(Rifts.list, luck, Rifts.MIN_ODDS)
+	local text = RiftOddsView.luckText(luck) .. if reactorOnly then " (reactor only)" else ""
+	local parts = { text }
+	for _, r in rows do
+		table.insert(parts, r.now)
+	end
+	local key = table.concat(parts, "|")
+	if o.shown == key then
+		return
+	end
+	o.shown = key
+	o.luck.Text = text
+	for i, r in rows do
+		local v = o.rows[i]
+		if v then
+			v.base.Text = r.base
+			v.now.Text = r.now
+			v.now.TextColor3 = if r.better then C.success else C.muted
+			v.tag.Visible = not r.available
+		end
+	end
 end
 
 local function friendlyReason(def: StationDef, reason: string?): string
@@ -351,6 +417,7 @@ local function refresh(def: StationDef)
 	p.level.Text = ("Lv %d / %d"):format(lvl, u.maxLevel)
 	p.barFill.Size = UDim2.fromScale(math.clamp(lvl / u.maxLevel, 0, 1), 1)
 	refreshChips(def, p, data)
+	refreshOdds(p, data)
 
 	local q = if data then EconomyRules.quote(data, "base", def.upgradeId) else nil
 	local isMax = q ~= nil and q.reason == "max"
@@ -691,6 +758,147 @@ local function buildPanel(def: StationDef): Panel
 		}),
 	})
 
+	-- Reactor: Rift Odds (read-only; scrolls inside the strip so the panel keeps its size)
+	local odds: OddsView? = nil
+	if def.id == "LuckReactor" then
+		local scroll: ScrollingFrame = make("ScrollingFrame", {
+			Name = "RiftOdds",
+			BackgroundColor3 = C.inset,
+			BackgroundTransparency = 0.3,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(0, 232),
+			Size = UDim2.new(1, 0, 0, 68),
+			CanvasSize = UDim2.new(),
+			AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			ScrollingDirection = Enum.ScrollingDirection.Y,
+			ScrollBarThickness = 4,
+			ScrollBarImageColor3 = def.accent,
+			ElasticBehavior = Enum.ElasticBehavior.Never,
+			ZIndex = 3,
+			Parent = panel,
+		}, {
+			corner(8),
+			make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }),
+			make("UIPadding", {
+				PaddingLeft = UDim.new(0, 8),
+				PaddingRight = UDim.new(0, 10),
+				PaddingTop = UDim.new(0, 3),
+				PaddingBottom = UDim.new(0, 3),
+			}),
+		})
+		local head: Frame = make("Frame", {
+			Name = "Head",
+			LayoutOrder = 0,
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 18),
+			ZIndex = 4,
+			Parent = scroll,
+		})
+		label({
+			Text = "RIFT ODDS",
+			TextSize = 12,
+			TextColor3 = def.accent,
+			Size = UDim2.fromScale(0.4, 1),
+			ZIndex = 5,
+			Parent = head,
+		})
+		local luckLabel = label({
+			Name = "Luck",
+			Text = "",
+			TextSize = 13,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Position = UDim2.fromScale(0.4, 0),
+			Size = UDim2.fromScale(0.6, 1),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = 5,
+			Parent = head,
+		})
+		local rows: { OddsRow } = {}
+		for i, rift in Rifts.list do
+			local rar = Rarities.byId[rift.rarity]
+			local rarColour = if rar then rar.color else C.muted
+			local row: Frame = make("Frame", {
+				Name = rift.id,
+				LayoutOrder = i,
+				BackgroundTransparency = 1,
+				Size = UDim2.new(1, 0, 0, 20),
+				ZIndex = 4,
+				Parent = scroll,
+			})
+			local accent: Frame = make("Frame", {
+				Name = "Accent",
+				Size = UDim2.new(0, 4, 1, -4),
+				Position = UDim2.fromOffset(0, 2),
+				BackgroundColor3 = rarColour,
+				BorderSizePixel = 0,
+				ZIndex = 5,
+				Parent = row,
+			}, { corner(2) })
+			if rar and rar.color2 then
+				make("UIGradient", { Rotation = 90, Color = ColorSequence.new(rar.color, rar.color2), Parent = accent })
+			end
+			label({
+				Name = "Name",
+				Text = rift.name,
+				TextSize = 13,
+				TextColor3 = C.fg,
+				Position = UDim2.fromOffset(10, 0),
+				Size = UDim2.new(0.36, -10, 1, 0),
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				ZIndex = 5,
+				Parent = row,
+			})
+			local base = label({
+				Name = "Base",
+				Text = "",
+				Font = FONT_BODY,
+				TextSize = 12,
+				TextColor3 = C.muted,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Position = UDim2.fromScale(0.36, 0),
+				Size = UDim2.fromScale(0.2, 1),
+				ZIndex = 5,
+				Parent = row,
+			})
+			label({
+				Text = "→",
+				TextSize = 12,
+				TextColor3 = C.muted,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				Position = UDim2.fromScale(0.56, 0),
+				Size = UDim2.fromScale(0.06, 1),
+				ZIndex = 5,
+				Parent = row,
+			})
+			local now = label({
+				Name = "Now",
+				Text = "",
+				TextSize = 13,
+				TextColor3 = C.muted,
+				Position = UDim2.fromScale(0.63, 0),
+				Size = UDim2.fromScale(0.2, 1),
+				ZIndex = 5,
+				Parent = row,
+			})
+			local tag = label({
+				Name = "Tag",
+				Text = "No creatures yet",
+				Font = FONT_BODY,
+				TextSize = 10,
+				TextColor3 = C.muted,
+				TextTransparency = 0.35,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Position = UDim2.fromScale(0.83, 0),
+				Size = UDim2.fromScale(0.17, 1),
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				ZIndex = 5,
+				Parent = row,
+			})
+			rows[i] = { base = base, now = now, tag = tag }
+		end
+		odds = { luck = luckLabel, rows = rows, shown = "" }
+	end
+
 	-- status + cost + BUY (168x68 -> 109x44 at 0.65)
 	local status = label({
 		Name = "Status",
@@ -753,6 +961,7 @@ local function buildPanel(def: StationDef): Panel
 		cost = cost,
 		buy = buy,
 		status = status,
+		odds = odds,
 	}
 end
 
@@ -1045,6 +1254,11 @@ function StationUpgradesController.start()
 			task.wait(0.5) -- prompt on/off at the base edge + pruning; data changes come by event
 			syncStations()
 			syncCores()
+			local id = openId
+			local pn = if id then panels[id] else nil
+			if pn and pn.odds then
+				refreshOdds(pn, DataController.get()) -- a luck potion can run out without a data event
+			end
 		end
 	end)
 	task.spawn(runInfuserCycle)
