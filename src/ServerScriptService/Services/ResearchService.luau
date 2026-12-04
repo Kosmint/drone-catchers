@@ -24,6 +24,7 @@ local Net = require(Shared.Net)
 local Guard = require(Shared.Util.Guard)
 local ResearchRules = require(Shared.ResearchRules)
 local DataService = require(script.Parent.DataService)
+local CreatureService = require(script.Parent.CreatureService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
 local BaseService = require(script.Parent.BaseService)
 
@@ -60,7 +61,9 @@ local function onStart(player: Player, id: unknown): StartReply
 	if not DataService.addCoins(player, -cost) then
 		return { ok = false, reason = "coins", cost = cost }
 	end
-	local endsAt = now + (q.seconds :: number)
+	-- Aquarium + companion researchTime boost (#428), capped in BoostRules.totals
+	local seconds = ResearchRules.effectiveSeconds(q.seconds :: number, CreatureService.totals(player))
+	local endsAt = now + seconds
 	table.insert(data.research.active, { id = id :: string, endsAt = endsAt })
 	DataService.changed(player, "research")
 	return { ok = true, endsAt = math.floor(endsAt), cost = cost }

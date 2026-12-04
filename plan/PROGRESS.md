@@ -175,6 +175,13 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - Matrix: 667x375, 844x390, 932x430, 1024x768, 1920x1080. 0 errors in every state.
   - The left menu hides under windows. Fusion has a backdrop.
   - What still needs a real phone, plus the under-44 px list and the wallet-behind-windows question, is on #26 (comment 7391928200).
+- [x] Night of 2026-12-03/04 (lead, unattended; morning report on #26):
+  - Merged: #435, #436, #437, #432, #438, #433, #439, #444, #445, #405, #447, #449, #450, #455, #454, #453, #452, #456 (Infuser grid of all 14 modifiers, #425). In review: #434 (fusion setup cards), #442 (aquarium phone layout), #307 (TradeService).
+  - #449 (#428): the four Ch2 boosts are live (research time, ascent speed, sunlight drain, creatures per zone). All Ch2 zones count as sunlit.
+  - #450 (#403): Ch2 ambience loops and zone calls (picked by title; humans listen, see Placeholders).
+  - #455 (#421): `modifiersFound` remembers every modifier owned from now on (owned ones backfilled in `DataService.sanitize`, additive, no version bump).
+  - #452 (#451): the sky-event horizon uses the boosted (sunlit) run length, so late events aren't cut; a new spec checks that sunlight is all-or-none per chapter. Other players' rockets still use the base ascent time.
+  - #457: sparse panels found in the survey (Workshop tech card, Potions card height, Book grid).
 - Draft Issues #336–#342: contract (Ch2 data behind the chapter gate), Orbital Booster + Rocket T3, Ch2 sky + 3D Earth/Moon, Ch2 hazards, Ch2 creatures, Ch2 events, space music + Drone T2. They start after the Stage 8 gate.
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
@@ -289,7 +296,7 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 7 Evolution/Fusion, Research, Potions, Persistence | ✅ | gate #303 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
 | 7.5 Gifts & Trading | 🔨 TradeRules merged, TradeService in review (#307) | — |
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
-| 9 Chapter 2 | 🔨 started 2026-12-01; contract #336 (Kosmint's Claude, `model:guclu`) | — |
+| 9 Chapter 2 | 🔨 started 2026-12-01; most of the 2026-12-04 night batch merged; open: #424/#434, #441/#442, #404/#448, #457 | — |
 | 10 Achievements, Quests, Tutorial, Balance | ⏳ | — |
 | 11 Luck & Rift Ladder | ⏳ | — |
 | 12 Monetization, Skins, Retention | ⏳ | — |
@@ -354,7 +361,7 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 
 ## Placeholders to replace (track greybox here)
 - ~~Chapter 2 creatures spawn with the Placeholder model~~: replaced by the 11 Fable models (#387, 2026-12-02).
-- `Config/Boosts`: `sunlightRegen`, `ascentSpeed`, `researchTime`, `creaturesPerZone` are `live = false` (shown "(soon)") until a system reads them (#336).
+- ~~`Config/Boosts` Ch2 boosts shown "(soon)"~~: live since #449 (2026-12-04).
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
 - `Config/Audio`: placeholder sound ids (empty keys filled by PR #144; launch keys PR #170, `LaunchRumble` empty); music: see the **Music** line below.
 - `Config/Soundscape`: all zone call ids and `rareCall.id` are `""` → #118.
@@ -366,8 +373,10 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
   - the short bells picked by length and title on 2026-12-01 (catch tiers, TriumphSting, Evolution/Fusion/Brew claims, ExpansionBuilt, zero-g glide), with listen links on #118;
   - `LaunchRumble` (empty);
   - zone calls and `rareCall` in `Config/Soundscape` (empty).
+  - Chapter 2 ambience loops (Space Presence 1/2, Hollow Rumble 3) and zone calls (Metal Stress set), picked by title in #450.
 
   Sky event stings and loops (#284) will be added here too.
+- Chapter 2 Moon: richer 2D art in draft PR #448, waiting for a human to upload `art/out/ch2/moon_big.png` (the MCP `upload_image` is blocked). The Earth part of #404 waits on the same upload.
 - Sky event visuals (#284) use first-pass sprites from `art/sky_events.py` (PR #308); they are tuned in flight once the code lands.
 
 ## Known issues

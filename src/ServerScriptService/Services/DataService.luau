@@ -23,6 +23,7 @@ local Net = require(Shared.Net)
 local Signal = require(Shared.Util.Signal)
 local Balance = require(Shared.Config.Balance)
 local PotionRules = require(Shared.PotionRules)
+local StationRules = require(Shared.StationRules)
 
 local IS_STUDIO = RunService:IsStudio()
 local STORE_NAME = if IS_STUDIO then "PlayerData_v1_studio" else "PlayerData_v1"
@@ -101,6 +102,7 @@ end
 local function sanitize(data: any)
 	Types.reconcile(data, Types.DEFAULT_PROFILE)
 	PotionRules.normalizeInPlace(data.potions)
+	StationRules.backfillModifiers(data) -- additive: owned creatures' modifiers join the history (#421)
 end
 
 -- strip server-only fields before sending to the client

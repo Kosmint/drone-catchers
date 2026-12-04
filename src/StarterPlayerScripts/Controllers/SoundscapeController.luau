@@ -6,8 +6,8 @@
 --     calls out (SFX SoundGroup, from its position) and a small chevron pulses on the screen
 --     edge pointing at it for ~2.5 s. Cooldown >= 20 s, at most one at a time. No mood change.
 -- Runs only while FlightController.state.active. Sounds and chevron are pooled/built once;
--- no per-frame Instance.new. Every sound id is a "" placeholder: with empty ids it stays silent
--- (the chevron still shows). Volumes follow the SoundGroups AudioController owns.
+-- no per-frame Instance.new. Chapter 1 ids are "" placeholders (silent; the chevron still shows);
+-- Chapter 2 has distant metallic echoes (#403). Volumes follow the SoundGroups AudioController owns.
 -- Giant silhouettes are NOT here (#162).
 
 local Players = game:GetService("Players")
@@ -17,6 +17,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Balance = require(Shared.Config.Balance)
+local Chapters = require(Shared.Config.Chapters)
 local Rarities = require(Shared.Config.Rarities)
 local Soundscape = require(Shared.Config.Soundscape)
 local SoundscapeRules = require(Shared.SoundscapeRules)
@@ -155,13 +156,23 @@ local function resetRun()
 	cooldownLeft = 0
 end
 
-local function scheduleCall(zoneId: string)
-	local z = Soundscape.zones[zoneId] or Soundscape.zones.LowSky
+-- the zone's calls; before the first flight step sets zoneId, the chapter's first zone (#403)
+local function zoneCalls(state: FlightController.State): Soundscape.ZoneCalls
+	local id = state.zoneId
+	if id == "" then
+		local ch = Chapters.list[state.chapter]
+		id = if ch and ch.zones[1] then ch.zones[1].id else "LowSky"
+	end
+	return Soundscape.zones[id] or Soundscape.zones.LowSky
+end
+
+local function scheduleCall(state: FlightController.State)
+	local z = zoneCalls(state)
 	callTimer = SoundscapeRules.nextGap(z.gap.min, z.gap.max, rng:NextNumber())
 end
 
 local function distantCall(state: FlightController.State)
-	local z = Soundscape.zones[state.zoneId] or Soundscape.zones.LowSky
+	local z = zoneCalls(state)
 	local id = SoundscapeRules.pickId(z.ids, rng:NextNumber())
 	if not id then
 		return
@@ -262,7 +273,7 @@ local function tick(dt: number)
 	if not wasActive then
 		wasActive = true
 		resetRun()
-		scheduleCall(state.zoneId)
+		scheduleCall(state)
 	end
 	local cam = Workspace.CurrentCamera
 	if not cam then
@@ -272,7 +283,7 @@ local function tick(dt: number)
 	callTimer -= dt
 	if callTimer <= 0 then
 		distantCall(state)
-		scheduleCall(state.zoneId)
+		scheduleCall(state)
 	end
 
 	cooldownLeft = math.max(0, cooldownLeft - dt)

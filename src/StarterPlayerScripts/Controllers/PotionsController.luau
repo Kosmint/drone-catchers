@@ -50,6 +50,9 @@ local CHIP_W, CHIP_H = 150, 34
 local BUTTON_X = 98 -- logical: the second column, 12 px right of the gear / Book / Players column (16 + 70)
 local MAX_CHIPS = 5 -- more running potions collapse into one "+N more" chip (the row must not reach the HUD)
 local ROW_H = 76
+-- card height = list top (84) + list + footer room (56); the list scrolls above CARD_MAX_H
+local CARD_TOP, CARD_FOOT, CARD_MAX_H = 84, 56, 460
+local EMPTY_LIST_H = 60
 
 local trove: any = nil
 local button: TextButton? = nil
@@ -58,6 +61,7 @@ local chipRow: Frame? = nil
 local overlay: Frame? = nil
 local listFrame: ScrollingFrame? = nil
 local noteLabel: TextLabel? = nil
+local cardFrame: Frame? = nil
 local chips: { [string]: { frame: Frame, label: TextLabel } } = {}
 local panelOpen = false
 local busy = false
@@ -281,6 +285,9 @@ local function refreshPanel()
 			TextWrapped = true,
 		}, lf)
 		lf.CanvasSize = UDim2.fromOffset(0, 0)
+		if cardFrame then
+			cardFrame.Size = UDim2.fromOffset(500, CARD_TOP + EMPTY_LIST_H + CARD_FOOT)
+		end
 		return
 	end
 	for i, o in owned do
@@ -350,6 +357,10 @@ local function refreshPanel()
 		end)
 	end
 	lf.CanvasSize = UDim2.fromOffset(0, #owned * ROW_H)
+	if cardFrame then
+		local h = math.clamp(CARD_TOP + #owned * ROW_H + CARD_FOOT, CARD_TOP + EMPTY_LIST_H + CARD_FOOT, CARD_MAX_H)
+		cardFrame.Size = UDim2.fromOffset(500, h)
+	end
 end
 
 local function setPanelOpen(open: boolean)
@@ -497,6 +508,7 @@ local function build()
 		Active = true,
 		ZIndex = 11,
 	}, ov)
+	cardFrame = card
 	corner(card, 14)
 	make("UIGradient", { Rotation = 90, Color = ColorSequence.new(C.panelTop, C.panelBot) }, card)
 	make("UIStroke", { Color = C.cyan, Transparency = 0.45, Thickness = 1.5 }, card)

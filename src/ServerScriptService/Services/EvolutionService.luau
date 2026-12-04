@@ -32,6 +32,7 @@ local Guard = require(Shared.Util.Guard)
 local Evolution = require(Shared.Config.Evolution)
 local EvolutionRules = require(Shared.EvolutionRules)
 local Types = require(Shared.Types)
+local StationRules = require(Shared.StationRules)
 
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
@@ -183,6 +184,7 @@ local function onClaimEvolution(player: Player): ClaimResult
 	table.remove(data.lab.evolutions, 1)
 	owned.stage = toStage
 	owned.modifiers = table.clone(keepModifiers)
+	StationRules.noteModifiers(data, keepModifiers) -- the Infuser remembers it after a sale (#421)
 
 	-- Track highest evolved stage in the Collection Book
 	local entry = data.collection[owned.id]
@@ -196,6 +198,7 @@ local function onClaimEvolution(player: Player): ClaimResult
 	DataService.changed(player, "creatures")
 	DataService.changed(player, "lab")
 	DataService.changed(player, "collection")
+	DataService.changed(player, "modifiersFound")
 
 	-- If companions (#229) are present and this creature is equipped, refresh its replicated stage
 	local refreshCompanions = (CreatureService :: any).refreshCompanions
