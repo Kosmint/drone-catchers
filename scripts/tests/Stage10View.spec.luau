@@ -211,6 +211,39 @@ do
 	eq(View.badgeCount(dup, { coins = { progress = 1500, claimed = 0 } }, {}), 1, "badge count dedupes duplicate ids")
 end
 
+-- rows: second-tier claim and junk `claimed`
+do
+	local t = {
+		{
+			id = "runs",
+			name = "Runs",
+			category = "Skill",
+			stat = "launch",
+			tiers = {
+				{ goal = 10, reward = { coins = 100 } },
+				{ goal = 50, reward = { coins = 500, potions = { Luck1 = 2 } } },
+			},
+		},
+	}
+	local function one(entry: any): any
+		return View.achievementRows(t, { runs = entry }, {}, "Skill")[1]
+	end
+	local r = one({ progress = 60, claimed = 1 })
+	eq(r.state, "claim", "tier 2 claimable")
+	eq(r.tierIndex, 2, "tier 2 index")
+	eq(r.rewardText, "500 coins + 2x Luck Potion I", "tier 2 reward")
+	eq(one({ progress = 60, claimed = 99 }).state, "done", "claimed past the end -> done")
+	eq(one({ progress = 60, claimed = 0 / 0 }).tierIndex, 1, "NaN claimed -> tier 1")
+	eq(one({ progress = 5, claimed = -2 }).state, "progress", "negative claimed -> in progress")
+	local empty = View.achievementRows(
+		{ { id = "e", name = "E", category = "Skill", stat = "x", tiers = {} } },
+		{},
+		{},
+		"Skill"
+	)[1]
+	eq(empty.state, "done", "no tiers -> done")
+end
+
 -- streakTiles(rewards, rewardDay, claimedToday)
 do
 	local rewards: { any } = {
