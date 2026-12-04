@@ -2,11 +2,15 @@
 
 Run by the workflow (never by the agent), always with `python3 -I`.
 
-  python3 -I copyback.py copy  <agent snapshot> <repo dir> <out dir>
+  python3 -I copyback.py copy  <agent snapshot> <repo dir> <out dir> <main rev>
       Copies back ONLY regular UTF-8 .luau files the rules allow (no symlinks, no deletes, opened
       with O_NOFOLLOW), and the agent's message files from .deepseek/ into <out dir>.
-  python3 -I copyback.py check <repo dir> <base rev>
+  python3 -I copyback.py check <repo dir> <main rev>
       Reads NUL-separated staged paths on stdin and exits 1 if any is not allowed.
+
+"Existing" always means "in <main rev>" (the merge-base of the helper branch with main), never
+"in the helper branch": a NEW shared module DeepSeek added on its own branch stays editable there
+(review fixes), while every module that is on main stays protected.
 
 Rules (paths relative to the repo root):
   - scripts/tests/<Name>.spec.luau            new or changed
@@ -80,8 +84,15 @@ def is_text(data: bytes) -> bool:
     return True
 
 
-def copy(agent: str, repo: str, out: str) -> None:
+def files_at(repo: str, rev: str) -> set:
+    return set(subprocess.run(
+        ["git", "-C", repo, "-c", "core.fsmonitor=false", "ls-tree", "-r", "--name-only", "-z", rev],
+        check=True, capture_output=True).stdout.decode("utf-8", "surrogateescape").split("\0"))
+
+
+def copy(agent: str, repo: str, out: str, main_rev: str) -> None:
     agent, repo = os.path.realpath(agent), os.path.realpath(repo)
+    on_main = files_at(repo, main_rev)
     copied, refused = [], []
     for dirpath, dirnames, filenames in os.walk(agent, followlinks=False):
         dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d)) and d != ".deepseek"]
@@ -98,7 +109,7 @@ def copy(agent: str, repo: str, out: str) -> None:
             if os.path.lexists(dest) and old is None:
                 refused.append(rel)  # destination is a link or not a regular file
                 continue
-            if not allowed(rel, os.path.lexists(dest)) or len(data) > MAX_FILE or not is_text(data):
+            if not allowed(rel, rel in on_main) or len(data) > MAX_FILE or not is_text(data):
                 refused.append(rel)
                 continue
             os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -122,10 +133,8 @@ def copy(agent: str, repo: str, out: str) -> None:
             fh.write("\n".join(refused))
 
 
-def check(repo: str, base: str) -> int:
-    existing = set(subprocess.run(
-        ["git", "-C", repo, "-c", "core.fsmonitor=false", "ls-tree", "-r", "--name-only", "-z", base],
-        check=True, capture_output=True).stdout.decode("utf-8", "surrogateescape").split("\0"))
+def check(repo: str, main_rev: str) -> int:
+    existing = files_at(repo, main_rev)
     bad = 0
     for rel in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0"):
         if rel and not allowed(rel, rel in existing):
@@ -136,8 +145,8 @@ def check(repo: str, base: str) -> int:
 
 if __name__ == "__main__":
     if sys.argv[1] == "copy":
-        copy(*sys.argv[2:5])
+        copy(*sys.argv[2:6])
     elif sys.argv[1] == "check":
         sys.exit(check(*sys.argv[2:4]))
     else:
-        sys.exit("usage: copy <agent> <repo> <out> | check <repo> <base>")
+        sys.exit("usage: copy <agent> <repo> <out> <main rev> | check <repo> <main rev>")
