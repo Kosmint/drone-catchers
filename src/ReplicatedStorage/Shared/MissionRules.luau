@@ -8,6 +8,7 @@
 --   entry   = { id = string, progress = number, claimed = boolean }   -- Types.MissionEntry
 --   slot    = { day = number, list = { entry } } | { week = number, list = { entry } }
 --
+--   seedFor(userId, stamp)       -> number   the roll seed for a player and a day (or week)
 --   roll(pool, count, seed)      -> { id }   a seeded pick, no duplicates
 --   needsReset(slot, stamp)      -> boolean  slot.day (or slot.week) ~= stamp
 --   matches(mission, stat, info) -> boolean  same stat and filter is a subset of info
@@ -40,9 +41,16 @@ local function seedNumber(s: any): number
 	return 0
 end
 
+-- The roll seed for a player on a UTC day (or week): (userId mod 2^31) * 1000003 + stamp. The mod
+-- keeps it below 2^53 (about 2.1e15), so day and day + 1 never round to the same double for big ids.
+function MissionRules.seedFor(userId: number?, stamp: number?): number
+	local u = seedNumber(userId) % 2 ^ 31
+	return u * 1000003 + seedNumber(stamp)
+end
+
 -- A seeded, duplicate-free pick of `count` mission ids. count is floored; 0 or less -> {}.
 -- count >= #pool -> every id once. The same seed always gives the same ids (the seed the caller
--- passes is userId * 1000003 + day or + week, so a player keeps the same missions all day).
+-- passes is seedFor(userId, day or week), so a player keeps the same missions all day).
 function MissionRules.roll(pool: { any }?, count: number?, seed: number?): { string }
 	local ids: { string } = {}
 	if type(pool) == "table" then

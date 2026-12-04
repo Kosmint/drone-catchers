@@ -136,6 +136,14 @@ do
 	check(big.progress == 2 ^ 31, "progress capped at 2^31")
 end
 
+-- seedFor: day and day + 1 stay different for big user ids (below 2^53)
+do
+	local big = 9_500_000_000
+	check(MissionRules.seedFor(big, 20000) ~= MissionRules.seedFor(big, 20001), "big id: next day gives a new seed")
+	check(MissionRules.seedFor(big, 20000) < 2 ^ 53, "seed below 2^53")
+	check(MissionRules.seedFor(0 / 0, 5) == 5, "junk user id -> 0")
+end
+
 if failures > 0 then
 	print(("MissionRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)

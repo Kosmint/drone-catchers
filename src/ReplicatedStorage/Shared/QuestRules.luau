@@ -13,9 +13,11 @@
 --   advance(entry, goal, amount) -> entry    (same as MissionRules)
 --   chainAfterClaim(chains, chainId, step) -> (newStep, finished)
 --
--- questsByNpc[npcId] is the pool of random (non-chain) quest ids for that NPC. Config gives every
--- NPC exactly one chain; an NPC whose chain is unfinished (steps finished < #steps) offers its next
--- chain step instead of a random quest.
+-- questsByNpc[npcId] is the pool of quest ids for that NPC (every Config/Quests quest whose `npc` is
+-- it; today they are all chain steps too). Build it SORTED by id: an unsorted pairs() order can
+-- differ between servers and change the seeded pick. Config gives every NPC exactly one chain; an
+-- NPC whose chain is unfinished (steps finished < #steps) offers its next chain step, after that a
+-- seeded pick from its pool. Seed: MissionRules.seedFor(userId, day).
 
 local MissionRules = require(script.Parent.MissionRules)
 

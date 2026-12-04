@@ -7,6 +7,7 @@ local MockShared = require("./lib/MockShared")
 
 local mock = MockShared.create()
 local TutorialRules = mock.require(mock.Shared.TutorialRules)
+local TutorialConfig = mock.require(mock.Shared.Config.Tutorial)
 
 local failures, passed = 0, 0
 local function check(cond: boolean, msg: string)
@@ -124,6 +125,31 @@ do
 	check(idx == 1 and caught == 0, "nil event -> no change")
 	idx, caught = TutorialRules.nextStep(nil, 1, "launch", {})
 	check(idx == 1 and caught == 0, "nil steps -> no change")
+end
+
+-- every Config/Tutorial step is known to the rules: a renamed step would stall the tutorial
+do
+	local ids = {}
+	for _, step in TutorialConfig.steps do
+		table.insert(ids, step.id)
+	end
+	for i, step in TutorialConfig.steps do
+		check(
+			TutorialRules.isClientStep(step.id) == (step.client == true),
+			"client flag matches Config for " .. step.id
+		)
+		if not step.client then
+			-- some event moves it on: try every stat with an info that satisfies the step
+			local moved = false
+			for _, stat in { "launch", "catch", "recall", "sell", "place", "upgrade" } do
+				local idx = TutorialRules.nextStep(ids, i - 1, stat, { kind = "drone.speed" }, 2)
+				if idx == i then
+					moved = true
+				end
+			end
+			check(moved, "an event moves Config step " .. step.id)
+		end
+	end
 end
 
 if failures > 0 then
