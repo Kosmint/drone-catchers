@@ -19,6 +19,10 @@ local Net = require(Shared.Net)
 local Balance = require(Shared.Config.Balance)
 local SpawnGen = require(Shared.SpawnGen)
 local Rocket = require(Shared.Config.Rocket)
+local Rifts = require(Shared.Config.Rifts)
+local Rarities = require(Shared.Config.Rarities)
+local RiftRules = require(Shared.RiftRules)
+local RiftSpawns = require(Shared.RiftSpawns)
 
 local Controllers = script.Parent
 local InputController = require(Controllers.InputController)
@@ -42,6 +46,7 @@ local SkyEventFx = require(Controllers.SkyEventFx)
 local PlotLocator = require(Controllers.PlotLocator)
 local TechUnlockController = require(Controllers.TechUnlockController)
 local ModalState = require(Controllers.ModalState)
+local RiftClientController = require(Controllers.RiftClientController)
 
 local player = Players.LocalPlayer
 local ORIGIN = Balance.flight.origin
@@ -61,6 +66,9 @@ local cooldownUntil = 0
 local hudTimer = 0
 local lowBatteryWarned = false
 local forcedResults: any = nil
+-- rift (#505): RiftOpened can arrive just before this client's deploy; it waits here until then
+local pendingRift: { runId: number, info: any, at: number }? = nil
+local inRift = false
 
 -- Freeze the character at the base while the drone flies (WASD/Space drive the
 -- drone). Works with or without the default PlayerModule (this place has none).
@@ -228,6 +236,42 @@ local function runMinigame(params: { speed: number, timeout: number }): number?
 	return pressAt
 end
 
+----------------------------------------------------------------------------
+-- rift (#505): the server opens / closes it (RiftOpened / RiftClosed); the client only shows it
+----------------------------------------------------------------------------
+-- Enter the rift for the current run. `at` = os.clock() when RiftOpened arrived.
+local function enterRift(info: any, at: number)
+	local tier = if typeof(info) == "table" and typeof(info.id) == "string" then Rifts.byId[info.id] else nil
+	local seed = if typeof(info) == "table" then tonumber(info.seed) else nil
+	if not tier or not seed or seed ~= seed then
+		return
+	end
+	local duration = RiftRules.duration(tonumber(info.duration) or tier.duration)
+	local spawns = RiftSpawns.build(seed, tier) -- the same list the server checks catches against
+	local fs = FlightController.state
+	inRift = true
+	CreatureSimClient.beginRift(spawns, HazardClient.clock() - (os.clock() - at), duration, fs.x, fs.y)
+	FlightController.setBatteryPaused(true)
+	local rarity = Rarities.byId[tier.rarity]
+	RiftClientController.show(
+		tier.name,
+		duration - (os.clock() - at),
+		if rarity then rarity.color else CYAN,
+		if rarity then rarity.color2 else nil
+	)
+end
+
+local function leaveRift()
+	pendingRift = nil
+	if not inRift then
+		return
+	end
+	inRift = false
+	CreatureSimClient.endRift()
+	FlightController.setBatteryPaused(false)
+	RiftClientController.hide()
+end
+
 -- forward declarations: defined below, needed by the launch error recovery
 local finishFlight: () -> ()
 local endRun: (reason: string) -> ()
@@ -338,6 +382,11 @@ local function flyAfterReply(res: any)
 	InputController.setMode("flight")
 	HUDController.toast("Drone deployed", CYAN)
 	LaunchEvents.Deployed:Fire()
+	local pr = pendingRift
+	if pr and pr.runId == myRun.runId then
+		pendingRift = nil
+		enterRift(pr.info, pr.at)
+	end
 end
 
 -- Something threw after the launch reply (#396): get back to the base, never stay "launching".
@@ -434,6 +483,7 @@ end
 function finishFlight()
 	-- first: an error in a finish() below must never leave the player frozen without touch controls
 	setCharacterControls(true)
+	leaveRift()
 	if loopConn then
 		loopConn:Disconnect()
 	end
@@ -644,6 +694,21 @@ function ExpeditionController.init()
 	HazardEvents.HullChanged:Connect(function(hull: number)
 		if hull <= 0 and (phaseIs("flight") or phaseIs("returning")) then
 			task.spawn(explode)
+		end
+	end)
+	Net.on("RiftOpened", function(runId: unknown, info: unknown)
+		if not run or runId ~= run.runId or inRift then
+			return
+		end
+		if phaseIs("flight") then
+			enterRift(info, os.clock())
+		elseif phaseIs("launching") then
+			pendingRift = { runId = runId :: number, info = info, at = os.clock() }
+		end
+	end)
+	Net.on("RiftClosed", function(runId: unknown, _reason: unknown)
+		if run and runId == run.runId then
+			leaveRift()
 		end
 	end)
 	Net.on("RunEnded", function(results)
