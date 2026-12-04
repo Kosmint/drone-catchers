@@ -4,30 +4,28 @@
 -- reads the clock or the world: every value is passed in, so the UI controllers stay thin
 -- and this logic is unit-tested in scripts/tests/Stage10View.spec.luau.
 --
---   rewardText(reward)                                    -> "500 coins + 2 Luck potions" (+ title)
+--   rewardText(reward)                                    -> "500 coins + 2x Luck Potion I" (+ title)
 --   progressText(progress, goal)                          -> ("37 / 100", 0.37)
 --   resetIn(nowSeconds, "daily" | "weekly")               -> "5h 12m" | "2d 4h" | "< 1m"
 --   achievementRows(tracks, achievements, derived, cat)   -> one row per track, claim first
---   streakTiles(rewards, loginStreak, lastRewardDay, day) -> the 7 day tiles
+--   streakTiles(rewards, rewardDay, claimedToday)         -> the 7 day tiles
 --   badgeCount(tracks, achievements, derived)             -> number of claimable rows
 --
--- Shapes follow the Stage 10 contract #463: a reward has coins, essence, potions (sorted
--- by id for display) and an optional title. A track reads its progress either from
--- `achievements[track.id].progress` or, when `track.derived` is set, from
--- `derived[track.stat]` (#464).
+-- Shapes follow the Stage 10 contract (#479): a reward is { coins?, essence?,
+-- potions? = { [potionId] = n }, title? }; potion names come from Config/Potions and title
+-- names from Config/Achievements.titles. Progress and the claimable tier come from
+-- AchievementRules (derived tracks read `derived[track.stat]`, others
+-- `achievements[track.id].progress`; `claimed` = highest tier claimed).
 
+local AchievementRules = require(script.Parent.AchievementRules)
 local NumberFormat = require(script.Parent.Util.NumberFormat)
-
-export type PotionReward = {
-	id: string,
-	count: number,
-	name: string?, -- short display name (e.g. "Luck"); falls back to `id` when absent
-}
+local Potions = require(script.Parent.Config.Potions)
+local Achievements = require(script.Parent.Config.Achievements)
 
 export type Reward = {
 	coins: number?,
 	essence: number?,
-	potions: { PotionReward }?,
+	potions: { [string]: number }?,
 	title: string?,
 }
 
@@ -42,7 +40,7 @@ export type Track = {
 
 export type AchievementProgress = {
 	progress: number?,
-	claimedTier: number?,
+	claimed: number?,
 }
 
 export type Achievements = { [string]: AchievementProgress }
@@ -78,7 +76,12 @@ local function atLeastOne(n: any): boolean
 	return finite(n) and (n :: number) >= 1
 end
 
--- "500 coins + 2 Luck potions"; parts are coins, essence, potions (sorted by id), title.
+local titleNames: { [string]: string } = {}
+for _, t in Achievements.titles do
+	titleNames[t.id] = t.name
+end
+
+-- "500 coins + 2x Luck Potion I"; parts are coins, essence, potions (sorted by id), title.
 function Stage10View.rewardText(reward: Reward?): string
 	if type(reward) ~= "table" then
 		return ""
@@ -94,25 +97,23 @@ function Stage10View.rewardText(reward: Reward?): string
 
 	local potions = reward.potions
 	if type(potions) == "table" then
-		local entries: { PotionReward } = {}
-		for _, p in potions do
-			if type(p) == "table" and type(p.id) == "string" and atLeastOne(p.count) then
-				table.insert(entries, p)
+		local ids: { string } = {}
+		for id, n in potions do
+			if type(id) == "string" and atLeastOne(n) then
+				table.insert(ids, id)
 			end
 		end
-		table.sort(entries, function(a: PotionReward, b: PotionReward)
-			return a.id < b.id
-		end)
-		for _, p in entries do
-			local name = if type(p.name) == "string" and p.name ~= "" then p.name else p.id
-			local count = NumberFormat.short(p.count)
-			local word = if p.count < 2 then "potion" else "potions"
-			table.insert(parts, count .. " " .. name .. " " .. word)
+		table.sort(ids)
+		for _, id in ids do
+			local def = Potions.byId[id]
+			local name = if def and type(def.name) == "string" then def.name else id
+			local n = math.floor((potions :: any)[id])
+			table.insert(parts, if n == 1 then name else NumberFormat.short(n) .. "x " .. name)
 		end
 	end
 
 	if type(reward.title) == "string" and reward.title ~= "" then
-		table.insert(parts, 'Title "' .. reward.title .. '"')
+		table.insert(parts, 'Title "' .. (titleNames[reward.title] or reward.title) .. '"')
 	end
 
 	return table.concat(parts, " + ")
@@ -165,40 +166,19 @@ end
 local STATE_RANK = { claim = 0, progress = 1, done = 2 }
 
 local function rowFor(track: Track, achievements: Achievements?, derived: Derived?): Row
-	local progress = 0
-	local claimed = 0
 	local entry = if achievements then achievements[track.id] else nil
-	if entry then
-		if finite(entry.progress) then
-			progress = entry.progress :: number
-		end
-		if finite(entry.claimedTier) then
-			claimed = math.floor(entry.claimedTier :: number)
-		end
-	end
-	if track.derived and derived then
-		local d = derived[track.stat]
-		if finite(d) then
-			progress = d
-		end
-	end
-
+	local progress = AchievementRules.progressOf(track :: any, entry :: any, derived)
 	local tiers = track.tiers
 	local tierCount = #tiers
-	claimed = math.clamp(claimed, 0, tierCount)
-
-	local met = 0
-	for _, tier in tiers do
-		if progress >= tier.goal then
-			met += 1
-		end
-	end
+	local claimed =
+		math.clamp(if entry and finite(entry.claimed) then math.floor(entry.claimed :: number) else 0, 0, tierCount)
 
 	local state: "claim" | "progress" | "done"
 	local tierIndex: number
-	if claimed < met then
+	local claimable = AchievementRules.claimableTier(track :: any, entry :: any, derived)
+	if claimable then
 		state = "claim"
-		tierIndex = claimed + 1
+		tierIndex = claimable
 	elseif claimed >= tierCount then
 		state = "done"
 		tierIndex = tierCount
@@ -262,36 +242,17 @@ function Stage10View.achievementRows(
 	return rows
 end
 
--- The 7 daily-login tiles. `loginStreak` is the current streak length, `lastRewardDay`
--- the epoch day of the last claim and `today` the current epoch day.
-function Stage10View.streakTiles(
-	rewards: { Reward? },
-	loginStreak: number,
-	lastRewardDay: number,
-	today: number
-): { StreakTile }
-	local streak = if finite(loginStreak) then math.max(0, math.floor(loginStreak)) else 0
-	local lastDay = if finite(lastRewardDay) then math.floor(lastRewardDay) else 0
-	local nowDay = if finite(today) then math.floor(today) else 0
-
-	local position = streak % 7
-	local claimedUpTo = 0
-	local todayDay: number? = nil
-	if streak >= 1 and lastDay == nowDay then
-		claimedUpTo = ((streak - 1) % 7) + 1
-	elseif lastDay == nowDay - 1 then
-		todayDay = position + 1
-		claimedUpTo = position
-	else
-		todayDay = 1
-	end
-
+-- The 7 daily-login tiles. `rewardDay` is the 1..7 slot the player is on today
+-- (StreakRules.rewardIndex(loginStreak, 7)); `claimedToday` = not StreakRules.canClaim(...).
+-- Days before it are claimed, it is "today" (or claimed once taken), later days are locked.
+function Stage10View.streakTiles(rewards: { Reward? }, rewardDay: number, claimedToday: boolean): { StreakTile }
+	local current = if finite(rewardDay) then math.clamp(math.floor(rewardDay), 1, 7) else 1
 	local tiles: { StreakTile } = {}
 	for day = 1, 7 do
 		local state: "claimed" | "today" | "locked"
-		if day <= claimedUpTo then
+		if day < current or (day == current and claimedToday == true) then
 			state = "claimed"
-		elseif todayDay == day then
+		elseif day == current then
 			state = "today"
 		else
 			state = "locked"

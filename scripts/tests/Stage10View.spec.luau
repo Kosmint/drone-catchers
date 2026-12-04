@@ -39,41 +39,27 @@ do
 	eq(View.rewardText({ essence = 8 }), "8 essence", "reward essence")
 	eq(View.rewardText({ title = "Null Walker" }), 'Title "Null Walker"', "reward title quoted")
 	eq(
-		View.rewardText({ coins = 500, potions = { { id = "Luck1", name = "Luck", count = 2 } } }),
-		"500 coins + 2 Luck potions",
+		View.rewardText({ coins = 500, potions = { Luck1 = 2 } }),
+		"500 coins + 2x Luck Potion I",
 		"reward coins + potions"
 	)
+	eq(View.rewardText({ potions = { Luck1 = 1 } }), "Luck Potion I", "reward single potion: no count")
+	-- order: coins, essence, potions sorted by id, then title (title name from Config/Achievements)
 	eq(
-		View.rewardText({ potions = { { id = "Luck1", name = "Luck", count = 1 } } }),
-		"1 Luck potion",
-		"reward singular potion"
-	)
-	-- order: coins, essence, potions sorted by id, then title
-	eq(
-		View.rewardText({
-			title = "Null Walker",
-			essence = 8,
-			potions = {
-				{ id = "Coin", name = "Coin", count = 1 },
-				{ id = "Luck1", name = "Luck", count = 2 },
-			},
-			coins = 500,
-		}),
-		'500 coins + 8 essence + 1 Coin potion + 2 Luck potions + Title "Null Walker"',
+		View.rewardText({ title = "RocketAce", essence = 8, potions = { Luck1 = 2, Coin = 1 }, coins = 500 }),
+		'500 coins + 8 essence + Coin Potion + 2x Luck Potion I + Title "Rocket Ace"',
 		"reward full ordering (potions sorted by id)"
 	)
 	-- invalid fields are skipped
 	eq(View.rewardText({ coins = 0 / 0 }), "", "reward NaN coins")
 	eq(View.rewardText({ coins = -5 }), "", "reward negative coins")
-	eq(View.rewardText({ potions = { { id = "Luck1", count = 0 } } }), "", "reward zero potion count")
-	eq(View.rewardText({ potions = { { id = 3, count = 2 } } }), "", "reward junk potion id")
+	eq(View.rewardText({ potions = { Luck1 = 0 } }), "", "reward zero potion count")
+	eq(View.rewardText({ potions = { [3] = 2 } :: any }), "", "reward junk potion id")
+	eq(View.rewardText({ potions = { Luck1 = 0 / 0 } }), "", "reward NaN potion count")
 	eq(View.rewardText({ title = "" }), "", "reward empty title")
-	-- missing potion name falls back to the id
-	eq(
-		View.rewardText({ potions = { { id = "Luck1", count = 2 } } }),
-		"2 Luck1 potions",
-		"reward potion without name falls back to id"
-	)
+	-- unknown ids fall back to the id
+	eq(View.rewardText({ potions = { Mystery = 2 } }), "2x Mystery", "unknown potion id shown as id")
+	eq(View.rewardText({ title = "Unknown" }), 'Title "Unknown"', "unknown title id shown as id")
 end
 
 -- progressText
@@ -134,7 +120,7 @@ do
 			stat = "totalRuns",
 			tiers = {
 				{ goal = 10, reward = { coins = 100 } },
-				{ goal = 50, reward = { coins = 500, potions = { { id = "Luck1", name = "Luck", count = 2 } } } },
+				{ goal = 50, reward = { coins = 500, potions = { Luck1 = 2 } } },
 			},
 		},
 		{
@@ -159,8 +145,8 @@ do
 	}
 
 	local achievements = {
-		runs = { progress = 5, claimedTier = 0 },
-		coins = { progress = 1500, claimedTier = 0 },
+		runs = { progress = 5, claimed = 0 },
+		coins = { progress = 1500, claimed = 0 },
 	}
 	local derived = { collectionPercent = 42 }
 
@@ -196,19 +182,19 @@ do
 
 	-- a track at tier 1 in progress shows the tier-1 goal, and claims the first tier
 	local partial = View.achievementRows(tracks, {
-		runs = { progress = 20, claimedTier = 1 },
-		coins = { progress = 0, claimedTier = 0 },
+		runs = { progress = 20, claimed = 1 },
+		coins = { progress = 0, claimed = 0 },
 	}, derived, "skill")
 	eq(partial[1].id, "runs", "runs (progress, tier 2) before coins")
 	eq(partial[1].state, "progress", "runs tier 2 in progress")
 	eq(partial[1].tierIndex, 2, "runs tier index 2")
 	eq(partial[1].progressText, "20 / 50", "runs tier 2 progress")
-	eq(partial[1].rewardText, "500 coins + 2 Luck potions", "runs tier 2 reward")
+	eq(partial[1].rewardText, "500 coins + 2x Luck Potion I", "runs tier 2 reward")
 
 	-- all done
 	local allDone = View.achievementRows(tracks, {
-		runs = { progress = 100, claimedTier = 2 },
-		coins = { progress = 5000, claimedTier = 1 },
+		runs = { progress = 100, claimed = 2 },
+		coins = { progress = 5000, claimed = 1 },
 	}, derived, "skill")
 	eq(#allDone, 2, "all done keeps both rows")
 	for _, r in allDone do
@@ -222,25 +208,20 @@ do
 	eq(View.badgeCount(tracks, achievements, derived), 1, "badge count one claimable")
 	eq(View.badgeCount(tracks, {}, derived), 0, "badge count none claimable")
 	local dup = { tracks[3], tracks[3], tracks[3] }
-	eq(
-		View.badgeCount(dup, { coins = { progress = 1500, claimedTier = 0 } }, {}),
-		1,
-		"badge count dedupes duplicate ids"
-	)
+	eq(View.badgeCount(dup, { coins = { progress = 1500, claimed = 0 } }, {}), 1, "badge count dedupes duplicate ids")
 end
 
--- streakTiles
+-- streakTiles(rewards, rewardDay, claimedToday)
 do
 	local rewards: { any } = {
 		{ coins = 50 },
 		{ coins = 100 },
 		{ coins = 150 },
 		{ essence = 5 },
-		{ potions = { { id = "Coin", name = "Coin", count = 1 } } },
+		{ potions = { Coin = 1 } },
 		{ coins = 1000 },
-		{ potions = { { id = "Luck1", name = "Luck", count = 1 } } },
+		{ potions = { Luck1 = 1 } },
 	}
-	local today = 20000
 
 	local function states(tiles: any): string
 		local out = {}
@@ -250,33 +231,34 @@ do
 		return table.concat(out, ",")
 	end
 
-	-- streak 3, last reward yesterday -> days 1-3 claimed, day 4 today
-	local tiles = View.streakTiles(rewards, 3, today - 1, today)
+	local tiles = View.streakTiles(rewards, 4, false)
 	eq(#tiles, 7, "streak tiles count")
-	eq(states(tiles), "claimed,claimed,claimed,today,locked,locked,locked", "streak 3 continues")
+	eq(states(tiles), "claimed,claimed,claimed,today,locked,locked,locked", "day 4 not claimed yet")
 	eq(tiles[4].day, 4, "today tile day")
 	eq(tiles[4].rewardText, "5 essence", "today tile reward")
-	eq(tiles[7].rewardText, "1 Luck potion", "day 7 reward shown")
-	eq(tiles[7].state, "locked", "day 7 locked")
-
-	-- streak 7, last reward yesterday -> the cycle wraps: day 1 is today, rest locked
-	local wrap = View.streakTiles(rewards, 7, today - 1, today)
-	eq(states(wrap), "today,locked,locked,locked,locked,locked,locked", "streak 7 wraps to a fresh day 1")
-
-	-- streak 1, already claimed today -> day 1 claimed, nothing today
-	local claimed = View.streakTiles(rewards, 1, today, today)
-	eq(states(claimed), "claimed,locked,locked,locked,locked,locked,locked", "already claimed today")
-
-	-- streak 7, just claimed day 7 today -> the whole cycle is claimed
-	local full = View.streakTiles(rewards, 7, today, today)
-	eq(states(full), "claimed,claimed,claimed,claimed,claimed,claimed,claimed", "full cycle claimed")
-
-	-- broken streak -> fresh day 1
-	local broken = View.streakTiles(rewards, 0, today - 5, today)
-	eq(states(broken), "today,locked,locked,locked,locked,locked,locked", "broken streak resets to day 1")
-
-	-- empty rewards -> empty reward text, tiles still present
-	local empty = View.streakTiles({}, 3, today - 1, today)
+	eq(tiles[7].rewardText, "Luck Potion I", "day 7 reward shown")
+	eq(
+		states(View.streakTiles(rewards, 4, true)),
+		"claimed,claimed,claimed,claimed,locked,locked,locked",
+		"day 4 claimed"
+	)
+	eq(states(View.streakTiles(rewards, 1, false)), "today,locked,locked,locked,locked,locked,locked", "fresh day 1")
+	eq(
+		states(View.streakTiles(rewards, 7, true)),
+		"claimed,claimed,claimed,claimed,claimed,claimed,claimed",
+		"full cycle"
+	)
+	eq(
+		states(View.streakTiles(rewards, 0 / 0, false)),
+		"today,locked,locked,locked,locked,locked,locked",
+		"junk day -> 1"
+	)
+	eq(
+		states(View.streakTiles(rewards, 12, false)),
+		"claimed,claimed,claimed,claimed,claimed,claimed,today",
+		"day clamps to 7"
+	)
+	local empty = View.streakTiles({}, 3, false)
 	eq(#empty, 7, "empty rewards still gives 7 tiles")
 	eq(empty[1].rewardText, "", "empty reward text")
 end
