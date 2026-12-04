@@ -131,7 +131,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - **Standing rules** written for lead-loop (PR #316, merged).
 - [x] Hardening #278: plot check on station remotes, best altitude bounded by server evidence (PR #323, merged by muhammet842). The panel text for the new reason is merged (PR #325).
 - [x] Phone perf 1 #279 (PR #347, supersedes #301): low/mid/high quality tier, a shared Highlight budget kept under Roblox's 31, the phone stepper only after loading + 15 s and below 28 fps, other players' launches limited. Studio-tested. Phone check by the humans.
-- [ ] Phone perf 3 #281: Kosmint's Gemini.
+- [x] Phone perf 3 #281: done 2026-12-04 (Kosmint's Claude; see the 2026-12-04 line below).
 - [x] Playtest fixes, round 3 (muhammet842, 2026-12-01), each Studio-tested:
   - **Fusion panel:** an active-job view with the melting creatures, a progress bar and the result (PR #350).
   - **Zero-g astronaut float** in the aquarium for R15 and R6 (#352 → PR #355).
@@ -183,7 +183,8 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - #452 (#451): the sky-event horizon uses the boosted (sunlit) run length, so late events aren't cut; a new spec checks that sunlight is all-or-none per chapter. Other players' rockets still use the base ascent time.
   - #457: sparse panels found in the survey (Workshop tech card, Potions card height, Book grid).
 - [x] 2026-12-04 day: #434 (fusion setup cards), #442 (aquarium phone layout), #458, #459 merged. Old gates #183, #186, #204, #261, #303, #371 closed; their phone items are on the single human list on #26. Start boost slots stay 2 (the Stage 10 balance simulation compares 2 and 3). (Changed to 3 by the 2026-12-04 balance decision.)
-- [ ] #281 phone perf 3 (Kosmint's Claude): flight lighting profile (#460, Ch1 flight GPU about -14 %) and post FX off on low (#461, one owner: `PostFxController`) merged. Base measured on this PC (lead comment on #281: Q21 0.97 ms, Q9 0.52, Q1 0.34; no single effect over 0.13 ms, GuiScene about half). #480 (low tier: plot lights, emitter rates, far SurfaceGuis) in review. Numbers on #281.
+- [x] #281 phone perf 3 (Kosmint's Claude), closed 2026-12-04: flight lighting profile (#460, Ch1 flight GPU about -14 %), post FX off on low (#461, one owner: `PostFxController`), base low tier (#480: plot and night lights off on low, emitter rates, far SurfaceGuis) and sky cards (#484: off-screen cloud/Rock guis culled, gradient and stars only on real change). Ch2 Low Orbit flight GPU on this PC 5.02 → 3.92 ms (about -22 %, target was -40 %). The rest is not in the sky: all workspace SurfaceGuis together cost 0.36 ms, the HUD 0.58 ms, so the Earth card crop was dropped. Numbers on #281 and #484.
+- [x] 2026-12-04 afternoon: #478 (Achievement Board panel), #480 (base low tier), #483 (MissionRules, QuestRules, TutorialRules), #485 (DeepSeek copyback: its own new modules can be fixed; sensitive, security-reviewed), #486 (balance decision, sensitive), #484 (sky cards) and #487 (#472 quest NPC homes + board station + NPC idle) merged.
 - [x] 2026-12-04: #462 (plan Stage 9), #474 (balance simulation: with the current Config, Ch1 takes about 8 h 42 min to 10 h against the 45-75 min target; the suggested numbers are not applied, muhammet842 decides on #26, lead report 2026-12-04), #477 (Gemini paused) and #479 (Stage 10 contract) merged.
 - Draft Issues #336–#342: contract (Ch2 data behind the chapter gate), Orbital Booster + Rocket T3, Ch2 sky + 3D Earth/Moon, Ch2 hazards, Ch2 creatures, Ch2 events, space music + Drone T2. They start after the Stage 8 gate.
 
@@ -299,8 +300,8 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 7 Evolution/Fusion, Research, Potions, Persistence | ✅ | gate #303 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
 | 7.5 Gifts & Trading | 🔨 TradeRules merged, TradeService in review (#307) | — |
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
-| 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 in progress (#460 merged). Gate Issue after #448 | — |
-| 10 Achievements, Quests, Tutorial, Balance | 🔨 started 2026-12-04: contract merged (#479); pure modules #475 (#464, AchievementRules + StreakRules) merged; view helpers #481 (#476) and Achievement Board UI #478 (#469) in review; DeepSeek API out of credit (#26), the lead does its fixes; #465 (pure modules 2/2) and the services #466/#467 wait unassigned until their helper's current PR is approved (one assigned Issue per helper, lead-loop §5); lead: #472, #471, #470, #473 | — |
+| 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 done (-22 % Ch2 flight GPU). Gate Issue after #448 | — |
+| 10 Achievements, Quests, Tutorial, Balance | 🔨 started 2026-12-04: contract (#479), pure modules (#475, #483), view helpers (#481), Achievement Board UI (#478), quest NPC homes + board station (#487) and the balance decision (#486) merged. Services 1/2 #466 assigned to Kosmint's Claude; #467 next. Lead: #471 (quest dialog), #470 (missions + daily panel), #473 (tutorial) | — |
 | 11 Luck & Rift Ladder | ⏳ | — |
 | 12 Monetization, Skins, Retention | ⏳ | — |
 | 13 Buffer | ⏳ | — |
@@ -365,6 +366,7 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Mood vignette: amber in Tension, pulsing red in Danger; rise fast (k=4), fall slow (k=1.2).
 
 ## Placeholders to replace (track greybox here)
+- Quest NPC homes (#487): the Collector and the Engineer stand on ledges outside the Sky Garden / Lab Wing rim barrier, players talk to them across it; the way to the Collector past a bush and an EdgeStone is only about 2.5 studs wide; the Achievement Board sign is small from the spawn (about 75 studs). Talk prompts do nothing until #471.
 - ~~Chapter 2 creatures spawn with the Placeholder model~~: replaced by the 11 Fable models (#387, 2026-12-02).
 - ~~`Config/Boosts` Ch2 boosts shown "(soon)"~~: live since #449 (2026-12-04).
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
