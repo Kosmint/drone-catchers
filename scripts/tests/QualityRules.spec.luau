@@ -319,6 +319,18 @@ check(W(true, "high", true, true) == false, "low -> high mid-flight: still off")
 check(W(true, "high", false, true) == true, "then landed on high: back on")
 check(W(true, "low", false, true) == false, "high, flew, low mid-flight, landed: off at base")
 
+-- 11. low tier: far SurfaceGuis off
+check(QualityRules.lowGuiOff(50) == false, "near gui stays on")
+check(QualityRules.lowGuiOff(120) == false, "gui at the radius stays on")
+check(QualityRules.lowGuiOff(121) == true, "far gui off")
+
+-- 12. night lights
+check(QualityRules.nightLightOn(1, "high") == true, "night, high: on")
+check(QualityRules.nightLightOn(1, "mid") == true, "night, mid: on")
+check(QualityRules.nightLightOn(1, "low") == false, "night, low: off")
+check(QualityRules.nightLightOn(0, "high") == false, "day, high: off")
+check(QualityRules.nightLightOn(0.02, "high") == false, "dusk threshold: off")
+
 if failures > 0 then
 	print(("QualityRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)
