@@ -45,7 +45,8 @@ local CARD_W = 460
 local CARD_TOP = 84 -- logical px: under the sky event chip
 local CARD_TOP_FLIGHT = 8 -- in flight the chip sits on the right: the card goes up, off the play area
 local EDGE_MARGIN = 60 -- real px: the edge arrow keeps this far inside the screen
-local EDGE_Y = 0.45 -- the edge arrow's height on the screen (fraction)
+local EDGE_Y = 0.55 -- the edge arrow's height on the screen (fraction): under the left button column
+local VIEW_TOP = 0.25 -- above this (fraction of the height) the HUD's top rows hide the station's arrow
 local CONSOLE_REACH = 14 -- studs: close enough to the launch console for WalkToConsole
 local BEACON_RANGE = 400 -- studs: the arrow shows from anywhere on the plot
 
@@ -280,8 +281,8 @@ local function buildGui(trove: any)
 end
 
 -- every frame while the arrow is up: hidden while the station's arrow is on screen, otherwise a
--- "turn this way" arrow on the left or right screen edge (just above the middle: clear of the HUD
--- corners, the left button column and the phone thumbstick), bobbing toward the station
+-- "turn this way" arrow on the left or right screen edge (a little under the middle: clear of the
+-- HUD corners and the left button column), bobbing toward the station
 local function updateEdgeArrow()
 	local arrow = edgeArrow
 	local b = beacon
@@ -297,10 +298,12 @@ local function updateEdgeArrow()
 	local world = adornee.Position + b.StudsOffsetWorldSpace
 	local p, onScreen = cam:WorldToViewportPoint(world)
 	local size = cam.ViewportSize
+	-- "in view" leaves out the HUD: the top rows and the corner columns (the Hangar's Sign sits
+	-- behind the top-left buttons from the spawn)
 	local inside = onScreen
-		and p.X >= EDGE_MARGIN
-		and p.X <= size.X - EDGE_MARGIN
-		and p.Y >= EDGE_MARGIN
+		and p.X >= 2 * EDGE_MARGIN
+		and p.X <= size.X - 2 * EDGE_MARGIN
+		and p.Y >= size.Y * VIEW_TOP
 		and p.Y <= size.Y - EDGE_MARGIN
 	if inside then
 		arrow.Visible = false
