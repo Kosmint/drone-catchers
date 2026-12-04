@@ -80,6 +80,10 @@ local DEFINITIONS: { [string]: Def } = {
 	--     with rift hazards, later)
 	RiftOpened = { kind = "event" },
 	RiftClosed = { kind = "event" },
+	-- Stage 11 announcements (#509), server -> client only, AnnounceService:
+	--   RiftAnnounce({ name: string, riftId: string, index: number, global: boolean }) someone opened
+	--     an R3+ rift in this server, or an R6+ rift in any server (global = true)
+	RiftAnnounce = { kind = "event" },
 }
 
 local FOLDER_NAME = "Remotes"
