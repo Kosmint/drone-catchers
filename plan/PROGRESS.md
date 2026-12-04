@@ -1,6 +1,6 @@
 # PROGRESS
 
-**Current stage:** Stage 9 — Chapter 2: Near Space (started 2026-12-01; all done except the Moon art #448, gate Issue after it), Stage 10 — Achievements, Quest NPCs, Tutorial, Balancing (split into Issues on 2026-12-04, contract first), and Stage 7.5 — Gifts & Trading (TradeService #307 is approved and waits for the two-player Studio test; a human starts it). Gates #183, #186, #204, #261, #303 and #371 are closed; what still needs a real phone is on the single human list on #26.
+**Current stage:** Stage 9 — Chapter 2: Near Space (started 2026-12-01; all done except the Moon art #448, gate Issue after it), Stage 10 — Achievements, Quest NPCs, Tutorial, Balancing (started 2026-12-04: contract #463 first, then #464–#473; order on #463), and Stage 7.5 — Gifts & Trading (TradeService #307 is approved and waits for the two-player Studio test; a human starts it). Gates #183, #186, #204, #261, #303 and #371 are closed; what still needs a real phone is on the single human list on #26.
 
 **Stage 3:** closed 2026-11-29 (gate #183). **Stage 4:** closed 2026-11-29 (gate #186). **Stage 5:** closed 2026-11-29 (gate #204). Since 2026-11-29 the lead may merge PRs that touch no human files (AGENTS.md "Who merges", PR #182).
 
@@ -299,7 +299,7 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 7.5 Gifts & Trading | 🔨 TradeRules merged, TradeService in review (#307) | — |
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
 | 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 in progress (#460 merged). Gate Issue after #448 | — |
-| 10 Achievements, Quests, Tutorial, Balance | ⏳ | — |
+| 10 Achievements, Quests, Tutorial, Balance | 🔨 started 2026-12-04: contract #463, Issues #464–#473 | — |
 | 11 Luck & Rift Ladder | ⏳ | — |
 | 12 Monetization, Skins, Retention | ⏳ | — |
 | 13 Buffer | ⏳ | — |
