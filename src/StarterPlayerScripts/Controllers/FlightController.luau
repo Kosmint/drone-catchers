@@ -136,7 +136,7 @@ local sunRays: SunRaysEffect? = nil
 local savedLighting: { [Instance]: { [string]: any } } = {}
 local lightingTimer = 0
 
-local LIGHT_PROPS = { "ClockTime", "GeographicLatitude", "Brightness", "Ambient", "OutdoorAmbient" }
+local LIGHT_PROPS = { "ClockTime", "GeographicLatitude", "Brightness", "Ambient", "OutdoorAmbient", "GlobalShadows" }
 local ATMOS_PROPS = { "Density", "Offset", "Color", "Decay", "Glare", "Haze" }
 local CC_PROPS = { "Saturation", "Contrast", "Brightness", "TintColor" }
 
@@ -602,7 +602,19 @@ function FlightController.begin(run: any)
 	snapshot(Lighting, LIGHT_PROPS)
 	snapshot(atmosphere, ATMOS_PROPS)
 	snapshot(colorCorrection, CC_PROPS)
-	snapshot(sunRays, { "Intensity" })
+	snapshot(sunRays, { "Intensity", "Enabled" })
+	-- GPU (#281): the flight sky is flat 2.5D art, so shadows, sun rays and depth of field add
+	-- nothing visible there but cost drawing time. restoreLighting() brings them back on landing.
+	Lighting.GlobalShadows = false
+	if sunRays then
+		sunRays.Enabled = false
+	end
+	for _, eff in Lighting:GetChildren() do
+		if eff:IsA("DepthOfFieldEffect") then
+			snapshot(eff, { "Enabled" })
+			eff.Enabled = false
+		end
+	end
 	collectFx()
 	applyLighting(presetAt(state.chapter, state.y))
 	lightingTimer = 0
