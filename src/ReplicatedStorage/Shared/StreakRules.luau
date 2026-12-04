@@ -3,8 +3,9 @@
 -- UTC day numbers (whole numbers; see contract #463). No Roblox services, no remotes; the caller
 -- passes every day and streak value in. Covered by scripts/tests/StreakRules.spec.luau.
 --
---   onLogin(lastLoginDay, streak, today)  -> (newStreak, newLastLoginDay)
---       Same day: no change. Next day: +1. A gap or the first login: 1. Clock backwards: no change.
+--   onLogin(lastLoginDay, streak, today, resetTo?) -> (newStreak, newLastLoginDay)
+--       Same day: no change. Next day: +1. A gap or the first login: resetTo (the caller passes
+--       Config/DailyRewards.missedResetsTo; default 1, at least 1). Clock backwards: no change.
 --   canClaim(lastRewardDay, today)        -> boolean (true until the reward for `today` is claimed)
 --   rewardIndex(streak, length)           -> 1..length
 --
@@ -13,6 +14,8 @@
 -- day 7 again, and so on.
 
 local StreakRules = {}
+
+local MAX_STREAK = 2 ^ 31 -- the same cap ProgressDataRules keeps on saved numbers
 
 -- A whole positive day number, or nil for junk (NaN, ±inf, <= 0, non-numbers).
 local function dayNumber(n: any): number?
@@ -27,7 +30,13 @@ local function streakNumber(n: any): number
 	return dayNumber(n) or 0
 end
 
-function StreakRules.onLogin(lastLoginDay: number?, streak: number?, today: number?): (number, number?)
+function StreakRules.onLogin(
+	lastLoginDay: number?,
+	streak: number?,
+	today: number?,
+	resetTo: number?
+): (number, number?)
+	local reset = dayNumber(resetTo) or 1
 	local prev = dayNumber(lastLoginDay)
 	local s = streakNumber(streak)
 	local t = dayNumber(today)
@@ -36,7 +45,7 @@ function StreakRules.onLogin(lastLoginDay: number?, streak: number?, today: numb
 		return s, prev -- today is unusable: change nothing
 	end
 	if prev == nil then
-		return 1, t -- first login
+		return reset, t -- first login
 	end
 	if t == prev then
 		return s, prev -- same day
@@ -47,7 +56,7 @@ function StreakRules.onLogin(lastLoginDay: number?, streak: number?, today: numb
 	if t == prev + 1 then
 		return s + 1, t -- next day
 	end
-	return 1, t -- a gap
+	return reset, t -- a gap
 end
 
 -- Whether the reward for `today` may still be claimed (not yet claimed today, and not a past day).
@@ -67,9 +76,7 @@ end
 function StreakRules.rewardIndex(streak: number?, length: number?): number
 	local len = dayNumber(length) or 1
 	local s = streakNumber(streak)
-	if s < 1 then
-		s = 1
-	end
+	s = math.clamp(s, 1, MAX_STREAK)
 	return ((s - 1) % len) + 1
 end
 

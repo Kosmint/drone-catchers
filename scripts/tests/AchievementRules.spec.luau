@@ -111,6 +111,14 @@ check(AchievementRules.readyCount(tracks, achievements, derived) == 1, "one trac
 check(AchievementRules.readyCount({}, achievements, derived) == 0, "no tracks -> 0")
 check(AchievementRules.readyCount(tracks, nil, nil) == 0, "no achievements -> 0")
 
+-- junk or out-of-range `claimed` never skips or repeats a tier
+local counter = { id = "c", stat = "catch", tiers = { { goal = 1 }, { goal = 5 } } }
+check(AchievementRules.claimableTier(counter, { progress = 9, claimed = 0 / 0 }, nil) == 1, "NaN claimed -> 0")
+check(AchievementRules.claimableTier(counter, { progress = 9, claimed = -3 }, nil) == 1, "negative claimed -> 0")
+check(AchievementRules.claimableTier(counter, { progress = 9, claimed = 1.5 }, nil) == 2, "fractional claimed floors")
+check(AchievementRules.claimableTier(counter, { progress = 9, claimed = 99 }, nil) == nil, "claimed past the last tier")
+check(AchievementRules.claimableTier(counter, { progress = 9, claimed = 2 }, nil) == nil, "all tiers claimed")
+
 if failures > 0 then
 	print(("AchievementRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)

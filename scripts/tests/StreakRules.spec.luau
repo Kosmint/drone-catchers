@@ -71,6 +71,12 @@ check(StreakRules.rewardIndex(8, 1) == 1, "length 1 -> always 1")
 check(StreakRules.rewardIndex(8, 0) == 1, "length 0 -> treated as 1")
 check(StreakRules.rewardIndex(8, nan) == 1, "NaN length -> treated as 1")
 
+-- resetTo (Config/DailyRewards.missedResetsTo) and big streaks
+check(select(1, StreakRules.onLogin(20000, 5, 20002, 2)) == 2, "gap resets to resetTo")
+check(select(1, StreakRules.onLogin(nil, 0, 20002, 3)) == 3, "first login uses resetTo")
+check(select(1, StreakRules.onLogin(20000, 5, 20002, 0)) == 1, "resetTo below 1 -> 1")
+check(StreakRules.rewardIndex(1e300, 7) >= 1 and StreakRules.rewardIndex(1e300, 7) <= 7, "huge streak stays in 1..7")
+
 if failures > 0 then
 	print(("StreakRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)
