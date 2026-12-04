@@ -17,6 +17,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
 
 local Shared = ReplicatedStorage.Shared
 local Creatures = require(Shared.Config.Creatures)
@@ -207,6 +208,7 @@ end
 
 local function setStatus(text: string, color: Color3)
 	if widgets.status then
+		widgets.status.TextSize = minLogical(14)
 		widgets.status.Text = text
 		widgets.status.TextColor3 = color
 	end
@@ -222,6 +224,20 @@ local function pct(x: number): string
 		return string.format("%d%%", math.floor(x * 100 + 0.5))
 	end
 	return string.format("%.1f%%", x * 100)
+end
+
+-- Size the odds label by hand (AutomaticSize stayed one line in a ScrollingFrame): measure the
+-- wrapped text in logical px, then set the label height and the scroll canvas to match.
+local function layoutOdds()
+	local odds, scroll = widgets.odds, widgets.oddsScroll
+	if not odds or not scroll then
+		return
+	end
+	local sc = if panelScale then panelScale.Scale else 1
+	local w = math.max(scroll.AbsoluteSize.X / sc - 8 - 6, 20)
+	local h = TextService:GetTextSize(odds.Text, odds.TextSize, odds.Font, Vector2.new(w, 10000)).Y
+	odds.Size = UDim2.new(1, -8, 0, h)
+	scroll.CanvasSize = UDim2.fromOffset(0, h)
 end
 
 local function oddsText(count: number, maxChapter: number): string
@@ -779,6 +795,7 @@ function refresh()
 				.. (if floor then ("\nWorth at least " .. NumberFormat.short(floor) .. " coins") else "")
 				.. (if essence and essence > 0 then ("\n+" .. NumberFormat.short(essence) .. " essence") else "")
 		end
+		layoutOdds()
 	end
 	setAction("START FUSION", reason == nil)
 	if reason then
@@ -984,16 +1001,19 @@ local function build(): ScreenGui
 		Position = UDim2.fromOffset(0, 256),
 		Size = UDim2.new(0.46, 0, 1, -256 - 58),
 		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		AutomaticCanvasSize = Enum.AutomaticSize.None,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
 		ScrollBarThickness = 5,
 		Parent = panel,
 	})
 	widgets.oddsScroll = oddsScroll
+	trove:Connect(oddsScroll:GetPropertyChangedSignal("AbsoluteSize"), layoutOdds)
+	if panelScale then
+		trove:Connect(panelScale:GetPropertyChangedSignal("Scale"), layoutOdds)
+	end
 	widgets.odds = label({
 		Name = "Odds",
 		Size = UDim2.new(1, -8, 0, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
 		TextSize = 16,
 		TextColor3 = C.muted,
 		Parent = oddsScroll,
