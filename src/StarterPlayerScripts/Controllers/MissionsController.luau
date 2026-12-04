@@ -253,41 +253,57 @@ local function setStatus(text: string, color: Color3)
 	end
 end
 
--- "+reward" rising from the claimed tile / row while it flashes green
+-- "+reward" rising from the claimed tile / row while it flashes green. Drawn in an overlay on the
+-- ScreenGui at the target's place, because the refresh that follows a claim rebuilds the target.
 local function celebrate(target: GuiObject?, rewardText: string)
-	if not (target and target.Parent) then
+	local sg = gui
+	if not (sg and target and target.Parent) then
 		return
 	end
+	local uiScale = sg:FindFirstChildOfClass("UIScale")
+	local k = if uiScale and uiScale.Scale > 0 then uiScale.Scale else 1
+	local origin = sg.AbsolutePosition
+	local overlay: Frame = make("Frame", {
+		Name = "Celebrate",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(
+			(target.AbsolutePosition.X - origin.X) / k,
+			(target.AbsolutePosition.Y - origin.Y) / k
+		),
+		Size = UDim2.fromOffset(target.AbsoluteSize.X / k, target.AbsoluteSize.Y / k),
+		ZIndex = 20,
+		Parent = sg,
+	})
 	local flash: Frame = make("Frame", {
 		BackgroundColor3 = C.success,
 		BackgroundTransparency = 0.55,
 		BorderSizePixel = 0,
 		Size = UDim2.fromScale(1, 1),
-		ZIndex = 8,
-		Parent = target,
+		ZIndex = 20,
+		Parent = overlay,
 	}, { corner(10) })
 	TweenService:Create(flash, TweenInfo.new(0.7), { BackgroundTransparency = 1 }):Play()
-	task.delay(0.8, function()
-		flash:Destroy()
-	end)
 	local pop: TextLabel = label({
 		Text = rewardText,
 		Font = Enum.Font.GothamBlack,
 		TextSize = 24,
 		TextColor3 = C.amber,
+		TextStrokeColor3 = C.panel,
+		TextStrokeTransparency = 0.2,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(320, 32),
-		ZIndex = 9,
-		Parent = target,
+		ZIndex = 21,
+		Parent = overlay,
 	})
-	TweenService:Create(pop, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, 0, 0.5, -40),
+	TweenService:Create(pop, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = UDim2.new(0.5, 0, 0.5, -48),
 		TextTransparency = 1,
+		TextStrokeTransparency = 1,
 	}):Play()
-	task.delay(1.2, function()
-		pop:Destroy()
+	task.delay(1.3, function()
+		overlay:Destroy()
 	end)
 end
 
@@ -398,18 +414,18 @@ local function buildTiles()
 			TextTransparency = dim,
 			Parent = tile,
 		})
-		-- bottom strip: CLAIM on today's tile, DONE on claimed ones
-		if isToday or claimed then
+		-- bottom strip: CLAIM on today's tile, DONE on claimed ones, BEST PRIZE on day 7 ahead
+		if isToday or claimed or big then
 			make("TextLabel", {
 				Name = "Strip",
 				AnchorPoint = Vector2.new(0.5, 1),
 				Position = UDim2.new(0.5, 0, 1, -6),
 				Size = UDim2.new(1, -12, 0, 24),
-				BackgroundColor3 = if isToday then C.success else C.track,
+				BackgroundColor3 = if isToday then C.success elseif claimed then C.track else C.violet,
 				BorderSizePixel = 0,
 				Font = Enum.Font.GothamBlack,
-				Text = if isToday then "CLAIM" else "DONE",
-				TextColor3 = if isToday then C.panel else C.success,
+				Text = if isToday then "CLAIM" elseif claimed then "DONE" else "BEST PRIZE",
+				TextColor3 = if isToday or not claimed then C.panel else C.success,
 				TextSize = TEXT_MIN,
 				Parent = tile,
 			}, { corner(6) })
