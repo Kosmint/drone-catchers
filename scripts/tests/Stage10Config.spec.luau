@@ -195,6 +195,11 @@ do
 		npcCount += 1
 		check(npc.home == nil or Expansions.byId[npc.home] ~= nil, "npc " .. npcId .. ": home is a real expansion")
 		check(table.find(Quests.npcOrder, npcId) ~= nil, "npc " .. npcId .. " is in npcOrder")
+		-- greetings for the quest dialog (#471): 3 short lines, each fits the card (<= 64 chars)
+		check(type(npc.lines) == "table" and #npc.lines == 3, "npc " .. npcId .. ": 3 greeting lines")
+		for i, line in npc.lines or {} do
+			check(type(line) == "string" and #line > 0 and #line <= 64, ("npc %s line %d: 1-64 chars"):format(npcId, i))
+		end
 	end
 	check(npcCount == #Quests.npcOrder, "npcOrder lists every npc once")
 	check(Quests.npcs.Collector.home == "SkyGarden" and Quests.npcs.Engineer.home == "LabWing", "npc homes (#463)")
