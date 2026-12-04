@@ -1359,7 +1359,7 @@ local function open()
 			CellSize = UDim2.fromOffset(206, 266),
 			CellPadding = UDim2.fromOffset(12, 12),
 			SortOrder = Enum.SortOrder.LayoutOrder,
-			HorizontalAlignment = Enum.HorizontalAlignment.Left,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
 		}),
 	})
 	gridScroll = scroll

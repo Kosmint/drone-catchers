@@ -13,6 +13,7 @@
 --   speedUp(...)           -> hook for the Research potion (#260): halves the remaining time
 
 local Shared = script.Parent
+local BoostRules = require(Shared.BoostRules)
 local Research = require(Shared.Config.Research)
 local ExpansionRules = require(Shared.ExpansionRules)
 
@@ -99,6 +100,12 @@ function ResearchRules.status(data: any, id: string, _now: number?): string
 		end
 	end
 	return "ready"
+end
+
+-- Job length with the researchTime boost (BoostRules.researchTimeMult): never below 1 s.
+function ResearchRules.effectiveSeconds(baseSeconds: number, totals: BoostRules.Totals?): number
+	local mult = if totals then BoostRules.researchTimeMult(totals) else 1
+	return math.max(1, math.floor(baseSeconds * mult + 0.5))
 end
 
 function ResearchRules.canStart(data: any, id: string, now: number): StartResult

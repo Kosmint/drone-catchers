@@ -16,6 +16,7 @@ local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
 local Base = require(Shared.Config.Base)
 local Research = require(Shared.Config.Research)
+local EvolutionRules = require(Shared.EvolutionRules)
 local StationRules = require(Shared.StationRules)
 local ResearchRules = require(Shared.ResearchRules)
 local Net = require(Shared.Net)
@@ -102,6 +103,12 @@ end
 
 local function isAtBase(): boolean
 	return ExpeditionController.isAtBase() and not FlightController.state.active
+end
+
+-- Job length with the researchTime boost: the same helper the server uses (display only; the
+-- server sets the real endsAt).
+local function shownSeconds(data: any, base: number): number
+	return ResearchRules.effectiveSeconds(base, EvolutionRules.boostTotalsExcluding(data, nil))
 end
 
 local function formatTime(seconds: number): string
@@ -280,7 +287,7 @@ local function buildTree()
 					Parent = row,
 				})
 				label({
-					Text = string.format("%s  ·  %s", node.desc, formatTime(node.seconds)),
+					Text = string.format("%s  ·  %s", node.desc, formatTime(shownSeconds(data, node.seconds))),
 					Font = Enum.Font.GothamMedium,
 					TextSize = 14,
 					TextColor3 = C.muted,
@@ -426,7 +433,7 @@ local function buildJobRows(jobs: { ResearchRules.Job }, total: number)
 			fill = fill,
 			claim = claim,
 			endsAt = j.endsAt,
-			seconds = if node then node.seconds else 1,
+			seconds = if node then shownSeconds(DataController.get() or {}, node.seconds) else 1,
 		}
 	end
 	for i = #jobs + 1, JOB_ROWS_SHOWN do
