@@ -21,6 +21,10 @@
 --                      PASS: a claim before the goal, an unknown / NaN / inf / out-of-range
 --                      argument and a second claim pay nothing; a valid claim pays exactly once.
 --   stress "achievements"  the same for Achievement Board claims and EquipTitle
+--   stress "quests"       Quest NPC claims on YOUR profile (copied first, restored afterwards)
+--                      PASS: bad / NaN / junk arguments, an unknown NPC, a claim before the goal and
+--                      a finished quest claimed away from the NPC anchor pay nothing (the success
+--                      path needs a character at the anchor: test it by hand with `quests done`).
 --   stress "midrun"    SKIP: ExpeditionService.finalize is bound to a live Player + profile.
 --   stress "timers"    SKIP: lab / potion / research jobs are not in main yet (#260, #264, #267).
 --
@@ -42,6 +46,8 @@ local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local AchievementService = require(script.Parent.AchievementService)
 local RetentionService = require(script.Parent.RetentionService)
+local QuestService = require(script.Parent.QuestService)
+local Quests = require(Shared.Config.Quests)
 local Missions = require(Shared.Config.Missions)
 local Achievements = require(Shared.Config.Achievements)
 
@@ -439,7 +445,7 @@ end
 
 -- Scenarios that run the real claim handlers need a live profile: they use the caller's, copy the
 -- keys they touch first and put them back afterwards (also when a check errors).
-local TOUCHED = { "coins", "essence", "potions", "titles", "achievements", "retention", "stats", "rocket" }
+local TOUCHED = { "coins", "essence", "potions", "titles", "achievements", "retention", "stats", "rocket", "quests" }
 local BAD_ARGS: { any } = { 0 / 0, math.huge, -math.huge, -1, 0, 1.5, 99, "", {}, true }
 
 local function withOwnProfile(ctx: Ctx, scenario: string, body: (Player, any) -> ())
@@ -590,6 +596,33 @@ local function achievements(ctx: Ctx)
 	end)
 end
 
+local function quests(ctx: Ctx)
+	withOwnProfile(ctx, "quests", function(player, data)
+		local npcId = "Merchant" -- always active
+		local questId = Quests.chains.MerchantDeal.steps[1]
+		local goal = Quests.quests[questId].goal
+		data.quests = { day = math.floor(os.time() / 86400), offers = {}, chains = {} }
+		data.quests.offers[npcId] = { questId = questId, progress = 0, claimed = false }
+		local before = wealth(data)
+		local reply: any = QuestService.claim(player, npcId)
+		check(ctx.log, "quests", wealth(data) == before and not reply.ok, "a claim before the goal pays nothing")
+		data.quests.offers[npcId].progress = goal
+		for _, bad in BAD_ARGS do
+			QuestService.claim(player, bad)
+		end
+		QuestService.claim(player, "NoSuchNpc")
+		reply = QuestService.claim(player, npcId)
+		check(
+			ctx.log,
+			"quests",
+			wealth(data) == before
+				and data.quests.offers[npcId].claimed == false
+				and data.quests.chains.MerchantDeal == nil,
+			"junk arguments, an unknown NPC and a claim away from the NPC change nothing"
+		)
+	end)
+end
+
 local SCENARIOS: { [string]: (Ctx) -> () } = {
 	rapid = rapid,
 	rejoin = rejoin,
@@ -598,8 +631,10 @@ local SCENARIOS: { [string]: (Ctx) -> () } = {
 	corrupt = corrupt,
 	retention = retention,
 	achievements = achievements,
+	quests = quests,
 }
-local ORDER = { "rapid", "rejoin", "lock", "shutdown", "corrupt", "retention", "achievements", "midrun", "timers" }
+local ORDER =
+	{ "rapid", "rejoin", "lock", "shutdown", "corrupt", "retention", "achievements", "quests", "midrun", "timers" }
 local SKIPPED: { [string]: string } = {
 	midrun = "ExpeditionService.finalize needs a live Player + profile; test by hand: launch, catch, leave (see #268)",
 	timers = "lab / potion / research timers are not in main yet (#260, #264, #267)",
