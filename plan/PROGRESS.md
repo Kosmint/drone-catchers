@@ -182,6 +182,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - #455 (#421): `modifiersFound` remembers every modifier owned from now on (owned ones backfilled in `DataService.sanitize`, additive, no version bump).
   - #452 (#451): the sky-event horizon uses the boosted (sunlit) run length, so late events aren't cut; a new spec checks that sunlight is all-or-none per chapter. Other players' rockets still use the base ascent time.
   - #457: sparse panels found in the survey (Workshop tech card, Potions card height, Book grid).
+- [x] 2026-12-04 evening: #489 (#466 AchievementService + RetentionService, Kosmint's Claude; sensitive, security-reviewed), #490 (#471 quest NPC dialog), #492 (#491 retention/achievement hardening; sensitive, security-reviewed) and #494 (#470 Missions + Daily Reward panel, DAILY button in the HUD top row) merged. #493 (#467 QuestService) has changes requested (clock-skew re-roll, leak, chain reward shape, loop pcall).
 - [x] 2026-12-04 day: #434 (fusion setup cards), #442 (aquarium phone layout), #458, #459 merged. Old gates #183, #186, #204, #261, #303, #371 closed; their phone items are on the single human list on #26. Start boost slots stay 2 (the Stage 10 balance simulation compares 2 and 3). (Changed to 3 by the 2026-12-04 balance decision.)
 - [x] #281 phone perf 3 (Kosmint's Claude), closed 2026-12-04: flight lighting profile (#460, Ch1 flight GPU about -14 %), post FX off on low (#461, one owner: `PostFxController`), base low tier (#480: plot and night lights off on low, emitter rates, far SurfaceGuis) and sky cards (#484: off-screen cloud/Rock guis culled, gradient and stars only on real change). Ch2 Low Orbit flight GPU on this PC 5.02 → 3.92 ms (about -22 %, target was -40 %). The rest is not in the sky: all workspace SurfaceGuis together cost 0.36 ms, the HUD 0.58 ms, so the Earth card crop was dropped. Numbers on #281 and #484.
 - [x] 2026-12-04 afternoon: #478 (Achievement Board panel), #480 (base low tier), #483 (MissionRules, QuestRules, TutorialRules), #485 (DeepSeek copyback: its own new modules can be fixed; sensitive, security-reviewed), #486 (balance decision, sensitive), #484 (sky cards) and #487 (#472 quest NPC homes + board station + NPC idle) merged.
@@ -301,7 +302,7 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 7.5 Gifts & Trading | 🔨 TradeRules merged, TradeService in review (#307) | — |
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
 | 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 done (-22 % Ch2 flight GPU). Gate Issue after #448 | — |
-| 10 Achievements, Quests, Tutorial, Balance | 🔨 started 2026-12-04: contract (#479), pure modules (#475, #483), view helpers (#481), Achievement Board UI (#478), quest NPC homes + board station (#487) and the balance decision (#486) merged. Services 1/2 #466 assigned to Kosmint's Claude; #467 next. Lead: #471 (quest dialog), #470 (missions + daily panel), #473 (tutorial) | — |
+| 10 Achievements, Quests, Tutorial, Balance | 🔨 started 2026-12-04: contract (#479), pure modules (#475, #483), view helpers (#481), Achievement Board UI (#478), quest NPC homes + board station (#487) and the balance decision (#486) merged. services 1/2 (#489), quest dialog (#490), hardening (#492) and the Missions + Daily Reward panel (#494) merged. QuestService #467 (PR #493, Kosmint's Claude) in review. Lead next: #473 (tutorial) | — |
 | 11 Luck & Rift Ladder | ⏳ | — |
 | 12 Monetization, Skins, Retention | ⏳ | — |
 | 13 Buffer | ⏳ | — |
@@ -366,7 +367,9 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Mood vignette: amber in Tension, pulsing red in Danger; rise fast (k=4), fall slow (k=1.2).
 
 ## Placeholders to replace (track greybox here)
-- Quest NPC homes (#487): the Collector and the Engineer stand on ledges outside the Sky Garden / Lab Wing rim barrier, players talk to them across it; the way to the Collector past a bush and an EdgeStone is only about 2.5 studs wide; the Achievement Board sign is small from the spawn (about 75 studs). Talk prompts do nothing until #471.
+- Quest NPC homes (#487): the Collector and the Engineer stand on ledges outside the Sky Garden / Lab Wing rim barrier, players talk to them across it; the way to the Collector past a bush and an EdgeStone is only about 2.5 studs wide; the Achievement Board sign is small from the spawn (about 75 studs).
+- Quest dialog (#490): the NPC portrait is a coloured circle with the NPC's initial, until NPC portrait art exists. Claim answers "Quests open soon!" until QuestService (#493) merges.
+- DAILY HUD button (#494): the calendar icon is built from frames and a star glyph, not uploaded art.
 - ~~Chapter 2 creatures spawn with the Placeholder model~~: replaced by the 11 Fable models (#387, 2026-12-02).
 - ~~`Config/Boosts` Ch2 boosts shown "(soon)"~~: live since #449 (2026-12-04).
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
