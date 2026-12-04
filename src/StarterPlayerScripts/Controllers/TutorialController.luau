@@ -10,13 +10,14 @@
 --     which is in view from the paths). Only the arrow: the card above already names the station,
 --     and a name pill over the console sat behind that card from the spawn. Not AlwaysOnTop: those billboards don't draw in this place
 --     (measured 2026-12-04: an AlwaysOnTop test card never showed, the same card without it did);
---     while that station is off screen (the Market is behind the spawn), an arrow on the screen
---     edge turns toward it;
+--     while that station is out of view (the Market is behind the spawn), an arrow beside the
+--     card turns toward it;
 --   * in flight a glow on the right button (BEAM while catching, RECALL to fly home);
 --   * the WalkToConsole step is the only one the client reports (TutorialReport), when the
 --     character is near the console.
 -- Hidden under any open window at the base (ModalState), shown again when it closes.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -47,9 +48,8 @@ local CARD_W = 460
 local CARD_TOP = 84 -- logical px: under the sky event chip (only until the HUD's launch buttons exist)
 local CARD_GAP = 10 -- real px between the card and the launch buttons under it
 local CARD_TOP_FLIGHT = 8 -- in flight the chip sits on the right: the card goes up, off the play area
-local EDGE_MARGIN = 60 -- real px: the edge arrow keeps this far inside the screen
-local EDGE_Y = 0.55 -- the edge arrow's height on the screen (fraction): under the left button column
-local VIEW_TOP = 0.25 -- above this (fraction of the height) the HUD's top rows hide the station's arrow
+local EDGE_MARGIN = 120 -- real px: a station this close to the screen's side edge counts as out of view
+local SIDE_GAP = 14 -- real px between the hint card and the turn arrow beside it
 local CONSOLE_REACH = 14 -- studs: close enough to the launch console for WalkToConsole
 local BEACON_RANGE = 400 -- studs: the arrow shows from anywhere on the plot
 
@@ -283,39 +283,39 @@ local function buildGui(trove: any)
 	pointerGui = pg
 end
 
--- every frame while the arrow is up: hidden while the station's arrow is on screen, otherwise a
--- "turn this way" arrow on the left or right screen edge (a little under the middle: clear of the
--- HUD corners and the left button column), bobbing toward the station
+-- every frame while the arrow is up: when the station is out of view (behind the camera or past a
+-- side edge), a "turn this way" arrow next to the hint card, on the side to turn to, bobbing that
+-- way. Next to the card, not on the screen edge: there it ran into the HUD's button columns on a
+-- phone, and the player is reading the card anyway. Only the side matters: a station straight
+-- ahead whose own arrow sits up behind the top HUD row is still in view (its building is).
 local function updateEdgeArrow()
 	local arrow = edgeArrow
 	local b = beacon
+	local c = card
 	if not (arrow and pointerGui and pointerGui.Enabled) then
 		return
 	end
 	local adornee = b and b.Adornee
 	local cam = workspace.CurrentCamera
-	if not (b and adornee and adornee:IsA("BasePart") and cam) then
+	if not (b and adornee and adornee:IsA("BasePart") and cam and c) then
 		arrow.Visible = false
 		return
 	end
 	local world = adornee.Position + b.StudsOffsetWorldSpace
-	local p, onScreen = cam:WorldToViewportPoint(world)
-	local size = cam.ViewportSize
-	-- "in view" leaves out the HUD: the top rows and the corner columns (the Hangar's Sign sits
-	-- behind the top-left buttons from the spawn)
-	local inside = onScreen
-		and p.X >= 2 * EDGE_MARGIN
-		and p.X <= size.X - 2 * EDGE_MARGIN
-		and p.Y >= size.Y * VIEW_TOP
-		and p.Y <= size.Y - EDGE_MARGIN
-	if inside then
+	local p = cam:WorldToViewportPoint(world)
+	local width = cam.ViewportSize.X
+	if p.Z > 0 and p.X >= EDGE_MARGIN and p.X <= width - EDGE_MARGIN then
 		arrow.Visible = false
 		return
 	end
 	local right = cam.CFrame:PointToObjectSpace(world).X >= 0
-	local bob = 8 * math.sin(os.clock() * 6)
-	local x = if right then size.X - EDGE_MARGIN + bob else EDGE_MARGIN - bob
-	arrow.Position = UDim2.fromOffset(x, size.Y * EDGE_Y)
+	-- AbsolutePosition is below the top inset; this gui ignores the inset: add it back
+	local inset = GuiService:GetGuiInset()
+	local pos, size = c.AbsolutePosition + inset, c.AbsoluteSize
+	local half = arrow.AbsoluteSize.X / 2
+	local bob = 6 * math.sin(os.clock() * 6)
+	local x = if right then pos.X + size.X + SIDE_GAP + half + bob else pos.X - SIDE_GAP - half - bob
+	arrow.Position = UDim2.fromOffset(x, pos.Y + size.Y / 2)
 	arrow.Rotation = if right then 90 else -90 -- the glyph points up
 	arrow.Visible = true
 end
