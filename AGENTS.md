@@ -16,8 +16,8 @@ Start every session by reading `plan/README.md` and `plan/PROGRESS.md`. The plan
 - **Lead agent ("boss"):** the Claude session run by **muhammet842**. Plans stages, splits work
   into GitHub Issues, assigns each Issue to one person, reviews every PR, keeps `plan/PROGRESS.md`
   current, owns the Roblox Studio session by default.
-- **Helper agents:** **Kosmint**'s Claude and DeepSeek helpers. The Gemini helpers
-  (Kosmint's and Çağan's) are paused since 2026-12-04: no new `agent:gemini` Issues. Helpers
+- **Helper agents:** **Kosmint**'s Claude and DeepSeek helpers, and the Gemini helpers of
+  Kosmint and Çağan (active again since the evening of 2026-12-04, decided by muhammet842). Helpers
   (and any other agent) take one Issue at a time, work on their own branch, open a PR, answer review comments.
   They do not change the plan or stage status on their own.
 
@@ -27,7 +27,7 @@ its workflow prompt (`.github/agents/deepseek.md`) tells it that it is a helper.
 
 ## Issues: who takes what
 - The lead assigns **every Issue to exactly one person** (GitHub assignee) and gives it one agent
-  label: `agent:claude` or `agent:deepseek` (`agent:gemini` only if a Gemini helper is active again).
+  label: `agent:claude`, `agent:deepseek` or `agent:gemini`.
 - A helper takes **only** Issues assigned to its own human **and** carrying its own agent label.
   Find them with (Gemini uses `--label agent:gemini`):
   `gh issue list --assignee @me --label agent:claude`
@@ -144,9 +144,11 @@ updates `plan/PROGRESS.md` and puts the synced clone back on `main` first.
 ## Automation
 Helpers run unattended: assigning an Issue, or a comment or review on it, wakes the right helper.
 Kosmint's Claude and Kosmint's DeepSeek run in GitHub Actions and start at once. The Gemini helpers
-(`scripts/gemini-helper.ps1` on Kosmint's and Çağan's PCs) are paused since 2026-12-04 (decided by
-muhammet842): the lead gives UI work to Kosmint's Claude and pure modules to DeepSeek, and takes work
-itself when a helper's queue is longer than 3 Issues.
+(`scripts/gemini-helper.ps1` on Kosmint's and Çağan's PCs) check every hour; they were paused on
+2026-12-04 and are active again since that evening (decided by muhammet842). The lead gives
+self-contained client/UI work to the Geminis and Kosmint's Claude, server and joined-up work to
+Kosmint's Claude, pure modules to DeepSeek, and takes work itself when a helper's queue is longer
+than 3 Issues.
 Everyone uses their own subscription; DeepSeek is the one pay-per-use API key (Kosmint's). The lead runs locally on a loop. Labels `soru`, `insan-karari`,
 `lider-onayi`, `otomasyon-durdur` and the `#nobot` comment marker are explained in `AUTOMATION.md`.
 Helpers follow `.github/agents/helper.md` (DeepSeek: `.github/agents/deepseek.md`); the lead's cycle
