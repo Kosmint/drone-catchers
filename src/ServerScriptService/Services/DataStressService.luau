@@ -16,6 +16,11 @@
 --   stress "corrupt"   profiles with wrong types in potions.active, lab, research, companions
 --                      PASS: after reconcile every default field has the default's type, and the
 --                      loops that read them don't error.
+--   stress "retention"     daily reward + mission claims on YOUR profile (needs a player; the keys it
+--                      touches are copied first and restored afterwards)
+--                      PASS: a claim before the goal, an unknown / NaN / inf / out-of-range
+--                      argument and a second claim pay nothing; a valid claim pays exactly once.
+--   stress "achievements"  the same for Achievement Board claims and EquipTitle
 --   stress "midrun"    SKIP: ExpeditionService.finalize is bound to a live Player + profile.
 --   stress "timers"    SKIP: lab / potion / research jobs are not in main yet (#260, #264, #267).
 --
@@ -35,6 +40,10 @@ local EconomyRules = require(Shared.EconomyRules)
 local Base = require(Shared.Config.Base)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
+local AchievementService = require(script.Parent.AchievementService)
+local RetentionService = require(script.Parent.RetentionService)
+local Missions = require(Shared.Config.Missions)
+local Achievements = require(Shared.Config.Achievements)
 
 local STORE_NAME = "PlayerData_stress_studio"
 local SERVER_A = "stress-A"
@@ -123,7 +132,7 @@ end
 ----------------------------------------------------------------------------
 -- scenarios: (store, internal, log, keys) -> ()
 ----------------------------------------------------------------------------
-type Ctx = { store: DataStore, int: Internal, log: Log, keys: { string } }
+type Ctx = { store: DataStore, int: Internal, log: Log, keys: { string }, player: Player? }
 
 local function newKey(ctx: Ctx, scenario: string, n: number?): string
 	local key = uniqueKey(scenario, n)
@@ -428,20 +437,175 @@ local function corrupt(ctx: Ctx)
 	end
 end
 
+-- Scenarios that run the real claim handlers need a live profile: they use the caller's, copy the
+-- keys they touch first and put them back afterwards (also when a check errors).
+local TOUCHED = { "coins", "essence", "potions", "titles", "achievements", "retention", "stats", "rocket" }
+local BAD_ARGS: { any } = { 0 / 0, math.huge, -math.huge, -1, 0, 1.5, 99, "", {}, true }
+
+local function withOwnProfile(ctx: Ctx, scenario: string, body: (Player, any) -> ())
+	local player = ctx.player
+	local data: any = if player then DataService.get(player) else nil
+	if not player or not data then
+		record(ctx.log, scenario, "SKIP", "needs a player with a loaded profile (run it from the debug console)")
+		return
+	end
+	local saved: { [string]: any } = {}
+	for _, key in TOUCHED do
+		saved[key] = Types.deepCopy(data[key])
+	end
+	local ok, err = pcall(function(): any
+		body(player, data)
+		return nil
+	end)
+	for _, key in TOUCHED do
+		data[key] = saved[key]
+		DataService.changed(player, key)
+	end
+	if not ok then
+		record(ctx.log, scenario, "FAIL", "errored: " .. tostring(err))
+	end
+end
+
+local function wealth(data: any): number
+	local potions = 0
+	for _, n in data.potions.owned do
+		potions += n
+	end
+	return data.coins + (data.essence or 0) + potions
+end
+
+local function retention(ctx: Ctx)
+	withOwnProfile(ctx, "retention", function(player, data)
+		local r = data.retention
+		local function paid(fn: () -> any): (boolean, any)
+			local before = wealth(data)
+			local reply = fn()
+			return wealth(data) ~= before, reply
+		end
+		-- daily reward: once per day
+		r.lastRewardDay = 0
+		local did, reply = paid(function()
+			return RetentionService.claimDaily(player)
+		end)
+		check(ctx.log, "retention", did and reply.ok == true, "the daily reward pays once")
+		did, reply = paid(function()
+			return RetentionService.claimDaily(player)
+		end)
+		check(ctx.log, "retention", not did and reply.reason == "claimed", "a second daily claim pays nothing")
+		-- missions: one that is not finished
+		r.missions.daily.list = { { id = Missions.daily[1].id, progress = 0, claimed = false } }
+		did, reply = paid(function()
+			return RetentionService.claimMission(player, "daily", 1)
+		end)
+		check(
+			ctx.log,
+			"retention",
+			not did and reply.reason == "not_ready",
+			"a mission claim before the goal pays nothing"
+		)
+		r.missions.daily.list[1].progress = Missions.daily[1].goal
+		for _, bad in BAD_ARGS do
+			did = (paid(function()
+				return RetentionService.claimMission(player, "daily", bad)
+			end))
+			check(ctx.log, "retention", not did, "bad mission index pays nothing: " .. tostring(bad))
+			did = (paid(function()
+				return RetentionService.claimMission(player, bad, 1)
+			end))
+			check(ctx.log, "retention", not did, "bad mission kind pays nothing: " .. tostring(bad))
+		end
+		did, reply = paid(function()
+			return RetentionService.claimMission(player, "daily", 3)
+		end)
+		check(ctx.log, "retention", not did and reply.reason == "unknown", "an empty mission slot pays nothing")
+		did, reply = paid(function()
+			return RetentionService.claimMission(player, "daily", 1)
+		end)
+		check(ctx.log, "retention", did and reply.ok == true, "a finished mission pays")
+		did, reply = paid(function()
+			return RetentionService.claimMission(player, "daily", 1)
+		end)
+		check(ctx.log, "retention", not did and reply.reason == "claimed", "a second mission claim pays nothing")
+	end)
+end
+
+local function achievements(ctx: Ctx)
+	withOwnProfile(ctx, "achievements", function(player, data)
+		local track = Achievements.byId.HighDemandSale
+		data.achievements = {}
+		local before = wealth(data)
+		local reply: any = AchievementService.claim(player, track.id)
+		check(
+			ctx.log,
+			"achievements",
+			wealth(data) == before and reply.reason == "not_ready",
+			"a claim before the goal pays nothing"
+		)
+		reply = AchievementService.claim(player, "NoSuchTrack")
+		check(
+			ctx.log,
+			"achievements",
+			wealth(data) == before and reply.reason == "unknown",
+			"an unknown track pays nothing"
+		)
+		for _, bad in BAD_ARGS do
+			AchievementService.claim(player, bad)
+			AchievementService.equipTitle(player, bad)
+		end
+		check(
+			ctx.log,
+			"achievements",
+			wealth(data) == before and data.titles.equipped == "",
+			"NaN / inf / junk arguments change nothing"
+		)
+		data.achievements[track.id] = { progress = track.tiers[1].goal, claimed = 0 }
+		reply = AchievementService.claim(player, track.id)
+		local gained = wealth(data) - before
+		check(ctx.log, "achievements", reply.ok == true and gained > 0, "a ready tier pays")
+		reply = AchievementService.claim(player, track.id)
+		check(
+			ctx.log,
+			"achievements",
+			wealth(data) - before == gained and reply.reason == "not_ready",
+			"a second claim pays nothing"
+		)
+		-- titles
+		local title = Achievements.titles[1].id
+		data.titles = { owned = {}, equipped = "" }
+		reply = AchievementService.equipTitle(player, title)
+		check(
+			ctx.log,
+			"achievements",
+			reply.ok == false and data.titles.equipped == "",
+			"a title that isn't owned can't be equipped"
+		)
+		data.titles.owned[title] = true
+		reply = AchievementService.equipTitle(player, title)
+		check(
+			ctx.log,
+			"achievements",
+			reply.ok == true and data.titles.equipped == title,
+			"an owned title can be equipped"
+		)
+	end)
+end
+
 local SCENARIOS: { [string]: (Ctx) -> () } = {
 	rapid = rapid,
 	rejoin = rejoin,
 	lock = lock,
 	shutdown = shutdown,
 	corrupt = corrupt,
+	retention = retention,
+	achievements = achievements,
 }
-local ORDER = { "rapid", "rejoin", "lock", "shutdown", "corrupt", "midrun", "timers" }
+local ORDER = { "rapid", "rejoin", "lock", "shutdown", "corrupt", "retention", "achievements", "midrun", "timers" }
 local SKIPPED: { [string]: string } = {
 	midrun = "ExpeditionService.finalize needs a live Player + profile; test by hand: launch, catch, leave (see #268)",
 	timers = "lab / potion / research timers are not in main yet (#260, #264, #267)",
 }
 
-function DataStressService.run(which: string): string
+function DataStressService.run(which: string, player: Player?): string
 	if not RunService:IsStudio() then
 		return "stress tests run in Studio only"
 	end
@@ -471,7 +635,7 @@ function DataStressService.run(which: string): string
 			record(log, name, "SKIP", skip)
 			continue
 		end
-		local ctx: Ctx = { store = store :: DataStore, int = int, log = log, keys = keys }
+		local ctx: Ctx = { store = store :: DataStore, int = int, log = log, keys = keys, player = player }
 		local ok, err = pcall(function(): any
 			SCENARIOS[name](ctx)
 			return nil
@@ -491,11 +655,11 @@ function DataStressService.run(which: string): string
 end
 
 function DataStressService.init()
-	DebugService.commands.stress = function(_player: Player, arg: any): string
+	DebugService.commands.stress = function(player: Player, arg: any): string
 		if type(arg) ~= "string" then
 			return 'usage: stress "<all|' .. table.concat(ORDER, "|") .. '>"'
 		end
-		return DataStressService.run(arg)
+		return DataStressService.run(arg, player)
 	end
 end
 
