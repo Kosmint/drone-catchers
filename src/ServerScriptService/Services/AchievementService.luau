@@ -77,6 +77,9 @@ local function checkReady(player: Player, data: any, quiet: boolean)
 end
 
 local function onProgress(player: Player, stat: string, amount: number, info: { [string]: any })
+	if player.Parent == nil then
+		return -- late event after leaving: don't recreate per-player state
+	end
 	local data: any = DataService.get(player)
 	if not data or type(data.achievements) ~= "table" then
 		return
@@ -170,6 +173,10 @@ function AchievementService.init()
 	Players.PlayerRemoving:Connect(function(player: Player)
 		notified[player] = nil
 		syncPending[player] = nil
+		task.delay(30, function()
+			notified[player] = nil
+			syncPending[player] = nil
+		end)
 	end)
 end
 

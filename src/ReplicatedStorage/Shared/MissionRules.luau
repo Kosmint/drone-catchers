@@ -10,7 +10,7 @@
 --
 --   seedFor(userId, stamp)       -> number   the roll seed for a player and a day (or week)
 --   roll(pool, count, seed)      -> { id }   a seeded pick, no duplicates
---   needsReset(slot, stamp)      -> boolean  slot.day (or slot.week) ~= stamp
+--   needsReset(slot, stamp)      -> boolean  slot.day (or slot.week) < stamp
 --   matches(mission, stat, info) -> boolean  same stat and filter is a subset of info
 --   advance(entry, goal, amount) -> entry    progress + amount, capped at the goal
 
@@ -73,7 +73,7 @@ function MissionRules.roll(pool: { any }?, count: number?, seed: number?): { str
 	return out
 end
 
--- Whether the stored mission slot is for a different day/week than `stamp` (so it must re-roll).
+-- Whether the stored mission slot is for an older day/week than `stamp` (so it must re-roll).
 -- The slot carries either `.day` (daily) or `.week` (weekly). A missing slot, or one with no stamp,
 -- needs a roll; a junk `stamp` never triggers one.
 function MissionRules.needsReset(slot: { [string]: any }?, stamp: number?): boolean
@@ -84,13 +84,16 @@ function MissionRules.needsReset(slot: { [string]: any }?, stamp: number?): bool
 	if t == nil then
 		return false
 	end
-	if slot.day ~= nil then
-		return whole(slot.day) ~= t
+	local stored = slot.day
+	if stored == nil then
+		stored = slot.week
 	end
-	if slot.week ~= nil then
-		return whole(slot.week) ~= t
+	if stored == nil then
+		return true
 	end
-	return true
+	local s = whole(stored)
+	-- only a newer stamp rolls; an older one (a server a few seconds behind) keeps the list
+	return s == nil or s < t
 end
 
 -- Same ProgressEvents stat, and every key of the mission filter equals the same key in the event

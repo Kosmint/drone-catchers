@@ -85,15 +85,19 @@ end
 
 -- needsReset
 do
-	check(MissionRules.needsReset({ day = 5, list = {} }, 6) == true, "daily day differs -> reset")
+	check(MissionRules.needsReset({ day = 5, list = {} }, 6) == true, "daily older day -> reset")
 	check(MissionRules.needsReset({ day = 6, list = {} }, 6) == false, "daily day matches -> keep")
-	check(MissionRules.needsReset({ week = 2, list = {} }, 3) == true, "weekly week differs -> reset")
+	check(MissionRules.needsReset({ week = 2, list = {} }, 3) == true, "weekly older week -> reset")
 	check(MissionRules.needsReset({ week = 3, list = {} }, 3) == false, "weekly week matches -> keep")
+	check(MissionRules.needsReset({ day = 7, list = {} }, 6) == false, "daily newer stored day (clock skew) -> keep")
+	check(MissionRules.needsReset({ week = 4, list = {} }, 3) == false, "weekly newer stored week -> keep")
+	check(MissionRules.needsReset({ day = 0, list = {} }, 6) == true, "fresh slot day 0 -> reset")
+	check(MissionRules.needsReset({ day = "x", list = {} }, 6) == true, "junk stored day -> reset")
 	check(MissionRules.needsReset(nil, 6) == true, "missing slot -> reset")
 	check(MissionRules.needsReset({ list = {} }, 6) == true, "slot without a stamp -> reset")
 	check(MissionRules.needsReset({ day = 6, list = {} }, nan) == false, "junk stamp never resets")
 	check(MissionRules.needsReset({ day = 6.9, list = {} }, 6) == false, "stored day floors to match")
-	check(MissionRules.needsReset({ day = 6.9, list = {} }, 7) == true, "stored day floors to differ")
+	check(MissionRules.needsReset({ day = 6.9, list = {} }, 7) == true, "stored day floors to older")
 end
 
 -- matches: same stat and the filter is a subset of info
