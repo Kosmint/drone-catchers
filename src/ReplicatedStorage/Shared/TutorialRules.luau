@@ -5,8 +5,10 @@
 --
 --   nextStep(stepIds, current, eventStat, info, caughtSoFar) -> (newIndex, caughtNow)
 --       Only the event of the current step advances it: an event for any other step is ignored,
---       and the client step (WalkToConsole) never advances from an event (the client reports it
---       itself). Catch3 needs CATCH_GOAL catches of any rarity: the profile has no counter, so the
+--       and the client step (WalkToConsole) only advances from an event in one case: a launch
+--       while it is current finishes it and the Launch step after it at once (LAUNCH works from
+--       anywhere at the base; without this the whole first flight would count for nothing, #496).
+--       Otherwise the client reports it itself. Catch3 needs CATCH_GOAL catches of any rarity: the profile has no counter, so the
 --       caller keeps `caughtSoFar` in memory and passes back the returned `caughtNow` (0 on every
 --       other step). BuyDroneUpgrade needs an `upgrade` whose info.kind starts with "drone.".
 --   isClientStep(stepId) -> boolean   (only WalkToConsole)
@@ -54,6 +56,9 @@ function TutorialRules.nextStep(
 		return cur, 0
 	end
 	local stepId = stepIds[cur + 1]
+	if stepId == "WalkToConsole" and eventStat == "launch" and stepIds[cur + 2] == "Launch" then
+		return cur + 2, 0
+	end
 	if type(stepId) ~= "string" or TutorialRules.isClientStep(stepId) then
 		return cur, 0
 	end

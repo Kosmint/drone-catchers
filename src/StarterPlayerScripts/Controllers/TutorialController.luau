@@ -338,9 +338,11 @@ local function clearBeacon()
 end
 
 local function showBeacon(stepId: string, part: BasePart)
-	if beacon and beaconStep == stepId and beaconPart == part then
+	local adornee = beacon and beacon.Adornee
+	if beacon and beaconStep == stepId and beaconPart == part and adornee and adornee:IsDescendantOf(workspace) then
 		return
 	end
+	-- (rebuilt when the Sign it sat on streamed out: StationBillboard only follows the first one)
 	clearBeacon()
 	local b: BillboardGui = make("BillboardGui", {
 		Name = "TutorialBeacon",
@@ -500,6 +502,7 @@ local function update()
 	end
 	if lastShown ~= stepId then
 		lastShown = stepId
+		table.clear(reported) -- a step shown again (e.g. after `tutorial reset`) may report again
 		confirmSkip = false
 		if skipButton then
 			skipButton.Text = "Skip"
@@ -535,9 +538,16 @@ local function update()
 				reported[stepId] = true
 				task.spawn(function()
 					local ok, res = pcall(Net.invoke, "TutorialReport", stepId)
-					if not (ok and typeof(res) == "table" and res.ok) then
-						reported[stepId] = nil -- try again on the next tick
+					if
+						ok
+						and typeof(res) == "table"
+						and (res.ok or res.reason == "wrong_step" or res.reason == "inactive")
+					then
+						return -- done, or the server has already moved on: DataChanged brings the new step
 					end
+					-- no reply (rate limit, network): try again in a moment, not every tick
+					task.wait(2)
+					reported[stepId] = nil
 				end)
 			end
 		end

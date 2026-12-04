@@ -10,7 +10,7 @@ local Tutorial = {}
 
 Tutorial.steps = {
 	{ id = "WalkToConsole", text = "Walk to the launch console.", client = true },
-	{ id = "Launch", text = "Launch your rocket! Tap when the bar hits the green." },
+	{ id = "Launch", text = "Press LAUNCH to send your rocket up!" },
 	{ id = "Catch3", text = "Hold the beam on 3 creatures to catch them." },
 	{ id = "Recall", text = "Press Recall to fly home with your catch." },
 	{ id = "SellOne", text = "Sell a creature at the Market." },
