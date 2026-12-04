@@ -254,10 +254,17 @@ local function setStatus(text: string, color: Color3)
 end
 
 -- "+reward" rising from the claimed tile / row while it flashes green. Drawn in an overlay on the
--- ScreenGui at the target's place, because the refresh that follows a claim rebuilds the target.
-local function celebrate(target: GuiObject?, rewardText: string)
+-- ScreenGui at the target's place, because the data refresh that comes with a claim (often before
+-- the reply) rebuilds the target. `rect` = the target's absolute position and size at the click.
+type Rect = { pos: Vector2, size: Vector2 }
+
+local function rectOf(target: GuiObject): Rect
+	return { pos = target.AbsolutePosition, size = target.AbsoluteSize }
+end
+
+local function celebrate(rect: Rect?, rewardText: string)
 	local sg = gui
-	if not (sg and target and target.Parent) then
+	if not (sg and rect) then
 		return
 	end
 	local uiScale = sg:FindFirstChildOfClass("UIScale")
@@ -266,11 +273,8 @@ local function celebrate(target: GuiObject?, rewardText: string)
 	local overlay: Frame = make("Frame", {
 		Name = "Celebrate",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(
-			(target.AbsolutePosition.X - origin.X) / k,
-			(target.AbsolutePosition.Y - origin.Y) / k
-		),
-		Size = UDim2.fromOffset(target.AbsoluteSize.X / k, target.AbsoluteSize.Y / k),
+		Position = UDim2.fromOffset((rect.pos.X - origin.X) / k, (rect.pos.Y - origin.Y) / k),
+		Size = UDim2.fromOffset(rect.size.X / k, rect.size.Y / k),
 		ZIndex = 20,
 		Parent = sg,
 	})
@@ -313,6 +317,7 @@ local function request(remote: string, args: { any }, target: GuiObject?, reward
 	if isBusy then
 		return
 	end
+	local rect = if target then rectOf(target) else nil
 	isBusy = true
 	setStatus("Claiming...", C.muted)
 	task.spawn(function()
@@ -324,7 +329,7 @@ local function request(remote: string, args: { any }, target: GuiObject?, reward
 			return
 		end
 		if ok and typeof(res) == "table" and res.ok then
-			celebrate(target, "+" .. Stage10View.rewardText(reward))
+			celebrate(rect, "+" .. Stage10View.rewardText(reward))
 			setStatus(okText, C.success)
 		else
 			local reason = if ok and typeof(res) == "table" and type(res.reason) == "string" then res.reason else ""
