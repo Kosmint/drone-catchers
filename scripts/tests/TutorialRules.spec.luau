@@ -63,7 +63,14 @@ end
 
 -- nextStep: the client step never advances from an event
 do
-	check(TutorialRules.nextStep(steps, 0, "launch", {}) == 0, "WalkToConsole is not advanced by an event")
+	check(
+		TutorialRules.nextStep(steps, 0, "launch", {}) == 2,
+		"a launch while WalkToConsole is current finishes it and Launch (LAUNCH works from anywhere)"
+	)
+	check(
+		TutorialRules.nextStep({ "WalkToConsole", "Catch3" }, 0, "launch", {}) == 0,
+		"the launch shortcut needs Launch to be the next step"
+	)
 	check(TutorialRules.nextStep(steps, 0, "catch", {}) == 0, "WalkToConsole ignores every event")
 end
 
@@ -117,9 +124,9 @@ do
 	check(idx == 7 and caught == 0, "all steps done -> no change")
 	idx, caught = TutorialRules.nextStep(steps, 99, "upgrade", { kind = "drone.speed" })
 	check(idx == 99 and caught == 0, "past the end stays put")
-	idx, caught = TutorialRules.nextStep(steps, -3, "launch", {})
+	idx, caught = TutorialRules.nextStep(steps, -3, "catch", {})
 	check(idx == 0 and caught == 0, "negative current -> 0")
-	idx, caught = TutorialRules.nextStep(steps, nan, "launch", {})
+	idx, caught = TutorialRules.nextStep(steps, nan, "catch", {})
 	check(idx == 0 and caught == 0, "NaN current -> 0")
 	idx, caught = TutorialRules.nextStep(steps, 1, nil, {})
 	check(idx == 1 and caught == 0, "nil event -> no change")
