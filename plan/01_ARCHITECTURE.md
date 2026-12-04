@@ -110,15 +110,33 @@ SoundService
 
 ### Rift run contract (Stage 11, decided by the lead 2026-12-04)
 - **Data:** `Config/Rifts` (9 tiers: id, odds, rarity, entrance, duration, maxHits, creatures) and `Shared/RiftRules` (pure math). Profile: `data.rifts = { seen = { [riftId] = count }, best = riftId? }` (already in Types).
-- **Roll:** at `RequestLaunch`, ExpeditionService asks `RiftService.rollFor(player, run)`. That uses `RiftRules.roll(Rifts.list, run.luck, rng, Rifts.MIN_ODDS)` with a server `Random`, plus a QA-forced tier (debug `rift <1-9>` forces the player's next launch). The result is stored in the run and **not** sent in the launch reply.
-- **Open:** when the ascent ends (the run's flight starts: the `ReportLaunchTiming` reply, or the server's flight-start time if the client never reports), the server fires `RiftOpened(runId, { id, index, name, seed, duration, maxHits })`. From then on the run is "in the rift" until `duration` seconds have passed, `maxHits` hull hits were taken inside it, or the run ends.
-- **Inside:**
-  - The client plays the entrance (R1–R5 `RiftEntranceController`, R6–R9 cinematics), shows `DroneFeedController`, and flies the rift zone at `Workspace.RiftSpace`.
-  - Spawns come from a plan built by the same rules on both sides from `seed`, ids `Rifts.ID_OFFSET + n`, only the rift's `creatures`, all of the rift's rarity. ExpeditionService validates rift catches against that plan exactly as it validates SpawnGen spawns, so the client sends nothing new.
-  - The battery does not drain inside the rift (rift time is a bonus). Hull hits count as usual.
-- **Close:** the server fires `RiftClosed(runId, reason)` (`"time"`, `"hits"`, `"ended"`). The drone goes back to the normal sky at the altitude it left and the run goes on. What was caught stays in the cargo.
-- **Progress:** on open, `data.rifts.seen[id] += 1` and `best` is raised. `ProgressEvents.fire(player, "rift", 1, { riftId, index })` drives achievements. Announcements (R3+ server banner, R6+ global) and the leaderboard are later Stage 11 Issues.
-- **Never trusted from the client:** whether a rift happened, its tier, its seed, when it ends, and what spawns in it.
+- **Roll (at `RequestLaunch`):**
+  - ExpeditionService calls `RiftService.rollFor(player, run)`.
+  - That runs `RiftRules.roll(tiers, run.luck, rng, Rifts.MIN_ODDS)` with a server `Random`, over **only the tiers whose `creatures` list is not empty**. Until rift creatures exist, nothing rolls.
+  - QA: debug `rift <1-9>` forces the player's next launch. It refuses a tier with no creatures. The forced tier is used up by that launch.
+  - The result is stored in the run as `run.rift = { id, index, seed, forced }` and is **not** in the launch reply.
+- **Open:**
+  - The rift opens at the run's flight start: `run.startedAt` once the launch is graded (if that time is still ahead, RiftService waits for it), or launch time + the longest ascent when the client never grades.
+  - The server then fires `RiftOpened(runId, { id, index, name, seed, duration, maxHits })` and stores `run.rift.openAt`.
+  - `duration` counts from `openAt` and **includes** the entrance (screen effects ≤ 3 s, cinematics ≤ 8 s).
+  - If the run ends before the open time, the rift is lost: no open, no progress.
+- **Inside (`openAt` .. `closeAt`):**
+  - **Client:** plays the entrance (R1–R5 `RiftEntranceController`, R6–R9 cinematics), shows `DroneFeedController`, and flies the rift zone at `Workspace.RiftSpace`.
+  - **Spawns:** `Shared/RiftSpawns.build(seed, rift)` (pure, run on both sides) returns spawns `{ id = Rifts.ID_OFFSET + n, creatureId, appearAt, lifetime, x, y }`, where `appearAt` is in seconds after `openAt`. Only the rift's `creatures` spawn there, all of the rift's rarity.
+  - **Catch checks:** ExpeditionService checks rift ids **before** `EventSpawns.isEventId`. It raises the `ReportCatch` id bound to `Rifts.ID_OFFSET + 10000`, and accepts a rift catch only:
+    - while this run's rift is open (`openAt + appearAt - slack` .. `min(closeAt, openAt + appearAt + lifetime) + slack`);
+    - once per id;
+    - with the usual catch gap (CatchRules).
+  - While the rift is open, catches from the normal plan are refused, and so are normal hazard and predator hits.
+  - **Modifiers:** catches roll with `riftOnly` modifiers allowed when the rift's index is at least that modifier's rift index.
+  - **Hazards:** none in the first version. `maxHits` and rift hazards come in a later Stage 11 Issue, with their own id range. Until then a rift closes only by `"time"` or `"ended"`.
+  - **Battery:** it does not drain inside. The server adds the measured `closeAt - openAt`, not `duration`, to every run deadline: finalize, the in-flight check, the timeout loop and the battery refill cap.
+- **Close:**
+  - The server fires `RiftClosed(runId, reason)`: `"time"` when `duration` is over, or `"ended"` for a recall (`StartReturn`), hull 0, `EndRun`, a run replaced by a new launch, or the player leaving.
+  - ExpeditionService calls `RiftService.onRunEnded(player, runId)` from every run-ending path. RiftService clears its per-player state on PlayerRemoving.
+  - After `"time"`, the drone goes back to the normal sky at the altitude it left and the run goes on. What was caught stays in the cargo.
+- **Progress:** on open (not for a forced rift), `data.rifts.seen[id] += 1`, `best` is raised, and `ProgressEvents.fire(player, "rift", 1, { riftId, index })` fires. Announcements (R3+ server banner, R6+ global) and the leaderboard are later Stage 11 Issues.
+- **Never trusted from the client:** whether a rift happened, its tier, seed or open/close times, what spawns in it, and when it ends. Hull hits stay client-reported, as in normal flight (accepted risk: a modified client never takes a hit).
 
 ## 4c. Galaxy Aquarium (zero-g habitat)
 - An interior space on the base. On entering, the client switches the character to a **zero-g swim controller** (custom movement: Humanoid PlatformStand/physics-off + LinearVelocity, or a custom character mover), camera follows; leaving restores normal walking.
@@ -141,7 +159,7 @@ PlayerData = {
   research = { active = { id, endsAt }, done = { ... } },
   tutorial = { step = 0, done = false },
   luck = { reactorLevel = 0 },
-  rifts = { seen = { [tier] = count }, best = tier },
+  rifts = { seen = { [riftId] = count }, best = riftId },
   purchases = { processedReceiptIds = {...} },  -- dedupe ProcessReceipt
   retention = { loginStreak, lastLoginDay, missions = {...}, redeemedCodes = {...}, groupRewardClaimed },
   storage = { cap = 50 },

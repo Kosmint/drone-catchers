@@ -40,6 +40,13 @@ for _, rarity in Rarities.list do
 		check(Rifts.byId[rarity.rift] ~= nil, `rarity {rarity.id}: its rift {rarity.rift} exists`)
 	end
 end
+-- every rift-only modifier names a real rift
+local Modifiers = mock.require(mock.Shared.Config.Modifiers)
+for _, m in Modifiers.list do
+	if type(m) == "table" and m.riftOnly ~= nil then
+		check(Rifts.byId[m.riftOnly] ~= nil, `modifier {m.id}: riftOnly {m.riftOnly} exists`)
+	end
+end
 check(Rifts.MIN_ODDS >= 2, "MIN_ODDS >= 2")
 check(Rifts.ID_OFFSET > 100000, "rift spawn ids above the sky-event ids")
 
