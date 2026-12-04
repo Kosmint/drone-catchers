@@ -263,15 +263,17 @@ local function buildGui(trove: any)
 		Name = "EdgeArrow",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Size = UDim2.fromOffset(64, 64),
-		BackgroundTransparency = 1,
+		BackgroundColor3 = C.panel,
+		BackgroundTransparency = 0.12,
 		Font = Enum.Font.GothamBlack,
 		Text = "▲",
 		TextColor3 = C.amber,
-		TextSize = 60,
-		TextStrokeColor3 = C.panel,
-		TextStrokeTransparency = 0.2,
+		TextSize = 34,
 		Visible = false,
 		Parent = pg,
+	}, {
+		corner(32),
+		make("UIStroke", { Color = C.amber, Thickness = 3, Transparency = 0.1 }),
 	})
 	pg.Parent = player:WaitForChild("PlayerGui")
 	pointerGui = pg
