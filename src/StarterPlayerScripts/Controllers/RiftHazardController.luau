@@ -127,8 +127,8 @@ local function stroke(f: Frame, thickness: number): UIStroke
 	return s
 end
 
--- One ScreenGui under the HUD (like the other screen effects). IgnoreGuiInset, so its pixels
--- match Camera:WorldToViewportPoint.
+-- One ScreenGui over the HUD panels (a hazard under the altitude panel still hits, so it must show).
+-- IgnoreGuiInset, so its pixels match Camera:WorldToViewportPoint.
 local function ensureHazardGui(): ScreenGui
 	local existing = hazardGui
 	if existing and existing.Parent then
@@ -138,7 +138,7 @@ local function ensureHazardGui(): ScreenGui
 	g.Name = "RiftHazards"
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
-	g.DisplayOrder = UiLayers.ScreenFx
+	g.DisplayOrder = UiLayers.HudFeed -- over the HUD side panels: a hazard there still hits
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	hazardGui = g
 	return g

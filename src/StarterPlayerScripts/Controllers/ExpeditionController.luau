@@ -148,9 +148,6 @@ local function stepFlight(rawDt: number)
 	-- hazards end at Recall (#357): none on the way home, none once it explodes
 	if phaseIs("flight") then
 		HazardClient.step(rawDt) -- hazard clock runs on real time, like the server's
-		if inRift then
-			RiftHazardController.update(fs.x, fs.y)
-		end
 	end
 
 	local nozzle = FlightController.nozzleWorld()
@@ -158,6 +155,11 @@ local function stepFlight(rawDt: number)
 	BeamController.update(dt, phaseIs("flight") and InputController.beamHeld(), aim, fs, nozzle)
 
 	CameraController.updateFlight(dt, FlightController.cameraTarget())
+	-- rift hazards project onto the screen: only after the camera moved, since before that this
+	-- frame's CurrentCamera.CFrame can still be the engine's reset default (#580 playtest)
+	if inRift and phaseIs("flight") then
+		RiftHazardController.update(fs.x, fs.y)
+	end
 	FlightController.updateSky()
 	SkyController.update(dt)
 	SilhouetteController.update(dt)
