@@ -37,7 +37,7 @@ export type View = {
 	total: number,
 	totalText: string, -- "Cargo value: 75K"
 	empty: boolean, -- true when no rift catches
-	emptyText: string?, -- "The rift closed before you caught anything."
+	emptyText: string?, -- "The rift closed before you caught anything." / "You left the rift before catching anything."
 }
 
 type Group = {
@@ -51,6 +51,8 @@ type Group = {
 local RiftDebriefView = {}
 
 local EMPTY_TEXT = "The rift closed before you caught anything."
+local EMPTY_TEXT_LEFT = "You left the rift before catching anything."
+local LEFT_EARLY_SLACK = 2 -- seconds: leaving this close to the end still counts as "the rift closed"
 
 -- A finite number (any sign), or nil for junk (nil, NaN, ±inf, non-numbers).
 local function finiteNumber(n: any): number?
@@ -212,6 +214,11 @@ function RiftDebriefView.build(
 	local t = timeText(seconds)
 	local header = if t ~= nil then title .. " · " .. t .. " inside" else title
 	local empty = #riftRows == 0
+	-- left early = the player recalled while the rift was still open (seconds inside clearly
+	-- below the rift's duration); unknown seconds or duration keep the "rift closed" wording
+	local inside = finiteNumber(seconds)
+	local duration = finiteNumber(rift.duration)
+	local leftEarly = inside ~= nil and duration ~= nil and inside >= 0 and inside < duration - LEFT_EARLY_SLACK
 
 	return {
 		header = header,
@@ -222,7 +229,7 @@ function RiftDebriefView.build(
 		total = total,
 		totalText = "Cargo value: " .. NumberFormat.short(total),
 		empty = empty,
-		emptyText = if empty then EMPTY_TEXT else nil,
+		emptyText = if empty then (if leftEarly then EMPTY_TEXT_LEFT else EMPTY_TEXT) else nil,
 	}
 end
 
