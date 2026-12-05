@@ -245,7 +245,7 @@ function RiftService.init()
 		local words = if type(arg) == "string" then string.split(arg, " ") else { arg }
 		local n = if type(words[1]) == "string" then tonumber(words[1]) else words[1]
 		local wantNatural = words[2] == "natural"
-		if not Guard.int(n, 1, #Rifts.list) or (words[2] ~= nil and not wantNatural) then
+		if not Guard.int(n, 1, #Rifts.list) or (words[2] ~= nil and not wantNatural) or words[3] ~= nil then
 			return `usage: rift <1-{#Rifts.list}> [natural]`
 		end
 		if wantNatural and not RunService:IsStudio() then
