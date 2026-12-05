@@ -7,9 +7,12 @@
 --   activeAt(list, t, from?)          -> { Active }  warning (at - warn <= t < at) or hitting
 --                                                    (at <= t < at + HIT_TIME), in list order
 --   hits(h, t, px, py, pad?)          -> boolean     t in h's hit window and (px, py) within
---                                                    h.radius + pad of (h.x, h.y); pad 0..2
+--                                                    h.radius + pad of (h.x, h.y); pad 0..2,
+--                                                    a non-finite pad (NaN, inf) counts as 0
 --   firstLive(list, t)                -> number      index of the first hazard not over yet
 --                                                    (t < at + HIT_TIME); #list + 1 when all are
+--                                                    over or t is not finite (a caller keeping a
+--                                                    forward-only cursor must not store that one)
 --
 -- `list` is sorted by `at` (RiftHazards.build guarantees it), so the hit windows end in list
 -- order: scanning from firstLive(list, t) finds exactly what scanning the whole list finds.

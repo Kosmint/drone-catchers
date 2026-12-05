@@ -72,7 +72,8 @@ do
 	check(T.hits(A, 9.99, 0, 0) == false, "during the warning: no hit")
 	check(T.hits(A, 10, 0, 0) == true, "hit window starts at at")
 	check(T.hits(A, 10 + HIT, 0, 0) == false, "hit window ends at at + HIT_TIME")
-	check(T.hits(A, 10.1, 0, 0, nan) == true, "NaN pad -> 0")
+	check(T.hits(A, 10.1, 3.5, 0, nan) == false, "NaN pad -> 0 (3.5 is out)")
+	check(T.hits(A, 10.1, 3.5, 0, math.huge) == false, "inf pad -> 0 (3.5 is out)")
 end
 
 -- firstLive on a real schedule, and scanning from it matches a full scan
@@ -148,12 +149,15 @@ do
 		check(T.hits(A, 10.1, nan, 0) == false, "NaN px -> false")
 		check(T.hits(A, 10.1, 0, inf) == false, "inf py -> false")
 		check(T.hits(A, 10.1, nil, nil) == false, "nil point -> false")
+		check(T.hits(A, "10.1" :: any, 0, 0) == false, "string t -> false")
+		check(T.hits(A, 10.1, "0" :: any, 0) == false, "string px -> false")
 		check(T.hits({ at = 10, warn = 1, x = 0, y = 0 }, 10.1, 0, 0) == false, "missing radius -> false")
 		check(T.hits({ at = 10, warn = 1, x = 0, y = 0, radius = -1 }, 10.1, 0, 0) == false, "negative radius -> false")
 		check(T.hits({ at = 10, warn = 1, x = "0", y = 0, radius = 2 }, 10.1, 0, 0) == false, "string x -> false")
 
 		check(T.firstLive(nil, 10) == 1, "nil list -> 1")
 		check(T.firstLive(list, nan) == #list + 1, "NaN t -> #list + 1")
+		check(T.firstLive(list, "5" :: any) == #list + 1, "string t -> #list + 1")
 		check(T.firstLive(junkList, 0) == 9, "junk entries before the good one are skipped")
 		check(T.firstLive(junkList, 20) == #junkList + 1, "all over -> #list + 1")
 	end)
