@@ -571,17 +571,20 @@ def render_hollow():
 
 # --------------------------------------------------------------------------- R9 Null
 def render_null():
-    # almost empty: sparse white outline fragments (broken squares and lines) near the top
+    # almost empty: sparse white outline fragments (broken squares and lines) near the top.
+    # The Null sky runs from white (top) through near-black to black, so every stroke is white with
+    # a dark edge: it reads on any part of that gradient.
     rnd = random.Random(909)
     img = canvas()
     d = ImageDraw.Draw(img)
+    segs = []  # (p0, p1, width, white alpha)
 
-    # 7 small broken square outlines drifting near the top
+    # 7 broken square outlines drifting near the top
     n_sq = 7
     for i in range(n_sq):
         cx = (i + rnd.uniform(0.18, 0.82)) * W / n_sq
-        cy = rnd.uniform(H * 0.10, H * 0.48)
-        s = rnd.uniform(13, 28) * 0.5
+        cy = rnd.uniform(H * 0.12, H * 0.50)
+        s = rnd.uniform(13, 28)
         ang = 0.0 if i % 2 == 0 else rnd.uniform(-0.18, 0.18)
         ca, sa = math.cos(ang), math.sin(ang)
         corners = [
@@ -590,8 +593,8 @@ def render_null():
             (cx + (s * ca - s * sa), cy + (s * sa + s * ca)),
             (cx + (-s * ca - s * sa), cy + (-s * sa + s * ca)),
         ]
-        col = (255, 255, 255, 235) if i % 3 != 2 else (220, 220, 220, 165)
-        w = rnd.uniform(2.4, 3.2)
+        alpha = 255 if i % 3 != 2 else 190
+        w = rnd.uniform(4.0, 5.0)
         # omit 1 or 2 sides so every square feels broken/incomplete
         missing = {i % 4}
         if i % 2 == 1:
@@ -603,18 +606,24 @@ def render_null():
             # shorten one remaining edge slightly for an extra fracture
             if e == (i + 1) % 4:
                 p1 = (p0[0] + (p1[0] - p0[0]) * 0.6, p0[1] + (p1[1] - p0[1]) * 0.6)
-            wrap_seg(d, p0, p1, w, col)
+            segs.append((p0, p1, w, alpha))
 
-    # 11 sparse white line fragments floating near the top
+    # 11 sparse line fragments floating near the top
     n_lines = 11
     for i in range(n_lines):
         lx = (i + rnd.uniform(0.15, 0.85)) * W / n_lines
-        ly = rnd.uniform(H * 0.06, H * 0.58)
-        length = rnd.uniform(12, 36)
+        ly = rnd.uniform(H * 0.08, H * 0.60)
+        length = rnd.uniform(20, 50)
         ang = rnd.choice([0.0, 0.0, math.pi * 0.5, rnd.uniform(-0.25, 0.25)])
         dx, dy = math.cos(ang) * length * 0.5, math.sin(ang) * length * 0.5
-        col = (255, 255, 255, 220) if i % 2 == 0 else (200, 200, 200, 140)
-        wrap_seg(d, (lx - dx, ly - dy), (lx + dx, ly + dy), rnd.uniform(2.0, 2.8), col)
+        alpha = 255 if i % 2 == 0 else 180
+        segs.append(((lx - dx, ly - dy), (lx + dx, ly + dy), rnd.uniform(3.5, 4.5), alpha))
+
+    # dark edges first, then the white strokes on top
+    for p0, p1, w, alpha in segs:
+        wrap_seg(d, p0, p1, w + 4, (8, 8, 12, min(255, alpha)))
+    for p0, p1, w, alpha in segs:
+        wrap_seg(d, p0, p1, w, (255, 255, 255, alpha))
 
     return finish(img, "rift_9.png")
 

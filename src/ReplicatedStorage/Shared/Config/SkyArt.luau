@@ -61,6 +61,10 @@ SkyArt.riftLandmarks = {
 		{ image = "rbxassetid://74642863425287", anchor = "bottom" }, -- 3 Static: banded slabs
 		{ image = "rbxassetid://135141106522894", anchor = "bottom", heightFrac = 0.62 }, -- 4 Echo: echoing range (low peaks: taller card so they clear the cargo bar)
 		{ image = "rbxassetid://132090857838684", anchor = "top", alpha = 0.9 }, -- 5 Mirage: hanging desert
+		{ image = "rbxassetid://80276663392691", anchor = "bottom" }, -- 6 Prism: crystal prisms, rainbow bands
+		{ image = "rbxassetid://135877045486816", anchor = "bottom" }, -- 7 Abyssal: dark trench, glowing points
+		{ image = "rbxassetid://127121391916040", anchor = "bottom" }, -- 8 Hollow: outline-only arches
+		{ image = "rbxassetid://95780959672164", anchor = "top", alpha = 0.9 }, -- 9 Null: a few white fragments with dark edges (read on the white-to-black sky)
 	},
 }
 
