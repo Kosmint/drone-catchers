@@ -256,7 +256,11 @@ function RiftService.init()
 			return `{tier.name} has no creatures yet`
 		end
 		forcedNext[player] = n :: number
-		naturalNext[player] = if wantNatural then true else nil
+		if wantNatural then
+			naturalNext[player] = true
+		else
+			naturalNext[player] = nil
+		end
 		return if wantNatural
 			then `{tier.name} opens on your next launch as if rolled (Studio: counts like a real rift)`
 			else `{tier.name} forced on your next launch`
