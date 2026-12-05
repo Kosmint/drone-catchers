@@ -72,6 +72,7 @@ local C = {
 local FONT = Enum.Font.GothamBold
 local FONT_HEAVY = Enum.Font.GothamBlack
 local FONT_BODY = Enum.Font.GothamMedium
+local TEXT_MIN = 17 -- smallest logical text size (x0.65 phone scale = 11 real px)
 
 local POP = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local FLASH_OUT = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -111,6 +112,7 @@ type OddsRow = { base: TextLabel, now: TextLabel, tag: TextLabel }
 type OddsView = {
 	luck: TextLabel,
 	rows: { OddsRow },
+	setView: (boolean) -> (), -- UPGRADE / RIFT ODDS toggle
 	shown: string, -- what the labels currently show; refreshOdds rewrites only when it changes
 }
 
@@ -269,7 +271,10 @@ local function refreshOdds(p: Panel, data: any)
 	end
 	local luck, reactorOnly = launchLuck(data)
 	local rows = RiftOddsView.rows(Rifts.list, luck, Rifts.MIN_ODDS)
-	local text = RiftOddsView.luckText(luck) .. if reactorOnly then " (reactor only)" else ""
+	local text = ("Launch luck ×%.2f %s"):format(
+		luck,
+		if reactorOnly then "(reactor only)" else "(reactor + creatures + potion)"
+	)
 	local parts = { text }
 	for _, r in rows do
 		table.insert(parts, r.now)
@@ -525,6 +530,9 @@ local function close()
 	local p = panels[id]
 	if p then
 		p.gui.Enabled = false
+		if p.odds then
+			p.odds.setView(false)
+		end
 	end
 	BaseEvents.StationClosed:Fire(id)
 end
@@ -758,24 +766,62 @@ local function buildPanel(def: StationDef): Panel
 		}),
 	})
 
-	-- Reactor: Rift Odds (read-only; scrolls inside the strip so the panel keeps its size)
+	-- Reactor: Rift Odds get their own view (UPGRADE | RIFT ODDS toggle swaps the body); text stays
+	-- >= TEXT_MIN so it reads on phones, and the 9 rows scroll if the body is short.
 	local odds: OddsView? = nil
 	if def.id == "LuckReactor" then
-		local scroll: ScrollingFrame = make("ScrollingFrame", {
+		local function tabButton(text: string, x: number): TextButton
+			return make("TextButton", {
+				Name = text,
+				Text = text,
+				Font = FONT_HEAVY,
+				TextSize = TEXT_MIN,
+				TextColor3 = C.fg,
+				BackgroundColor3 = C.inset,
+				BorderSizePixel = 0,
+				AutoButtonColor = true,
+				Position = UDim2.fromOffset(x, 76),
+				Size = UDim2.fromOffset(180, 34),
+				ZIndex = 4,
+				Parent = panel,
+			}, { corner(8), stroke(def.accent, 0.6, 1.2) })
+		end
+		local tabUpgrade = tabButton("UPGRADE", 0)
+		local tabOdds = tabButton("RIFT ODDS", 188)
+		local body: Frame = make("Frame", {
 			Name = "RiftOdds",
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(0, 116),
+			Size = UDim2.new(1, 0, 0, 186),
+			Visible = false,
+			ZIndex = 3,
+			Parent = panel,
+		})
+		local luckLabel = label({
+			Name = "Luck",
+			Text = "",
+			TextSize = TEXT_MIN,
+			TextColor3 = def.accent,
+			Size = UDim2.new(1, 0, 0, 24),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = 4,
+			Parent = body,
+		})
+		local scroll: ScrollingFrame = make("ScrollingFrame", {
+			Name = "Rows",
 			BackgroundColor3 = C.inset,
 			BackgroundTransparency = 0.3,
 			BorderSizePixel = 0,
-			Position = UDim2.fromOffset(0, 232),
-			Size = UDim2.new(1, 0, 0, 68),
+			Position = UDim2.fromOffset(0, 28),
+			Size = UDim2.new(1, 0, 1, -28),
 			CanvasSize = UDim2.new(),
 			AutomaticCanvasSize = Enum.AutomaticSize.Y,
 			ScrollingDirection = Enum.ScrollingDirection.Y,
-			ScrollBarThickness = 4,
+			ScrollBarThickness = 5,
 			ScrollBarImageColor3 = def.accent,
 			ElasticBehavior = Enum.ElasticBehavior.Never,
 			ZIndex = 3,
-			Parent = panel,
+			Parent = body,
 		}, {
 			corner(8),
 			make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }),
@@ -786,33 +832,6 @@ local function buildPanel(def: StationDef): Panel
 				PaddingBottom = UDim.new(0, 3),
 			}),
 		})
-		local head: Frame = make("Frame", {
-			Name = "Head",
-			LayoutOrder = 0,
-			BackgroundTransparency = 1,
-			Size = UDim2.new(1, 0, 0, 18),
-			ZIndex = 4,
-			Parent = scroll,
-		})
-		label({
-			Text = "RIFT ODDS",
-			TextSize = 12,
-			TextColor3 = def.accent,
-			Size = UDim2.fromScale(0.4, 1),
-			ZIndex = 5,
-			Parent = head,
-		})
-		local luckLabel = label({
-			Name = "Luck",
-			Text = "",
-			TextSize = 13,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			Position = UDim2.fromScale(0.4, 0),
-			Size = UDim2.fromScale(0.6, 1),
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			ZIndex = 5,
-			Parent = head,
-		})
 		local rows: { OddsRow } = {}
 		for i, rift in Rifts.list do
 			local rar = Rarities.byId[rift.rarity]
@@ -821,7 +840,7 @@ local function buildPanel(def: StationDef): Panel
 				Name = rift.id,
 				LayoutOrder = i,
 				BackgroundTransparency = 1,
-				Size = UDim2.new(1, 0, 0, 20),
+				Size = UDim2.new(1, 0, 0, 26),
 				ZIndex = 4,
 				Parent = scroll,
 			})
@@ -840,10 +859,10 @@ local function buildPanel(def: StationDef): Panel
 			label({
 				Name = "Name",
 				Text = rift.name,
-				TextSize = 13,
+				TextSize = TEXT_MIN,
 				TextColor3 = C.fg,
 				Position = UDim2.fromOffset(10, 0),
-				Size = UDim2.new(0.36, -10, 1, 0),
+				Size = UDim2.new(0.26, -10, 1, 0),
 				TextTruncate = Enum.TextTruncate.AtEnd,
 				ZIndex = 5,
 				Parent = row,
@@ -852,20 +871,20 @@ local function buildPanel(def: StationDef): Panel
 				Name = "Base",
 				Text = "",
 				Font = FONT_BODY,
-				TextSize = 12,
+				TextSize = TEXT_MIN,
 				TextColor3 = C.muted,
 				TextXAlignment = Enum.TextXAlignment.Right,
-				Position = UDim2.fromScale(0.36, 0),
-				Size = UDim2.fromScale(0.2, 1),
+				Position = UDim2.fromScale(0.26, 0),
+				Size = UDim2.fromScale(0.17, 1),
 				ZIndex = 5,
 				Parent = row,
 			})
 			label({
 				Text = "→",
-				TextSize = 12,
+				TextSize = TEXT_MIN,
 				TextColor3 = C.muted,
 				TextXAlignment = Enum.TextXAlignment.Center,
-				Position = UDim2.fromScale(0.56, 0),
+				Position = UDim2.fromScale(0.43, 0),
 				Size = UDim2.fromScale(0.06, 1),
 				ZIndex = 5,
 				Parent = row,
@@ -873,9 +892,9 @@ local function buildPanel(def: StationDef): Panel
 			local now = label({
 				Name = "Now",
 				Text = "",
-				TextSize = 13,
+				TextSize = TEXT_MIN,
 				TextColor3 = C.muted,
-				Position = UDim2.fromScale(0.63, 0),
+				Position = UDim2.fromScale(0.5, 0),
 				Size = UDim2.fromScale(0.2, 1),
 				ZIndex = 5,
 				Parent = row,
@@ -884,19 +903,39 @@ local function buildPanel(def: StationDef): Panel
 				Name = "Tag",
 				Text = "No creatures yet",
 				Font = FONT_BODY,
-				TextSize = 10,
+				TextSize = TEXT_MIN,
 				TextColor3 = C.muted,
 				TextTransparency = 0.35,
 				TextXAlignment = Enum.TextXAlignment.Right,
-				Position = UDim2.fromScale(0.83, 0),
-				Size = UDim2.fromScale(0.17, 1),
+				Position = UDim2.fromScale(0.7, 0),
+				Size = UDim2.fromScale(0.3, 1),
 				TextTruncate = Enum.TextTruncate.AtEnd,
 				ZIndex = 5,
 				Parent = row,
 			})
 			rows[i] = { base = base, now = now, tag = tag }
 		end
-		odds = { luck = luckLabel, rows = rows, shown = "" }
+		local function setView(showOdds: boolean)
+			card.Visible = not showOdds
+			chipsHint.Visible = not showOdds
+			chips.Visible = not showOdds
+			body.Visible = showOdds
+			tabUpgrade.BackgroundColor3 = if showOdds then C.inset else def.accent
+			tabUpgrade.TextColor3 = if showOdds then C.fg else C.cyanDark
+			tabOdds.BackgroundColor3 = if showOdds then def.accent else C.inset
+			tabOdds.TextColor3 = if showOdds then C.cyanDark else C.fg
+			if showOdds then
+				scroll.CanvasPosition = Vector2.zero
+			end
+		end
+		trove:Connect(tabUpgrade.Activated, function()
+			setView(false)
+		end)
+		trove:Connect(tabOdds.Activated, function()
+			setView(true)
+		end)
+		setView(false)
+		odds = { luck = luckLabel, rows = rows, shown = "", setView = setView }
 	end
 
 	-- status + cost + BUY (168x68 -> 109x44 at 0.65)

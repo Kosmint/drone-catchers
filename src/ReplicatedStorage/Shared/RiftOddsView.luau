@@ -41,17 +41,18 @@ local function oneDecimal(n: number): string
 	return ("%.1f"):format(n):gsub("%.0$", "")
 end
 
--- "1 in 500", "1 in 2.5K", "1 in 10K", "1 in 1M", "1 in 1B". Under 1000 there is no suffix; one
--- decimal is shown only when it is not ".0". Bad odds (nil, NaN, <= 0, inf, non-numbers) -> "never".
+-- "1 in 500", "1 in 2.5K", "1 in 10K", "1 in 1M", "1 in 1B". Under 1000 it is a whole number
+-- (208.5 -> "1 in 209"); K/M/B show one decimal only when it is not ".0". Bad odds (nil, NaN, <= 0, inf, non-numbers) -> "never".
 function RiftOddsView.oneIn(n: number?): string
 	local odds = positiveNumber(n)
 	if odds == nil then
 		return "never"
 	end
-	if odds < 1000 then
-		return "1 in " .. oneDecimal(odds)
+	local whole = math.floor(odds + 0.5)
+	if whole < 1000 then
+		return "1 in " .. tostring(math.max(whole, 1)) -- whole numbers under 1000 (208.5 -> 209)
 	end
-	local v = odds
+	local v = math.max(odds, 1000) -- 999.5+ rounds up to 1000 = 1K
 	local tier = 0
 	while v >= 1000 and tier < #SUFFIXES do
 		v /= 1000
