@@ -23,6 +23,7 @@
 
 local MessagingService = game:GetService("MessagingService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
@@ -126,6 +127,9 @@ local function onMessage(message: any)
 end
 
 local function publish(p: Payload)
+	if RunService:IsStudio() then
+		return -- never from Studio: a test rift (#531 `rift <n> natural`) must not reach live servers
+	end
 	local now = os.clock()
 	if now - lastPublish < PUBLISH_GAP then
 		return -- dropped: this server published less than PUBLISH_GAP s ago

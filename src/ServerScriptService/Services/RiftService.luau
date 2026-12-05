@@ -15,7 +15,9 @@
 --                             with "time" once `duration` is over (RiftClosed, run.rift.closeAt).
 --                             R3+ opens are announced through AnnounceService (#509).
 --   debug `rift <1-9>`        forces that tier on the player's next launch (refused without
---                             creatures; used up by that launch).
+--                             creatures; used up by that launch). A forced rift counts for nothing.
+--   debug `rift <1-9> natural` Studio only (#531): the forced tier opens as if rolled, so seen/best,
+--                             the progress event and the announcement run once for testing.
 --
 -- RiftService never requires ExpeditionService (ExpeditionService requires this module): it keeps
 -- a reference to the run table it was given and reads its live clock fields.
@@ -66,6 +68,9 @@ local RiftService = {}
 local rng = Random.new()
 local active: { [Player]: RunView } = {} -- runs with a rift that hasn't closed yet
 local forcedNext: { [Player]: number } = {} -- QA: tier index forced on the next launch
+-- QA, Studio only (#531): the forced tier opens as if it had been rolled, so the real-open path
+-- (data.rifts seen/best, the `rift` progress event, announcements) can be tested once
+local naturalNext: { [Player]: boolean } = {}
 
 -- tiers that can roll: only those with creatures (contract: until rift creatures exist, nothing rolls)
 local function rollableTiers(): { RiftRules.Tier }
@@ -193,6 +198,8 @@ function RiftService.rollFor(player: Player, run: RunView)
 	run.rift = nil
 	local tier: Rifts.Rift? = nil
 	local forced = forcedNext[player]
+	local natural = naturalNext[player] == true
+	naturalNext[player] = nil
 	if forced then
 		forcedNext[player] = nil -- used up by this launch
 		local t = Rifts.list[forced]
@@ -216,7 +223,7 @@ function RiftService.rollFor(player: Player, run: RunView)
 		id = tier.id,
 		index = tier.index,
 		seed = seed,
-		forced = forced ~= nil,
+		forced = forced ~= nil and not natural,
 		duration = RiftRules.duration(tier.duration),
 		spawns = RiftSpawns.build(seed, tier),
 	}
@@ -233,20 +240,35 @@ end
 
 function RiftService.init()
 	DebugService.commands.rift = function(player: Player, arg: any): string
-		local n = if type(arg) == "string" then tonumber(arg) else arg
-		if not Guard.int(n, 1, #Rifts.list) then
-			return `usage: rift <1-{#Rifts.list}>`
+		-- "rift 3" forces tier 3 (counts for nothing); "rift 3 natural" (Studio only) makes it open
+		-- like a rolled rift: seen/best, the progress event and announcements all run
+		local words = if type(arg) == "string" then string.split(arg, " ") else { arg }
+		local n = if type(words[1]) == "string" then tonumber(words[1]) else words[1]
+		local wantNatural = words[2] == "natural"
+		if not Guard.int(n, 1, #Rifts.list) or (words[2] ~= nil and not wantNatural) or words[3] ~= nil then
+			return `usage: rift <1-{#Rifts.list}> [natural]`
+		end
+		if wantNatural and not RunService:IsStudio() then
+			return "rift <n> natural only works in Studio"
 		end
 		local tier = Rifts.list[n :: number]
 		if #tier.creatures == 0 then
 			return `{tier.name} has no creatures yet`
 		end
 		forcedNext[player] = n :: number
-		return `{tier.name} forced on your next launch`
+		if wantNatural then
+			naturalNext[player] = true
+		else
+			naturalNext[player] = nil
+		end
+		return if wantNatural
+			then `{tier.name} opens on your next launch as if rolled (Studio: counts like a real rift)`
+			else `{tier.name} forced on your next launch`
 	end
 	Players.PlayerRemoving:Connect(function(player: Player)
 		active[player] = nil
 		forcedNext[player] = nil
+		naturalNext[player] = nil
 	end)
 end
 
