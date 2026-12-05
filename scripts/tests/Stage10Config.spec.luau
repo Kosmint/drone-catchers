@@ -21,6 +21,7 @@ local Chapters = mock.require(mock.Shared.Config.Chapters)
 local Creatures = mock.require(mock.Shared.Config.Creatures)
 local Expansions = mock.require(mock.Shared.Config.Expansions)
 local Tech = mock.require(mock.Shared.Config.Tech)
+local Rifts = mock.require(mock.Shared.Config.Rifts)
 
 local failures, passed = 0, 0
 local function check(cond: boolean, msg: string)
@@ -46,6 +47,7 @@ local STATS: { [string]: boolean } = {
 	evolve = true,
 	fuse = true,
 	expansion = true,
+	rift = true,
 }
 
 local function wholePositive(v: any): boolean
@@ -116,6 +118,9 @@ local FILTERS: { [string]: (any) -> boolean } = {
 	chapter = function(v)
 		return Chapters.list[v] ~= nil
 	end,
+	riftId = function(v)
+		return Rifts.byId[v] ~= nil
+	end,
 }
 local function validFilter(f: any, where: string)
 	if f == nil then
@@ -175,6 +180,12 @@ do
 		local t = Achievements.byId["First" .. r]
 		check(t ~= nil and t.filter.rarity == r and t.tiers[1].goal == 1, "first " .. r .. " track")
 	end
+	check(Achievements.byId.RiftWalker ~= nil and Achievements.byId.RiftWalker.stat == "rift", "Rift Walker track")
+	for _, rift in Rifts.list do
+		local t = Achievements.byId["Rift_" .. rift.id]
+		check(t ~= nil and t.filter.riftId == rift.id and #t.tiers == 1, "first-entry track for rift " .. rift.id)
+	end
+	check(Achievements.byId.Rift_Null.tiers[1].reward.title == "NullWalker", "the Null rift gives Null Walker")
 	check(
 		Achievements.byId.Modifiers.tiers[#Achievements.byId.Modifiers.tiers].goal == #Modifiers.list,
 		"the last modifier tier needs every modifier"

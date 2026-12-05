@@ -11,6 +11,7 @@
 
 local Tech = require(script.Parent.Tech)
 local Modifiers = require(script.Parent.Modifiers)
+local Rifts = require(script.Parent.Rifts)
 
 export type Reward = { coins: number?, essence: number?, potions: { [string]: number }?, title: string? }
 export type Tier = { goal: number, reward: Reward }
@@ -43,6 +44,7 @@ Achievements.titles = {
 	{ id = "RocketAce", name = "Rocket Ace" },
 	{ id = "MasterCatcher", name = "Master Catcher" },
 	{ id = "PrismHunter", name = "Prism Hunter" },
+	{ id = "NullWalker", name = "Null Walker" },
 } :: { Title }
 
 local tracks: { Track } = {
@@ -124,7 +126,20 @@ local tracks: { Track } = {
 		tiers = { { goal = 1, reward = { coins = 100_000, potions = { Luck2 = 1 } } } },
 	},
 
-	-- Rifts: no tracks yet; the rifts come in Stage 11 (enter each tier, Null Walker title).
+	-- Rifts: "Rift Walker" (any rift) here; one first-entry track per rift tier is added below.
+	-- No "Rift Hunter" (catch rift creatures): a filter is an equality subset (MissionRules.matches),
+	-- and only rift catches carry riftId, so "any riftId" cannot be written.
+	{
+		id = "RiftWalker",
+		category = "Rifts",
+		name = "Rift Walker",
+		stat = "rift",
+		tiers = {
+			{ goal = 1, reward = { coins = 10_000 } },
+			{ goal = 5, reward = { coins = 100_000, essence = 25 } },
+			{ goal = 25, reward = { coins = 1_000_000, essence = 100, potions = { Luck2 = 1 } } },
+		},
+	},
 
 	-- Skill
 	{
@@ -178,6 +193,41 @@ for i, t in Tech.list do
 		stat = "tech",
 		filter = { techId = t.id },
 		tiers = { { goal = 1, reward = { coins = 50_000 * t.chapter, potions = { Luck1 = 1 } } } },
+	})
+end
+
+-- Rifts: the first entry into each rift tier (R1 ... R9), after the Rift Walker track. Rewards
+-- grow steeply with the tier; the Null Rift (R9) is the biggest in the game and gives the title.
+local riftTracks: { { name: string, reward: Reward } } = {
+	{ name = "Anomaly Found", reward = { coins = 5_000, potions = { Luck1 = 1 } } },
+	{ name = "Flicker Seen", reward = { coins = 15_000, potions = { Luck1 = 1 } } },
+	{ name = "Static Heard", reward = { coins = 40_000, essence = 10, potions = { Modifier = 1 } } },
+	{ name = "Echo Answered", reward = { coins = 100_000, essence = 25, potions = { Luck1 = 2 } } },
+	{ name = "Mirage Chased", reward = { coins = 300_000, essence = 50, potions = { Luck2 = 1 } } },
+	{ name = "Prism Split", reward = { coins = 900_000, essence = 100, potions = { Luck2 = 1, Modifier = 1 } } },
+	{ name = "Abyss Gazed", reward = { coins = 3_000_000, essence = 200, potions = { Luck2 = 2 } } },
+	{ name = "Hollow Entered", reward = { coins = 10_000_000, essence = 400, potions = { Luck2 = 2, Coin = 1 } } },
+	{
+		name = "Null Walker",
+		reward = { coins = 50_000_000, essence = 1_000, potions = { Luck2 = 3, Coin = 2 }, title = "NullWalker" },
+	},
+}
+local riftAt = 0
+for i, t in tracks do
+	if t.id == "RiftWalker" then
+		riftAt = i
+	end
+end
+for i, rift in Rifts.list do
+	local def = riftTracks[i]
+	assert(def ~= nil, "Achievements: no rift track for " .. rift.id)
+	table.insert(tracks, riftAt + i, {
+		id = "Rift_" .. rift.id,
+		category = "Rifts",
+		name = def.name,
+		stat = "rift",
+		filter = { riftId = rift.id },
+		tiers = { { goal = 1, reward = def.reward } },
 	})
 end
 
