@@ -26,6 +26,26 @@
    "index": 5,
    "file": "rift_5.png",
    "anchor": "top"
+  },
+  {
+   "index": 6,
+   "file": "rift_6.png",
+   "anchor": "bottom"
+  },
+  {
+   "index": 7,
+   "file": "rift_7.png",
+   "anchor": "bottom"
+  },
+  {
+   "index": 8,
+   "file": "rift_8.png",
+   "anchor": "bottom"
+  },
+  {
+   "index": 9,
+   "file": "rift_9.png",
+   "anchor": "top"
   }
  ]
 }

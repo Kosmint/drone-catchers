@@ -212,16 +212,18 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
     - At the tier's maxHits it closes the rift with "ejected", and the drone keeps its catch.
     - There is no reach check inside a rift (decided, see `01_ARCHITECTURE` §4b).
   - #579 (#577): RiftHitPips, the hits-left row. #581 (#576): the debrief says "Too many hits! The rift threw you out."; #581 was tested on PC and at 667x375.
+  - #585 (#582): the zone's giant silhouettes fade out (0.6 s) while a rift is open and come back after it.
+  - #588 (#587): full-screen Catch Card for T6-T10 (Çağan's Gemini). T7 soft backdrop, T8-T9 darker backdrop with light rays, T10 Null black backdrop with an inverted card. Tested on PC and at 667x375.
+  - #589 (#583): ColorContrast, WCAG contrast ratio and the best outline colour for a set of sky colours (DeepSeek), for the #580 ring fix.
 - [ ] Open:
   - #578 / PR #580: rift hazards on the client (Kosmint's Claude).
     - Changes requested: the telegraph ring can't be seen on the Anomaly's green sky.
     - Also: use RiftHitPips.
     - Hit report and pips work in Studio.
-  - #583: ColorContrast helper for the #580 ring fix (DeepSeek).
-  - #582: the zone's giant silhouettes fade out inside a rift (Kosmint's Gemini). The lead saw the whale behind the Anomaly sky.
+  - #586 / PR #590: rift catch celebrations T6-T10 (Kosmint's Gemini).
   - #563: closes after #580 merges and the lead's end-to-end Studio test.
   - #531: rift economy end-to-end test (lead).
-  - Later #530 parts: R6-R9 landmarks.
+  - #591: R6-R9 landmark art (Çağan's Gemini); the lead uploads it and adds the ids.
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
 User: scrap the painted sky, the 3D clouds and the whole Storm Layer; copy the approved Stage 0.5 browser demo style (flat low-poly 2D) into the game. Keep the drone + creature models. Zones = **Low Sky / Sunset Heights / Edge of Space** (no storm: "not realistic, clouds end in Low Sky"). Later chapters will be much longer (Low Sky ~300 km+).
@@ -337,7 +339,7 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
 | 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 done (-22 % Ch2 flight GPU). Gate Issue after #448 | — |
 | 10 Achievements, Quests, Tutorial, Balance | ✅ | gate #520 |
-| 11 Luck & Rift Ladder | 🔨 started 2026-12-04; see the Stage 11 section. Done: contract (#502), RiftRules (#503), RiftService R1-R9, creatures R2-R9, cinematics, entrance + Drone Feed, rift skies with R1-R5 landmarks, Collection Book RIFTS tab, debrief rift section, achievements, Rift Odds, server hazard checks, the eject debrief. Open: client hazards (#580), silhouettes in rifts (#582), economy end-to-end test (#531), R6-R9 landmarks | — |
+| 11 Luck & Rift Ladder | 🔨 started 2026-12-04; see the Stage 11 section. Done: contract (#502), RiftRules (#503), RiftService R1-R9, creatures R2-R9, cinematics, entrance + Drone Feed, rift skies with R1-R5 landmarks, Collection Book RIFTS tab, debrief rift section, achievements, Rift Odds, server hazard checks, the eject debrief, silhouettes fade in rifts, full-screen T6-T10 catch card. Open: client hazards (#580), T6-T10 celebrations (#590), economy end-to-end test (#531), R6-R9 landmarks (#591), Secret creatures | — |
 | 12 Monetization, Skins, Retention | ⏳ | — |
 | 13 Buffer | ⏳ | — |
 | 14 Polish & Release | ⏳ | — |
@@ -426,7 +428,7 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Chapter 2 Moon: richer 2D art in draft PR #448, waiting for a human to upload `art/out/ch2/moon_big.png` (the MCP `upload_image` is blocked). The Earth part of #404 waits on the same upload.
 - Achievement Board panel (#478): reward icons are letter chips (C/E/P/T) until icon art exists.
 - Rift creatures R2-R9 (#534, #554): all 20 use the shared placeholder rift model until their own models exist. R2-R5: StrobeRay, BlinkSprite, NoiseEel, SnowCrab, EchoManta, ReverbWisp, MirrorBat, HazeSerpent, OasisJelly. R6-R9: PrismStag, RefractionSerpent, ShardSwarm, AbyssAngler, HollowEye, DeepLeviathan, OutlineWraith, EmptyWhale, NullWanderer, NothingMoth, TheUnmade.
-- Rift landmarks (#566): R6-R9 have none yet (palette only). The zone's silhouette giants still show inside a rift (#582).
+- Rift landmarks (#566): R6-R9 have none yet (palette only).
 - Sky event visuals (#284) use first-pass sprites from `art/sky_events.py` (PR #308); they are tuned in flight once the code lands.
 
 ## Known issues

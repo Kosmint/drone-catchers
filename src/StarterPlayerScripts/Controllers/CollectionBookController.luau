@@ -9,6 +9,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
@@ -20,6 +21,7 @@ local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
 local Rifts = require(Shared.Config.Rifts)
 local RiftCollectionView = require(Shared.RiftCollectionView)
+local SecretCardView = require(Shared.SecretCardView)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
@@ -72,6 +74,14 @@ local C = {
 	silhouette = Color3.fromRGB(10, 15, 28),
 	silhouetteBgTop = Color3.fromRGB(34, 48, 76),
 	silhouetteBgBot = Color3.fromRGB(18, 27, 46),
+	secretBgTop = Color3.fromRGB(16, 18, 30),
+	secretBgBot = Color3.fromRGB(6, 7, 14),
+}
+
+local SECRET_BAR_COLORS: { Color3 } = {
+	Color3.fromRGB(255, 48, 196),
+	Color3.fromRGB(48, 238, 255),
+	Color3.fromRGB(255, 76, 212),
 }
 
 local FONT = Enum.Font.GothamBold
@@ -103,6 +113,13 @@ type PoolSlot = {
 	card: CardWidget?,
 }
 
+type GlitchWidgets = {
+	layer: Frame,
+	stripeA: Frame,
+	stripeB: Frame,
+	bars: { Frame },
+}
+
 type CardWidget = {
 	creature: Creatures.Creature,
 	zoneId: string,
@@ -112,8 +129,12 @@ type CardWidget = {
 	cardStroke: UIStroke,
 	backdropGrad: UIGradient,
 	rarityChip: Frame,
+	rarityText: TextLabel,
+	rarityChipStroke: UIStroke?,
 	viewportSlot: Frame,
+	glitch: GlitchWidgets?,
 	nameLabel: TextLabel,
+	nameBasePos: UDim2,
 	caughtBox: Frame,
 	caughtCountLabel: TextLabel,
 	stageLabel: TextLabel,
@@ -123,6 +144,7 @@ type CardWidget = {
 	zoneHintLabel: TextLabel,
 	rarityHintLabel: TextLabel,
 	condPill: Frame?,
+	secretHintLabel: TextLabel?,
 	poolSlot: PoolSlot?,
 }
 
@@ -192,6 +214,14 @@ local cardsByZone: { [string]: { CardWidget } } = {}
 local scaledTexts: { TextEntry } = {}
 local gridLayouts: { UIGridLayout } = {}
 local pool: { PoolSlot } = {}
+
+-- Shared glitch loop state for visible uncaught Secret cards (stopped on close or when none visible)
+local glitchConn: RBXScriptConnection? = nil
+local visibleSecretCards: { CardWidget } = {}
+local glitchStripePhase = 0
+local glitchBarElapsed = 0
+local glitchNameElapsed = 0
+local glitchNameActive = false
 
 ----------------------------------------------------------------------------
 -- UI primitives
@@ -624,48 +654,259 @@ local function isCardVisibleInScroll(card: CardWidget, scroll: ScrollingFrame): 
 	return cBottom >= top and cTop <= bottom
 end
 
+----------------------------------------------------------------------------
+-- Uncaught Secret card TV-static glitch animation (one shared Heartbeat)
+----------------------------------------------------------------------------
+local function nextRand(): number
+	return math.random()
+end
+
+local function setGlitchActiveAttr(active: boolean)
+	local gui = rootGui
+	if gui and gui.Parent then
+		gui:SetAttribute("SecretGlitchActive", active)
+	end
+end
+
+local function updateGlitchBars(g: GlitchWidgets)
+	for idx, bar in g.bars do
+		local bf = SecretCardView.barFrame(idx, nextRand)
+		bar.Position = UDim2.fromScale(bf.x, bf.y)
+		bar.Size = UDim2.fromScale(bf.width, bf.height)
+		bar.BackgroundTransparency = bf.transparency
+	end
+end
+
+local function buildStripeTile(name: string, yScale: number, parent: Instance): Frame
+	local tile: Frame = make("Frame", {
+		Name = name,
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0, yScale),
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 16,
+		Parent = parent,
+	})
+	local rows = {
+		{ y = 0.03, h = 0.05, t = 0.87, a = 0.15, b = 0.85 },
+		{ y = 0.18, h = 0.08, t = 0.91, a = 0.75, b = 0.2 },
+		{ y = 0.35, h = 0.04, t = 0.84, a = 0.25, b = 0.9 },
+		{ y = 0.51, h = 0.07, t = 0.9, a = 0.8, b = 0.25 },
+		{ y = 0.68, h = 0.05, t = 0.86, a = 0.2, b = 0.8 },
+		{ y = 0.84, h = 0.08, t = 0.92, a = 0.7, b = 0.3 },
+	}
+	for idx, r in rows do
+		make("Frame", {
+			Name = "Stripe_" .. idx,
+			BackgroundColor3 = Color3.fromRGB(190, 206, 232),
+			BackgroundTransparency = r.t,
+			BorderSizePixel = 0,
+			Position = UDim2.fromScale(0, r.y),
+			Size = UDim2.fromScale(1, r.h),
+			ZIndex = 16,
+			Parent = tile,
+		}, {
+			make("UIGradient", {
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, r.a),
+					NumberSequenceKeypoint.new(0.32, r.b),
+					NumberSequenceKeypoint.new(0.68, r.a),
+					NumberSequenceKeypoint.new(1, r.b),
+				}),
+			}),
+		})
+	end
+	return tile
+end
+
+local function buildGlitchLayer(parent: Instance): GlitchWidgets
+	local layer: Frame = make("Frame", {
+		Name = "SecretGlitch",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ClipsDescendants = true,
+		Visible = false,
+		ZIndex = 16,
+		Parent = parent,
+	})
+	local stripeA = buildStripeTile("StripesA", 0, layer)
+	local stripeB = buildStripeTile("StripesB", -1, layer)
+	local bars: { Frame } = {}
+	for i = 1, SecretCardView.BAR_COUNT do
+		local color = SECRET_BAR_COLORS[((i - 1) % #SECRET_BAR_COLORS) + 1]
+		local bar: Frame = make("Frame", {
+			Name = "GlitchBar_" .. i,
+			BackgroundColor3 = color,
+			BackgroundTransparency = 0.35,
+			BorderSizePixel = 0,
+			Position = UDim2.fromScale(0, 0.2 * i),
+			Size = UDim2.fromScale(0.75, 0.09),
+			ZIndex = 17,
+			Parent = layer,
+		}, {
+			make("UIGradient", {
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.55),
+					NumberSequenceKeypoint.new(0.18, 0),
+					NumberSequenceKeypoint.new(0.82, 0),
+					NumberSequenceKeypoint.new(1, 0.55),
+				}),
+			}),
+		})
+		table.insert(bars, bar)
+	end
+	local widgets: GlitchWidgets = {
+		layer = layer,
+		stripeA = stripeA,
+		stripeB = stripeB,
+		bars = bars,
+	}
+	updateGlitchBars(widgets)
+	return widgets
+end
+
+local function resetSecretCardName(card: CardWidget)
+	if SecretCardView.isHidden(card.creature, card.caught) then
+		card.nameLabel.Text = SecretCardView.BASE_NAME
+		card.nameLabel.Position = card.nameBasePos
+	end
+end
+
+local function stopGlitchLoop()
+	if glitchConn then
+		glitchConn:Disconnect()
+		glitchConn = nil
+	end
+	if glitchNameActive then
+		glitchNameActive = false
+		for _, card in visibleSecretCards do
+			resetSecretCardName(card)
+		end
+	end
+	table.clear(visibleSecretCards)
+	glitchStripePhase = 0
+	glitchBarElapsed = 0
+	glitchNameElapsed = 0
+	setGlitchActiveAttr(false)
+end
+
+local function stepSecretGlitch(dt: number)
+	if not isOpen or #visibleSecretCards == 0 then
+		stopGlitchLoop()
+		return
+	end
+
+	glitchStripePhase = (glitchStripePhase + dt * SecretCardView.STRIPE_SCROLL_SPEED) % 1
+	local yA = glitchStripePhase
+	local yB = glitchStripePhase - 1
+	for _, card in visibleSecretCards do
+		local g = card.glitch
+		if g and SecretCardView.isHidden(card.creature, card.caught) then
+			g.stripeA.Position = UDim2.fromScale(0, yA)
+			g.stripeB.Position = UDim2.fromScale(0, yB)
+		end
+	end
+
+	glitchBarElapsed += dt
+	if glitchBarElapsed >= SecretCardView.BAR_INTERVAL then
+		glitchBarElapsed %= SecretCardView.BAR_INTERVAL
+		for _, card in visibleSecretCards do
+			local g = card.glitch
+			if g and SecretCardView.isHidden(card.creature, card.caught) then
+				updateGlitchBars(g)
+			end
+		end
+	end
+
+	if glitchNameActive then
+		glitchNameActive = false
+		for _, card in visibleSecretCards do
+			resetSecretCardName(card)
+		end
+	end
+	glitchNameElapsed += dt
+	if glitchNameElapsed >= SecretCardView.NAME_INTERVAL then
+		glitchNameElapsed %= SecretCardView.NAME_INTERVAL
+		glitchNameActive = true
+		for _, card in visibleSecretCards do
+			if SecretCardView.isHidden(card.creature, card.caught) then
+				card.nameLabel.Text = SecretCardView.glitchName(SecretCardView.BASE_NAME, nextRand)
+				local dx, dy = SecretCardView.glitchOffset(nextRand)
+				local base = card.nameBasePos
+				card.nameLabel.Position = UDim2.new(base.X.Scale, base.X.Offset + dx, base.Y.Scale, base.Y.Offset + dy)
+			end
+		end
+	end
+end
+
+local function startGlitchLoop()
+	if glitchConn or not isOpen or #visibleSecretCards == 0 then
+		return
+	end
+	glitchConn = RunService.Heartbeat:Connect(stepSecretGlitch)
+	setGlitchActiveAttr(true)
+end
+
 local function syncVisibleViewports()
 	if not isOpen then
 		return
 	end
 	local scroll = if activeZoneId == RIFTS_TAB_ID then riftScroll else gridScroll
 	if not scroll then
+		stopGlitchLoop()
 		return
 	end
 
-	-- 1. Release slots from cards that are no longer visible (or in another zone tab)
+	-- 1. Release slots from cards that are no longer visible (or hidden Secret, or in another zone tab)
 	for _, slot in pool do
 		local c = slot.card
-		if c and not isCardVisibleInScroll(c, scroll) then
+		if c and (not isCardVisibleInScroll(c, scroll) or SecretCardView.isHidden(c.creature, c.caught)) then
 			releaseSlot(slot)
 		end
 	end
 
-	-- 2. Assign slots to visible cards in the active zone
+	-- 2. Assign slots to visible cards in the active zone; hidden Secrets skip pooling and join the glitch loop
+	local prevVisible = table.clone(visibleSecretCards)
+	table.clear(visibleSecretCards)
+
 	local activeCards = if activeZoneId then cardsByZone[activeZoneId] else nil
-	if not activeCards then
-		return
-	end
-	for _, card in activeCards do
-		if isCardVisibleInScroll(card, scroll) then
-			local wantSilhouette = not card.caught
-			local slot = card.poolSlot
-			if not slot then
-				slot = findFreeSlot(card.creature.id, wantSilhouette)
-				if slot then
-					slot.card = card
-					card.poolSlot = slot
-				end
-			end
-			if slot then
-				local sz = card.viewportSlot.AbsoluteSize
-				local aspect = if sz.Y > 0 then sz.X / sz.Y else 1.7
-				frameModelInViewport(slot, card.creature, wantSilhouette, aspect)
-				if slot.vp.Parent ~= card.viewportSlot then
-					slot.vp.Parent = card.viewportSlot
+	if activeCards then
+		for _, card in activeCards do
+			if isCardVisibleInScroll(card, scroll) then
+				if SecretCardView.isHidden(card.creature, card.caught) then
+					table.insert(visibleSecretCards, card)
+				else
+					local wantSilhouette = not card.caught
+					local slot = card.poolSlot
+					if not slot then
+						slot = findFreeSlot(card.creature.id, wantSilhouette)
+						if slot then
+							slot.card = card
+							card.poolSlot = slot
+						end
+					end
+					if slot then
+						local sz = card.viewportSlot.AbsoluteSize
+						local aspect = if sz.Y > 0 then sz.X / sz.Y else 1.7
+						frameModelInViewport(slot, card.creature, wantSilhouette, aspect)
+						if slot.vp.Parent ~= card.viewportSlot then
+							slot.vp.Parent = card.viewportSlot
+						end
+					end
 				end
 			end
 		end
+	end
+
+	for _, card in prevVisible do
+		if table.find(visibleSecretCards, card) == nil then
+			resetSecretCardName(card)
+		end
+	end
+
+	if #visibleSecretCards > 0 then
+		startGlitchLoop()
+	else
+		stopGlitchLoop()
 	end
 end
 
@@ -674,8 +915,27 @@ end
 ----------------------------------------------------------------------------
 local function applyCardState(card: CardWidget, entry: CollectionRules.CollectionEntry?)
 	local caught = entry ~= nil
+	local hidden = SecretCardView.isHidden(card.creature, caught)
 	card.caught = caught
 	local rarity = Rarities.get(card.creature.rarity)
+
+	if hidden then
+		card.rarityChip.BackgroundColor3 = Color3.new(0, 0, 0)
+		card.rarityChip.BackgroundTransparency = 0
+		card.rarityText.Text = SecretCardView.CHIP_TEXT
+		card.rarityText.TextColor3 = Color3.new(1, 1, 1)
+		if card.rarityChipStroke then
+			card.rarityChipStroke.Enabled = true
+		end
+	else
+		card.rarityChip.BackgroundColor3 = rarity.color
+		card.rarityChip.BackgroundTransparency = 0.08
+		card.rarityText.Text = string.upper(rarity.name)
+		card.rarityText.TextColor3 = textOn(rarity.color)
+		if card.rarityChipStroke then
+			card.rarityChipStroke.Enabled = false
+		end
+	end
 
 	if caught and entry then
 		card.cardStroke.Color = rarity.color
@@ -683,26 +943,71 @@ local function applyCardState(card: CardWidget, entry: CollectionRules.Collectio
 		card.backdropGrad.Color = ColorSequence.new(rarity.color:Lerp(C.panel, 0.56), rarity.color:Lerp(C.panel, 0.86))
 		card.nameLabel.Text = card.creature.name
 		card.nameLabel.TextColor3 = C.fg
+		card.nameLabel.Position = card.nameBasePos
 		card.caughtCountLabel.Text = "Caught: " .. tostring(entry.caught)
 		card.stageLabel.Text = "Max Stage: " .. tostring(entry.maxStage)
 		card.caughtBox.Visible = true
 		card.unknownBox.Visible = false
+	elseif hidden then
+		card.cardStroke.Color = C.disabled
+		card.cardStroke.Transparency = 0.3
+		card.backdropGrad.Color = ColorSequence.new(C.secretBgTop, C.secretBgBot)
+		card.nameLabel.Text = SecretCardView.BASE_NAME
+		card.nameLabel.TextColor3 = C.fg
+		card.nameLabel.Position = card.nameBasePos
+		card.caughtBox.Visible = false
+		card.unknownBox.Visible = true
+		card.zoneHintLabel.Visible = false
+		card.rarityHintLabel.Visible = false
+		if card.condPill then
+			card.condPill.Visible = false
+		end
+		if card.secretHintLabel then
+			card.secretHintLabel.Visible = true
+		end
 	else
 		card.cardStroke.Color = C.disabled
 		card.cardStroke.Transparency = 0.3
 		card.backdropGrad.Color = ColorSequence.new(C.silhouetteBgTop, C.silhouetteBgBot)
 		card.nameLabel.Text = "???"
 		card.nameLabel.TextColor3 = C.muted
+		card.nameLabel.Position = card.nameBasePos
 		card.caughtBox.Visible = false
 		card.unknownBox.Visible = true
+		card.zoneHintLabel.Visible = true
+		card.rarityHintLabel.Visible = true
+		if card.condPill then
+			card.condPill.Visible = true
+		end
+		if card.secretHintLabel then
+			card.secretHintLabel.Visible = false
+		end
 	end
 
-	-- If this card already owns a pooled viewport, update it immediately (e.g. silhouette -> caught)
-	local slot = card.poolSlot
-	if slot then
-		local sz = card.viewportSlot.AbsoluteSize
-		local aspect = if sz.Y > 0 then sz.X / sz.Y else 1.7
-		frameModelInViewport(slot, card.creature, not caught, aspect)
+	if hidden then
+		local slot = card.poolSlot
+		if slot then
+			releaseSlot(slot)
+		end
+		card.viewportSlot.Visible = false
+		if card.glitch then
+			if not card.glitch.layer.Visible then
+				updateGlitchBars(card.glitch)
+			end
+			card.glitch.layer.Visible = true
+		end
+	else
+		card.viewportSlot.Visible = true
+		if card.glitch then
+			card.glitch.layer.Visible = false
+		end
+		-- If this card already owns a pooled viewport, update it immediately (e.g. silhouette -> caught)
+		local slot = card.poolSlot
+		if slot then
+			local sz = card.viewportSlot.AbsoluteSize
+			local aspect = if sz.Y > 0 then sz.X / sz.Y else 1.7
+			frameModelInViewport(slot, card.creature, not caught, aspect)
+		end
 	end
 end
 
@@ -766,6 +1071,9 @@ local function buildCreatureCard(
 		Parent = backdrop,
 	})
 
+	local isSecret = creature.rarity == SecretCardView.RARITY
+	local glitch: GlitchWidgets? = if isSecret then buildGlitchLayer(backdrop) else nil
+
 	-- Rarity chip in top-right of backdrop (shown for both caught and unknown as rarity hint)
 	local rarityChip: Frame = make("Frame", {
 		Name = "RarityChip",
@@ -782,7 +1090,14 @@ local function buildCreatureCard(
 		roundCorner(),
 		make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }),
 	})
-	trackText(
+	local rarityChipStroke: UIStroke? = nil
+	if isSecret then
+		local chipStroke = stroke(Color3.new(1, 1, 1), 0.72, 1)
+		chipStroke.Enabled = false
+		chipStroke.Parent = rarityChip
+		rarityChipStroke = chipStroke
+	end
+	local rarityText = trackText(
 		makeLabel({
 			Name = "RarityText",
 			Text = string.upper(rarity.name),
@@ -992,6 +1307,28 @@ local function buildCreatureCard(
 		condPill = pill
 	end
 
+	local secretHintLabel: TextLabel? = nil
+	if isSecret then
+		secretHintLabel = trackText(
+			makeLabel({
+				Name = "SecretHint",
+				Text = SecretCardView.HINT_TEXT,
+				Font = FONT_BODY,
+				TextSize = 12,
+				TextColor3 = C.muted,
+				TextWrapped = true,
+				TextYAlignment = Enum.TextYAlignment.Top,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				Position = UDim2.fromOffset(0, 4),
+				Size = UDim2.new(1, 0, 1, -4),
+				Visible = false,
+				ZIndex = 14,
+				Parent = unknownBox,
+			}),
+			12
+		)
+	end
+
 	return {
 		creature = creature,
 		zoneId = zoneId,
@@ -1001,8 +1338,12 @@ local function buildCreatureCard(
 		cardStroke = cardStroke,
 		backdropGrad = backdropGrad,
 		rarityChip = rarityChip,
+		rarityText = rarityText,
+		rarityChipStroke = rarityChipStroke,
 		viewportSlot = viewportSlot,
+		glitch = glitch,
 		nameLabel = nameLabel,
+		nameBasePos = UDim2.fromOffset(10, 122),
 		caughtBox = caughtBox,
 		caughtCountLabel = caughtCountLabel,
 		stageLabel = stageLabel,
@@ -1012,6 +1353,7 @@ local function buildCreatureCard(
 		zoneHintLabel = zoneHintLbl,
 		rarityHintLabel = rarityHintLbl,
 		condPill = condPill,
+		secretHintLabel = secretHintLabel,
 		poolSlot = nil,
 	}
 end
@@ -1185,7 +1527,8 @@ end
 local function applyCardLayout(card: CardWidget, compact: boolean, minPx: number)
 	if not compact then
 		card.rarityChip.Size = UDim2.fromOffset(0, 20)
-		card.nameLabel.Position = UDim2.fromOffset(10, 122)
+		card.nameBasePos = UDim2.fromOffset(10, 122)
+		card.nameLabel.Position = card.nameBasePos
 		card.nameLabel.Size = UDim2.new(1, -20, 0, 22)
 		card.caughtBox.Position = UDim2.fromOffset(10, 146)
 		card.caughtBox.Size = UDim2.new(1, -20, 1, -154)
@@ -1218,7 +1561,8 @@ local function applyCardLayout(card: CardWidget, compact: boolean, minPx: number
 	local loreY = boostY + boostH + 6
 
 	card.rarityChip.Size = UDim2.fromOffset(0, math.max(20, minPx + 8))
-	card.nameLabel.Position = UDim2.fromOffset(10, 120)
+	card.nameBasePos = UDim2.fromOffset(10, 120)
+	card.nameLabel.Position = card.nameBasePos
 	card.nameLabel.Size = UDim2.new(1, -20, 0, nameH)
 
 	card.caughtBox.Position = UDim2.fromOffset(10, boxTop)
@@ -1444,6 +1788,7 @@ local function open()
 	table.clear(gridLayouts)
 	local trove = Trove.new()
 	openTrove = trove
+	trove:Add(stopGlitchLoop)
 
 	local summary = CollectionRules.chapterSummary(CHAPTER_ID, currentCollection())
 	if not activeZoneId and summary.zones[1] then
@@ -2214,6 +2559,7 @@ local function buildRootGui()
 
 	bookBtn = btn
 	rootGui = gui
+	gui:SetAttribute("SecretGlitchActive", false)
 	gui.Parent = player:WaitForChild("PlayerGui")
 
 	updateButtonBadge()
