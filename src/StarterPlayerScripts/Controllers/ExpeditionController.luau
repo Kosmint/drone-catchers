@@ -254,6 +254,7 @@ local function enterRift(info: any, at: number)
 	FlightController.setBatteryPaused(true)
 	local rarity = Rarities.byId[tier.rarity]
 	RiftClientController.show(
+		tier.index,
 		tier.name,
 		duration - (os.clock() - at),
 		if rarity then rarity.color else CYAN,
