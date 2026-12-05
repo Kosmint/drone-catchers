@@ -291,9 +291,9 @@ local DEPTH = {
 	bigMoon = CAM_DIST / 0.3 + 12,
 	station = CAM_DIST / 0.3 + 4.7,
 	satellite = CAM_DIST / 0.3 + 4.4,
-	-- the rift landmark replaces the zone's sun/moon/planet/Earth, so it sits just in front of
-	-- them, in the free slot behind every sky-event card (+2 tint .. +6 flare, +8 rift event)
-	-- and the silhouettes (+3): an event's tint still colours it
+	-- the rift landmark, in a free slot: behind the Earth (+5) and the event tint / bolts /
+	-- storm / silhouettes (+2..+4), so an event's tint still colours it; in front of the far
+	-- event cards (flare +6, rift event +8, comet, eclipse, aurora)
 	riftLand = CAM_DIST / 0.3 + 5.5,
 }
 
