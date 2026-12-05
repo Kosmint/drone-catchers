@@ -51,7 +51,7 @@ local TILE_H = 104
 local ROW_H = 84
 local BTN_H = 56 -- padHit grows the touch area to 68 logical (44 real px at the 0.65 floor)
 local AUTO_OPEN_DELAY = 3 -- seconds after the data arrives before the join check (Welcome Back first)
-local AUTO_OPEN_GIVE_UP = 180 -- seconds: a player still busy after this doesn't get a surprise panel
+local AUTO_OPEN_GIVE_UP = 60 -- seconds: a player still busy after this doesn't get a surprise panel
 
 local C = {
 	panel = Color3.fromRGB(11, 18, 32),
@@ -144,6 +144,13 @@ local function retention(): any?
 	local data = DataController.get()
 	local r = if type(data) == "table" then data.retention else nil
 	return if type(r) == "table" then r else nil
+end
+
+-- the first-run tutorial is on (Shared/Config/Tutorial; TutorialService owns data.tutorial)
+local function tutorialRunning(): boolean
+	local data = DataController.get()
+	local t = if type(data) == "table" then data.tutorial else nil
+	return type(t) == "table" and t.started == true and t.done ~= true and t.skipped ~= true
 end
 
 local function entries(kind: string): { Entry }
@@ -905,6 +912,7 @@ function MissionsController.open()
 	if not isAtBase() then
 		return
 	end
+	autoOpened = true -- seen it (by hand or auto): the join auto-open must not show it again
 	local existing = gui
 	local sg: ScreenGui = if existing and existing.Parent then existing else buildGui()
 	gui = sg
@@ -1047,12 +1055,28 @@ local function refreshMenuButton()
 	end
 end
 
--- once per session: today's reward is waiting -> open after Welcome Back and any other window
+-- once per session: today's reward is waiting -> open after Welcome Back and any other window.
+-- It must never get in the player's way (#526, 2026-12-05):
+--   * not while the first-run tutorial runs: it waits for the tutorial to end (finished or
+--     skipped) and then opens at the base as a reward moment;
+--   * not again after the player opened it by hand (open() marks it seen);
+--   * not once the player has started playing: leaving the base (LAUNCH) before it opened cancels
+--     it for this session, so it never pops up over the debrief or the next launch. The DAILY
+--     button's "!" badge still shows the reward.
 local function autoOpenOnJoin()
 	task.wait(AUTO_OPEN_DELAY)
+	if tutorialRunning() then
+		while tutorialRunning() do
+			task.wait(0.5)
+		end
+		task.wait(AUTO_OPEN_DELAY) -- let the tutorial's "complete" moment and its station panel go first
+	end
 	local started = os.clock()
 	while not autoOpened and os.clock() - started < AUTO_OPEN_GIVE_UP do
-		if retention() and isAtBase() and not ModalState.isCovered() then
+		if not isAtBase() then
+			return -- already playing (or flying after the tutorial): the badge is enough
+		end
+		if retention() and not ModalState.isCovered() then
 			autoOpened = true
 			local canClaim = dailyState()
 			if canClaim then
