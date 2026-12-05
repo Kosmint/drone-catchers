@@ -92,7 +92,7 @@ local slots: { Slot } = {}
 local slotOf: { [number]: Slot } = {}
 
 -- screen parts (built once, reused for every rift)
-local hazardGui: ScreenGui? = nil -- the canvases, under the HUD
+local hazardGui: ScreenGui? = nil -- the canvases, over the HUD panels
 local strokeScale = 1 -- viewport height / 1080, refreshed per frame
 local pipGui: ScreenGui? = nil
 local pipFrames: { Frame } = {}
