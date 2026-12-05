@@ -227,10 +227,9 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
     - Done: rings readable (thick outline, dark backing, white blink, 1.5 s pre-telegraph), drawn after the camera update and over the HUD panels. The edge arrows are gone.
     - Done: "Dodge the ring!" on the first two hazards of a rift, a HITS LEFT label, and a lost pip pops.
     - Waiting for muhammet842's R1 + R9 look in the morning of 2026-12-06.
-  - #586 / PR #590: rift catch celebrations T6-T10 (Kosmint's Gemini).
   - #563: closes after #580 merges and the lead's end-to-end Studio test.
-  - #531: rift economy end-to-end test (lead).
-  - #591: R6-R9 landmark art (Çağan's Gemini); the lead uploads it and adds the ids.
+  - #530: rift world in flight (lead). R1-R9 landmarks are live; it closes after the Stage 11 gate tour (PC + phone screenshots per tier).
+- [x] Also done on 2026-12-05: #590 (#586) rift catch celebrations T6-T10 (Kosmint's Gemini). #595 (#591) R6-R9 landmark art (Çağan's Gemini); the lead uploaded it and added the ids to `SkyArt.riftLandmarks`. #531: rift economy end-to-end test (lead, Studio).
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
 User: scrap the painted sky, the 3D clouds and the whole Storm Layer; copy the approved Stage 0.5 browser demo style (flat low-poly 2D) into the game. Keep the drone + creature models. Zones = **Low Sky / Sunset Heights / Edge of Space** (no storm: "not realistic, clouds end in Low Sky"). Later chapters will be much longer (Low Sky ~300 km+).
@@ -346,7 +345,7 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
 | 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 done (-22 % Ch2 flight GPU). Gate Issue after #448 | — |
 | 10 Achievements, Quests, Tutorial, Balance | ✅ | gate #520 |
-| 11 Luck & Rift Ladder | 🔨 started 2026-12-04; see the Stage 11 section. Done: contract (#502), RiftRules (#503), RiftService R1-R9, creatures R2-R9, cinematics, entrance + Drone Feed, rift skies with R1-R5 landmarks, Collection Book RIFTS tab, debrief rift section, achievements, Rift Odds, server hazard checks, the eject debrief, silhouettes fade in rifts, full-screen T6-T10 catch card, Secret creatures in flight (#606). Open: client hazards (#580), T6-T10 celebrations (#590), economy end-to-end test (#531), R6-R9 landmarks (#591) | — |
+| 11 Luck & Rift Ladder | 🔨 started 2026-12-04; see the Stage 11 section. Done: contract (#502), RiftRules (#503), RiftService R1-R9, creatures R2-R9, cinematics, entrance + Drone Feed, rift skies with R1-R5 landmarks, Collection Book RIFTS tab, debrief rift section, achievements, Rift Odds, server hazard checks, the eject debrief, silhouettes fade in rifts, full-screen T6-T10 catch card, Secret creatures in flight (#606). T6-T10 celebrations (#590), economy end-to-end test (#531), R6-R9 landmarks (#595). Open: client hazards (#580), then the gate | — |
 | 12 Monetization, Skins, Retention | ⏳ | — |
 | 13 Buffer | ⏳ | — |
 | 14 Polish & Release | ⏳ | — |
