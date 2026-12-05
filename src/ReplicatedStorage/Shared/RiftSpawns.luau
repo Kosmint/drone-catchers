@@ -14,6 +14,7 @@
 -- position). Only the rift's own `creatures` spawn; a rift with none has no spawns.
 -- Unit tests: scripts/tests/RiftSpawns.spec.luau.
 local Shared = script.Parent
+local Creatures = require(Shared.Config.Creatures)
 local Rifts = require(Shared.Config.Rifts)
 local RiftRules = require(Shared.RiftRules)
 
@@ -44,6 +45,16 @@ RiftSpawns.HALF_HEIGHT = 20 -- y in [-HALF_HEIGHT, HALF_HEIGHT] (62 studs show v
 
 local SALT = 104729 -- separates this RNG stream from SpawnGen / EventSpawns / HazardSchedule
 
+-- pick weight of a creature in its rift: Creature.riftWeight, junk (nil, NaN, <= 0, inf) = 1
+local function weightOf(creatureId: string): number
+	local c = Creatures.byId[creatureId]
+	local w = if c then c.riftWeight else nil
+	if type(w) == "number" and w == w and w > 0 and w < math.huge then
+		return w
+	end
+	return 1
+end
+
 local function validSeed(seed: any): number
 	if type(seed) == "number" and seed == seed and math.abs(seed) < 2 ^ 31 then
 		return math.floor(seed)
@@ -64,11 +75,45 @@ function RiftSpawns.build(seed: number, rift: Rifts.Rift): { RiftSpawn }
 	end
 	local rng = Random.new(validSeed(seed) + SALT)
 	local pool = rift.creatures
+	local weights: { number } = {}
+	local colossal: { boolean } = {} -- weight < 1: rare, at most one per rift
+	for i, id in pool do
+		weights[i] = weightOf(id)
+		colossal[i] = weights[i] < 1
+	end
+	local colossalSeen = false
 	local t = start
 	local n = 0
 	while t <= last and n < RiftSpawns.MAX_ID - Rifts.ID_OFFSET do
 		-- draw every number for every slot: the stream never depends on a skipped value
-		local creatureId = pool[rng:NextInteger(1, #pool)]
+		-- (one NextNumber per pick, cumulative weights; after a colossal, colossals are skipped)
+		local roll = rng:NextNumber()
+		local total = 0
+		for i = 1, #pool do
+			if not (colossalSeen and colossal[i]) then
+				total += weights[i]
+			end
+		end
+		local pickedIdx = 0
+		if total > 0 then
+			local target = roll * total
+			local acc = 0
+			for i = 1, #pool do
+				if not (colossalSeen and colossal[i]) then
+					acc += weights[i]
+					pickedIdx = i
+					if target < acc then
+						break
+					end
+				end
+			end
+		else
+			pickedIdx = 1 -- a pool of only colossals: nothing else to pick
+		end
+		if colossal[pickedIdx] then
+			colossalSeen = true
+		end
+		local creatureId = pool[pickedIdx]
 		local lifetime = rng:NextNumber(RiftSpawns.LIFETIME_MIN, RiftSpawns.LIFETIME_MAX)
 		local x = rng:NextNumber(-RiftSpawns.HALF_WIDTH, RiftSpawns.HALF_WIDTH)
 		local y = rng:NextNumber(-RiftSpawns.HALF_HEIGHT, RiftSpawns.HALF_HEIGHT)
