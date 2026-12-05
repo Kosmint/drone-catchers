@@ -54,6 +54,8 @@ $StrongLabel = 'model:guclu'
 $MaxContinueRuns = 3          # stop re-running an unfinished Issue after this many runs with no new comments
 $PromptName = '.agy-helper-prompt.md'   # written in the clone, hidden from git via .git/info/exclude
 $CmdFileName = '.agy-cmd.txt'           # the agent writes its git/gh command here, also hidden from git
+$BodyFileName = '.agy-body.txt'         # the agent writes PR/comment bodies here (gh --body-file); hidden from git too:
+                                        # left over from a run it counted as an uncommitted change and every round was skipped
 
 # Tool permissions for agy (merged into ~/.gemini/antigravity-cli/settings.json).
 # agy headless matches command(...) allow-rules against the WHOLE command line, exactly: command(git),
@@ -411,9 +413,9 @@ if ($Helpers -notcontains $script:Me) {
     throw "This runner is for the Gemini helpers ($($Helpers -join ', ')). gh is logged in as '$script:Me'."
 }
 
-# Keep the prompt file out of git, so it never counts as an uncommitted change.
+# Keep the helper's scratch files out of git, so they never count as an uncommitted change.
 $exclude = Join-Path $script:Root '.git\info\exclude'
-foreach ($hidden in @($PromptName, $CmdFileName)) {
+foreach ($hidden in @($PromptName, $CmdFileName, $BodyFileName)) {
     if (-not (Select-String -Path $exclude -SimpleMatch $hidden -Quiet -ErrorAction SilentlyContinue)) {
         Add-Content -Path $exclude -Value $hidden -Encoding UTF8
     }
