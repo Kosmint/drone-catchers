@@ -130,11 +130,24 @@ SoundService
     - A rift catch does **not** call `noteEvidence` (its RiftSpace y is no altitude). It gets no sky-event or hazard multipliers, and its `catch` progress info has `zone = nil` plus `riftId`.
   - While the rift is open, catches from the normal plan are refused, and so are normal hazard and predator hits.
   - **Modifiers:** catches roll with `riftOnly` modifiers allowed when the rift's index is at least that modifier's rift index.
-  - **Hazards:** none in the first version. `maxHits` and rift hazards come in a later Stage 11 Issue, with their own id range. Until then a rift closes only by `"time"` or `"ended"`.
+  - **Hazards (#563):**
+    - Both sides build the schedule from the rift's seed: `Shared/RiftHazards.build(seed, index, duration)`. Ids are above `RiftHazards.ID_OFFSET` (300000).
+    - The client draws the telegraph and hit (`RiftHazardTimeline`, `RiftHazardView`), detects a hit with `RiftHazardTimeline.hits`, and reports it through `HazardHit(runId, hazardId)`.
+    - The server (`RiftService.hit` → `Shared/RiftHazardRules.canHit`) accepts a hit only:
+      - while this run's rift is open;
+      - for a hazard in its own list;
+      - once per hazard;
+      - with the server clock inside `[at - 0.5, at + HIT_TIME + 3]` (the normal hazards' latency slack).
+    - A rift hit costs **no hull**. At `maxHits` (`Config/Rifts`) the rift closes with `RiftClosed(runId, "ejected")` and the drone keeps its catch.
+  - **Reach (decided 2026-12-05, #563):** there is no position check inside a rift.
+    - The server has no drone position, and the arena is 120×40 studs, which the drone crosses in about 1-2 s.
+    - The catch gap (`RunBounds.minCatchGap`: resist / beamStrength × 0.85, from 1.46 s for R1 to 4.4 s for Null at the max beam) is already a tighter limit.
+    - Rift creatures also drift and flee away from their seed position on the client.
+    - The limits are the catch gap, each spawn's window, cargo and the rift duration.
   - **Run clock:** keeps running on both sides (hazard schedule, sky events); only the battery pauses.
   - **Battery:** it does not drain inside. The server adds the measured `closeAt - openAt`, not `duration`, to every run deadline: finalize, the in-flight check, the timeout loop and the battery refill cap.
 - **Close:**
-  - The server fires `RiftClosed(runId, reason)`: `"time"` when `duration` is over, or `"ended"` for a recall (`StartReturn`), hull 0, `EndRun`, a run replaced by a new launch, or the player leaving.
+  - The server fires `RiftClosed(runId, reason)`: `"time"` when `duration` is over, `"ejected"` at `maxHits` rift hazard hits, or `"ended"` for a recall (`StartReturn`), hull 0, `EndRun`, a run replaced by a new launch, or the player leaving.
   - ExpeditionService calls `RiftService.onRunEnded(player, runId)` from every run-ending path. RiftService clears its per-player state on PlayerRemoving.
   - After `"time"`, the drone goes back to the normal sky at the altitude it left and the run goes on. What was caught stays in the cargo.
 - **Progress:** on open (not for a forced rift), `data.rifts.seen[id] += 1`, `best` is raised, and `ProgressEvents.fire(player, "rift", 1, { riftId, index })` fires. Announcements (R3+ server banner, R6+ global) and the leaderboard are later Stage 11 Issues.

@@ -65,6 +65,7 @@ local SkyEventSchedule = require(Shared.SkyEventSchedule)
 local SkyEvents = require(Shared.Config.SkyEvents)
 local Rifts = require(Shared.Config.Rifts)
 local RiftSpawns = require(Shared.RiftSpawns)
+local RiftHazards = require(Shared.RiftHazards)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local CreatureService = require(script.Parent.CreatureService)
@@ -885,7 +886,19 @@ end
 -- Stage 3 contract #58: the client says "hazard #id hit me"; the server checks it against
 -- the run's own schedule (HazardRules) and removes hull. Position can't be checked (no
 -- server flight sim); skipping reports only helps the cheater's own run.
-type HazardReply = { ok: boolean, hull: number, hullMax: number, destroyed: boolean } | { ok: boolean, reason: string }
+-- Rift hazards (#563): ids in RiftHazards' range go to RiftService.hit while this run's rift is
+-- open (its own seed-built schedule, once per hazard, server-clock window + slack). A rift hit
+-- costs no hull: maxHits of them close the rift with "ejected" and the drone keeps its catch.
+type HazardReply =
+	{
+		ok: boolean,
+		hull: number,
+		hullMax: number,
+		destroyed: boolean,
+		riftHits: number?,
+		ejected: boolean?,
+	}
+	| { ok: boolean, reason: string }
 
 local function onHazardHit(player: Player, runId: unknown, hazardId: unknown): HazardReply
 	local run = runs[player]
@@ -900,6 +913,25 @@ local function onHazardHit(player: Player, runId: unknown, hazardId: unknown): H
 	end
 	if recalled(run, os.clock()) then
 		return { ok = false, reason = "returning" }
+	end
+	if Guard.int(hazardId, RiftHazards.ID_OFFSET + 1, RiftHazards.MAX_ID) then
+		-- a rift hazard (#563): only while this run's rift is open
+		if not riftOpen(run) then
+			return { ok = false, reason = "gone" }
+		end
+		local verdict, count = RiftService.hit(player, run, hazardId :: number)
+		if verdict ~= "ok" then
+			return { ok = false, reason = verdict }
+		end
+		local rift = run.rift
+		return {
+			ok = true,
+			hull = run.hull,
+			hullMax = run.stats.armor,
+			destroyed = false,
+			riftHits = count,
+			ejected = rift ~= nil and rift.closeAt ~= nil,
+		}
 	end
 	if not Guard.int(hazardId, 1, 100000) then
 		return { ok = false, reason = "bad" }

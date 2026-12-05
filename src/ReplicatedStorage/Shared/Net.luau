@@ -28,7 +28,7 @@ local DEFINITIONS: { [string]: Def } = {
 	RequestLaunch = { kind = "function", rate = 1, burst = 3 },
 	ReportCatch = { kind = "function", rate = 8, burst = 12 },
 	EndRun = { kind = "function", rate = 1, burst = 3 },
-	HazardHit = { kind = "function", rate = 4, burst = 6 }, -- Stage 3 contract #58
+	HazardHit = { kind = "function", rate = 4, burst = 6 }, -- Stage 3 contract #58; rift hazard ids too (#563)
 	PredatorHit = { kind = "function", rate = 2, burst = 3 }, -- Stage 3 sky predators #64
 	StartReturn = { kind = "function", rate = 1, burst = 3 }, -- Stage 3 re-entry descent #67
 	AscentDebrisHit = { kind = "function", rate = 4, burst = 6 }, -- Stage 4 ascent debris #155
@@ -76,8 +76,9 @@ local DEFINITIONS: { [string]: Def } = {
 	-- Stage 11 Rift Ladder (contract, plan/01_ARCHITECTURE.md §4b), server -> client only, RiftService:
 	--   RiftOpened(runId, { id, index, name, seed, duration, maxHits }) when the ascent ends and the
 	--     launch rolled a rift (the client plays the entrance, then flies the rift zone)
-	--   RiftClosed(runId, reason: "time" | "ended") the drone is back in the normal sky ("hits" comes
-	--     with rift hazards, later)
+	--   RiftClosed(runId, reason: "time" | "ended" | "ejected") the drone is back in the normal sky;
+	--     "ejected" = Config/Rifts maxHits rift hazard hits (#563, reported through HazardHit with
+	--     a RiftHazards id; the drone keeps its catch)
 	RiftOpened = { kind = "event" },
 	RiftClosed = { kind = "event" },
 	-- Stage 11 announcements (#509), server -> client only, AnnounceService:
