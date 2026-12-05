@@ -2014,13 +2014,6 @@ local function open()
 			}),
 			12
 		)
-		local riftGridLayout: UIGridLayout = make("UIGridLayout", {
-			CellSize = PC_CELL_SIZE,
-			CellPadding = UDim2.fromOffset(12, 12),
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		})
-		table.insert(gridLayouts, riftGridLayout)
 		local cardHolder: Frame = make("Frame", {
 			Name = "Creatures",
 			BackgroundTransparency = 1,
@@ -2029,7 +2022,15 @@ local function open()
 			LayoutOrder = 1,
 			ZIndex = 13,
 			Parent = section,
-		}, { riftGridLayout })
+		})
+		local riftGridLayout: UIGridLayout = make("UIGridLayout", {
+			CellSize = PC_CELL_SIZE,
+			CellPadding = UDim2.fromOffset(12, 12),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			Parent = cardHolder,
+		})
+		table.insert(gridLayouts, riftGridLayout)
 		local order = 0
 		for _, creatureId in tier.creatures do
 			local creature = Creatures.byId[creatureId]
