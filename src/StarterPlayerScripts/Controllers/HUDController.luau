@@ -1981,8 +1981,28 @@ local function refreshWallet()
 	(refs.owned :: TextLabel).Text = string.format("%d creatures caught", n)
 end
 
+local RIFT_LIFT_TO = Color3.fromRGB(190, 200, 220) -- near-black rarity colours are lifted towards this
+local RIFT_MIN_LUMA = 0.5 -- below this a rarity accent would vanish on the dark header bar
+
+local function colorLuma(c: Color3): number
+	return 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B
+end
+
+-- keeps dark rift rarity colours (Abyssal navy, Null black, Hollow/Static dark end) visible on C.panel
+local function liftRiftColor(c: Color3): Color3
+	local l = colorLuma(c)
+	if l >= RIFT_MIN_LUMA then
+		return c
+	end
+	return c:Lerp(RIFT_LIFT_TO, (RIFT_MIN_LUMA - l) / (colorLuma(RIFT_LIFT_TO) - l))
+end
+
 -- results = server EndRun reply
-function HUDController.showResults(results: any, onContinue: () -> (), rift: { tier: any, seconds: number }?)
+function HUDController.showResults(
+	results: any,
+	onContinue: () -> (),
+	rift: { tier: any, seconds: number, closedBy: string? }?
+)
 	local list = refs.resList :: ScrollingFrame
 	for _, c in list:GetChildren() do
 		if not c:IsA("UIListLayout") then
@@ -2143,26 +2163,61 @@ function HUDController.showResults(results: any, onContinue: () -> (), rift: { t
 		view = RiftDebriefView.build(catches, rift.tier, rift.seconds, function(id: any): boolean
 			local def = Creatures.byId[id]
 			return def ~= nil and def.rift ~= nil
-		end)
+		end, rift.closedBy)
 	end
 	if view then
 		local rarity = Rarities.byId[(rift :: any).tier.rarity]
-		local rc = if rarity then rarity.color else C.cyan
-		local box = make("Frame", {
-			BackgroundColor3 = rc,
-			BorderSizePixel = 0,
-			Size = UDim2.new(1, -6, 0, 30),
+		local c1 = liftRiftColor(if rarity then rarity.color else C.cyan)
+		local c2 = liftRiftColor(if rarity and rarity.color2 then rarity.color2 else c1)
+		local riftColors = ColorSequence.new(c1, c2)
+		-- inset box inside a transparent slot so the outer border stroke is never clipped by resList
+		local headerSlot = make("Frame", {
+			Name = "RiftHeaderSlot",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, -6, 0, 34),
 			LayoutOrder = nextOrder(),
 			ZIndex = 23,
 			Parent = list,
+		})
+		local box = make("Frame", {
+			Name = "RiftHeader",
+			BackgroundColor3 = C.panel,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(2, 2),
+			Size = UDim2.new(1, -4, 1, -4),
+			ZIndex = 23,
+			Parent = headerSlot,
 		}, { corner(6) })
+		local border = stroke(Color3.new(1, 1, 1), 0.15, 1.8)
+		make("UIGradient", {
+			Rotation = 0,
+			Color = riftColors,
+			Parent = border,
+		})
+		border.Parent = box
+		make("Frame", {
+			Name = "Accent",
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(5, 5),
+			Size = UDim2.new(0, 4, 1, -10),
+			ZIndex = 24,
+			Parent = box,
+		}, {
+			corner(2),
+			make("UIGradient", {
+				Rotation = 90,
+				Color = riftColors,
+			}),
+		})
 		label({
 			Text = view.header,
 			Font = FONT_HEAVY,
 			TextSize = 16,
 			TextColor3 = C.fg,
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Size = UDim2.fromScale(1, 1),
+			Position = UDim2.fromOffset(14, 0),
+			Size = UDim2.new(1, -28, 1, 0),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			ZIndex = 24,
 			Parent = box,
