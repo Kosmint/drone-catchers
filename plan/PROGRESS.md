@@ -416,7 +416,7 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Quest dialog (#490): the NPC portrait is a coloured circle with the NPC's initial, until NPC portrait art exists. Claim answers "Quests open soon!" until QuestService (#493) merges.
 - DAILY HUD button (#494): the calendar icon is built from frames and a star glyph, not uploaded art.
 - Secret creatures HushLantern and RedHollowMoth (#606) fly with the shared Placeholder model. The lead makes the real models (Blender).
-- A Secret catch has no server-wide announce yet (#606): the only banner path is rift-only, so it gets the T9 celebration only. The design table says "T9 + server announce".
+- A Secret catch has no server-wide announce yet (#606): the only banner path is rift-only, so it should get the T9 celebration only (not seen in Studio yet). `02_CONTENT` says "T9 + server announce".
 - ~~Chapter 2 creatures spawn with the Placeholder model~~: replaced by the 11 Fable models (#387, 2026-12-02).
 - ~~`Config/Boosts` Ch2 boosts shown "(soon)"~~: live since #449 (2026-12-04).
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
