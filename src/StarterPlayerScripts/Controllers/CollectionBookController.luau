@@ -18,6 +18,8 @@ local Boosts = require(Shared.Config.Boosts)
 local CreatureLook = require(Shared.CreatureLook)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
+local Rifts = require(Shared.Config.Rifts)
+local RiftCollectionView = require(Shared.RiftCollectionView)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
@@ -35,6 +37,7 @@ local player = Players.LocalPlayer
 local CollectionBookController = {}
 
 local CHAPTER_ID = 1
+local RIFTS_TAB_ID = "__rifts" -- activeZoneId value while the RIFTS tab is open
 local STATION_ID = "CollectionBook"
 local POOL_SIZE = 12
 local VIEWPORT_MARGIN = 48
@@ -113,6 +116,16 @@ type CardWidget = {
 	poolSlot: PoolSlot?,
 }
 
+type RiftSection = {
+	frame: Frame,
+	bar: Frame,
+	nameLabel: TextLabel,
+	seenLabel: TextLabel,
+	progressLabel: TextLabel,
+	lockLabel: TextLabel,
+	stroke: UIStroke,
+}
+
 type TabWidget = {
 	zoneId: string,
 	zoneName: string,
@@ -138,6 +151,9 @@ local totalFillBar: Frame? = nil
 local zoneHeaderLabel: TextLabel? = nil
 local zoneHintLabel: TextLabel? = nil
 local gridScroll: ScrollingFrame? = nil
+local riftScroll: ScrollingFrame? = nil
+local riftTab: TabWidget? = nil
+local riftSections: { RiftSection } = {}
 local tabWidgets: { TabWidget } = {}
 local cardsByZone: { [string]: { CardWidget } } = {}
 local pool: { PoolSlot } = {}
@@ -555,7 +571,7 @@ local function syncVisibleViewports()
 	if not isOpen then
 		return
 	end
-	local scroll = gridScroll
+	local scroll = if activeZoneId == RIFTS_TAB_ID then riftScroll else gridScroll
 	if not scroll then
 		return
 	end
@@ -563,7 +579,7 @@ local function syncVisibleViewports()
 	-- 1. Release slots from cards that are no longer visible (or in another zone tab)
 	for _, slot in pool do
 		local c = slot.card
-		if c and (c.zoneId ~= activeZoneId or not isCardVisibleInScroll(c, scroll)) then
+		if c and not isCardVisibleInScroll(c, scroll) then
 			releaseSlot(slot)
 		end
 	end
@@ -978,6 +994,77 @@ local function refreshOpenPanel()
 		end
 	end
 
+	local riftsActive = activeZoneId == RIFTS_TAB_ID
+	if gridScroll then
+		gridScroll.Visible = not riftsActive
+	end
+	if riftScroll then
+		riftScroll.Visible = riftsActive
+	end
+
+	-- RIFTS tab: pages from the shared view module; "caught" is the same test as the zone cards
+	local owned: { [string]: boolean } = {}
+	for id in Creatures.byId do
+		owned[id] = CollectionRules.entryOf(collection, id) ~= nil
+	end
+	local data = DataController.get()
+	local riftsData = if data and typeof(data.rifts) == "table" then data.rifts else nil
+	local pages = RiftCollectionView.pages(
+		Rifts.list,
+		Creatures.byId,
+		owned,
+		if riftsData and typeof(riftsData.seen) == "table" then riftsData.seen else nil
+	)
+	local riftSummary = RiftCollectionView.summary(pages)
+	local enteredText = string.match(riftSummary, "(%d+ / %d+) entered") or "0 / 0"
+
+	local rt = riftTab
+	if rt then
+		rt.countLabel.Text = enteredText .. " entered"
+		rt.button.BackgroundColor3 = if riftsActive then Color3.fromRGB(22, 42, 70) else C.inset
+		rt.stroke.Color = if riftsActive then C.cyan else C.disabled
+		rt.stroke.Transparency = if riftsActive then 0.1 else 0.45
+		rt.titleLabel.TextColor3 = if riftsActive then C.fg else C.muted
+		rt.countLabel.TextColor3 = if riftsActive then C.cyan else C.muted
+	end
+	for idx, page in pages do
+		local sec = riftSections[idx]
+		if sec then
+			local rarity = Rarities.get(page.rarity)
+			local barColor = if rarity.color.R * 0.299 + rarity.color.G * 0.587 + rarity.color.B * 0.114 < 0.2
+				then (rarity.color2 or C.fg)
+				else rarity.color
+			sec.bar.BackgroundColor3 = barColor
+			sec.stroke.Color = barColor
+			sec.stroke.Transparency = if page.locked then 0.8 else 0.45
+			sec.nameLabel.Text = page.name
+			sec.nameLabel.TextColor3 = if page.locked then C.muted else C.fg
+			sec.seenLabel.Text = page.seenText
+			sec.progressLabel.Text = page.progressText
+			sec.progressLabel.TextColor3 = if page.total > 0 and page.caught >= page.total then C.success else C.cyan
+			sec.lockLabel.Visible = page.locked
+			sec.bar.BackgroundTransparency = if page.locked then 0.65 else 0
+			local cards = cardsByZone[RIFTS_TAB_ID]
+			if cards then
+				for _, card in cards do
+					if card.zoneId == page.id then
+						card.frame.Visible = riftsActive
+						applyCardState(card, CollectionRules.entryOf(collection, card.creature.id))
+					end
+				end
+			end
+		end
+	end
+	if riftsActive then
+		if zoneHeaderLabel then
+			zoneHeaderLabel.Text = riftSummary
+		end
+		if zoneHintLabel then
+			zoneHintLabel.Text = "Rolled rifts only; a forced rift is not counted"
+			zoneHintLabel.TextColor3 = C.muted
+		end
+	end
+
 	task.defer(syncVisibleViewports)
 end
 
@@ -988,6 +1075,9 @@ local function selectZone(zoneId: string)
 	activeZoneId = zoneId
 	if gridScroll then
 		gridScroll.CanvasPosition = Vector2.zero
+	end
+	if riftScroll then
+		riftScroll.CanvasPosition = Vector2.zero
 	end
 	refreshOpenPanel()
 end
@@ -1009,6 +1099,9 @@ local function close()
 	zoneHeaderLabel = nil
 	zoneHintLabel = nil
 	gridScroll = nil
+	riftScroll = nil
+	riftTab = nil
+	table.clear(riftSections)
 	table.clear(tabWidgets)
 	table.clear(cardsByZone)
 	table.clear(pool)
@@ -1239,7 +1332,7 @@ local function open()
 	})
 
 	table.clear(tabWidgets)
-	local zoneCount = math.max(1, #summary.zones)
+	local zoneCount = math.max(1, #summary.zones) + 1 -- + the RIFTS tab
 	local gapTotal = 8 * (zoneCount - 1)
 	for idx, zs in summary.zones do
 		local tabBtn: TextButton = make("TextButton", {
@@ -1296,6 +1389,61 @@ local function open()
 			titleLabel = titleLbl,
 			countLabel = countLbl,
 		})
+	end
+
+	-- RIFTS tab (after the zone tabs)
+	do
+		local tabBtn: TextButton = make("TextButton", {
+			Name = "Tab_Rifts",
+			Text = "",
+			AutoButtonColor = false,
+			BackgroundColor3 = C.inset,
+			BackgroundTransparency = 0.08,
+			BorderSizePixel = 0,
+			Size = UDim2.new(1 / zoneCount, -gapTotal / zoneCount, 1, 0),
+			LayoutOrder = #summary.zones + 1,
+			ZIndex = 12,
+			Parent = tabBar,
+		}, { corner(8) })
+		local tabStroke = stroke(C.disabled, 0.45, 1.4)
+		tabStroke.Parent = tabBtn
+		local titleLbl = makeLabel({
+			Name = "ZoneName",
+			Text = "RIFTS",
+			Font = FONT_HEAVY,
+			TextSize = 14,
+			TextColor3 = C.muted,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(6, 7),
+			Size = UDim2.new(1, -12, 0, 18),
+			ZIndex = 13,
+			Parent = tabBtn,
+		})
+		local countLbl = makeLabel({
+			Name = "ZoneCount",
+			Text = "0 / 0 entered",
+			Font = FONT,
+			TextSize = 12,
+			TextColor3 = C.muted,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(6, 28),
+			Size = UDim2.new(1, -12, 0, 16),
+			ZIndex = 13,
+			Parent = tabBtn,
+		})
+		trove:Connect(tabBtn.Activated, function()
+			selectZone(RIFTS_TAB_ID)
+		end)
+		riftTab = {
+			zoneId = RIFTS_TAB_ID,
+			zoneName = "Rifts",
+			button = tabBtn,
+			stroke = tabStroke,
+			titleLabel = titleLbl,
+			countLabel = countLbl,
+		}
 	end
 
 	-- Zone progress strip
@@ -1375,8 +1523,162 @@ local function open()
 		cardsByZone[zs.zone.id] = list
 	end
 
+	-- RIFTS page: one section per rift (header + that rift's cards), same scroll look as the zones
+	local rScroll: ScrollingFrame = make("ScrollingFrame", {
+		Name = "RiftGrid",
+		BackgroundColor3 = C.panelBot,
+		BackgroundTransparency = 0.45,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(18, 168),
+		Size = UDim2.new(1, -36, 1, -184),
+		CanvasSize = UDim2.fromOffset(0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 6,
+		ScrollBarImageColor3 = C.cyan,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ClipsDescendants = true,
+		Visible = false,
+		ZIndex = 12,
+		Parent = card,
+	}, {
+		corner(8),
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 10),
+			PaddingBottom = UDim.new(0, 10),
+			PaddingLeft = UDim.new(0, 10),
+			PaddingRight = UDim.new(0, 14),
+		}),
+		make("UIListLayout", {
+			Padding = UDim.new(0, 14),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		}),
+	})
+	riftScroll = rScroll
+	table.clear(riftSections)
+	local riftCards: { CardWidget } = {}
+	for idx, tier in Rifts.list do
+		local rarity = Rarities.get(tier.rarity)
+		local section: Frame = make("Frame", {
+			Name = "Rift_" .. tier.id,
+			BackgroundTransparency = 1,
+			AutomaticSize = Enum.AutomaticSize.Y,
+			Size = UDim2.fromScale(1, 0),
+			LayoutOrder = idx,
+			ZIndex = 13,
+			Parent = rScroll,
+		}, {
+			make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }),
+		})
+		local head: Frame = make("Frame", {
+			Name = "Header",
+			BackgroundColor3 = C.inset,
+			BackgroundTransparency = 0.08,
+			BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 0, 56),
+			LayoutOrder = 0,
+			ZIndex = 13,
+			Parent = section,
+		}, { corner(8) })
+		local headStroke = stroke(rarity.color, 0.45, 1.4)
+		headStroke.Parent = head
+		local bar: Frame = make("Frame", {
+			Name = "RarityBar",
+			BackgroundColor3 = rarity.color,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(8, 8),
+			Size = UDim2.new(0, 5, 1, -16),
+			ZIndex = 14,
+			Parent = head,
+		}, { corner(3) })
+		local nameLbl = makeLabel({
+			Name = "RiftName",
+			Text = tier.name,
+			Font = FONT_HEAVY,
+			TextSize = 17,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(22, 6),
+			Size = UDim2.new(0.55, -22, 0, 22),
+			ZIndex = 14,
+			Parent = head,
+		})
+		local seenLbl = makeLabel({
+			Name = "Entered",
+			Text = "Never entered",
+			Font = FONT_BODY,
+			TextSize = 12,
+			TextColor3 = C.muted,
+			Position = UDim2.fromOffset(22, 30),
+			Size = UDim2.new(0.55, -22, 0, 18),
+			ZIndex = 14,
+			Parent = head,
+		})
+		local progLbl = makeLabel({
+			Name = "Progress",
+			Text = "",
+			Font = FONT_HEAVY,
+			TextSize = 13,
+			TextColor3 = C.cyan,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Position = UDim2.fromScale(0.55, 0),
+			Size = UDim2.new(0.45, -12, 0, 28),
+			ZIndex = 14,
+			Parent = head,
+		})
+		local lockLbl = makeLabel({
+			Name = "Locked",
+			Text = "Find this rift to unlock",
+			Font = FONT_BODY,
+			TextSize = 12,
+			TextColor3 = C.amber,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.new(0.55, 0, 0, 30),
+			Size = UDim2.new(0.45, -12, 0, 18),
+			Visible = false,
+			ZIndex = 14,
+			Parent = head,
+		})
+		local cardHolder: Frame = make("Frame", {
+			Name = "Creatures",
+			BackgroundTransparency = 1,
+			AutomaticSize = Enum.AutomaticSize.Y,
+			Size = UDim2.fromScale(1, 0),
+			LayoutOrder = 1,
+			ZIndex = 13,
+			Parent = section,
+		}, {
+			make("UIGridLayout", {
+				CellSize = UDim2.fromOffset(206, 266),
+				CellPadding = UDim2.fromOffset(12, 12),
+				SortOrder = Enum.SortOrder.LayoutOrder,
+				HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			}),
+		})
+		local order = 0
+		for _, creatureId in tier.creatures do
+			local creature = Creatures.byId[creatureId]
+			if creature and creature.rift == tier.id then
+				order += 1
+				table.insert(riftCards, buildCreatureCard(cardHolder, creature, tier.id, tier.name, order))
+			end
+		end
+		table.insert(riftSections, {
+			frame = section,
+			bar = bar,
+			nameLabel = nameLbl,
+			seenLabel = seenLbl,
+			progressLabel = progLbl,
+			lockLabel = lockLbl,
+			stroke = headStroke,
+		})
+	end
+	cardsByZone[RIFTS_TAB_ID] = riftCards
+
 	trove:Connect(scroll:GetPropertyChangedSignal("CanvasPosition"), syncVisibleViewports)
 	trove:Connect(scroll:GetPropertyChangedSignal("AbsoluteSize"), syncVisibleViewports)
+	trove:Connect(rScroll:GetPropertyChangedSignal("CanvasPosition"), syncVisibleViewports)
+	trove:Connect(rScroll:GetPropertyChangedSignal("AbsoluteSize"), syncVisibleViewports)
 
 	BaseEvents.StationOpened:Fire(STATION_ID)
 	refreshOpenPanel()
