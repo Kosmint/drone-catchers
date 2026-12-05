@@ -145,6 +145,7 @@ export type Live = {
 	ghostLeft: number, -- Studio DevHooks.ShowRider: seconds until the visual-only rider is removed (0 = real creature)
 	leaving: number, -- seconds left of the fly-away after the server refused it for good (0 = not leaving)
 	scale: number,
+	baseRadius: number, -- unscaled X/Y radius of the model (studs, for beam body-contact #604)
 	appliedScale: number, -- last scale written via Model:ScaleTo
 	appliedAlpha: number, -- last fade alpha written to model parts
 	appliedDisguise: boolean, -- true when model currently shows Mimic cloud disguise
@@ -179,6 +180,7 @@ type ModelMeta = {
 	highlight: Highlight?,
 	baseOutlineColor: Color3,
 	baseOutlineTrans: number,
+	baseRadius: number,
 }
 
 local live: { Live } = {}
@@ -204,6 +206,11 @@ local YAW_RIGHT = math.rad(-12) -- slight 3/4 turn toward the camera
 local YAW_LEFT = -math.pi + math.rad(12)
 local MAX_PITCH = math.rad(55)
 local HIDDEN = CFrame.new(0, -10000, 0)
+local CREATURE_Z_OFFSET = -5 -- studs behind the flight plane so the drone and beam always draw in front (#604)
+local MAX_SCALE = 1.3 -- cap so rift creatures never dwarf or hide the drone (#604)
+local DEFAULT_BASE_RADIUS = 2.85 -- fallback half-size (~5.7 stud template) before a model is acquired
+local MIN_BASE_RADIUS = 1.5
+local MAX_BASE_RADIUS = 4.5
 local INTAKE_TIME = 0.45 -- seconds from confirmed catch to swallowed
 local FLASH_TIME = 0.22
 local LEAVE_TIME = 0.6 -- fly-away + shrink-out after a final server refusal
@@ -247,7 +254,7 @@ local BURROW_HIDE_Y = -1.0
 -- a little BEHIND the flight plane so it never covers the drone; the creature peeks in front of it
 local BURROW_BANK_TINT = Color3.fromRGB(255, 226, 212)
 local BURROW_BANK_WIDTH = 9 -- studs (readable on a phone)
-local BURROW_BANK_Z = -0.6 -- studs from the flight plane (negative = away from the camera)
+local BURROW_BANK_Z = CREATURE_Z_OFFSET - 0.6 -- studs from the flight plane (behind the creature so it peeks in front)
 local BURROW_BANK_LIFT = 0.4 -- card centre above the burrow home
 local MAX_BURROW_BANKS = 12
 local CALL_SING_TIME = 1.0
@@ -452,6 +459,9 @@ local function buildModel(def: Creatures.Creature, rarity: Rarities.Rarity, scal
 			pebble.Parent = m
 		end
 	end
+	local baseScale = math.max(1e-3, m:GetScale())
+	local baseExt = m:GetExtentsSize()
+	local baseRadius = math.clamp(math.max(baseExt.X, baseExt.Y) * 0.5 / baseScale, MIN_BASE_RADIUS, MAX_BASE_RADIUS)
 	m:ScaleTo(scale)
 	local root = m.PrimaryPart :: BasePart
 	if rarity.rank >= 2 then
@@ -492,6 +502,7 @@ local function buildModel(def: Creatures.Creature, rarity: Rarities.Rarity, scal
 		highlight = modelHl,
 		baseOutlineColor = if modelHl then modelHl.OutlineColor else Color3.new(0, 0, 0),
 		baseOutlineTrans = if modelHl then modelHl.OutlineTransparency else 0,
+		baseRadius = baseRadius,
 	}
 	return m
 end
@@ -603,8 +614,11 @@ local function acquire(l: Live)
 	l.light = (m.PrimaryPart :: BasePart):FindFirstChild("RarityGlow") :: PointLight?
 	local pebble = m:FindFirstChild("Pebble")
 	local meta = modelMeta[m]
-	if meta and meta.highlight then
-		meta.highlight.Enabled = false -- enabled by the per-frame Highlight budget in update()
+	if meta then
+		l.baseRadius = meta.baseRadius
+		if meta.highlight then
+			meta.highlight.Enabled = false -- enabled by the per-frame Highlight budget in update()
+		end
 	end
 	l.embers = if pebble then pebble:FindFirstChild("Embers") :: ParticleEmitter? else nil
 	if l.embers then
@@ -737,7 +751,7 @@ end
 -- spawning
 ----------------------------------------------------------------------------
 local function scaleFor(r: Rarities.Rarity): number
-	return 0.72 + (r.rank - 1) * 0.06 -- placeholder ~5.7 studs (≈ drone size); rarer = slightly bigger
+	return math.min(MAX_SCALE, 0.72 + (r.rank - 1) * 0.06) -- placeholder ~5.7 studs (≈ drone size); rarer = slightly bigger
 end
 
 local function sampleBurrow(hiddenDur: number, shownDur: number, t: number): (string, number)
@@ -991,6 +1005,7 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 		leaving = 0,
 		revealed = not (beh == "Hidden" and Balance.scanner.hideHidden),
 		scale = scaleFor(rarity),
+		baseRadius = DEFAULT_BASE_RADIUS,
 		appliedScale = 0,
 		appliedAlpha = 1,
 		appliedDisguise = false,
@@ -1014,7 +1029,7 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 	if role ~= "" then
 		joinPack(l)
 		if l.role == "giant" then
-			l.scale *= GIANT_SCALE -- reads as the big prize; the beam aims at the centre point either way
+			l.scale = math.min(MAX_SCALE, l.scale * GIANT_SCALE) -- reads as the big prize; capped like every creature
 		end
 	end
 	l.px, l.py = l.x, l.y
@@ -1071,7 +1086,7 @@ local function playBlinkFx(fx: BlinkFx?, x: number, y: number, color: Color3)
 	if not fx then
 		return
 	end
-	fx.part.CFrame = CFrame.new(ORIGIN.X + x, ORIGIN.Y + y, ORIGIN.Z)
+	fx.part.CFrame = CFrame.new(ORIGIN.X + x, ORIGIN.Y + y, ORIGIN.Z + CREATURE_Z_OFFSET)
 	fx.light.Color = color
 	fx.light.Brightness = 4
 	fx.light.Enabled = true
@@ -1164,7 +1179,7 @@ local function playAlertFx(x: number, y: number, accent: Color3?)
 	fx.x = x
 	fx.y = y
 	fx.left = ALERT_FX_TIME
-	fx.part.CFrame = CFrame.new(ORIGIN.X + x, ORIGIN.Y + y, ORIGIN.Z)
+	fx.part.CFrame = CFrame.new(ORIGIN.X + x, ORIGIN.Y + y, ORIGIN.Z + CREATURE_Z_OFFSET)
 	fx.bb.Size = UDim2.fromOffset(22, 22)
 	fx.bg.BackgroundTransparency = 0.12
 	fx.stroke.Color = accent or ALERT_GOLD_STROKE
@@ -1488,6 +1503,12 @@ function CreatureSimClient.isTargetable(l: Live): boolean
 		and l.leaving <= 0
 		and l.ghostLeft <= 0
 		and not l.packConcealed
+end
+
+-- Rendered X/Y radius of the creature in studs (for beam body-contact targeting, #604).
+function CreatureSimClient.radius(l: Live): number
+	local s = if l.appliedScale > 0 then l.appliedScale else l.scale
+	return l.baseRadius * s
 end
 
 -- Called by the beam after it adds progress. An Epic that crosses its next blink
@@ -2838,7 +2859,7 @@ function CreatureSimClient.update(
 					wobble = math.sin(l.ph * (30 + 25 * pr)) * (0.04 + 0.08 * pr) * pr + lean * 0.25 * pr
 				end
 			end
-			local cf = CFrame.new(ORIGIN.X + l.x, ORIGIN.Y + l.y + bob, ORIGIN.Z)
+			local cf = CFrame.new(ORIGIN.X + l.x, ORIGIN.Y + l.y + bob, ORIGIN.Z + CREATURE_Z_OFFSET)
 				* CAM_PITCH
 				* CFrame.Angles(0, l.yaw, 0)
 				* CFrame.Angles(roll + heavyRoll + stretchRoll, 0, l.pitch + wobble + stretchPitch)
@@ -3055,8 +3076,12 @@ function CreatureSimClient.update(
 		else
 			continue
 		end
-		local pa = Vector3.new(ORIGIN.X + x1, ORIGIN.Y + y1, ORIGIN.Z - 0.4)
-		local pb = Vector3.new(ORIGIN.X + x2, ORIGIN.Y + y2, ORIGIN.Z - 0.4)
+		local pa = Vector3.new(ORIGIN.X + x1, ORIGIN.Y + y1, ORIGIN.Z + CREATURE_Z_OFFSET - 0.4)
+		local pb = Vector3.new(
+			ORIGIN.X + x2,
+			ORIGIN.Y + y2,
+			if aIn and bIn then ORIGIN.Z + CREATURE_Z_OFFSET - 0.4 else ORIGIN.Z - 0.4
+		)
 		local len = (pb - pa).Magnitude
 		if len > 0.05 then
 			tetherUsed += 1
