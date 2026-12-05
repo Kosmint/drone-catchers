@@ -2028,7 +2028,11 @@ local function liftRiftColor(c: Color3): Color3
 end
 
 -- results = server EndRun reply
-function HUDController.showResults(results: any, onContinue: () -> (), rift: { tier: any, seconds: number }?)
+function HUDController.showResults(
+	results: any,
+	onContinue: () -> (),
+	rift: { tier: any, seconds: number, closedBy: string? }?
+)
 	resultsTrove:Clean()
 	local alive = true
 	resultsTrove:Add(function()
@@ -2041,7 +2045,6 @@ function HUDController.showResults(results: any, onContinue: () -> (), rift: { t
 		end)
 		return tw
 	end
-
 	local list = refs.resList :: ScrollingFrame
 	for _, c in list:GetChildren() do
 		if not c:IsA("UIListLayout") then
@@ -2253,7 +2256,7 @@ function HUDController.showResults(results: any, onContinue: () -> (), rift: { t
 		view = RiftDebriefView.build(catches, rift.tier, rift.seconds, function(id: any): boolean
 			local def = Creatures.byId[id]
 			return def ~= nil and def.rift ~= nil
-		end)
+		end, rift.closedBy)
 	end
 	if view then
 		local rarity = Rarities.byId[(rift :: any).tier.rarity]

@@ -73,6 +73,7 @@ local inRift = false
 local lastRiftTier: any = nil
 local lastRiftStart = 0
 local lastRiftSeconds = 0
+local lastRiftClosedBy: string? = nil -- RiftClosed reason ("time" | "ended"); nil = closed by the client only
 
 -- Freeze the character at the base while the drone flies (WASD/Space drive the
 -- drone). Works with or without the default PlayerModule (this place has none).
@@ -257,6 +258,7 @@ local function enterRift(info: any, at: number)
 	lastRiftTier = tier
 	lastRiftStart = at
 	lastRiftSeconds = 0
+	lastRiftClosedBy = nil
 	CreatureSimClient.beginRift(spawns, HazardClient.clock() - (os.clock() - at), duration, fs.x, fs.y)
 	FlightController.setBatteryPaused(true)
 	local rarity = Rarities.byId[tier.rarity]
@@ -565,7 +567,7 @@ local function closeRun(reason: string, covered: boolean?)
 		phase = "base"
 		InputController.setMode("base")
 		refreshLaunchButton()
-	end, if riftTier then { tier = riftTier, seconds = lastRiftSeconds } else nil)
+	end, if riftTier then { tier = riftTier, seconds = lastRiftSeconds, closedBy = lastRiftClosedBy } else nil)
 end
 
 function endRun(reason: string)
@@ -717,8 +719,11 @@ function ExpeditionController.init()
 			pendingRift = { runId = runId :: number, info = info, at = os.clock() }
 		end
 	end)
-	Net.on("RiftClosed", function(runId: unknown, _reason: unknown)
+	Net.on("RiftClosed", function(runId: unknown, reason: unknown)
 		if run and runId == run.runId then
+			if inRift and typeof(reason) == "string" then
+				lastRiftClosedBy = reason -- the debrief says "the rift closed" or "you left" from this
+			end
 			leaveRift()
 		end
 	end)
