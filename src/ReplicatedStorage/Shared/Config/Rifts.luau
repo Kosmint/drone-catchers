@@ -52,7 +52,7 @@ Rifts.list = {
 		entrance = "screen",
 		duration = 65,
 		maxHits = 4,
-		creatures = {},
+		creatures = { "StrobeRay", "BlinkSprite" },
 	},
 	{
 		id = "Static",
@@ -63,7 +63,7 @@ Rifts.list = {
 		entrance = "screen",
 		duration = 70,
 		maxHits = 4,
-		creatures = {},
+		creatures = { "NoiseEel", "SnowCrab" },
 	},
 	{
 		id = "Echo",
@@ -74,7 +74,7 @@ Rifts.list = {
 		entrance = "screen",
 		duration = 75,
 		maxHits = 5,
-		creatures = {},
+		creatures = { "EchoManta", "ReverbWisp", "MirrorBat" },
 	},
 	{
 		id = "Mirage",
@@ -85,7 +85,7 @@ Rifts.list = {
 		entrance = "screen",
 		duration = 80,
 		maxHits = 5,
-		creatures = {},
+		creatures = { "HazeSerpent", "OasisJelly" },
 	},
 	{
 		id = "Prism",
