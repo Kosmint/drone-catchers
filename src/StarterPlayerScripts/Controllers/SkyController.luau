@@ -86,6 +86,7 @@ local riftLandCard: ScreenCard? = nil
 local riftLandTiles: { ImageLabel } = {}
 local riftLandIndex = 0 -- tier whose image the tiles show; 0 = none
 local riftLandWeight = 0
+local riftLandAlpha = -1 -- last alpha written to the tiles (-1 = none yet)
 local mountainImages: { ImageLabel } = {}
 local mountainFade = -1 -- the transparency the mountains were last set to
 local allowNear = true
@@ -290,10 +291,16 @@ local DEPTH = {
 	bigMoon = CAM_DIST / 0.3 + 12,
 	station = CAM_DIST / 0.3 + 4.7,
 	satellite = CAM_DIST / 0.3 + 4.4,
-	riftLand = CAM_DIST / 0.3 + 1, -- nearest sky card: the rift landmark replaces the zone's
+	-- the rift landmark replaces the zone's sun/moon/planet/Earth, so it sits just in front of
+	-- them, in the free slot behind every sky-event card (+2 tint .. +6 flare, +8 rift event)
+	-- and the silhouettes (+3): an event's tint still colours it
+	riftLand = CAM_DIST / 0.3 + 5.5,
 }
 
-local RIFT_LAND_TILES = 3 -- tiles side by side; 3 tiles cover any screen width plus one scroll step
+-- tiles side by side: the card's left edge scrolls between -tileW and 0, so it covers
+-- (RIFT_LAND_TILES - 1) * tileW = 2000 units at heightFrac 0.42, i.e. screens up to 3.2:1
+-- (620 units tall): 20:9 phones and 21:9 PCs included
+local RIFT_LAND_TILES = 4
 
 local function buildScreenLayers()
 	-- sky gradient (farthest)
@@ -340,7 +347,7 @@ local function buildScreenLayers()
 	local rl = SkyArt.riftLandmarks
 	local rc = screenCard("RiftLandmark", DEPTH.riftLand, Vector2.new(512 * RIFT_LAND_TILES, 512 * rl.pxH / rl.pxW))
 	rc.gui.Enabled = false
-	riftLandCard, riftLandTiles, riftLandIndex = rc, {}, 0
+	riftLandCard, riftLandTiles, riftLandIndex, riftLandAlpha = rc, {}, 0, -1
 	for i = 1, RIFT_LAND_TILES do
 		local l = newImage(rc.gui, "")
 		l.Size = UDim2.fromScale(1 / RIFT_LAND_TILES, 1)
@@ -425,7 +432,7 @@ function SkyController.finish()
 	table.clear(cullCards)
 	lastGradAlt = math.huge
 	riftLook, riftWeight, riftCloudWeight = nil, 0, -1
-	riftLandCard, riftLandTiles, riftLandIndex, riftLandWeight = nil, {}, 0, 0
+	riftLandCard, riftLandTiles, riftLandIndex, riftLandWeight, riftLandAlpha = nil, {}, 0, 0, -1
 	mountainImages, mountainFade = {}, -1
 	starTwinkleAcc = STAR_TWINKLE_INTERVAL
 	lastStarCx, lastStarAlt, lastStarAspect = math.huge, math.huge, -1
@@ -577,6 +584,7 @@ function SkyController.update(dt: number)
 		local on = w > 0.001 and riftLandIndex > 0
 		if riftLandCard.gui.Enabled ~= on then
 			riftLandCard.gui.Enabled = on
+			riftLandAlpha = -1
 		end
 		if on then
 			local rl = SkyArt.riftLandmarks
@@ -585,11 +593,16 @@ function SkyController.update(dt: number)
 			local tileW = h * rl.pxW / rl.pxH
 			local scroll = (cx * rl.parallax) % tileW
 			local bob = math.sin(clock * 0.5) * 4
-			local sy = if art.anchor == "top" then h / 2 + rl.topOffset + bob else VIEW_UNITS - h / 2 + 2 + bob
+			-- a bottom band overhangs the screen edge by more than the bob, so no strip of sky
+			-- ever shows under its solid ground
+			local sy = if art.anchor == "top" then h / 2 + rl.topOffset + bob else VIEW_UNITS - h / 2 + 6 + bob
 			placeScreen(riftLandCard, RIFT_LAND_TILES * tileW / 2 - scroll, sy, RIFT_LAND_TILES * tileW, h)
 			local a = (art.alpha or rl.alpha) * (if art.pulse then w * (0.85 + 0.15 * math.sin(clock * 1.25)) else w)
-			for _, l in riftLandTiles do
-				l.ImageTransparency = 1 - a
+			if math.abs(a - riftLandAlpha) > 0.002 then
+				riftLandAlpha = a
+				for _, l in riftLandTiles do
+					l.ImageTransparency = 1 - a
+				end
 			end
 		end
 	end
