@@ -190,6 +190,94 @@ do
 		"ended"
 	)
 	check(v.empty == false and v.emptyText == nil, "rift catch + left early -> no empty text")
+	check(v.ejected == false and v.ejectedText == nil, "rift catch + left early -> not ejected")
+end
+
+-- closedBy == "ejected" (#576): with and without catches, plus non-ejected and junk reasons
+do
+	local timed = { id = "Anomaly", name = "Anomaly", index = 1, duration = 60 }
+	local isRift = riftIds({ GlitchMoth = true })
+	local oneRiftCatch = { catch("GlitchMoth", "Glitch Moth", "Anomalous", 100) }
+	local EJECTED_EMPTY = "Too many hits! The rift threw you out."
+	local EJECTED_CATCH = "Thrown out after too many hits. Your catch is safe."
+	local CLOSED = "The rift closed before you caught anything."
+	local LEFT = "You left the rift before catching anything."
+
+	-- ejected, nothing caught (nil, empty, or only non-rift catches)
+	local vNil = RiftDebriefView.build(nil, timed, 18, isRift, "ejected")
+	check(
+		vNil.empty == true and vNil.ejected == true and vNil.emptyText == EJECTED_EMPTY and vNil.ejectedText == nil,
+		"ejected + nil catches -> ejected empty text"
+	)
+	local vEmpty = RiftDebriefView.build({}, timed, 60, isRift, "ejected")
+	check(vEmpty.empty == true and vEmpty.ejected == true, "ejected at 60 s -> empty and ejected")
+	check(vEmpty.emptyText == EJECTED_EMPTY and vEmpty.ejectedText == nil, "ejected at 60 s -> ejected empty text")
+	local vNoTime = RiftDebriefView.build(nil, anomaly, nil, isRift, "ejected")
+	check(
+		vNoTime.empty == true and vNoTime.ejected == true and vNoTime.emptyText == EJECTED_EMPTY,
+		"ejected with no timing -> ejected empty text"
+	)
+	local otherOnly = { catch("CloudFin", "Cloud Fin", "Common", 15000) }
+	local vOtherOnly = RiftDebriefView.build(otherOnly, timed, 22, isRift, "ejected")
+	check(
+		vOtherOnly.empty == true and vOtherOnly.ejected == true and vOtherOnly.emptyText == EJECTED_EMPTY,
+		"ejected + only non-rift catches -> ejected empty text"
+	)
+	check(vOtherOnly.ejectedText == nil and #vOtherOnly.otherRows == 1, "ejected + only non-rift -> keeps other rows")
+
+	-- ejected, something caught in the rift
+	local mixedCatches = {
+		catch("GlitchMoth", "Glitch Moth", "Anomalous", 30000),
+		catch("CloudFin", "Cloud Fin", "Common", 15000),
+	}
+	local vCaught = RiftDebriefView.build(mixedCatches, timed, 24, isRift, "ejected")
+	check(vCaught.empty == false and vCaught.emptyText == nil, "ejected + rift catch -> not empty")
+	check(vCaught.ejected == true and vCaught.ejectedText == EJECTED_CATCH, "ejected + rift catch -> safe catch line")
+	check(
+		#vCaught.riftRows == 1 and vCaught.riftTotal == 30000 and #vCaught.otherRows == 1 and vCaught.total == 45000,
+		"ejected + rift catch -> keeps normal rows and totals"
+	)
+
+	-- "time", "ended", nil keep exact existing texts and never set ejected
+	local vTimeEmpty = RiftDebriefView.build(nil, timed, 10, isRift, "time")
+	check(
+		vTimeEmpty.emptyText == CLOSED and vTimeEmpty.ejected == false and vTimeEmpty.ejectedText == nil,
+		"time empty -> closed, not ejected"
+	)
+	local vEndedEmpty = RiftDebriefView.build(nil, timed, 60, isRift, "ended")
+	check(
+		vEndedEmpty.emptyText == LEFT and vEndedEmpty.ejected == false and vEndedEmpty.ejectedText == nil,
+		"ended empty -> left, not ejected"
+	)
+	local vNilEarly = RiftDebriefView.build(nil, timed, 10, isRift, nil)
+	check(
+		vNilEarly.emptyText == LEFT and vNilEarly.ejected == false and vNilEarly.ejectedText == nil,
+		"nil early empty -> left, not ejected"
+	)
+	local vNilEnd = RiftDebriefView.build(nil, timed, 60, isRift, nil)
+	check(
+		vNilEnd.emptyText == CLOSED and vNilEnd.ejected == false and vNilEnd.ejectedText == nil,
+		"nil end empty -> closed, not ejected"
+	)
+	for _, reason in { "time", "ended" } do
+		local vCatch = RiftDebriefView.build(oneRiftCatch, timed, 10, isRift, reason)
+		check(vCatch.empty == false and vCatch.emptyText == nil, "catch with " .. reason .. " -> not empty")
+		check(vCatch.ejected == false and vCatch.ejectedText == nil, "catch with " .. reason .. " -> no extra line")
+	end
+	local vNilCatch = RiftDebriefView.build(oneRiftCatch, timed, 10, isRift, nil)
+	check(vNilCatch.empty == false and vNilCatch.emptyText == nil, "catch with nil -> not empty")
+	check(vNilCatch.ejected == false and vNilCatch.ejectedText == nil, "catch with nil -> no extra line")
+
+	-- junk closedBy (number, unknown string, wrong case, boolean, table) -> neutral text, not ejected
+	local junkReasons: { any } = { 7, "hits", "Ejected", "unknown", true, {} }
+	for _, bad in junkReasons do
+		local vBadEmpty = RiftDebriefView.build(nil, timed, 10, isRift, bad)
+		check(vBadEmpty.empty == true and vBadEmpty.emptyText == CLOSED, "junk " .. tostring(bad) .. " -> neutral")
+		check(vBadEmpty.ejected == false and vBadEmpty.ejectedText == nil, "junk " .. tostring(bad) .. " -> not eject")
+		local vBadCatch = RiftDebriefView.build(oneRiftCatch, timed, 10, isRift, bad)
+		check(vBadCatch.empty == false and vBadCatch.emptyText == nil, "junk catch " .. tostring(bad) .. " -> ok")
+		check(vBadCatch.ejected == false and vBadCatch.ejectedText == nil, "junk catch " .. tostring(bad) .. " -> none")
+	end
 end
 
 -- junk input: skipped entries, NaN/negative values, name fallback, non-string modifiers
