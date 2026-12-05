@@ -245,8 +245,8 @@ function CatchCardLayout.fullScreenLayout(
 	local innerH = math.max(140, cardH - pad - footerH)
 	local horizontal = (cardW / cardH) >= 1.3
 
-	local vpX, vpY, vpW, vpH: number, number, number, number
-	local infoX, infoY, infoW, infoH: number, number, number, number
+	local vpX: number, vpY: number, vpW: number, vpH: number
+	local infoX: number, infoY: number, infoW: number, infoH: number
 	if horizontal then
 		local gap = math.max(12, math.floor(24 * scale))
 		vpW = math.floor((innerW - gap) * 0.48)
