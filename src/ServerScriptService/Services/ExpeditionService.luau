@@ -156,6 +156,9 @@ local SKY_EVENT_HORIZON_EXTRA = 300
 local forcedSkyEvents: { [Player]: { SkyEventSchedule.Occurrence } } = {}
 -- QA (`secret` debug command): this player's next eligible secret roll hits (#602)
 local forcedSecret: { [Player]: boolean } = {}
+-- os.clock() of each player's last eligible secret roll: SecretSpawns.ROLL_GAP between rolls, so
+-- abort-and-relaunch can't reroll the secret (#606 review)
+local lastSecretRoll: { [Player]: number } = {}
 
 -- The run's sky event snapshot (#283): forced QA occurrences first (they win conditionAt), then
 -- the world schedule. Built only here, never from client data.
@@ -538,11 +541,17 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		nextIndex[zp.zone] = SpawnWindow.initial(zp.queue, zp.active)
 	end
 	-- the Secret roll (#602): once per run, server snapshot + server luck + server Random only
-	local secret, secretRolled = SecretSpawns.roll(chapter, plan, skyEvents, nowUnix, luck, function(): number
-		return rng:NextNumber()
-	end, forcedSecret[player] == true)
+	-- (a QA force skips the ROLL_GAP throttle)
+	local forceSecret = forcedSecret[player] == true
+	local secret: SecretSpawns.Secret?, secretRolled = nil, false
+	if forceSecret or SecretSpawns.rollAllowed(lastSecretRoll[player], os.clock()) then
+		secret, secretRolled = SecretSpawns.roll(chapter, plan, skyEvents, nowUnix, luck, function(): number
+			return rng:NextNumber()
+		end, forceSecret)
+	end
 	if secretRolled then
 		forcedSecret[player] = nil -- a QA force is used up by the first eligible roll, hit or not
+		lastSecretRoll[player] = os.clock()
 	end
 	if secret then
 		print(
@@ -1202,6 +1211,7 @@ function ExpeditionService.init()
 		launchCooldown[player] = nil
 		forcedSkyEvents[player] = nil
 		forcedSecret[player] = nil
+		lastSecretRoll[player] = nil
 	end)
 end
 

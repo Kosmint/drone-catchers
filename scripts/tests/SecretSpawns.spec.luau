@@ -255,6 +255,18 @@ do
 	check(not found, "no Secret in 400 SpawnGen plans")
 end
 
+-- rollAllowed: ROLL_GAP between eligible rolls (#606 review: no abort-and-reroll)
+do
+	local gap = SecretSpawns.ROLL_GAP
+	check(gap >= 60, "ROLL_GAP is at least a minute")
+	check(SecretSpawns.rollAllowed(nil, 0) == true, "first roll allowed")
+	check(SecretSpawns.rollAllowed(100, 100 + gap - 0.01) == false, "inside the gap: no roll")
+	check(SecretSpawns.rollAllowed(100, 100 + gap) == true, "at the gap: roll")
+	check(SecretSpawns.rollAllowed(100, 100 + gap * 3) == true, "long after: roll")
+	check(SecretSpawns.rollAllowed(0 / 0, 5) == true, "NaN last roll counts as none")
+	check(SecretSpawns.rollAllowed("x" :: any, 5) == true, "junk last roll counts as none")
+end
+
 print(("SecretSpawns: %d passed, %d failed"):format(passed, failures))
 if failures > 0 then
 	process.exit(1)

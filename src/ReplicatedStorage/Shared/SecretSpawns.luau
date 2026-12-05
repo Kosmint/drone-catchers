@@ -16,6 +16,7 @@
 --   canCatch(secret, plan, id, caught)                -> (Spawn?, reason?)
 --   fromReply(value)                                  -> Secret? (client: a clean copy, else nil)
 --   isSecretId(id)                                    -> boolean
+--   rollAllowed(lastRollAt, now)                      -> boolean (ROLL_GAP between eligible rolls)
 
 local Shared = script.Parent
 local Secrets = require(Shared.Config.Secrets)
@@ -68,6 +69,21 @@ local function unit(rng: () -> number): number
 		return v
 	end
 	return 0.5
+end
+
+-- Seconds between two eligible rolls for one player (#606 review). The launch cooldown counts from
+-- the launch, and a run can end at once, so without this a modified client could read the launch
+-- reply, abort a run without a secret and reroll every 10-20 s. An honest flight that reaches the
+-- secret's zone takes longer than this, so a normal player never notices it.
+SecretSpawns.ROLL_GAP = 90
+
+-- May this player roll again? `lastRollAt` = os.clock() of their last eligible roll (nil = none
+-- yet), `now` = os.clock(). Junk lastRollAt counts as none.
+function SecretSpawns.rollAllowed(lastRollAt: number?, now: number): boolean
+	if type(lastRollAt) ~= "number" or lastRollAt ~= lastRollAt then
+		return true
+	end
+	return now - lastRollAt >= SecretSpawns.ROLL_GAP
 end
 
 function SecretSpawns.isSecretId(id: any): boolean
