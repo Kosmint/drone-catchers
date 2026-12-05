@@ -15,6 +15,13 @@
 --   * a hit is only reported when the drone's centre is inside the hazard's disc during its hit
 --     window (RiftHazardTimeline.hits, no pad), once per hazard.
 -- Drawing uses a fixed pool of BillboardGuis made once per rift: nothing is created per frame.
+--
+-- Readability (#580 review): the client knows the whole schedule, so each hazard gets a faint
+-- pre-telegraph RiftHazardView.PRE_TIME seconds before its warn phase (client only, the server's
+-- timing is untouched). Strokes are sized to the screen (about 7 px at 1080 p, never under 3 px),
+-- the backing turns dark during the warn so the ring reads on the pale Anomaly sky, and the ring
+-- blinks to white. A hazard whose centre is off screen during pre / warn gets an edge chevron in
+-- its kind colour that points at it.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -34,12 +41,20 @@ local UiLayers = require(script.Parent.UiLayers)
 
 local RiftHazardController = {}
 
-local POOL_SIZE = 6 -- hazards are at least 1.5 s apart and warn at most 1.5 s: 3 at once is the worst case
+-- hazards are at least 1.5 s apart and each shows for pre 1.5 + warn <= 1.5 + hit 0.35 s: 3 at once
+-- is the worst case
+local POOL_SIZE = 6
+local PRE_TIME = RiftHazardView.PRE_TIME
 local WHITE = Color3.new(1, 1, 1)
 local PIP_LEFT = Color3.fromRGB(255, 120, 140)
 local NAVY = Color3.fromRGB(10, 14, 36)
 local PIP_SPENT = Color3.fromRGB(40, 36, 52)
 local PIP_SIZE = 14
+-- stroke widths in px at a 1080 px tall screen; scaled to the viewport, never under MIN_RING_PX
+local RING_PX, OUTLINE_PX, RIM_PX = 7, 13, 4
+local MIN_RING_PX = 3
+local CHEVRON_PX = 34
+local CHEVRON_MARGIN = 30 -- px from the screen edge to the chevron's centre
 
 type Slot = {
 	part: Part,
@@ -54,6 +69,7 @@ type Slot = {
 	ring: Frame,
 	ringStroke: UIStroke,
 	flash: Frame,
+	chevron: TextLabel, -- edge arrow while the hazard's centre is off screen
 	id: number, -- hazard id it shows, 0 = free
 	stamp: number,
 }
@@ -78,6 +94,8 @@ local slots: { Slot } = {}
 local slotOf: { [number]: Slot } = {}
 
 -- screen parts (built once, reused for every rift)
+local chevronGui: ScreenGui? = nil
+local strokeScale = 1 -- viewport height / 1080, refreshed per frame
 local pipGui: ScreenGui? = nil
 local pipFrames: { Frame } = {}
 local pipNext: Frame? = nil -- the "next" pip, pulsed while only one hit is left
@@ -111,6 +129,40 @@ local function stroke(f: Frame, thickness: number): UIStroke
 	return s
 end
 
+local function ensureChevronGui(): ScreenGui
+	local existing = chevronGui
+	if existing and existing.Parent then
+		return existing
+	end
+	local g = Instance.new("ScreenGui")
+	g.Name = "RiftHazardChevrons"
+	g.ResetOnSpawn = false
+	g.IgnoreGuiInset = true
+	g.DisplayOrder = UiLayers.ScreenFx
+	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	chevronGui = g
+	return g
+end
+
+-- A right-pointing triangle; update() rotates it toward its hazard.
+local function makeChevron(parent: Instance): TextLabel
+	local c = Instance.new("TextLabel")
+	c.Name = "Chevron"
+	c.AnchorPoint = Vector2.new(0.5, 0.5)
+	c.Size = UDim2.fromOffset(CHEVRON_PX, CHEVRON_PX)
+	c.BackgroundTransparency = 1
+	c.Font = Enum.Font.GothamBlack
+	c.Text = "▶"
+	c.TextSize = CHEVRON_PX
+	c.Visible = false
+	local s = Instance.new("UIStroke")
+	s.Thickness = 3
+	s.Color = NAVY
+	s.Parent = c
+	c.Parent = parent
+	return c
+end
+
 local function makeSlot(parent: Instance): Slot
 	local part = Instance.new("Part")
 	part.Name = "RiftHazard"
@@ -133,12 +185,12 @@ local function makeSlot(parent: Instance): Slot
 	backing.BackgroundColor3 = NAVY
 	local fill = circle(gui, "Fill")
 	local outline = circle(gui, "Outline")
-	local outlineStroke = stroke(outline, 9)
+	local outlineStroke = stroke(outline, OUTLINE_PX)
 	outlineStroke.Color = NAVY
 	local ring = circle(gui, "Ring")
-	local ringStroke = stroke(ring, 5)
+	local ringStroke = stroke(ring, RING_PX)
 	local rim = circle(gui, "Rim")
-	local rimStroke = stroke(rim, 3)
+	local rimStroke = stroke(rim, RIM_PX)
 	local flash = circle(gui, "Flash")
 	flash.BackgroundColor3 = WHITE
 	gui.Parent = part
@@ -156,6 +208,7 @@ local function makeSlot(parent: Instance): Slot
 		ring = ring,
 		ringStroke = ringStroke,
 		flash = flash,
+		chevron = makeChevron(ensureChevronGui()),
 		id = 0,
 		stamp = 0,
 	}
@@ -165,6 +218,14 @@ local function releaseSlot(s: Slot)
 	slotOf[s.id] = nil
 	s.id = 0
 	s.gui.Enabled = false
+	s.chevron.Visible = false
+end
+
+-- Stroke widths follow the screen height: about 7 / 13 / 4 px at 1080 p, the ring never under 3 px.
+local function applyStrokes(s: Slot)
+	s.ringStroke.Thickness = math.max(MIN_RING_PX, RING_PX * strokeScale)
+	s.outlineStroke.Thickness = math.max(MIN_RING_PX + 3, OUTLINE_PX * strokeScale)
+	s.rimStroke.Thickness = math.max(2, RIM_PX * strokeScale)
 end
 
 local function slotFor(h: RiftHazards.Hazard): Slot?
@@ -184,6 +245,8 @@ local function slotFor(h: RiftHazards.Hazard): Slot?
 			c.fill.BackgroundColor3 = st.color
 			c.rimStroke.Color = st.accent
 			c.ringStroke.Color = st.color
+			c.chevron.TextColor3 = st.color
+			applyStrokes(c)
 			c.gui.Enabled = true
 			return c
 		end
@@ -191,8 +254,8 @@ local function slotFor(h: RiftHazards.Hazard): Slot?
 	return nil
 end
 
-local function drawSlot(s: Slot, a: RiftHazardTimeline.Active)
-	local f = RiftHazardView.frame(a)
+-- phase: "pre" (client lead-in), "warn" or "hit"
+local function drawSlot(s: Slot, f: RiftHazardView.Frame, phase: string)
 	local st = s.style
 	local ringSize = f.ringScale * 0.5 -- of the 4r canvas: the disc is 0.5
 	local size = UDim2.fromScale(ringSize, ringSize)
@@ -200,17 +263,48 @@ local function drawSlot(s: Slot, a: RiftHazardTimeline.Active)
 	s.outline.Size = UDim2.fromScale(ringSize * 1.1, ringSize * 1.1)
 	s.rim.Size = UDim2.fromScale(ringSize * 0.88, ringSize * 0.88)
 	s.backing.Size = size
-	local fillA = math.clamp(f.fillAlpha + 0.15, 0, 1)
+	local fillA = math.clamp(f.fillAlpha + (if phase == "pre" then 0 else 0.15), 0, 1)
 	s.fill.BackgroundTransparency = 1 - fillA
-	s.backing.BackgroundTransparency = 1 - math.clamp(fillA * 1.4, 0, 0.7)
-	-- blink toward white as the hit nears: reads on the dark Null palette too
-	s.ringStroke.Color = st.color:Lerp(WHITE, 0.6 * f.pulse)
+	-- the dark backing carries the ring on pale skies: faint in pre, 45 % -> 75 % opaque through
+	-- the warn, fading out with the hit
+	local backingA = if phase == "warn"
+		then 0.45 + 0.3 * f.ringAlpha
+		elseif phase == "hit" then 0.75 * f.ringAlpha
+		else 0.5 * f.ringAlpha
+	s.backing.BackgroundTransparency = 1 - backingA
+	-- blink to white through the warn (the pulse speeds up toward the hit): reads on every palette
+	s.ringStroke.Color = st.color:Lerp(WHITE, 0.85 * f.pulse)
 	s.ringStroke.Transparency = 1 - f.ringAlpha
 	s.outlineStroke.Transparency = 1 - math.clamp(f.ringAlpha * 0.9 + 0.1, 0, 1) * 0.75
 	s.rimStroke.Transparency = 1 - f.ringAlpha
 	local flashSize = 0.5 * (1 + 0.35 * f.flash)
 	s.flash.Size = UDim2.fromScale(flashSize, flashSize)
 	s.flash.BackgroundTransparency = 1 - f.flash * 0.8
+end
+
+-- Edge chevron: shown while the hazard's centre is outside the view during pre / warn, pinned to
+-- the screen edge on the line from the screen centre to the hazard and pointing at it.
+local function placeChevron(s: Slot, cam: Camera, vp: Vector2, show: boolean)
+	if not show then
+		s.chevron.Visible = false
+		return
+	end
+	local p = cam:WorldToViewportPoint(s.part.Position)
+	local inside = p.Z > 0 and p.X >= 0 and p.X <= vp.X and p.Y >= 0 and p.Y <= vp.Y
+	if inside then
+		s.chevron.Visible = false
+		return
+	end
+	local cx, cy = vp.X * 0.5, vp.Y * 0.5
+	local dx, dy = p.X - cx, p.Y - cy
+	if p.Z <= 0 then
+		dx, dy = -dx, -dy -- behind the camera (not expected in 2.5D): mirror so it still points out
+	end
+	local hx, hy = math.max(1, cx - CHEVRON_MARGIN), math.max(1, cy - CHEVRON_MARGIN)
+	local k = math.min(hx / math.max(math.abs(dx), 1e-3), hy / math.max(math.abs(dy), 1e-3))
+	s.chevron.Position = UDim2.fromOffset(cx + dx * k, cy + dy * k)
+	s.chevron.Rotation = math.deg(math.atan2(dy, dx))
+	s.chevron.Visible = true
 end
 
 local function setPips(hits: number)
@@ -367,6 +461,9 @@ function RiftHazardController.begin(info: {
 		f.Name = "RiftHazardFx"
 		f.Parent = workspace:FindFirstChild("FlightSpace") or workspace
 		folder = f
+		for _, s in slots do
+			s.chevron:Destroy() -- the old slots' parts went with the old FlightSpace; their chevrons didn't
+		end
 		table.clear(slots)
 		for _ = 1, POOL_SIZE do
 			table.insert(slots, makeSlot(f))
@@ -422,6 +519,11 @@ function RiftHazardController.update(droneX: number, droneY: number)
 		nextPip.Size = UDim2.fromOffset(px, px)
 	end
 	local t = os.clock() - openAt
+	local cam = workspace.CurrentCamera
+	local vp = if cam then cam.ViewportSize else Vector2.new(1920, 1080)
+	local newScale = math.max(vp.Y, 1) / 1080
+	local rescale = math.abs(newScale - strokeScale) > 0.01
+	strokeScale = newScale
 	cursor = math.max(cursor, RiftHazardTimeline.firstLive(hazards, t))
 	local active = RiftHazardTimeline.activeAt(hazards, t, cursor)
 	local dx, dy = droneX - anchorX, droneY - anchorY
@@ -433,10 +535,40 @@ function RiftHazardController.update(droneX: number, droneY: number)
 		local s = slotFor(h)
 		if s then
 			s.stamp = frameNo
-			drawSlot(s, a)
+			drawSlot(s, RiftHazardView.frame(a), a.phase)
+			if cam then
+				placeChevron(s, cam, vp, a.phase == "warn")
+			end
 		end
 		if a.phase == "hit" and not reported[h.id] and RiftHazardTimeline.hits(h, t, dx, dy) then
 			onHit(h)
+		end
+	end
+	-- pre-telegraph: hazards whose warn starts within PRE_TIME (sorted by `at`, so stop at the first
+	-- one that is still further away). Same skip rule as above: drawn only if its warn comes after
+	-- the entrance.
+	for i = cursor, #hazards do
+		local h = hazards[i]
+		local warnAt = h.at - h.warn
+		if warnAt - PRE_TIME > t then
+			break
+		end
+		if t < warnAt and warnAt >= skipBefore then
+			local s = slotFor(h)
+			if s then
+				s.stamp = frameNo
+				drawSlot(s, RiftHazardView.preFrame(1 - (warnAt - t) / PRE_TIME), "pre")
+				if cam then
+					placeChevron(s, cam, vp, true)
+				end
+			end
+		end
+	end
+	if rescale then
+		for _, s in slots do
+			if s.id ~= 0 then
+				applyStrokes(s)
+			end
 		end
 	end
 	for _, s in slots do
