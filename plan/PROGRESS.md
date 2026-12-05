@@ -211,15 +211,15 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
     - It counts each hazard once.
     - At the tier's maxHits it closes the rift with "ejected", and the drone keeps its catch.
     - There is no reach check inside a rift (decided, see `01_ARCHITECTURE` §4b).
-  - #579 (#577): RiftHitPips, the hits-left row. #581 (#576): the debrief says "Too many hits! The rift threw you out." Tested on PC and at 667x375.
+  - #579 (#577): RiftHitPips, the hits-left row. #581 (#576): the debrief says "Too many hits! The rift threw you out."; #581 was tested on PC and at 667x375.
 - [ ] Open:
   - #578 / PR #580: rift hazards on the client (Kosmint's Claude).
     - Changes requested: the telegraph ring can't be seen on the Anomaly's green sky.
     - Also: use RiftHitPips.
     - Hit report and pips work in Studio.
-  - #583: ColorContrast helper for that fix (DeepSeek).
+  - #583: ColorContrast helper for the #580 ring fix (DeepSeek).
   - #582: the zone's giant silhouettes fade out inside a rift (Kosmint's Gemini). The lead saw the whale behind the Anomaly sky.
-  - #563 closes after #580: end-to-end Studio test (lead).
+  - #563: closes after #580 merges and the lead's end-to-end Studio test.
   - #531: rift economy end-to-end test (lead).
   - Later #530 parts: R6-R9 landmarks.
 
