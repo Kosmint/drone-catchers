@@ -194,7 +194,8 @@ def render_mirage():
     rnd = random.Random(505)
     img = canvas()
     d = ImageDraw.Draw(img)
-    sand_l, sand_d = (244, 204, 130), (212, 158, 90)
+    # darker, redder sand than the amber Mirage sky so the upside-down desert reads against it
+    sand_l, sand_d = (214, 150, 86), (160, 92, 52)
     # dune band: one silhouette with a jagged lower edge (dark), a lighter band inside it
     n = 10
     step = W / n
@@ -212,8 +213,8 @@ def render_mirage():
         h = w * rnd.uniform(1.1, 1.35)
         top = H * 0.18
         pyr.append((cx, w, h, top))
-        wrap_poly(d, [(cx - w, top), (cx, top), (cx, top + h)], (252, 222, 150, 255))
-        wrap_poly(d, [(cx, top), (cx + w, top), (cx, top + h)], (216, 164, 96, 255))
+        wrap_poly(d, [(cx - w, top), (cx, top), (cx, top + h)], (232, 170, 96, 255))
+        wrap_poly(d, [(cx, top), (cx + w, top), (cx, top + h)], (150, 84, 48, 255))
     water = H * 0.66
     # reflection: pyramids mirrored below the water line, faint and sliced into wavy strips
     for cx, w, h, top in pyr:
@@ -225,7 +226,7 @@ def render_mirage():
             y1 = water + (ry - water) * t1
             wob = 6 * math.sin(k * 1.7 + cx)
             ww0, ww1 = w * (1 - t0) * 0.6, w * (1 - t1) * 0.6
-            wrap_poly(d, [(cx - ww0 + wob, y0), (cx + ww0 + wob, y0), (cx + ww1 - wob, y1), (cx - ww1 - wob, y1)], (250, 214, 140, 140))
+            wrap_poly(d, [(cx - ww0 + wob, y0), (cx + ww0 + wob, y0), (cx + ww1 - wob, y1), (cx - ww1 - wob, y1)], (232, 170, 96, 150))
     for k in range(4):
         y = water + k * 7
         amp = 2 + k

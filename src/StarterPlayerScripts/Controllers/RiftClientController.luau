@@ -41,6 +41,7 @@ local function stopSky()
 		skyConn = nil
 	end
 	SkyController.setRiftLook(nil, nil, nil, 0)
+	SkyController.setRiftLandmark(nil, 0)
 end
 
 -- the rift's own sky: SkyController blends toward this tier's palette over the rift's life
@@ -54,6 +55,7 @@ local function startSky(tier: number, openAt: number, closeAt: number)
 	skyConn = RunService.Heartbeat:Connect(function()
 		local w = RiftSkyPalette.weight(os.clock(), openAt, closeAt, SKY_FADE_IN, SKY_FADE_OUT)
 		SkyController.setRiftLook(top, bot, cloud, w)
+		SkyController.setRiftLandmark(tier, w)
 	end)
 end
 
