@@ -62,8 +62,23 @@ local earthCard: ScreenCard? = nil
 local earthLabels: { ImageLabel } = {} -- left + right tile
 -- world cards (clouds, rocks): SurfaceGui disabled while the card is off screen (each enabled
 -- SurfaceGui is a separate render pass); near = the depth > 1.1 cloud pass, dropped on low tier
-type CullCard = { gui: SurfaceGui, x: number, y: number, r: number, halfH: number, near: boolean }
+type CullCard = {
+	gui: SurfaceGui,
+	x: number,
+	y: number,
+	r: number,
+	halfH: number,
+	near: boolean,
+	img: ImageLabel?, -- clouds: the image and its own tint, for the rift look (#530)
+	base: Color3?,
+}
 local cullCards: { CullCard } = {}
+-- rift look (#530): while the drone is inside a rift the sky gradient and the clouds blend toward
+-- that rift's palette (Shared/RiftSkyPalette, driven by RiftClientController); weight 0 = normal sky
+type RiftLook = { top: Color3, bot: Color3, cloud: Color3 }
+local riftLook: RiftLook? = nil
+local riftWeight = 0
+local riftCloudWeight = -1 -- the weight the clouds were last tinted with
 local allowNear = true
 local lastGradAlt = math.huge
 -- Chapter 2 screen layers (#338)
@@ -194,6 +209,8 @@ local function buildClouds()
 			r = math.max(w, h) / 2,
 			halfH = TAN * CAM_DIST / d,
 			near = d > 1.1,
+			img = img,
+			base = img.ImageColor3,
 		})
 	end
 end
@@ -382,6 +399,7 @@ function SkyController.finish()
 	table.clear(stars)
 	table.clear(cullCards)
 	lastGradAlt = math.huge
+	riftLook, riftWeight, riftCloudWeight = nil, 0, -1
 	starTwinkleAcc = STAR_TWINKLE_INTERVAL
 	lastStarCx, lastStarAlt, lastStarAspect = math.huge, math.huge, -1
 	gradientCard, gradient, starCard = nil, nil, nil
@@ -392,6 +410,29 @@ function SkyController.finish()
 	ch2Satellites = {}
 	chapter = 1
 	skyKeys = SkyArt.sky
+end
+
+-- Rift look (#530): blend the sky gradient toward top/bot and the clouds toward `cloud` by
+-- `weight` (0..1). nil or weight 0 gives the normal sky back. Cheap to call every frame: the
+-- clouds are only re-tinted when the weight moved by more than 0.02.
+function SkyController.setRiftLook(top: Color3?, bot: Color3?, cloud: Color3?, weight: number)
+	local w = if top and bot and cloud and weight == weight then math.clamp(weight, 0, 1) else 0
+	if w <= 0 then
+		riftLook, riftWeight = nil, 0
+		lastGradAlt = math.huge -- the normal gradient comes back on the next update
+	else
+		riftLook = { top = top :: Color3, bot = bot :: Color3, cloud = cloud :: Color3 }
+		riftWeight = w
+	end
+	if math.abs(w - riftCloudWeight) > 0.02 or (w == 0 and riftCloudWeight ~= 0) then
+		riftCloudWeight = w
+		for _, c in cullCards do
+			local img, base = c.img, c.base
+			if img and base then
+				img.ImageColor3 = if w > 0 then base:Lerp(cloud :: Color3, w * 0.85) else base
+			end
+		end
+	end
 end
 
 -- tints the Chapter 2 big Moon toward `color` by `amount` (0..1); nil or 0 restores it (Blood Moon event)
@@ -462,7 +503,14 @@ function SkyController.update(dt: number)
 	-- gradient: top = sky(alt + 330).top, bottom = sky(alt - 330).bot (demo drawSky)
 	if gradientCard and gradient then
 		-- the colours only change with altitude (2 units of altitude is far below one colour step)
-		if math.abs(alt - lastGradAlt) > 2 then
+		local look = riftLook
+		if look and riftWeight > 0 then
+			-- inside a rift: re-blend every frame while the weight fades (cheap: one sequence)
+			lastGradAlt = math.huge
+			local top = sky(alt + 330)
+			local _, bot = sky(alt - 330)
+			gradient.Color = ColorSequence.new(top:Lerp(look.top, riftWeight), bot:Lerp(look.bot, riftWeight))
+		elseif math.abs(alt - lastGradAlt) > 2 then
 			lastGradAlt = alt
 			local top = sky(alt + 330)
 			local _, bot = sky(alt - 330)
