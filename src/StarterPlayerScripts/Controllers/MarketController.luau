@@ -156,6 +156,7 @@ local cardScale: UIScale? = nil
 local coinsLabel: TextLabel? = nil
 local coinsPillScale: UIScale? = nil
 local countdownLabel: TextLabel? = nil
+local compactBoard = false -- phone: the High Demand board is one line (#535)
 local demandCards: { DemandCardWidgets } = {}
 local countLabel: TextLabel? = nil
 local gridScroll: ScrollingFrame? = nil
@@ -284,8 +285,8 @@ local function makeLabel(props: { [string]: any }): TextLabel
 	return make("TextLabel", props)
 end
 
-local function bindUiScale(sg: ScreenGui, trove: any)
-	PanelLayout.bindScale(sg, trove)
+local function bindUiScale(sg: ScreenGui, trove: any): UIScale
+	return PanelLayout.bindScale(sg, trove)
 end
 
 local function isAtBase(): boolean
@@ -909,6 +910,10 @@ local function refreshBoardWidgets()
 	end
 end
 
+local function countdownText(remaining: number): string
+	return (if compactBoard then "" else "REFRESHES IN ") .. formatCountdown(remaining)
+end
+
 local function refreshCountdown()
 	local now = workspace:GetServerTimeNow()
 	local slot = EconomyRules.slotAt(now)
@@ -922,7 +927,7 @@ local function refreshCountdown()
 	end
 	if countdownLabel then
 		local remaining = EconomyRules.slotEndsAt(currentSlot) - now
-		countdownLabel.Text = "REFRESHES IN " .. formatCountdown(remaining)
+		countdownLabel.Text = countdownText(remaining)
 	end
 end
 
@@ -970,7 +975,7 @@ local function refreshAll()
 	currentBoard = EconomyRules.demandBoard(currentSlot)
 	refreshBoardWidgets()
 	if countdownLabel then
-		countdownLabel.Text = "REFRESHES IN " .. formatCountdown(EconomyRules.slotEndsAt(currentSlot) - now)
+		countdownLabel.Text = countdownText(EconomyRules.slotEndsAt(currentSlot) - now)
 	end
 	buildEntries(currentBoard)
 	renderVisibleRows()
@@ -1250,7 +1255,7 @@ local function buildGui(): ScreenGui
 		DisplayOrder = UiLayers.Panel,
 		Enabled = false,
 	})
-	bindUiScale(sg, trove)
+	local panelScale = bindUiScale(sg, trove)
 
 	-- Dim backdrop (tap outside panel to close)
 	make("TextButton", {
@@ -1403,7 +1408,7 @@ local function buildGui(): ScreenGui
 			PaddingRight = UDim.new(0, 10),
 		}),
 	})
-	makeLabel({
+	local boardTitle = makeLabel({
 		Name = "BoardTitle",
 		Text = "HIGH DEMAND BOARD",
 		Font = FONT_HEAVY,
@@ -1428,6 +1433,7 @@ local function buildGui(): ScreenGui
 	})
 
 	local slotCount = math.max(1, Market.slots)
+	local slotKindLabels: { TextLabel } = {}
 	local slotRow: Frame = make("Frame", {
 		Name = "Slots",
 		BackgroundTransparency = 1,
@@ -1503,6 +1509,7 @@ local function buildGui(): ScreenGui
 			ZIndex = 6,
 			Parent = cardFrame,
 		})
+		table.insert(slotKindLabels, kindLbl)
 		table.insert(demandCards, {
 			frame = cardFrame,
 			accent = accent,
@@ -1522,7 +1529,16 @@ local function buildGui(): ScreenGui
 		ZIndex = 3,
 		Parent = panel,
 	})
-	local function toolButton(name: string, text: string, xOffset: number, width: number, onClick: () -> ())
+	local toolButtons: { { button: TextButton, x: number, width: number, wideX: number, wideW: number } } = {}
+	local function toolButton(
+		name: string,
+		text: string,
+		xOffset: number,
+		width: number,
+		onClick: () -> (),
+		wideX: number,
+		wideW: number
+	)
 		local b: TextButton = make("TextButton", {
 			Name = name,
 			Position = UDim2.fromOffset(xOffset, 0),
@@ -1541,11 +1557,13 @@ local function buildGui(): ScreenGui
 			stroke(C.cyan, 0.65, 1.2),
 			make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }),
 		})
-		trove:Connect(b.Activated, onClick)
+		-- the pad keeps a 44 px touch area when the compact row is slimmer than 68 (#535)
+		PanelLayout.padHit(b, onClick)
+		table.insert(toolButtons, { button = b, x = xOffset, width = width, wideX = wideX, wideW = wideW })
 	end
-	toolButton("SelectCommon", "Select Common /\nUncommon", 0, 190, selectCommonUncommon)
-	toolButton("SelectAll", "Select All", 198, 120, selectAll)
-	toolButton("Clear", "Clear", 326, 92, clearSelection)
+	toolButton("SelectCommon", "Select Common /\nUncommon", 0, 190, selectCommonUncommon, 0, 250)
+	toolButton("SelectAll", "Select All", 198, 120, selectAll, 256, 110)
+	toolButton("Clear", "Clear", 326, 92, clearSelection, 372, 90)
 
 	countLabel = makeLabel({
 		Name = "SelectedCount",
@@ -1587,6 +1605,63 @@ local function buildGui(): ScreenGui
 		}),
 	})
 	gridScroll = scroll
+	-- Phone / short screens: High Demand board becomes one line, the Select row slims down, so at
+	-- least 2 card rows fit (#535). PC and tablet keep the full layout.
+	local function applyCompact()
+		local compact = panelScale.Scale < 0.75
+		compactBoard = compact
+		local boardH = if compact then 32 else 86
+		local toolH = if compact then 44 else 68
+		local gap = if compact then 4 else 6
+		boardBox.Size = UDim2.new(1, 0, 0, boardH)
+		boardBox.Position = UDim2.fromOffset(0, if compact then 72 else 74)
+		local padV = if compact then 2 else 6
+		local boxPad = boardBox:FindFirstChildOfClass("UIPadding")
+		if boxPad then
+			boxPad.PaddingTop = UDim.new(0, padV)
+			boxPad.PaddingBottom = UDim.new(0, padV)
+		end
+		boardTitle.Text = if compact then "HIGH DEMAND" else "HIGH DEMAND BOARD"
+		boardTitle.TextSize = if compact then 15 else 13
+		boardTitle.Size = if compact then UDim2.new(0, 120, 1, 0) else UDim2.new(0.5, 0, 0, 18)
+		local cd = countdownLabel :: TextLabel
+		cd.TextSize = if compact then 15 else 13
+		cd.AnchorPoint = if compact then Vector2.new(1, 0.5) else Vector2.new(1, 0)
+		cd.Position = if compact then UDim2.fromScale(1, 0.5) else UDim2.fromScale(1, 0)
+		cd.Size = if compact then UDim2.new(0, 70, 1, 0) else UDim2.new(0.5, 0, 0, 18)
+		slotRow.Position = if compact then UDim2.fromOffset(126, 0) else UDim2.fromOffset(0, 22)
+		slotRow.Size = if compact then UDim2.new(1, -202, 1, 0) else UDim2.new(1, 0, 1, -22)
+		for i, w in demandCards do
+			slotKindLabels[i].Visible = not compact
+			w.nameLabel.Position = if compact then UDim2.new(0, 10, 0.5, 0) else UDim2.fromOffset(10, 21)
+			w.nameLabel.AnchorPoint = if compact then Vector2.new(0, 0.5) else Vector2.zero
+			w.nameLabel.Size = if compact then UDim2.new(1, -62, 0, 22) else UDim2.new(1, -78, 0, 22)
+			w.bonusLabel.TextSize = if compact then 16 else 18
+			w.bonusLabel.Size = if compact then UDim2.fromOffset(54, 24) else UDim2.fromOffset(66, 26)
+		end
+		toolbar.Position = UDim2.fromOffset(0, boardH + (if compact then 72 else 74) + gap)
+		toolbar.Size = UDim2.new(1, 0, 0, toolH)
+		for _, tb in toolButtons do
+			tb.button.Position = UDim2.fromOffset(if compact then tb.wideX else tb.x, 0)
+			tb.button.Size = UDim2.fromOffset(if compact then tb.wideW else tb.width, toolH)
+			tb.button.TextSize = if compact then 16 else 14
+			if tb.button.Name == "SelectCommon" then
+				tb.button.Text = if compact then "Select Common / Uncommon" else "Select Common /\nUncommon"
+			end
+		end
+		local countX = if compact then 470 else 426
+		local cl = countLabel :: TextLabel
+		cl.Position = UDim2.fromOffset(countX, 0)
+		cl.Size = UDim2.new(1, -countX, 1, 0)
+		local scrollTop = toolbar.Position.Y.Offset + toolH + gap
+		scroll.Position = UDim2.fromOffset(0, scrollTop)
+		scroll.Size = UDim2.new(1, 0, 1, -(scrollTop + 74))
+		refreshCountdown()
+		refreshBoardWidgets()
+		renderVisibleRows()
+	end
+	trove:Connect(panelScale:GetPropertyChangedSignal("Scale"), applyCompact)
+	task.defer(applyCompact)
 	trove:Connect(scroll:GetPropertyChangedSignal("CanvasPosition"), renderVisibleRows)
 	trove:Connect(scroll:GetPropertyChangedSignal("AbsoluteSize"), renderVisibleRows)
 
