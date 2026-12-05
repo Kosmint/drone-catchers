@@ -581,7 +581,7 @@ function SkyController.update(dt: number)
 		if on then
 			local rl = SkyArt.riftLandmarks
 			local art = rl.tiers[riftLandIndex]
-			local h = VIEW_UNITS * rl.heightFrac
+			local h = VIEW_UNITS * (art.heightFrac or rl.heightFrac)
 			local tileW = h * rl.pxW / rl.pxH
 			local scroll = (cx * rl.parallax) % tileW
 			local bob = math.sin(clock * 0.5) * 4

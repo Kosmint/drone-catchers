@@ -46,7 +46,8 @@ SkyArt.sunGlow = "rbxassetid://72749050278410"
 -- rift landmarks (#530 part 2, art/rift_sky.py -> art/out/rift): one far, horizontally tileable
 -- layer per rift tier (1024x400 px). anchor "bottom" sits on the bottom of the screen, "top" hangs
 -- from the top, just under the drone-feed header (topOffset units). heightFrac = card height as a
--- share of the screen height; parallax = scroll factor; alpha = max opacity (a tier may override).
+-- share of the screen height; parallax = scroll factor; alpha = max opacity (a tier may override
+-- heightFrac and alpha).
 SkyArt.riftLandmarks = {
 	pxW = 1024,
 	pxH = 400,
@@ -58,7 +59,7 @@ SkyArt.riftLandmarks = {
 		{ image = "rbxassetid://128302630736140", anchor = "bottom" }, -- 1 Anomaly: broken cubes
 		{ image = "rbxassetid://95543855677089", anchor = "bottom", pulse = true }, -- 2 Flicker: bolt spires
 		{ image = "rbxassetid://74642863425287", anchor = "bottom" }, -- 3 Static: banded slabs
-		{ image = "rbxassetid://135141106522894", anchor = "bottom" }, -- 4 Echo: echoing range
+		{ image = "rbxassetid://135141106522894", anchor = "bottom", heightFrac = 0.62 }, -- 4 Echo: echoing range (low peaks: taller card so they clear the cargo bar)
 		{ image = "rbxassetid://132090857838684", anchor = "top", alpha = 0.9 }, -- 5 Mirage: hanging desert
 	},
 }
