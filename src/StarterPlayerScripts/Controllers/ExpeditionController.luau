@@ -286,6 +286,7 @@ local function enterRift(info: any, at: number)
 		RiftHazardController.entranceDone
 	)
 	SkyEventFx.suppress(true) -- no sky event inside a rift
+	SilhouetteController.suppress(true)
 end
 
 local function leaveRift()
@@ -300,6 +301,7 @@ local function leaveRift()
 	RiftClientController.hide()
 	RiftHazardController.finish()
 	SkyEventFx.suppress(false)
+	SilhouetteController.suppress(false)
 end
 
 -- forward declarations: defined below, needed by the launch error recovery
