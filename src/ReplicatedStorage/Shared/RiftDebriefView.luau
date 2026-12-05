@@ -7,8 +7,9 @@
 -- and a function that says which catches are rift creatures.
 --
 --   build(catches, rift, seconds, isRift, closedBy?) -> View?
---   closedBy = the server's RiftClosed reason: "time" (the rift ran out) or "ended" (the player
---   recalled / the run ended while it was open). nil = unknown: guessed from seconds vs duration.
+--   closedBy = the server's RiftClosed reason: "time" (the rift ran out), "ended" (the player
+--   recalled / the run ended while it was open), or "ejected" (too many rift hazard hits).
+--   nil = unknown: guessed from seconds vs duration.
 --
 -- Covered by scripts/tests/RiftDebriefView.spec.luau (run with lune).
 
@@ -39,7 +40,9 @@ export type View = {
 	total: number,
 	totalText: string, -- "Cargo value: 75K"
 	empty: boolean, -- true when no rift catches
-	emptyText: string?, -- "The rift closed before you caught anything." / "You left the rift before catching anything."
+	emptyText: string?, -- shown when empty ("closed" / "left" / "ejected")
+	ejected: boolean, -- true when closedBy == "ejected"
+	ejectedText: string?, -- shown above rift catches when ejected with catches
 }
 
 type Group = {
@@ -54,6 +57,8 @@ local RiftDebriefView = {}
 
 local EMPTY_TEXT = "The rift closed before you caught anything."
 local EMPTY_TEXT_LEFT = "You left the rift before catching anything."
+local EMPTY_TEXT_EJECTED = "Too many hits! The rift threw you out."
+local EJECTED_CATCH_TEXT = "Thrown out after too many hits. Your catch is safe."
 local LEFT_EARLY_SLACK = 2 -- seconds: leaving this close to the end still counts as "the rift closed"
 
 -- A finite number (any sign), or nil for junk (nil, NaN, ±inf, non-numbers).
@@ -217,9 +222,11 @@ function RiftDebriefView.build(
 	local t = timeText(seconds)
 	local header = if t ~= nil then title .. " · " .. t .. " inside" else title
 	local empty = #riftRows == 0
+	-- ejected = server closed the rift after maxHits hazard hits.
 	-- left early = the run ended while the rift was still open. The server's reason decides;
 	-- without one (nil) the seconds inside are compared with the rift's duration. Any other
-	-- reason (a later "hits" eject, junk) keeps the neutral "rift closed" wording.
+	-- unknown/junk reason keeps the neutral "rift closed" wording.
+	local ejected = closedBy == "ejected"
 	local leftEarly = false
 	if closedBy == "ended" then
 		leftEarly = true
@@ -228,6 +235,12 @@ function RiftDebriefView.build(
 		local duration = finiteNumber(rift.duration)
 		leftEarly = inside ~= nil and duration ~= nil and inside >= 0 and inside < duration - LEFT_EARLY_SLACK
 	end
+
+	local emptyText: string? = nil
+	if empty then
+		emptyText = if ejected then EMPTY_TEXT_EJECTED elseif leftEarly then EMPTY_TEXT_LEFT else EMPTY_TEXT
+	end
+	local ejectedText: string? = if ejected and not empty then EJECTED_CATCH_TEXT else nil
 
 	return {
 		header = header,
@@ -238,7 +251,9 @@ function RiftDebriefView.build(
 		total = total,
 		totalText = "Cargo value: " .. NumberFormat.short(total),
 		empty = empty,
-		emptyText = if empty then (if leftEarly then EMPTY_TEXT_LEFT else EMPTY_TEXT) else nil,
+		emptyText = emptyText,
+		ejected = ejected,
+		ejectedText = ejectedText,
 	}
 end
 
