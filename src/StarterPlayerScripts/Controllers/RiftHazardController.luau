@@ -95,7 +95,8 @@ local slots: { Slot } = {}
 local slotOf: { [number]: Slot } = {}
 
 -- screen parts (built once, reused for every rift)
-local hazardGui: ScreenGui? = nil
+local hazardGui: ScreenGui? = nil -- the canvases, under the HUD
+local chevronGui: ScreenGui? = nil -- the edge chevrons, over the HUD side panels
 local strokeScale = 1 -- viewport height / 1080, refreshed per frame
 local pipGui: ScreenGui? = nil
 local pipFrames: { Frame } = {}
@@ -130,21 +131,30 @@ local function stroke(f: Frame, thickness: number): UIStroke
 	return s
 end
 
--- One ScreenGui holds the hazard canvases and their edge chevrons. IgnoreGuiInset, so its pixels
--- match Camera:WorldToViewportPoint.
-local function ensureHazardGui(): ScreenGui
-	local existing = hazardGui
-	if existing and existing.Parent then
-		return existing
-	end
+-- Two ScreenGuis: the hazard canvases sit under the HUD (like the other screen effects), the edge
+-- chevrons over it so the side panels never hide them. IgnoreGuiInset, so their pixels match
+-- Camera:WorldToViewportPoint.
+local function screenGui(name: string, order: number): ScreenGui
 	local g = Instance.new("ScreenGui")
-	g.Name = "RiftHazards"
+	g.Name = name
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
-	g.DisplayOrder = UiLayers.ScreenFx
+	g.DisplayOrder = order
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-	hazardGui = g
 	return g
+end
+
+local function ensureHazardGuis(): (ScreenGui, ScreenGui)
+	local h, c = hazardGui, chevronGui
+	if not h or not h.Parent then
+		h = screenGui("RiftHazards", UiLayers.ScreenFx)
+		hazardGui = h
+	end
+	if not c or not c.Parent then
+		c = screenGui("RiftHazardChevrons", UiLayers.HudFeed)
+		chevronGui = c
+	end
+	return h :: ScreenGui, c :: ScreenGui
 end
 
 -- A right-pointing triangle; update() rotates it toward its hazard.
@@ -170,7 +180,7 @@ end
 -- A hazard is drawn in screen space (like the scanner's rings): a square canvas that update()
 -- moves onto the projected hazard centre and sizes to 4r studs each frame. The layers inside are
 -- sized as fractions of it.
-local function makeSlot(parent: Instance): Slot
+local function makeSlot(parent: Instance, chevronParent: Instance): Slot
 	local gui = Instance.new("Frame")
 	gui.Name = "RiftHazard"
 	gui.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -207,7 +217,7 @@ local function makeSlot(parent: Instance): Slot
 		ring = ring,
 		ringStroke = ringStroke,
 		flash = flash,
-		chevron = makeChevron(parent),
+		chevron = makeChevron(chevronParent),
 		id = 0,
 		stamp = 0,
 	}
@@ -469,15 +479,15 @@ function RiftHazardController.begin(info: {
 	cursor = 1
 	table.clear(reported)
 	ejectShown = false
-	local g = ensureHazardGui()
-	if #slots == 0 or slots[1].gui.Parent ~= g then
+	local g, cg = ensureHazardGuis()
+	if #slots == 0 or slots[1].gui.Parent ~= g or slots[1].chevron.Parent ~= cg then
 		for _, s in slots do
 			s.gui:Destroy()
 			s.chevron:Destroy()
 		end
 		table.clear(slots)
 		for _ = 1, POOL_SIZE do
-			table.insert(slots, makeSlot(g))
+			table.insert(slots, makeSlot(g, cg))
 		end
 	end
 	buildPips()
