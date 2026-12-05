@@ -543,8 +543,11 @@ local function updateTabs()
 			end
 			btn.BackgroundColor3 = if active then C.cyan else C.inset
 			btn.TextColor3 = if active then C.panel else C.fg
-			local name = TAB_NAMES[cat] or cat
-			btn.Text = if ready > 0 then name .. " •" else name
+			btn.Text = TAB_NAMES[cat] or cat
+			local dot = btn:FindFirstChild("Dot")
+			if dot and dot:IsA("GuiObject") then
+				dot.Visible = ready > 0
+			end
 		end
 	end
 end
@@ -773,7 +776,20 @@ local function buildGui(): ScreenGui
 			TextSize = TEXT_MIN,
 			TextScaled = false,
 			Parent = tabs,
-		}, { corner(8), make("UITextSizeConstraint", { MinTextSize = TEXT_MIN, MaxTextSize = 20 }) })
+		}, {
+			corner(8),
+			make("UITextSizeConstraint", { MinTextSize = TEXT_MIN, MaxTextSize = 20 }),
+			make("Frame", {
+				Name = "Dot",
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.new(1, -5, 0, 5),
+				Size = UDim2.fromOffset(10, 10),
+				BackgroundColor3 = C.amber,
+				BorderSizePixel = 0,
+				Visible = false,
+				ZIndex = 2,
+			}, { corner(999) }),
+		})
 		tabButtons[cat] = btn
 		local function pick()
 			currentCategory = cat
