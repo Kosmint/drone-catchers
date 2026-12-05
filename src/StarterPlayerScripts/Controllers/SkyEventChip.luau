@@ -26,6 +26,7 @@ local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TextService = game:GetService("TextService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
@@ -40,7 +41,6 @@ local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
 local BaseEvents = require(Controllers.BaseEvents)
-local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
 local InputController = require(Controllers.InputController)
@@ -66,6 +66,8 @@ local CHIP_TEXT = 16
 local TOP_GAP = 5 -- screen px between the top of the screen (or the top bar) and the chip
 local SIDE_GAP = 6 -- screen px kept free next to the Roblox buttons
 local MAX_BAR_H = 44 -- screen px: the chip's height inside the top bar at most
+local CHIP_BG_ALPHA = 0.14
+local FADE_SECONDS = 0.3 -- rift suppress fade duration (#598)
 
 local trove: any = nil
 local cardTrove: any = nil
@@ -87,6 +89,13 @@ local shownIsNext = false
 -- toast baseline
 local lastActive: SkyEventSchedule.Occurrence? = nil
 local lastChapter = -1
+
+-- rift suppression (#598)
+local expeditionController: { isAtBase: () -> boolean }? = nil
+local suppressed = false
+local wasAtBase = false
+local fadeTweens: { Tween } = {}
+local fadeGen = 0
 
 local function make(class: string, props: { [string]: any }, children: { Instance }?): any
 	local inst = Instance.new(class)
@@ -126,7 +135,13 @@ local function inFlight(): boolean
 end
 
 local function atBase(): boolean
-	return ExpeditionController.isAtBase() and not FlightController.state.active
+	local ec = expeditionController
+	if not ec then
+		-- lazy require: ExpeditionController requires SkyEventChip for rift suppression (#598)
+		ec = (require :: any)(Controllers.ExpeditionController)
+		expeditionController = ec
+	end
+	return (ec :: { isAtBase: () -> boolean }).isAtBase() and not FlightController.state.active
 end
 
 local function currentChapter(): number
@@ -408,7 +423,7 @@ local function buildChip(): ScreenGui
 		Position = UDim2.fromOffset(0, TOP_GAP),
 		Size = UDim2.fromOffset(CHIP_SIZE.X, CHIP_SIZE.Y),
 		BackgroundColor3 = C.panel,
-		BackgroundTransparency = 0.14,
+		BackgroundTransparency = CHIP_BG_ALPHA,
 		BorderSizePixel = 0,
 		AutoButtonColor = true,
 		Text = "",
@@ -451,6 +466,9 @@ local function buildChip(): ScreenGui
 	cardGui = cg
 
 	trove:Connect(b.Activated, function()
+		if suppressed then
+			return
+		end
 		if card and card.Visible then
 			closeCard()
 		elseif not ModalState.isCovered() then
@@ -470,6 +488,74 @@ local function buildChip(): ScreenGui
 end
 
 ----------------------------------------------------------------------------
+-- rift suppression (#598)
+----------------------------------------------------------------------------
+local function cancelFade()
+	fadeGen += 1
+	for _, tw in fadeTweens do
+		tw:Cancel()
+	end
+	table.clear(fadeTweens)
+end
+
+local function restoreChipAlpha()
+	if chip then
+		chip.BackgroundTransparency = CHIP_BG_ALPHA
+	end
+	if chipIcon then
+		chipIcon.ImageTransparency = 0
+	end
+	if chipText then
+		chipText.TextTransparency = 0
+	end
+	if chipStroke then
+		chipStroke.Transparency = if shownIsNext then 0.55 else 0.15
+	end
+end
+
+function SkyEventChip.suppress(on: boolean)
+	if suppressed == on then
+		return
+	end
+	suppressed = on
+	cancelFade()
+	if not on then
+		return
+	end
+	shown = nil
+	closeCard()
+	local b = chip
+	if not b or not b.Visible then
+		return
+	end
+	local myGen = fadeGen
+	local info = TweenInfo.new(FADE_SECONDS, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local main = TweenService:Create(b, info, { BackgroundTransparency = 1 })
+	table.insert(fadeTweens, main)
+	if chipStroke then
+		table.insert(fadeTweens, TweenService:Create(chipStroke, info, { Transparency = 1 }))
+	end
+	if chipIcon then
+		table.insert(fadeTweens, TweenService:Create(chipIcon, info, { ImageTransparency = 1 }))
+	end
+	if chipText then
+		table.insert(fadeTweens, TweenService:Create(chipText, info, { TextTransparency = 1 }))
+	end
+	main.Completed:Once(function()
+		if fadeGen ~= myGen then
+			return
+		end
+		table.clear(fadeTweens)
+		if suppressed and chip then
+			chip.Visible = false
+		end
+	end)
+	for _, tw in fadeTweens do
+		tw:Play()
+	end
+end
+
+----------------------------------------------------------------------------
 -- poll (once per second)
 ----------------------------------------------------------------------------
 local function poll()
@@ -481,9 +567,17 @@ local function poll()
 	local chapter = currentChapter()
 	local active = SkyEventPreview.occurrence(now) or SkyEventSchedule.active(chapter, now)
 
+	local isBase = atBase()
+	if isBase and not wasAtBase and suppressed then
+		-- safety net: returning to the base always clears suppression even if leaveRift wasn't reached
+		suppressed = false
+		cancelFade()
+	end
+	wasAtBase = isBase
+
 	-- toast: a NEW occurrence in this chapter (the first poll / a chapter change only sets the baseline)
 	local firstPoll = chapter ~= lastChapter
-	if SkyEventWatch.newStart(lastActive, active, firstPoll) then
+	if not suppressed and SkyEventWatch.newStart(lastActive, active, firstPoll) then
 		local text = SkyEventWatch.toastText(active)
 		if text and active then
 			HUDController.toast(text, eventColor(active.id))
@@ -492,12 +586,21 @@ local function poll()
 	lastChapter = chapter
 	lastActive = active
 
-	local visibleContext = atBase() or inFlight()
+	if suppressed then
+		shown = nil
+		closeCard()
+		if #fadeTweens == 0 then
+			b.Visible = false
+		end
+		return
+	end
+
+	local visibleContext = isBase or inFlight()
 	local nextO: SkyEventSchedule.Occurrence? = nil
-	if visibleContext and not active and atBase() then
+	if visibleContext and not active and isBase then
 		nextO = SkyEventSchedule.upcoming(chapter, now, 1)[1]
 	end
-	local mode = if visibleContext then SkyEventWatch.chipMode(active, nextO, now, atBase()) else "hidden"
+	local mode = if visibleContext then SkyEventWatch.chipMode(active, nextO, now, isBase) else "hidden"
 
 	if mode == "active" and active then
 		shown = active
@@ -518,7 +621,7 @@ local function poll()
 		local o = shown :: SkyEventSchedule.Occurrence
 		chipIcon.Image = SkyEventArt.icons[o.id] or ""
 		chipStroke.Color = eventColor(o.id)
-		chipStroke.Transparency = if shownIsNext then 0.55 else 0.15
+		restoreChipAlpha()
 		placeChip()
 	end
 	b.Visible = shown ~= nil
@@ -530,6 +633,7 @@ function SkyEventChip.start()
 	gui = buildChip()
 	trove:Add(gui)
 	trove:Add(cardGui)
+	trove:Add(cancelFade)
 	trove:Connect(BaseEvents.StationOpened, closeCard) -- one window at a time
 	-- the first zone of a run fires at launch: move the PC chip off the zone banner at once instead
 	-- of on the next 1 s poll
