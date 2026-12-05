@@ -43,6 +43,10 @@ local POOL_SIZE = 12
 local VIEWPORT_MARGIN = 48
 local FILL_HEIGHT = 0.8
 local FILL_WIDTH = 0.92
+local MIN_SCREEN_TEXT = 11 -- minimum on-screen text px when PanelScale < 1 (phone readability)
+local MIN_SCREEN_HIT = 44 -- minimum on-screen touch target px (tabs, close button)
+local PC_CELL_SIZE = UDim2.fromOffset(206, 266)
+local PHONE_CELL_SIZE = UDim2.fromOffset(284, 320)
 -- the in-flight pose (CreatureSimClient): tilted 10 deg toward the camera, turned 12 deg toward it
 local FLIGHT_POSE = CFrame.Angles(math.rad(10), 0, 0) * CFrame.Angles(0, math.rad(-12), 0)
 -- bright, soft light: high ambient, a warm key light from the upper front
@@ -107,17 +111,24 @@ type CardWidget = {
 	frame: Frame,
 	cardStroke: UIStroke,
 	backdropGrad: UIGradient,
+	rarityChip: Frame,
 	viewportSlot: Frame,
 	nameLabel: TextLabel,
 	caughtBox: Frame,
 	caughtCountLabel: TextLabel,
 	stageLabel: TextLabel,
+	boostPill: Frame,
+	loreLabel: TextLabel,
 	unknownBox: Frame,
+	zoneHintLabel: TextLabel,
+	rarityHintLabel: TextLabel,
+	condPill: Frame?,
 	poolSlot: PoolSlot?,
 }
 
 type RiftSection = {
 	frame: Frame,
+	head: Frame,
 	bar: Frame,
 	nameLabel: TextLabel,
 	seenLabel: TextLabel,
@@ -135,8 +146,29 @@ type TabWidget = {
 	countLabel: TextLabel,
 }
 
+type TextEntry = {
+	label: TextLabel,
+	basePx: number,
+}
+
+type PanelRefs = {
+	header: Frame,
+	eyebrowLabel: TextLabel,
+	titleLabel: TextLabel,
+	progBox: Frame,
+	progTrack: Frame,
+	closeHit: TextButton,
+	closeVisual: Frame,
+	divider: Frame,
+	tabBar: Frame,
+	strip: Frame,
+	gridScroll: ScrollingFrame,
+	riftScroll: ScrollingFrame,
+}
+
 -- Persistent base-button ScreenGui state
 local rootGui: ScreenGui? = nil
+local rootScale: UIScale? = nil
 local rootTrove: any = nil
 local lifecycleTrove: any = nil
 local bookBtn: TextButton? = nil
@@ -146,6 +178,7 @@ local badgeLabel: TextLabel? = nil
 local openTrove: any = nil
 local isOpen = false
 local activeZoneId: string? = nil
+local panelRefs: PanelRefs? = nil
 local totalProgressLabel: TextLabel? = nil
 local totalFillBar: Frame? = nil
 local zoneHeaderLabel: TextLabel? = nil
@@ -156,6 +189,8 @@ local riftTab: TabWidget? = nil
 local riftSections: { RiftSection } = {}
 local tabWidgets: { TabWidget } = {}
 local cardsByZone: { [string]: { CardWidget } } = {}
+local scaledTexts: { TextEntry } = {}
+local gridLayouts: { UIGridLayout } = {}
 local pool: { PoolSlot } = {}
 
 ----------------------------------------------------------------------------
@@ -276,8 +311,30 @@ local function addCornerTicks(parent: Instance, color: Color3, zIndex: number)
 	})
 end
 
-local function bindUiScale(sg: ScreenGui, trove: any)
-	PanelLayout.bindScale(sg, trove)
+local function bindUiScale(sg: ScreenGui, trove: any): UIScale
+	return PanelLayout.bindScale(sg, trove)
+end
+
+local function effectiveScale(): number
+	local s = rootScale
+	if s and s.Scale > 0 then
+		return s.Scale
+	end
+	return 1
+end
+
+local function minText(label: TextLabel, basePx: number, scale: number)
+	if scale < 1 then
+		local safeScale = math.max(scale, 0.25)
+		label.TextSize = math.max(basePx, math.ceil(MIN_SCREEN_TEXT / safeScale))
+	else
+		label.TextSize = basePx
+	end
+end
+
+local function trackText(label: TextLabel, basePx: number): TextLabel
+	table.insert(scaledTexts, { label = label, basePx = basePx })
+	return label
 end
 
 -- Crisp geometric open-book icon (no external image asset needed)
@@ -722,35 +779,41 @@ local function buildCreatureCard(
 		ZIndex = 18,
 		Parent = backdrop,
 	}, {
-		corner(10),
+		roundCorner(),
 		make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }),
 	})
-	makeLabel({
-		Name = "RarityText",
-		Text = string.upper(rarity.name),
-		Font = FONT_HEAVY,
-		TextSize = 10,
-		TextColor3 = textOn(rarity.color),
-		TextXAlignment = Enum.TextXAlignment.Center,
-		AutomaticSize = Enum.AutomaticSize.X,
-		Size = UDim2.fromScale(0, 1),
-		ZIndex = 19,
-		Parent = rarityChip,
-	})
+	trackText(
+		makeLabel({
+			Name = "RarityText",
+			Text = string.upper(rarity.name),
+			Font = FONT_HEAVY,
+			TextSize = 10,
+			TextColor3 = textOn(rarity.color),
+			TextXAlignment = Enum.TextXAlignment.Center,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromScale(0, 1),
+			ZIndex = 19,
+			Parent = rarityChip,
+		}),
+		10
+	)
 
 	-- Creature name ("???" when unknown)
-	local nameLabel = makeLabel({
-		Name = "CreatureName",
-		Text = "???",
-		Font = FONT_HEAVY,
-		TextSize = 16,
-		TextColor3 = C.muted,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(10, 122),
-		Size = UDim2.new(1, -20, 0, 22),
-		ZIndex = 14,
-		Parent = frame,
-	})
+	local nameLabel = trackText(
+		makeLabel({
+			Name = "CreatureName",
+			Text = "???",
+			Font = FONT_HEAVY,
+			TextSize = 16,
+			TextColor3 = C.muted,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(10, 122),
+			Size = UDim2.new(1, -20, 0, 22),
+			ZIndex = 14,
+			Parent = frame,
+		}),
+		16
+	)
 
 	-- Caught details container
 	local caughtBox: Frame = make("Frame", {
@@ -762,29 +825,37 @@ local function buildCreatureCard(
 		ZIndex = 14,
 		Parent = frame,
 	})
-	local caughtCountLabel = makeLabel({
-		Name = "TimesCaught",
-		Text = "Caught: 0",
-		Font = FONT,
-		TextSize = 12,
-		TextColor3 = C.cyan,
-		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.new(0.5, 0, 0, 18),
-		ZIndex = 14,
-		Parent = caughtBox,
-	})
-	local stageLabel = makeLabel({
-		Name = "MaxStage",
-		Text = "Max Stage: 1",
-		Font = FONT,
-		TextSize = 12,
-		TextColor3 = C.amber,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.new(0.5, 0, 0, 18),
-		ZIndex = 14,
-		Parent = caughtBox,
-	})
+	local caughtCountLabel = trackText(
+		makeLabel({
+			Name = "TimesCaught",
+			Text = "Caught: 0",
+			Font = FONT,
+			TextSize = 12,
+			TextColor3 = C.cyan,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(0, 0),
+			Size = UDim2.new(0.5, 0, 0, 18),
+			ZIndex = 14,
+			Parent = caughtBox,
+		}),
+		12
+	)
+	local stageLabel = trackText(
+		makeLabel({
+			Name = "MaxStage",
+			Text = "Max Stage: 1",
+			Font = FONT,
+			TextSize = 12,
+			TextColor3 = C.amber,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromScale(0.5, 0),
+			Size = UDim2.new(0.5, 0, 0, 18),
+			ZIndex = 14,
+			Parent = caughtBox,
+		}),
+		12
+	)
 
 	-- Boost pill (family + "+3% income" style)
 	local boostPill: Frame = make("Frame", {
@@ -810,34 +881,40 @@ local function buildCreatureCard(
 		ZIndex = 15,
 		Parent = boostPill,
 	}, { roundCorner() })
-	makeLabel({
-		Name = "BoostText",
-		Text = string.format("%s · %s", boostFamily, boostEffect),
-		Font = FONT,
-		TextSize = 11,
-		TextColor3 = boostColor,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(19, 0),
-		Size = UDim2.new(1, -24, 1, 0),
-		ZIndex = 15,
-		Parent = boostPill,
-	})
+	trackText(
+		makeLabel({
+			Name = "BoostText",
+			Text = string.format("%s · %s", boostFamily, boostEffect),
+			Font = FONT,
+			TextSize = 11,
+			TextColor3 = boostColor,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(19, 0),
+			Size = UDim2.new(1, -24, 1, 0),
+			ZIndex = 15,
+			Parent = boostPill,
+		}),
+		11
+	)
 
 	-- Lore line
-	makeLabel({
-		Name = "Lore",
-		Text = creature.lore,
-		Font = FONT_BODY,
-		TextSize = 11,
-		TextColor3 = C.muted,
-		TextWrapped = true,
-		TextYAlignment = Enum.TextYAlignment.Top,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(0, 52),
-		Size = UDim2.new(1, 0, 1, -52),
-		ZIndex = 14,
-		Parent = caughtBox,
-	})
+	local loreLabel = trackText(
+		makeLabel({
+			Name = "Lore",
+			Text = creature.lore,
+			Font = FONT_BODY,
+			TextSize = 11,
+			TextColor3 = C.muted,
+			TextWrapped = true,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(0, 52),
+			Size = UDim2.new(1, 0, 1, -52),
+			ZIndex = 14,
+			Parent = caughtBox,
+		}),
+		11
+	)
 
 	-- Unknown details container (zone + rarity hint only, plus sky-event hint if conditional)
 	local unknownBox: Frame = make("Frame", {
@@ -849,31 +926,40 @@ local function buildCreatureCard(
 		ZIndex = 14,
 		Parent = frame,
 	})
-	makeLabel({
-		Name = "ZoneHint",
-		Text = "Zone: " .. zoneName,
-		Font = FONT_BODY,
-		TextSize = 12,
-		TextColor3 = C.muted,
-		Position = UDim2.fromOffset(0, 2),
-		Size = UDim2.new(1, 0, 0, 18),
-		ZIndex = 14,
-		Parent = unknownBox,
-	})
-	makeLabel({
-		Name = "RarityHint",
-		Text = "Rarity: " .. rarity.name,
-		Font = FONT,
-		TextSize = 12,
-		TextColor3 = rarity.color,
-		Position = UDim2.fromOffset(0, 22),
-		Size = UDim2.new(1, 0, 0, 18),
-		ZIndex = 14,
-		Parent = unknownBox,
-	})
+	local zoneHintLbl = trackText(
+		makeLabel({
+			Name = "ZoneHint",
+			Text = "Zone: " .. zoneName,
+			Font = FONT_BODY,
+			TextSize = 12,
+			TextColor3 = C.muted,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(0, 2),
+			Size = UDim2.new(1, 0, 0, 18),
+			ZIndex = 14,
+			Parent = unknownBox,
+		}),
+		12
+	)
+	local rarityHintLbl = trackText(
+		makeLabel({
+			Name = "RarityHint",
+			Text = "Rarity: " .. rarity.name,
+			Font = FONT,
+			TextSize = 12,
+			TextColor3 = rarity.color,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(0, 22),
+			Size = UDim2.new(1, 0, 0, 18),
+			ZIndex = 14,
+			Parent = unknownBox,
+		}),
+		12
+	)
 
+	local condPill: Frame? = nil
 	if condHint then
-		local condPill: Frame = make("Frame", {
+		local pill: Frame = make("Frame", {
 			Name = "ConditionHint",
 			BackgroundColor3 = Color3.fromRGB(48, 34, 16),
 			BackgroundTransparency = 0.15,
@@ -886,19 +972,24 @@ local function buildCreatureCard(
 			corner(6),
 			stroke(C.amber, 0.35, 1),
 		})
-		makeLabel({
-			Name = "Text",
-			Text = condHint,
-			Font = FONT,
-			TextSize = 11,
-			TextColor3 = C.amber,
-			TextWrapped = true,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			Position = UDim2.fromOffset(6, 2),
-			Size = UDim2.new(1, -12, 1, -4),
-			ZIndex = 15,
-			Parent = condPill,
-		})
+		trackText(
+			makeLabel({
+				Name = "Text",
+				Text = condHint,
+				Font = FONT,
+				TextSize = 11,
+				TextColor3 = C.amber,
+				TextWrapped = true,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				Position = UDim2.fromOffset(6, 2),
+				Size = UDim2.new(1, -12, 1, -4),
+				ZIndex = 15,
+				Parent = pill,
+			}),
+			11
+		)
+		condPill = pill
 	end
 
 	return {
@@ -909,12 +1000,18 @@ local function buildCreatureCard(
 		frame = frame,
 		cardStroke = cardStroke,
 		backdropGrad = backdropGrad,
+		rarityChip = rarityChip,
 		viewportSlot = viewportSlot,
 		nameLabel = nameLabel,
 		caughtBox = caughtBox,
 		caughtCountLabel = caughtCountLabel,
 		stageLabel = stageLabel,
+		boostPill = boostPill,
+		loreLabel = loreLabel,
 		unknownBox = unknownBox,
+		zoneHintLabel = zoneHintLbl,
+		rarityHintLabel = rarityHintLbl,
+		condPill = condPill,
 		poolSlot = nil,
 	}
 end
@@ -1083,6 +1180,228 @@ local function selectZone(zoneId: string)
 end
 
 ----------------------------------------------------------------------------
+-- Responsive text & touch-target sizing (phone readability; PC unchanged)
+----------------------------------------------------------------------------
+local function applyCardLayout(card: CardWidget, compact: boolean, minPx: number)
+	if not compact then
+		card.rarityChip.Size = UDim2.fromOffset(0, 20)
+		card.nameLabel.Position = UDim2.fromOffset(10, 122)
+		card.nameLabel.Size = UDim2.new(1, -20, 0, 22)
+		card.caughtBox.Position = UDim2.fromOffset(10, 146)
+		card.caughtBox.Size = UDim2.new(1, -20, 1, -154)
+		card.caughtCountLabel.Position = UDim2.fromOffset(0, 0)
+		card.caughtCountLabel.Size = UDim2.new(0.5, 0, 0, 18)
+		card.stageLabel.Position = UDim2.fromScale(0.5, 0)
+		card.stageLabel.Size = UDim2.new(0.5, 0, 0, 18)
+		card.boostPill.Position = UDim2.fromOffset(0, 22)
+		card.boostPill.Size = UDim2.new(1, 0, 0, 24)
+		card.loreLabel.Position = UDim2.fromOffset(0, 52)
+		card.loreLabel.Size = UDim2.new(1, 0, 1, -52)
+		card.unknownBox.Position = UDim2.fromOffset(10, 146)
+		card.unknownBox.Size = UDim2.new(1, -20, 1, -154)
+		card.zoneHintLabel.Position = UDim2.fromOffset(0, 2)
+		card.zoneHintLabel.Size = UDim2.new(1, 0, 0, 18)
+		card.rarityHintLabel.Position = UDim2.fromOffset(0, 22)
+		card.rarityHintLabel.Size = UDim2.new(1, 0, 0, 18)
+		if card.condPill then
+			card.condPill.Position = UDim2.fromOffset(0, 48)
+			card.condPill.Size = UDim2.new(1, 0, 0, 38)
+		end
+		return
+	end
+
+	local lineH = math.max(18, minPx + 5)
+	local nameH = math.max(22, math.max(16, minPx) + 7)
+	local boxTop = 120 + nameH + 4
+	local boostY = lineH + 6
+	local boostH = math.max(24, minPx + 11)
+	local loreY = boostY + boostH + 6
+
+	card.rarityChip.Size = UDim2.fromOffset(0, math.max(20, minPx + 8))
+	card.nameLabel.Position = UDim2.fromOffset(10, 120)
+	card.nameLabel.Size = UDim2.new(1, -20, 0, nameH)
+
+	card.caughtBox.Position = UDim2.fromOffset(10, boxTop)
+	card.caughtBox.Size = UDim2.new(1, -20, 1, -(boxTop + 8))
+	card.caughtCountLabel.Position = UDim2.fromOffset(0, 0)
+	card.caughtCountLabel.Size = UDim2.new(0.5, -2, 0, lineH)
+	card.stageLabel.Position = UDim2.new(0.5, 2, 0, 0)
+	card.stageLabel.Size = UDim2.new(0.5, -2, 0, lineH)
+	card.boostPill.Position = UDim2.fromOffset(0, boostY)
+	card.boostPill.Size = UDim2.new(1, 0, 0, boostH)
+	card.loreLabel.Position = UDim2.fromOffset(0, loreY)
+	card.loreLabel.Size = UDim2.new(1, 0, 1, -loreY)
+
+	card.unknownBox.Position = UDim2.fromOffset(10, boxTop)
+	card.unknownBox.Size = UDim2.new(1, -20, 1, -(boxTop + 8))
+	card.zoneHintLabel.Position = UDim2.fromOffset(0, 2)
+	card.zoneHintLabel.Size = UDim2.new(1, 0, 0, lineH)
+	card.rarityHintLabel.Position = UDim2.fromOffset(0, lineH + 6)
+	card.rarityHintLabel.Size = UDim2.new(1, 0, 0, lineH)
+	if card.condPill then
+		card.condPill.Position = UDim2.fromOffset(0, lineH * 2 + 14)
+		card.condPill.Size = UDim2.new(1, 0, 0, math.max(38, lineH * 2 + 10))
+	end
+end
+
+local function applyTabLayout(tab: TabWidget, compact: boolean, tabH: number, tabLineH: number)
+	if not compact then
+		tab.titleLabel.Position = UDim2.fromOffset(6, 7)
+		tab.titleLabel.Size = UDim2.new(1, -12, 0, 18)
+		tab.countLabel.Position = UDim2.fromOffset(6, 28)
+		tab.countLabel.Size = UDim2.new(1, -12, 0, 16)
+		return
+	end
+	local topPad = math.max(4, math.floor((tabH - (tabLineH * 2 + 4)) / 2))
+	tab.titleLabel.Position = UDim2.fromOffset(6, topPad)
+	tab.titleLabel.Size = UDim2.new(1, -12, 0, tabLineH)
+	tab.countLabel.Position = UDim2.fromOffset(6, topPad + tabLineH + 4)
+	tab.countLabel.Size = UDim2.new(1, -12, 0, tabLineH)
+end
+
+local function applyRiftSectionLayout(sec: RiftSection, compact: boolean, minPx: number)
+	if not compact then
+		sec.head.Size = UDim2.new(1, 0, 0, 56)
+		sec.nameLabel.Position = UDim2.fromOffset(22, 6)
+		sec.nameLabel.Size = UDim2.new(0.55, -22, 0, 22)
+		sec.seenLabel.Position = UDim2.fromOffset(22, 30)
+		sec.seenLabel.Size = UDim2.new(0.55, -22, 0, 18)
+		sec.progressLabel.Position = UDim2.fromScale(0.55, 0)
+		sec.progressLabel.Size = UDim2.new(0.45, -12, 0, 28)
+		sec.lockLabel.Position = UDim2.new(0.55, 0, 0, 30)
+		sec.lockLabel.Size = UDim2.new(0.45, -12, 0, 18)
+		return
+	end
+	local rowH = math.max(22, minPx + 5)
+	local headH = math.max(56, rowH * 2 + 20)
+	sec.head.Size = UDim2.new(1, 0, 0, headH)
+	sec.nameLabel.Position = UDim2.fromOffset(22, 6)
+	sec.nameLabel.Size = UDim2.new(0.55, -28, 0, rowH + 2)
+	sec.seenLabel.Position = UDim2.fromOffset(22, rowH + 12)
+	sec.seenLabel.Size = UDim2.new(0.55, -28, 0, rowH)
+	sec.progressLabel.Position = UDim2.new(0.55, 0, 0, 6)
+	sec.progressLabel.Size = UDim2.new(0.45, -12, 0, rowH + 2)
+	sec.lockLabel.Position = UDim2.new(0.55, 0, 0, rowH + 12)
+	sec.lockLabel.Size = UDim2.new(0.45, -12, 0, rowH)
+end
+
+local function applyResponsiveLayout()
+	if not isOpen then
+		return
+	end
+	local refs = panelRefs
+	if not refs then
+		return
+	end
+
+	local scale = effectiveScale()
+	local compact = scale < 1
+	local safeScale = math.max(scale, 0.25)
+	local minPx = if compact then math.ceil(MIN_SCREEN_TEXT / safeScale) else 0
+	local minHit = if compact then math.ceil(MIN_SCREEN_HIT / safeScale) else 0
+
+	for _, entry in scaledTexts do
+		minText(entry.label, entry.basePx, scale)
+	end
+
+	local tabH = 52
+	local tabLineH = 18
+	if not compact then
+		refs.header.Position = UDim2.fromOffset(18, 10)
+		refs.header.Size = UDim2.new(1, -36, 0, 64)
+		refs.eyebrowLabel.Position = UDim2.fromOffset(0, 4)
+		refs.eyebrowLabel.Size = UDim2.new(0.5, 0, 0, 16)
+		refs.titleLabel.Position = UDim2.fromOffset(0, 22)
+		refs.titleLabel.Size = UDim2.new(0.5, 0, 0, 28)
+		refs.progBox.Position = UDim2.new(1, -116, 0.5, 0)
+		refs.progBox.Size = UDim2.fromOffset(186, 44)
+		if totalProgressLabel then
+			totalProgressLabel.Position = UDim2.fromOffset(8, 5)
+			totalProgressLabel.Size = UDim2.new(1, -16, 0, 18)
+		end
+		refs.progTrack.Position = UDim2.fromOffset(10, 28)
+		refs.closeHit.Size = UDim2.fromOffset(104, 68)
+		refs.closeVisual.Size = UDim2.fromOffset(100, 44)
+		refs.divider.Position = UDim2.fromOffset(18, 76)
+		refs.tabBar.Position = UDim2.fromOffset(18, 84)
+		refs.tabBar.Size = UDim2.new(1, -36, 0, 52)
+		refs.strip.Position = UDim2.fromOffset(20, 142)
+		refs.strip.Size = UDim2.new(1, -40, 0, 22)
+		refs.gridScroll.Position = UDim2.fromOffset(18, 168)
+		refs.gridScroll.Size = UDim2.new(1, -36, 1, -184)
+		refs.riftScroll.Position = UDim2.fromOffset(18, 168)
+		refs.riftScroll.Size = UDim2.new(1, -36, 1, -184)
+	else
+		local closeW = math.max(104, minHit)
+		local closeH = math.max(68, minHit)
+		local eyebrowH = math.max(16, minPx + 4)
+		local titleH = math.max(28, math.max(23, minPx) + 5)
+		local headerH = math.max(64, closeH, eyebrowH + titleH + 14)
+		local headerY = 8
+		local progH = math.max(44, minPx + 32)
+
+		refs.header.Position = UDim2.fromOffset(18, headerY)
+		refs.header.Size = UDim2.new(1, -36, 0, headerH)
+		refs.eyebrowLabel.Position = UDim2.fromOffset(0, 4)
+		refs.eyebrowLabel.Size = UDim2.new(1, -(closeW + 210), 0, eyebrowH)
+		refs.titleLabel.Position = UDim2.fromOffset(0, 6 + eyebrowH)
+		refs.titleLabel.Size = UDim2.new(1, -(closeW + 210), 0, titleH)
+		refs.progBox.Position = UDim2.new(1, -(closeW + 12), 0.5, 0)
+		refs.progBox.Size = UDim2.fromOffset(186, progH)
+		if totalProgressLabel then
+			totalProgressLabel.Position = UDim2.fromOffset(8, 4)
+			totalProgressLabel.Size = UDim2.new(1, -16, 0, minPx + 5)
+		end
+		refs.progTrack.Position = UDim2.fromOffset(10, minPx + 15)
+		refs.closeHit.Size = UDim2.fromOffset(closeW, closeH)
+		refs.closeVisual.Size = UDim2.fromOffset(math.max(100, closeW - 4), math.max(44, math.min(closeH - 12, 54)))
+
+		local dividerY = headerY + headerH + 2
+		refs.divider.Position = UDim2.fromOffset(18, dividerY)
+
+		local tabY = dividerY + 7
+		tabLineH = math.max(18, minPx + 4)
+		tabH = math.max(52, minHit, tabLineH * 2 + 18)
+		refs.tabBar.Position = UDim2.fromOffset(18, tabY)
+		refs.tabBar.Size = UDim2.new(1, -36, 0, tabH)
+
+		local stripY = tabY + tabH + 6
+		local stripH = math.max(22, minPx + 7)
+		refs.strip.Position = UDim2.fromOffset(20, stripY)
+		refs.strip.Size = UDim2.new(1, -40, 0, stripH)
+
+		local scrollY = stripY + stripH + 5
+		refs.gridScroll.Position = UDim2.fromOffset(18, scrollY)
+		refs.gridScroll.Size = UDim2.new(1, -36, 1, -(scrollY + 12))
+		refs.riftScroll.Position = UDim2.fromOffset(18, scrollY)
+		refs.riftScroll.Size = UDim2.new(1, -36, 1, -(scrollY + 12))
+	end
+
+	for _, tab in tabWidgets do
+		applyTabLayout(tab, compact, tabH, tabLineH)
+	end
+	if riftTab then
+		applyTabLayout(riftTab, compact, tabH, tabLineH)
+	end
+
+	local cellSize = if compact then PHONE_CELL_SIZE else PC_CELL_SIZE
+	for _, grid in gridLayouts do
+		grid.CellSize = cellSize
+	end
+
+	for _, list in cardsByZone do
+		for _, card in list do
+			applyCardLayout(card, compact, minPx)
+		end
+	end
+	for _, sec in riftSections do
+		applyRiftSectionLayout(sec, compact, minPx)
+	end
+
+	task.defer(syncVisibleViewports)
+end
+
+----------------------------------------------------------------------------
 -- Open / Close modal panel (builds cards once per open; cleans all on close)
 ----------------------------------------------------------------------------
 local function close()
@@ -1094,6 +1413,7 @@ local function close()
 		openTrove:Clean()
 		openTrove = nil
 	end
+	panelRefs = nil
 	totalProgressLabel = nil
 	totalFillBar = nil
 	zoneHeaderLabel = nil
@@ -1104,6 +1424,8 @@ local function close()
 	table.clear(riftSections)
 	table.clear(tabWidgets)
 	table.clear(cardsByZone)
+	table.clear(scaledTexts)
+	table.clear(gridLayouts)
 	table.clear(pool)
 	BaseEvents.StationClosed:Fire(STATION_ID)
 end
@@ -1118,6 +1440,8 @@ local function open()
 	end
 
 	isOpen = true
+	table.clear(scaledTexts)
+	table.clear(gridLayouts)
 	local trove = Trove.new()
 	openTrove = trove
 
@@ -1195,28 +1519,36 @@ local function open()
 		ZIndex = 12,
 		Parent = card,
 	})
-	makeLabel({
-		Name = "Eyebrow",
-		Text = string.upper(string.format("CHAPTER %d · %s", summary.chapter.id, summary.chapter.name)),
-		Font = FONT,
-		TextSize = 12,
-		TextColor3 = C.cyan,
-		Position = UDim2.fromOffset(0, 4),
-		Size = UDim2.new(0.5, 0, 0, 16),
-		ZIndex = 12,
-		Parent = header,
-	})
-	makeLabel({
-		Name = "Title",
-		Text = "COLLECTION BOOK",
-		Font = FONT_HEAVY,
-		TextSize = 23,
-		TextColor3 = C.fg,
-		Position = UDim2.fromOffset(0, 22),
-		Size = UDim2.new(0.5, 0, 0, 28),
-		ZIndex = 12,
-		Parent = header,
-	})
+	local eyebrowLabel = trackText(
+		makeLabel({
+			Name = "Eyebrow",
+			Text = string.upper(string.format("CHAPTER %d · %s", summary.chapter.id, summary.chapter.name)),
+			Font = FONT,
+			TextSize = 12,
+			TextColor3 = C.cyan,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(0, 4),
+			Size = UDim2.new(0.5, 0, 0, 16),
+			ZIndex = 12,
+			Parent = header,
+		}),
+		12
+	)
+	local titleLabel = trackText(
+		makeLabel({
+			Name = "Title",
+			Text = "COLLECTION BOOK",
+			Font = FONT_HEAVY,
+			TextSize = 23,
+			TextColor3 = C.fg,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(0, 22),
+			Size = UDim2.new(0.5, 0, 0, 28),
+			ZIndex = 12,
+			Parent = header,
+		}),
+		23
+	)
 
 	-- Total progress box (left of Close button)
 	local progBox: Frame = make("Frame", {
@@ -1233,18 +1565,22 @@ local function open()
 		corner(7),
 		stroke(C.cyan, 0.65, 1),
 	})
-	totalProgressLabel = makeLabel({
-		Name = "Count",
-		Text = "0 / 0 caught",
-		Font = FONT_HEAVY,
-		TextSize = 14,
-		TextColor3 = C.fg,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(8, 5),
-		Size = UDim2.new(1, -16, 0, 18),
-		ZIndex = 13,
-		Parent = progBox,
-	})
+	totalProgressLabel = trackText(
+		makeLabel({
+			Name = "Count",
+			Text = "0 / 0 caught",
+			Font = FONT_HEAVY,
+			TextSize = 14,
+			TextColor3 = C.fg,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(8, 5),
+			Size = UDim2.new(1, -16, 0, 18),
+			ZIndex = 13,
+			Parent = progBox,
+		}),
+		14
+	)
 	local progTrack: Frame = make("Frame", {
 		Name = "Track",
 		BackgroundColor3 = C.track,
@@ -1289,20 +1625,23 @@ local function open()
 		corner(8),
 		stroke(Color3.fromRGB(165, 238, 255), 0.3, 1.5),
 	})
-	makeLabel({
-		Text = "CLOSE",
-		Font = FONT_HEAVY,
-		TextSize = 15,
-		TextColor3 = C.cyanDark,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Size = UDim2.fromScale(1, 1),
-		ZIndex = 14,
-		Parent = closeVisual,
-	})
+	trackText(
+		makeLabel({
+			Text = "CLOSE",
+			Font = FONT_HEAVY,
+			TextSize = 15,
+			TextColor3 = C.cyanDark,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 14,
+			Parent = closeVisual,
+		}),
+		15
+	)
 	trove:Connect(closeHit.Activated, close)
 
 	-- Divider
-	make("Frame", {
+	local divider: Frame = make("Frame", {
 		Name = "Divider",
 		BackgroundColor3 = C.cyan,
 		BackgroundTransparency = 0.78,
@@ -1350,31 +1689,38 @@ local function open()
 		local tabStroke = stroke(C.disabled, 0.45, 1.4)
 		tabStroke.Parent = tabBtn
 
-		local titleLbl = makeLabel({
-			Name = "ZoneName",
-			Text = zs.zone.name,
-			Font = FONT_HEAVY,
-			TextSize = 14,
-			TextColor3 = C.muted,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Position = UDim2.fromOffset(6, 7),
-			Size = UDim2.new(1, -12, 0, 18),
-			ZIndex = 13,
-			Parent = tabBtn,
-		})
-		local countLbl = makeLabel({
-			Name = "ZoneCount",
-			Text = string.format("%d / %d", zs.caught, zs.total),
-			Font = FONT,
-			TextSize = 12,
-			TextColor3 = C.muted,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			Position = UDim2.fromOffset(6, 28),
-			Size = UDim2.new(1, -12, 0, 16),
-			ZIndex = 13,
-			Parent = tabBtn,
-		})
+		local titleLbl = trackText(
+			makeLabel({
+				Name = "ZoneName",
+				Text = zs.zone.name,
+				Font = FONT_HEAVY,
+				TextSize = 14,
+				TextColor3 = C.muted,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				Position = UDim2.fromOffset(6, 7),
+				Size = UDim2.new(1, -12, 0, 18),
+				ZIndex = 13,
+				Parent = tabBtn,
+			}),
+			14
+		)
+		local countLbl = trackText(
+			makeLabel({
+				Name = "ZoneCount",
+				Text = string.format("%d / %d", zs.caught, zs.total),
+				Font = FONT,
+				TextSize = 12,
+				TextColor3 = C.muted,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				Position = UDim2.fromOffset(6, 28),
+				Size = UDim2.new(1, -12, 0, 16),
+				ZIndex = 13,
+				Parent = tabBtn,
+			}),
+			12
+		)
 
 		local targetZoneId = zs.zone.id
 		trove:Connect(tabBtn.Activated, function()
@@ -1407,32 +1753,38 @@ local function open()
 		}, { corner(8) })
 		local tabStroke = stroke(C.disabled, 0.45, 1.4)
 		tabStroke.Parent = tabBtn
-		local titleLbl = makeLabel({
-			Name = "ZoneName",
-			Text = "RIFTS",
-			Font = FONT_HEAVY,
-			TextSize = 14,
-			TextColor3 = C.muted,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Position = UDim2.fromOffset(6, 7),
-			Size = UDim2.new(1, -12, 0, 18),
-			ZIndex = 13,
-			Parent = tabBtn,
-		})
-		local countLbl = makeLabel({
-			Name = "ZoneCount",
-			Text = "0 / 0 entered",
-			Font = FONT,
-			TextSize = 12,
-			TextColor3 = C.muted,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Position = UDim2.fromOffset(6, 28),
-			Size = UDim2.new(1, -12, 0, 16),
-			ZIndex = 13,
-			Parent = tabBtn,
-		})
+		local titleLbl = trackText(
+			makeLabel({
+				Name = "ZoneName",
+				Text = "RIFTS",
+				Font = FONT_HEAVY,
+				TextSize = 14,
+				TextColor3 = C.muted,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				Position = UDim2.fromOffset(6, 7),
+				Size = UDim2.new(1, -12, 0, 18),
+				ZIndex = 13,
+				Parent = tabBtn,
+			}),
+			14
+		)
+		local countLbl = trackText(
+			makeLabel({
+				Name = "ZoneCount",
+				Text = "0 / 0 entered",
+				Font = FONT,
+				TextSize = 12,
+				TextColor3 = C.muted,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				Position = UDim2.fromOffset(6, 28),
+				Size = UDim2.new(1, -12, 0, 16),
+				ZIndex = 13,
+				Parent = tabBtn,
+			}),
+			12
+		)
 		trove:Connect(tabBtn.Activated, function()
 			selectZone(RIFTS_TAB_ID)
 		end)
@@ -1455,31 +1807,45 @@ local function open()
 		ZIndex = 12,
 		Parent = card,
 	})
-	zoneHeaderLabel = makeLabel({
-		Name = "ZoneProgress",
-		Text = "",
-		Font = FONT_HEAVY,
-		TextSize = 14,
-		TextColor3 = C.fg,
-		Size = UDim2.fromScale(0.5, 1),
-		ZIndex = 12,
-		Parent = strip,
-	})
-	zoneHintLabel = makeLabel({
-		Name = "ZoneHint",
-		Text = "",
-		Font = FONT_BODY,
-		TextSize = 12,
-		TextColor3 = C.muted,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.fromScale(0.5, 1),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		ZIndex = 12,
-		Parent = strip,
-	})
+	zoneHeaderLabel = trackText(
+		makeLabel({
+			Name = "ZoneProgress",
+			Text = "",
+			Font = FONT_HEAVY,
+			TextSize = 14,
+			TextColor3 = C.fg,
+			Size = UDim2.new(0.5, -6, 1, 0),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = 12,
+			Parent = strip,
+		}),
+		14
+	)
+	zoneHintLabel = trackText(
+		makeLabel({
+			Name = "ZoneHint",
+			Text = "",
+			Font = FONT_BODY,
+			TextSize = 12,
+			TextColor3 = C.muted,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Position = UDim2.new(0.5, 6, 0, 0),
+			Size = UDim2.new(0.5, -6, 1, 0),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = 12,
+			Parent = strip,
+		}),
+		12
+	)
 
 	-- Scrollable creature grid
+	local mainGridLayout: UIGridLayout = make("UIGridLayout", {
+		CellSize = PC_CELL_SIZE,
+		CellPadding = UDim2.fromOffset(12, 12),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	})
+	table.insert(gridLayouts, mainGridLayout)
 	local scroll: ScrollingFrame = make("ScrollingFrame", {
 		Name = "CreatureGrid",
 		BackgroundColor3 = C.panelBot,
@@ -1503,12 +1869,7 @@ local function open()
 			PaddingLeft = UDim.new(0, 10),
 			PaddingRight = UDim.new(0, 14),
 		}),
-		make("UIGridLayout", {
-			CellSize = UDim2.fromOffset(206, 266),
-			CellPadding = UDim2.fromOffset(12, 12),
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		}),
+		mainGridLayout,
 	})
 	gridScroll = scroll
 
@@ -1591,54 +1952,68 @@ local function open()
 			ZIndex = 14,
 			Parent = head,
 		}, { corner(3) })
-		local nameLbl = makeLabel({
-			Name = "RiftName",
-			Text = tier.name,
-			Font = FONT_HEAVY,
-			TextSize = 17,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Position = UDim2.fromOffset(22, 6),
-			Size = UDim2.new(0.55, -22, 0, 22),
-			ZIndex = 14,
-			Parent = head,
-		})
-		local seenLbl = makeLabel({
-			Name = "Entered",
-			Text = "Never entered",
-			Font = FONT_BODY,
-			TextSize = 12,
-			TextColor3 = C.muted,
-			Position = UDim2.fromOffset(22, 30),
-			Size = UDim2.new(0.55, -22, 0, 18),
-			ZIndex = 14,
-			Parent = head,
-		})
-		local progLbl = makeLabel({
-			Name = "Progress",
-			Text = "",
-			Font = FONT_HEAVY,
-			TextSize = 13,
-			TextColor3 = C.cyan,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			Position = UDim2.fromScale(0.55, 0),
-			Size = UDim2.new(0.45, -12, 0, 28),
-			ZIndex = 14,
-			Parent = head,
-		})
-		local lockLbl = makeLabel({
-			Name = "Locked",
-			Text = "Find this rift to unlock",
-			Font = FONT_BODY,
-			TextSize = 12,
-			TextColor3 = C.amber,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Position = UDim2.new(0.55, 0, 0, 30),
-			Size = UDim2.new(0.45, -12, 0, 18),
-			Visible = false,
-			ZIndex = 14,
-			Parent = head,
-		})
+		local nameLbl = trackText(
+			makeLabel({
+				Name = "RiftName",
+				Text = tier.name,
+				Font = FONT_HEAVY,
+				TextSize = 17,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				Position = UDim2.fromOffset(22, 6),
+				Size = UDim2.new(0.55, -22, 0, 22),
+				ZIndex = 14,
+				Parent = head,
+			}),
+			17
+		)
+		local seenLbl = trackText(
+			makeLabel({
+				Name = "Entered",
+				Text = "Never entered",
+				Font = FONT_BODY,
+				TextSize = 12,
+				TextColor3 = C.muted,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				Position = UDim2.fromOffset(22, 30),
+				Size = UDim2.new(0.55, -22, 0, 18),
+				ZIndex = 14,
+				Parent = head,
+			}),
+			12
+		)
+		local progLbl = trackText(
+			makeLabel({
+				Name = "Progress",
+				Text = "",
+				Font = FONT_HEAVY,
+				TextSize = 13,
+				TextColor3 = C.cyan,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				Position = UDim2.fromScale(0.55, 0),
+				Size = UDim2.new(0.45, -12, 0, 28),
+				ZIndex = 14,
+				Parent = head,
+			}),
+			13
+		)
+		local lockLbl = trackText(
+			makeLabel({
+				Name = "Locked",
+				Text = "Find this rift to unlock",
+				Font = FONT_BODY,
+				TextSize = 12,
+				TextColor3 = C.amber,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				Position = UDim2.new(0.55, 0, 0, 30),
+				Size = UDim2.new(0.45, -12, 0, 18),
+				Visible = false,
+				ZIndex = 14,
+				Parent = head,
+			}),
+			12
+		)
 		local cardHolder: Frame = make("Frame", {
 			Name = "Creatures",
 			BackgroundTransparency = 1,
@@ -1647,14 +2022,15 @@ local function open()
 			LayoutOrder = 1,
 			ZIndex = 13,
 			Parent = section,
-		}, {
-			make("UIGridLayout", {
-				CellSize = UDim2.fromOffset(206, 266),
-				CellPadding = UDim2.fromOffset(12, 12),
-				SortOrder = Enum.SortOrder.LayoutOrder,
-				HorizontalAlignment = Enum.HorizontalAlignment.Center,
-			}),
 		})
+		local riftGridLayout: UIGridLayout = make("UIGridLayout", {
+			CellSize = PC_CELL_SIZE,
+			CellPadding = UDim2.fromOffset(12, 12),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			Parent = cardHolder,
+		})
+		table.insert(gridLayouts, riftGridLayout)
 		local order = 0
 		for _, creatureId in tier.creatures do
 			local creature = Creatures.byId[creatureId]
@@ -1665,6 +2041,7 @@ local function open()
 		end
 		table.insert(riftSections, {
 			frame = section,
+			head = head,
 			bar = bar,
 			nameLabel = nameLbl,
 			seenLabel = seenLbl,
@@ -1675,11 +2052,30 @@ local function open()
 	end
 	cardsByZone[RIFTS_TAB_ID] = riftCards
 
+	panelRefs = {
+		header = header,
+		eyebrowLabel = eyebrowLabel,
+		titleLabel = titleLabel,
+		progBox = progBox,
+		progTrack = progTrack,
+		closeHit = closeHit,
+		closeVisual = closeVisual,
+		divider = divider,
+		tabBar = tabBar,
+		strip = strip,
+		gridScroll = scroll,
+		riftScroll = rScroll,
+	}
+
 	trove:Connect(scroll:GetPropertyChangedSignal("CanvasPosition"), syncVisibleViewports)
 	trove:Connect(scroll:GetPropertyChangedSignal("AbsoluteSize"), syncVisibleViewports)
 	trove:Connect(rScroll:GetPropertyChangedSignal("CanvasPosition"), syncVisibleViewports)
 	trove:Connect(rScroll:GetPropertyChangedSignal("AbsoluteSize"), syncVisibleViewports)
+	if rootScale then
+		trove:Connect(rootScale:GetPropertyChangedSignal("Scale"), applyResponsiveLayout)
+	end
 
+	applyResponsiveLayout()
 	BaseEvents.StationOpened:Fire(STATION_ID)
 	refreshOpenPanel()
 end
@@ -1703,7 +2099,10 @@ local function buildRootGui()
 		DisplayOrder = UiLayers.PanelLow,
 	})
 	trove:Add(gui)
-	bindUiScale(gui, trove)
+	rootScale = bindUiScale(gui, trove)
+	trove:Add(function()
+		rootScale = nil
+	end)
 
 	-- Positioned directly under SettingsController's GearButton (x=16, y=12, h=70 -> y=94)
 	-- 70x70 logical = 45.5px at 0.65 mobile UIScale (>= 44px touch target)
