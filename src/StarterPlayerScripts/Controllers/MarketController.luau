@@ -1607,12 +1607,13 @@ local function buildGui(): ScreenGui
 	gridScroll = scroll
 	-- Phone / short screens: High Demand board becomes one line, the Select row slims down, so at
 	-- least 2 card rows fit (#535). PC and tablet keep the full layout.
+	local footerFrame: Frame? = nil
 	local function applyCompact()
 		local compact = panelScale.Scale < 0.75
 		compactBoard = compact
-		local boardH = if compact then 32 else 86
-		local toolH = if compact then 44 else 68
-		local gap = if compact then 4 else 6
+		local boardH = if compact then 30 else 86
+		local toolH = if compact then 34 else 68
+		local gap = if compact then 3 else 6
 		boardBox.Size = UDim2.new(1, 0, 0, boardH)
 		boardBox.Position = UDim2.fromOffset(0, if compact then 72 else 74)
 		local padV = if compact then 2 else 6
@@ -1655,7 +1656,13 @@ local function buildGui(): ScreenGui
 		cl.Size = UDim2.new(1, -countX, 1, 0)
 		local scrollTop = toolbar.Position.Y.Offset + toolH + gap
 		scroll.Position = UDim2.fromOffset(0, scrollTop)
-		scroll.Size = UDim2.new(1, 0, 1, -(scrollTop + 74))
+		local footerH = if compact then 54 else 68
+		if footerFrame and sellButton then
+			footerFrame.Size = UDim2.new(1, 0, 0, footerH)
+			sellButton.Size = UDim2.fromOffset(316, footerH)
+			sellButton.TextSize = if compact then 15 else 17
+		end
+		scroll.Size = UDim2.new(1, 0, 1, -(scrollTop + footerH + (if compact then 3 else 6)))
 		refreshCountdown()
 		refreshBoardWidgets()
 		renderVisibleRows()
@@ -1729,7 +1736,8 @@ local function buildGui(): ScreenGui
 		Parent = sellBtn,
 	})
 	sellButton = sellBtn
-	trove:Connect(sellBtn.Activated, onSellClicked)
+	PanelLayout.padHit(sellBtn, onSellClicked) -- 68 px touch area even when the compact footer is slimmer (#535)
+	footerFrame = footer
 
 	-- Epic+ confirmation modal overlay
 	local overlay: Frame = make("Frame", {
