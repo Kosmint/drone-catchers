@@ -54,6 +54,11 @@ local PIP_SIZE = 14
 -- stroke widths in px at a 1080 px tall screen; scaled to the viewport, never under MIN_RING_PX
 local RING_PX, OUTLINE_PX, RIM_PX = 7, 13, 4
 local MIN_RING_PX = 3
+-- the first hazards of each rift carry a "Dodge the ring!" line, so a new player learns what the
+-- rings mean (#580 playtest: "I saw them but didn't know what they do")
+local HINT_COUNT = 2
+local HINT_TEXT = "Dodge the ring!"
+local HINT_PX = 26 -- text size at a 1080 px tall screen
 
 type Slot = {
 	world: Vector3, -- the hazard's centre on the flight plane
@@ -69,6 +74,7 @@ type Slot = {
 	ring: Frame,
 	ringStroke: UIStroke,
 	flash: Frame,
+	hint: TextLabel, -- "Dodge the ring!" over the ring, on the first HINT_COUNT hazards of a rift
 	id: number, -- hazard id it shows, 0 = free
 	stamp: number,
 }
@@ -86,6 +92,7 @@ local cursor = 1
 local reported: { [number]: boolean } = {}
 local ejectShown = false
 local frameNo = 0
+local hintsLeft = 0 -- hazards of this rift that still get the hint line
 
 -- pooled visuals (screen space, built once and reused for every rift)
 local slots: { Slot } = {}
@@ -98,6 +105,7 @@ local pipGui: ScreenGui? = nil
 local pipFrames: { Frame } = {}
 local pipNext: Frame? = nil -- the "next" pip, pulsed while only one hit is left
 local pipDanger = false
+local pipKinds: { string } = {} -- each pip's last kind, to spot the one a hit just took
 local ejectGui: ScreenGui? = nil
 local ejectFlash: Frame? = nil
 local ejectLabel: TextLabel? = nil
@@ -169,6 +177,24 @@ local function makeSlot(parent: Instance): Slot
 	local rimStroke = stroke(rim, RIM_PX)
 	local flash = circle(gui, "Flash")
 	flash.BackgroundColor3 = WHITE
+	local hint = Instance.new("TextLabel")
+	hint.Name = "Hint"
+	hint.AnchorPoint = Vector2.new(0.5, 1)
+	hint.Position = UDim2.fromScale(0.5, 0)
+	hint.Size = UDim2.fromOffset(0, 0)
+	hint.AutomaticSize = Enum.AutomaticSize.XY
+	hint.BackgroundTransparency = 1
+	hint.Font = Enum.Font.GothamBlack
+	hint.Text = HINT_TEXT
+	hint.TextSize = HINT_PX
+	hint.TextColor3 = WHITE
+	hint.ZIndex = 3
+	hint.Visible = false
+	local hintStroke = Instance.new("UIStroke")
+	hintStroke.Thickness = 3
+	hintStroke.Color = NAVY
+	hintStroke.Parent = hint
+	hint.Parent = gui
 	gui.Parent = parent
 	return {
 		world = Vector3.zero,
@@ -184,6 +210,7 @@ local function makeSlot(parent: Instance): Slot
 		ring = ring,
 		ringStroke = ringStroke,
 		flash = flash,
+		hint = hint,
 		id = 0,
 		stamp = 0,
 	}
@@ -193,6 +220,7 @@ local function releaseSlot(s: Slot)
 	slotOf[s.id] = nil
 	s.id = 0
 	s.gui.Visible = false
+	s.hint.Visible = false
 end
 
 -- Stroke widths follow the screen height: about 7 / 13 / 4 px at 1080 p, the ring never under 3 px.
@@ -200,6 +228,11 @@ local function applyStrokes(s: Slot)
 	s.ringStroke.Thickness = math.max(MIN_RING_PX, RING_PX * strokeScale)
 	s.outlineStroke.Thickness = math.max(MIN_RING_PX + 3, OUTLINE_PX * strokeScale)
 	s.rimStroke.Thickness = math.max(2, RIM_PX * strokeScale)
+	s.hint.TextSize = math.max(16, math.floor(HINT_PX * strokeScale))
+	local hs = s.hint:FindFirstChildOfClass("UIStroke")
+	if hs then
+		hs.Thickness = math.max(2, 3 * strokeScale)
+	end
 end
 
 local function slotFor(h: RiftHazards.Hazard): Slot?
@@ -219,6 +252,10 @@ local function slotFor(h: RiftHazards.Hazard): Slot?
 			c.fill.BackgroundColor3 = st.color
 			c.rimStroke.Color = st.accent
 			c.ringStroke.Color = st.color
+			c.hint.Visible = hintsLeft > 0
+			if hintsLeft > 0 then
+				hintsLeft -= 1
+			end
 			applyStrokes(c)
 			c.gui.Visible = true
 			return c
@@ -258,6 +295,17 @@ local function drawSlot(s: Slot, f: RiftHazardView.Frame, phase: string)
 	local flashSize = 0.5 * (1 + 0.35 * f.flash)
 	s.flash.Size = UDim2.fromScale(flashSize, flashSize)
 	s.flash.BackgroundTransparency = 1 - f.flash * 0.8
+	if s.hint.Visible then
+		-- just above the ring's outline (canvas fractions: the outline is ringSize * 1.1 across),
+		-- in through the pre-telegraph, solid through the warn, gone with the hit
+		s.hint.Position = UDim2.fromScale(0.5, 0.5 - ringSize * 0.55 - 0.04)
+		local a = if phase == "hit" then 0 elseif phase == "pre" then preP else 1
+		s.hint.TextTransparency = 1 - a
+		local hs = s.hint:FindFirstChildOfClass("UIStroke")
+		if hs then
+			hs.Transparency = 1 - a
+		end
+	end
 end
 
 -- Moves the canvas onto the projected hazard centre and sizes it to 4r studs (pxPerStud is the
@@ -269,6 +317,26 @@ local function placeCanvas(s: Slot, cam: Camera, pxPerStud: number)
 	s.gui.Size = UDim2.fromOffset(px, px)
 end
 
+-- A pip a hit just took: it pops big and white, then shrinks into the spent colour, and the row
+-- shakes, so the player sees what the hit cost.
+local function popPip(f: Frame)
+	f.BackgroundColor3 = WHITE
+	f.Size = UDim2.fromOffset(PIP_SIZE * 2.2, PIP_SIZE * 2.2)
+	local info = TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	TweenService:Create(f, info, { Size = UDim2.fromOffset(PIP_SIZE, PIP_SIZE), BackgroundColor3 = PIP_SPENT }):Play()
+	local row = f.Parent
+	if row and row:IsA("Frame") then
+		local home = UDim2.new(0.5, 0, 0, 66)
+		row.Position = home + UDim2.fromOffset(8, 0)
+		local shake = TweenInfo.new(0.06, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, 3, true)
+		local t = TweenService:Create(row, shake, { Position = home - UDim2.fromOffset(8, 0) })
+		t.Completed:Connect(function()
+			row.Position = home
+		end)
+		t:Play()
+	end
+end
+
 local function setPips(hits: number)
 	hitsTaken = hits
 	local row = RiftHitPips.row(hits, maxHits)
@@ -277,11 +345,17 @@ local function setPips(hits: number)
 	for i, f in pipFrames do
 		local kind = row.pips[i]
 		local left = kind ~= "lost"
-		f.BackgroundColor3 = if left then PIP_LEFT else PIP_SPENT
-		f.Size = UDim2.fromOffset(PIP_SIZE, PIP_SIZE)
+		local justLost = not left and pipKinds[i] ~= nil and pipKinds[i] ~= "lost"
+		pipKinds[i] = kind
 		local s = f:FindFirstChildOfClass("UIStroke")
 		if s then
 			s.Color = if left then WHITE else Color3.fromRGB(110, 100, 130)
+		end
+		if justLost then
+			popPip(f)
+		else
+			f.BackgroundColor3 = if left then PIP_LEFT else PIP_SPENT
+			f.Size = UDim2.fromOffset(PIP_SIZE, PIP_SIZE)
 		end
 		if kind == "next" then
 			pipNext = f
@@ -315,7 +389,25 @@ local function buildPips()
 		layout.FillDirection = Enum.FillDirection.Horizontal
 		layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 		layout.Padding = UDim.new(0, 5)
+		layout.VerticalAlignment = Enum.VerticalAlignment.Center
+		layout.SortOrder = Enum.SortOrder.LayoutOrder
 		layout.Parent = row
+		-- what the pips are (#580 playtest)
+		local label = Instance.new("TextLabel")
+		label.Name = "Label"
+		label.LayoutOrder = 0
+		label.Size = UDim2.fromOffset(0, PIP_SIZE)
+		label.AutomaticSize = Enum.AutomaticSize.X
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.GothamBold
+		label.Text = "HITS LEFT"
+		label.TextSize = 12
+		label.TextColor3 = WHITE
+		local ls = Instance.new("UIStroke")
+		ls.Thickness = 1.5
+		ls.Color = NAVY
+		ls.Parent = label
+		label.Parent = row
 		row.Parent = g
 		g.Parent = playerGui
 		pipGui = g
@@ -325,6 +417,7 @@ local function buildPips()
 		f:Destroy()
 	end
 	table.clear(pipFrames)
+	table.clear(pipKinds)
 	for i = 1, maxHits do
 		local f = Instance.new("Frame")
 		f.Name = "Pip" .. i
@@ -418,6 +511,7 @@ function RiftHazardController.begin(info: {
 	cursor = 1
 	table.clear(reported)
 	ejectShown = false
+	hintsLeft = HINT_COUNT
 	local g = ensureHazardGui()
 	if #slots == 0 or slots[1].gui.Parent ~= g then
 		for _, s in slots do
