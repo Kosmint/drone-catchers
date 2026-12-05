@@ -1,0 +1,194 @@
+--!strict
+-- Unit tests for Shared/RiftDebriefView (Stage 11 #528, run with lune).
+-- Run from the repo root:  lune run scripts/tests/RiftDebriefView.spec.luau
+
+local process = require("@lune/process")
+local MockShared = require("./lib/MockShared")
+
+local mock = MockShared.create()
+local RiftDebriefView = mock.require(mock.Shared.RiftDebriefView)
+
+local failures, passed = 0, 0
+local function check(cond: boolean, msg: string)
+	if cond then
+		passed += 1
+	else
+		failures += 1
+		print("FAIL: " .. msg)
+	end
+end
+
+local nan = 0 / 0
+
+local anomaly = { id = "Anomaly", name = "Anomaly", index = 1 }
+
+local function catch(creatureId: any, name: any, rarity: any, value: any, modifiers: any?)
+	return { creatureId = creatureId, name = name, rarity = rarity, value = value, modifiers = modifiers }
+end
+
+-- isRift that flags the given ids as rift creatures.
+local function riftIds(ids: { [string]: boolean }): (creatureId: any) -> boolean
+	return function(creatureId: any): boolean
+		return ids[creatureId] == true
+	end
+end
+
+-- no rift -> nil
+do
+	check(RiftDebriefView.build({}, nil, 64, riftIds({})) == nil, "nil rift -> nil")
+	check(RiftDebriefView.build({}, "x" :: any, 64, riftIds({})) == nil, "string rift -> nil")
+	check(RiftDebriefView.build({}, 123 :: any, 64, riftIds({})) == nil, "number rift -> nil")
+end
+
+-- header: m:ss and the bad-seconds fallback
+do
+	local isRift = riftIds({})
+	check(RiftDebriefView.build({}, anomaly, 5, isRift).header == "ANOMALY RIFT · 0:05 inside", "5 s -> 0:05")
+	check(RiftDebriefView.build({}, anomaly, 64, isRift).header == "ANOMALY RIFT · 1:04 inside", "64 s -> 1:04")
+	check(RiftDebriefView.build({}, anomaly, 720, isRift).header == "ANOMALY RIFT · 12:00 inside", "720 s -> 12:00")
+	check(RiftDebriefView.build({}, anomaly, nil, isRift).header == "ANOMALY RIFT", "nil seconds -> no inside part")
+	check(RiftDebriefView.build({}, anomaly, nan, isRift).header == "ANOMALY RIFT", "NaN seconds -> no inside part")
+	check(RiftDebriefView.build({}, anomaly, -1, isRift).header == "ANOMALY RIFT", "negative seconds -> no inside part")
+	check(
+		RiftDebriefView.build({}, anomaly, math.huge, isRift).header == "ANOMALY RIFT",
+		"inf seconds -> no inside part"
+	)
+	check(
+		RiftDebriefView.build({}, anomaly, "x" :: any, isRift).header == "ANOMALY RIFT",
+		"string seconds -> no inside part"
+	)
+end
+
+-- rift name: "Rift" suffix added only when missing (no double "RIFT")
+do
+	local flicker = { id = "Flicker", name = "Flicker Rift", index = 2 }
+	local v = RiftDebriefView.build({}, flicker, 64, riftIds({}))
+	check(v.header == "FLICKER RIFT · 1:04 inside", "name with 'Rift' isn't doubled")
+
+	local noName = { id = "Null", index = 9 }
+	local v2 = RiftDebriefView.build({}, noName, 64, riftIds({}))
+	check(v2.header == "NULL RIFT · 1:04 inside", "missing name falls back to id")
+end
+
+-- grouping with and without modifiers
+do
+	local isRift = riftIds({ GlitchMoth = true })
+	local catches = {
+		catch("GlitchMoth", "Glitch Moth", "Anomalous", 100, { "Glitched" }),
+		catch("GlitchMoth", "Glitch Moth", "Anomalous", 200, { "Glitched" }),
+		catch("GlitchMoth", "Glitch Moth", "Anomalous", 50, nil),
+	}
+	local v = RiftDebriefView.build(catches, anomaly, 64, isRift)
+	check(#v.riftRows == 2, "same name+mods merge; the no-modifier catch is its own row")
+	check(v.riftRows[1].text == "2× Glitch Moth  [Glitched]", "modifier row text")
+	check(v.riftRows[1].count == 2 and v.riftRows[1].value == 300, "modifier row count/value")
+	check(v.riftRows[1].valueText == "300", "modifier row valueText")
+	check(v.riftRows[1].rarity == "Anomalous", "modifier row rarity")
+	check(v.riftRows[2].text == "1× Glitch Moth", "no-modifier row text")
+	check(v.riftRows[2].count == 1 and v.riftRows[2].value == 50, "no-modifier row count/value")
+	check(#v.otherRows == 0, "no other catches")
+end
+
+-- ordering: highest value first, ties by name
+do
+	local isRift = riftIds({ Alpha = true, Beta = true, Gamma = true })
+	local catches = {
+		catch("Beta", "Beta Moth", "Anomalous", 100),
+		catch("Alpha", "Alpha Moth", "Anomalous", 100),
+		catch("Gamma", "Gamma Moth", "Anomalous", 300),
+	}
+	local v = RiftDebriefView.build(catches, anomaly, 64, isRift)
+	check(v.riftRows[1].text == "1× Gamma Moth", "highest value first")
+	check(v.riftRows[2].text == "1× Alpha Moth", "tie broken by name (Alpha before Beta)")
+	check(v.riftRows[3].text == "1× Beta Moth", "tie broken by name")
+end
+
+-- rift rows vs other rows
+do
+	local isRift = riftIds({ GlitchMoth = true })
+	local catches = {
+		catch("GlitchMoth", "Glitch Moth", "Anomalous", 30000),
+		catch("CloudFin", "Cloud Fin", "Common", 15000),
+		catch("GlitchMoth", "Glitch Moth", "Anomalous", 30000),
+	}
+	local v = RiftDebriefView.build(catches, anomaly, 64, isRift)
+	check(#v.riftRows == 1 and v.riftRows[1].value == 60000, "rift catches grouped together")
+	check(#v.otherRows == 1 and v.otherRows[1].value == 15000, "other catches grouped together")
+	check(v.riftRows[1].text == "2× Glitch Moth", "rift row text")
+	check(v.otherRows[1].text == "1× Cloud Fin", "other row text")
+	check(v.otherRows[1].rarity == "Common", "other row keeps rarity")
+end
+
+-- totals and their texts
+do
+	local isRift = riftIds({ GlitchMoth = true })
+	local catches = {
+		catch("GlitchMoth", "Glitch Moth", "Anomalous", 60000),
+		catch("CloudFin", "Cloud Fin", "Common", 15000),
+	}
+	local v = RiftDebriefView.build(catches, anomaly, 64, isRift)
+	check(v.riftTotal == 60000, "rift total")
+	check(v.riftTotalText == "Rift haul: 60K", "rift haul text")
+	check(v.total == 75000, "grand total")
+	check(v.totalText == "Cargo value: 75K", "cargo value text")
+	check(v.empty == false, "not empty")
+	check(v.emptyText == nil, "no empty text")
+end
+
+-- rift with zero rift catches -> empty
+do
+	local isRift = riftIds({})
+	local catches = { catch("CloudFin", "Cloud Fin", "Common", 15000) }
+	local v = RiftDebriefView.build(catches, anomaly, 64, isRift)
+	check(v.empty == true, "no rift catches -> empty")
+	check(v.emptyText == "The rift closed before you caught anything.", "empty text")
+	check(#v.riftRows == 0, "no rift rows")
+	check(v.riftTotal == 0 and v.riftTotalText == "Rift haul: 0", "zero rift haul")
+	check(v.total == 15000 and v.totalText == "Cargo value: 15K", "total still counts others")
+
+	local v2 = RiftDebriefView.build(nil, anomaly, 64, isRift)
+	check(v2 ~= nil and v2.empty == true and #v2.riftRows == 0, "nil catches -> empty view")
+end
+
+-- junk input: skipped entries, NaN/negative values, name fallback, non-string modifiers
+do
+	local isRift = riftIds({ GlitchMoth = true })
+	local catches = {
+		catch("GlitchMoth", "Glitch Moth", "Anomalous", 100),
+		{ creatureId = "Nameless", value = 50 },
+		"junk",
+		nil,
+		{ creatureId = "Bad", name = "Bad Value", value = nan },
+		{ creatureId = "Neg", name = "Negative", value = -20 },
+		{ creatureId = "Modded", name = "Modded", value = 10, modifiers = { "B", "A", 7, nil, "B" } },
+	}
+	local v = RiftDebriefView.build(catches, anomaly, 64, isRift)
+	check(v ~= nil, "junk catches still build")
+	check(#v.riftRows == 1 and v.riftRows[1].value == 100, "rift catch kept")
+	check(v.otherRows[1].text == "1× Nameless", "missing name -> creatureId")
+	check(v.otherRows[2].text == "1× Modded  [A, B, B]", "modifiers sorted and non-strings dropped")
+	check(v.otherRows[3].text == "1× Bad Value" and v.otherRows[3].value == 0, "NaN value -> 0")
+	check(v.otherRows[4].text == "1× Negative" and v.otherRows[4].value == 0, "negative value -> 0")
+end
+
+-- an erroring isRift is treated as false
+do
+	local function boom(_creatureId: any): boolean
+		error("isRift blew up")
+	end
+	local catches = {
+		catch("GlitchMoth", "Glitch Moth", "Anomalous", 100),
+		catch("CloudFin", "Cloud Fin", "Common", 50),
+	}
+	local v = RiftDebriefView.build(catches, anomaly, 64, boom :: any)
+	check(v ~= nil, "erroring isRift still builds")
+	check(#v.riftRows == 0, "erroring isRift -> no rift catches")
+	check(#v.otherRows == 2, "everything falls to other rows")
+	check(v.empty == true, "erroring isRift -> empty")
+end
+
+if failures > 0 then
+	print(("RiftDebriefView: %d failure(s), %d passed"):format(failures, passed))
+	process.exit(1)
+end
+print(("RiftDebriefView: %d passed"):format(passed))
