@@ -104,6 +104,68 @@ do
 	end
 end
 
+-- colossal creatures (riftWeight < 1): rare, at most one per rift, deterministic
+do
+	for _, rid in { "Abyssal", "Null" } do
+		local rift = Rifts.byId[rid]
+		local isColossal: { [string]: boolean } = {}
+		for _, id in rift.creatures do
+			local c = Creatures.byId[id]
+			isColossal[id] = c ~= nil and c.riftWeight ~= nil and c.riftWeight < 1
+		end
+		local colossalCount, total, withColossal = 0, 0, 0
+		for seed = 1, 2000 do
+			local list = RiftSpawns.build(seed * 104, rift)
+			check(same(list, RiftSpawns.build(seed * 104, rift)), `{rid} seed {seed}: same list twice`)
+			local n = 0
+			for _, s in list do
+				total += 1
+				if isColossal[s.creatureId] then
+					n += 1
+				end
+			end
+			check(n <= 1, `{rid} seed {seed}: {n} colossals`)
+			colossalCount += n
+			withColossal += if n > 0 then 1 else 0
+		end
+		local share = colossalCount / total
+		check(share >= 0.03 and share <= 0.10, `{rid}: colossal share {share} in 3-10%`)
+		check(withColossal > 0, `{rid}: a colossal does appear sometimes`)
+	end
+
+	-- tiers without weights stay uniform
+	local counts: { [string]: number } = {}
+	local total = 0
+	for seed = 1, 2000 do
+		for _, s in RiftSpawns.build(seed * 31, R1) do
+			counts[s.creatureId] = (counts[s.creatureId] or 0) + 1
+			total += 1
+		end
+	end
+	for _, id in R1.creatures do
+		local share = (counts[id] or 0) / total
+		check(math.abs(share - 1 / #R1.creatures) < 0.02, `R1 {id}: share {share} is uniform`)
+	end
+
+	-- junk weights count as 1
+	local saved = Creatures.byId.DeepLeviathan.riftWeight
+	local abyssal = Rifts.byId.Abyssal
+	for _, junk in { 0 / 0, 0, -3, math.huge } do
+		Creatures.byId.DeepLeviathan.riftWeight = junk
+		local cnt, tot = 0, 0
+		for seed = 1, 1000 do
+			for _, s in RiftSpawns.build(seed, abyssal) do
+				tot += 1
+				if s.creatureId == "DeepLeviathan" then
+					cnt += 1
+				end
+			end
+		end
+		check(cnt / tot > 0.2, `junk weight {junk}: counts as 1 (share {cnt / tot})`)
+	end
+	Creatures.byId.DeepLeviathan.riftWeight = saved
+end
+
 -- bad input
 do
 	check(#RiftSpawns.build(1, Rifts.byId.Flicker) == 0 or #Rifts.byId.Flicker.creatures > 0, "empty rift: none")

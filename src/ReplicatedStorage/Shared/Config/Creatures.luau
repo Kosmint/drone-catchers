@@ -18,6 +18,7 @@ export type Creature = {
 	color: Color3, -- body tint (placeholder visuals, UI accents)
 	look: string?, -- notes for the Blender creature kit (art/creatures-fable): silhouette, colours vs. zone sky
 	rift: string?, -- Config/Rifts id: only spawns inside that rift (RiftSpawns), never in a chapter zone
+	riftWeight: number?, -- pick weight inside its rift (default 1); < 1 = colossal: rare, at most one per rift (RiftSpawns)
 }
 
 local Chapters = require(script.Parent.Chapters)
@@ -560,6 +561,7 @@ local list: { Creature } = {
 		rift = "Abyssal",
 		rarity = "Abyssal",
 		behavior = "Heavy",
+		riftWeight = 0.2, -- ~4-6% of a rift's spawns (spec: 3-10%)
 		resistMult = 2,
 		boost = { family = "Money", stat = "income", amount = 0.9 },
 		lore = "As long as a skyscraper, and it has barely noticed you.",
@@ -618,6 +620,7 @@ local list: { Creature } = {
 		rift = "Null",
 		rarity = "Null",
 		behavior = "Heavy",
+		riftWeight = 0.2, -- ~4-6% of a rift's spawns (spec: 3-10%)
 		resistMult = 2,
 		boost = { family = "Money", stat = "income", amount = 1.0 },
 		lore = "Everything it touches goes quiet. It is still being made, or unmade.",
