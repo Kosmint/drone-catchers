@@ -23,6 +23,9 @@ local BEAM_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
 local FLASH_COLOR = ColorSequence.new(WHITE, BEAM_CYAN)
 local COS_HALF = math.cos(B.halfAngle)
 local TAN_HALF = math.tan(B.halfAngle)
+local AIM_DEAD_ZONE = 0.5 -- studs from nozzle: fall back to nearest-creature auto-aim (#604)
+local DRONE_RADIUS = 2.85 -- half of ~5.7 stud drone for body-contact targeting (#604)
+local TWO_PI = math.pi * 2
 local KICK_TIME = 0.15
 local FLASH_TIME = 0.2
 local STYLE_STEP = 1 / 30 -- throttle continuously varying visual styles to 30 Hz
@@ -493,6 +496,30 @@ function BeamController.cargoCount(): number
 	return cargoCount
 end
 
+local function isTargetInBeam(
+	l: CreatureSimClient.Live,
+	nx: number,
+	ny: number,
+	droneX: number,
+	droneY: number,
+	range: number
+): (boolean, number)
+	local dx, dy = l.x - nx, l.y - ny
+	local d = math.sqrt(dx * dx + dy * dy)
+	if d >= range then
+		return false, d
+	end
+	local contactR = DRONE_RADIUS + CreatureSimClient.radius(l)
+	local cdx, cdy = l.x - droneX, l.y - droneY
+	if cdx * cdx + cdy * cdy <= contactR * contactR then
+		return true, d
+	end
+	if d > 0.01 and (dx * aimDir.X + dy * aimDir.Y) / d > COS_HALF then
+		return true, d
+	end
+	return false, d
+end
+
 -- held: beam button down; aimPoint: world point or nil (auto-aim)
 -- flight: FlightController.state; nozzle: world position of the beam nozzle
 function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, flight: any, nozzle: Vector3): boolean
@@ -514,33 +541,41 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 	flight.beaming = active
 
 	local nx, ny = nozzle.X - ORIGIN.X, nozzle.Y - ORIGIN.Y
+	local droneX: number = flight.x
+	local droneY: number = flight.y
 	local creatures = CreatureSimClient.list()
 
 	-- aim direction
 	local desired: Vector2? = nil
 	if aimPoint then
 		local v = Vector2.new(aimPoint.X - nozzle.X, aimPoint.Y - nozzle.Y)
-		if v.Magnitude > 0.5 then
+		if v.Magnitude > AIM_DEAD_ZONE then
 			desired = v.Unit
 		end
-	else
-		-- auto-aim: nearest creature in reach (touch, or gamepad without right stick)
+	end
+	if not desired then
+		-- auto-aim: nearest targetable creature in reach (touch, gamepad without right stick,
+		-- or mouse inside the nozzle dead zone, #604)
 		local bestD = range * 1.15
 		for _, l in creatures do
 			if CreatureSimClient.isTargetable(l) then
 				local dx, dy = l.x - nx, l.y - ny
 				local d = math.sqrt(dx * dx + dy * dy)
-				if d < bestD and d > 0.01 then
+				if d < bestD then
 					bestD = d
-					desired = Vector2.new(dx / d, dy / d)
+					desired = if d > 0.01 then Vector2.new(dx / d, dy / d) else nil
 				end
 			end
 		end
 	end
 	if desired then
+		-- angular interpolation avoids the 180-degree antipodal lock of vector Lerp (#604)
+		local curAng = math.atan2(aimDir.Y, aimDir.X)
+		local desAng = math.atan2(desired.Y, desired.X)
+		local diff = (desAng - curAng + math.pi) % TWO_PI - math.pi
 		local k = 1 - math.exp(-18 * dt)
-		local v = aimDir:Lerp(desired, k)
-		aimDir = if v.Magnitude > 1e-3 then v.Unit else desired
+		local nextAng = curAng + diff * k
+		aimDir = Vector2.new(math.cos(nextAng), math.sin(nextAng))
 	end
 
 	-- targeting
@@ -549,9 +584,8 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 	if active then
 		for _, l in creatures do
 			if CreatureSimClient.isTargetable(l) then
-				local dx, dy = l.x - nx, l.y - ny
-				local d = math.sqrt(dx * dx + dy * dy)
-				if d < range and d > 0.01 and (dx * aimDir.X + dy * aimDir.Y) / d > COS_HALF and d < bestD then
+				local hit, d = isTargetInBeam(l, nx, ny, droneX, droneY, range)
+				if hit and d < bestD then
 					bestD = d
 					best = l
 				end
@@ -569,9 +603,8 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 		end
 		local inBeam = l == best
 		if not inBeam and swarmGroup ~= -1 and l.spawn.group == swarmGroup and swarmPulled < B.swarmMultiPull - 1 then
-			local dx, dy = l.x - nx, l.y - ny
-			local d = math.sqrt(dx * dx + dy * dy)
-			if d < range and d > 0.01 and (dx * aimDir.X + dy * aimDir.Y) / d > COS_HALF then
+			local hit = isTargetInBeam(l, nx, ny, droneX, droneY, range)
+			if hit then
 				inBeam = true
 				swarmPulled += 1
 			end
@@ -581,7 +614,7 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 			l.progress += dt * stats.beamStrength / (l.rarity.resist * (l.def.resistMult or 1))
 			local dx, dy = nx - l.x, ny - l.y
 			local d = math.max(0.01, math.sqrt(dx * dx + dy * dy))
-			local pull = B.pullSpeed * l.progress * dt
+			local pull = math.min(d, B.pullSpeed * l.progress * dt)
 			l.x += dx / d * pull
 			l.y += dy / d * pull
 			if l.rarity.rank >= B.struggleMinRank and rng:NextNumber() < dt * B.struggleRate then
