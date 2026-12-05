@@ -61,6 +61,17 @@ The 2D demo (https://claude.ai/artifact/L686j8cTiyJqbvFYGpZy5U) **movement and g
 - Hazards: lightning (telegraph flicker → bolt Beam + flash + thunder), debris trails, solar flare wave, gravity well distortion (rings), black hole lensing (sky warp via rotating layers + blur).
 - Evolution machine: energy charging, glass chamber glow, reveal burst.
 - **Rift entrances (escalating, all 2.5D):** screen effects for R1–R5 (glitch flicker → strobe/static → signal lost & reconnect → screen tears/echo → melting/inverted mirage), cinematics for R6–R9 (rainbow shatter + mirror drones → darkness pulse + giant eyes → outline world + whispers → Null: full black → drone disassembly/reassembly → creatures crawling from screen edges → colossal reveal → title). Inside rifts the **Drone Feed** overlay (scanlines, noise, timestamp, glitchy HUD) is always on. Built with ScreenGui overlays, post-processing, camera choreography and particles.
+- **Rift skies (#530):** inside a rift the 2.5D sky says "you are somewhere else".
+  - Done (part 1, #555): the gradient and the clouds blend into the tier's `RiftSkyPalette` over 2.5 s, and back over the last 2 s.
+  - Part 2: one far **rift landmark** layer per tier, flat low-poly like the approved demo, built by `art/rift_sky.py` (same helpers as `art/demo_sky.py`), uploaded, ids in `Config/SkyArt.riftLandmarks[index]`. It fades in with the rift weight. The zone's own landmarks (mountains, planet, moon, Earth, sky-event silhouettes) fade out at the same time; the clouds stay (tinted).
+  - R1 Anomaly: broken cubes floating at odd angles, green and magenta faces, a few with a missing face.
+  - R2 Flicker: thin zig-zag spires; their tips pulse slowly (fade, never a flash).
+  - R3 Static: tall slabs with grey "static" bands, slowly scrolling.
+  - R4 Echo: one mountain silhouette repeated three times, each copy offset and fainter.
+  - R5 Mirage: upside-down dunes and pyramids hanging from the top, with a wavy reflection.
+  - R6–R9 after R1–R5: R6 prism crystals, R7 giant distant eyes opening slowly, R8 outline-only mountains, R9 nothing (the white void is the point).
+  - Motion: the same slow parallax as the normal layers plus one gentle per-tier motion (bob, slow turn, scroll). Nothing flashes faster than 3 Hz.
+  - Check: PC and phone screenshots per tier, a short tour video, and "would a child find this cool?"
 - **Galaxy Aquarium:** dark-blue starry dome interior, soft nebula glow, floating rocks/plants, creatures gliding; it should be the most beautiful room on the base.
 - **Skins:** each skin = preset bundle (materials/colors + beam effect + trail + capture effect + flame/smoke color + sound accent).
 - Rarest-find **announcement banner** (server/global) with tier color and shimmer.

@@ -1,0 +1,31 @@
+{
+ "w": 1024,
+ "h": 400,
+ "tiers": [
+  {
+   "index": 1,
+   "file": "rift_1.png",
+   "anchor": "bottom"
+  },
+  {
+   "index": 2,
+   "file": "rift_2.png",
+   "anchor": "bottom"
+  },
+  {
+   "index": 3,
+   "file": "rift_3.png",
+   "anchor": "bottom"
+  },
+  {
+   "index": 4,
+   "file": "rift_4.png",
+   "anchor": "bottom"
+  },
+  {
+   "index": 5,
+   "file": "rift_5.png",
+   "anchor": "top"
+  }
+ ]
+}

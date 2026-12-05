@@ -79,6 +79,16 @@ type RiftLook = { top: Color3, bot: Color3, cloud: Color3 }
 local riftLook: RiftLook? = nil
 local riftWeight = 0
 local riftCloudWeight = -1 -- the weight the clouds were last tinted with
+-- rift landmark (#530 part 2): one far tileable layer per tier (SkyArt.riftLandmarks), shown
+-- with the rift weight while the zone's own landmarks (mountains, sun, moon, planet, Earth,
+-- Chapter 2 sprites) fade out by the same weight
+local riftLandCard: ScreenCard? = nil
+local riftLandTiles: { ImageLabel } = {}
+local riftLandIndex = 0 -- tier whose image the tiles show; 0 = none
+local riftLandWeight = 0
+local riftLandAlpha = -1 -- last alpha written to the tiles (-1 = none yet)
+local mountainImages: { ImageLabel } = {}
+local mountainFade = -1 -- the transparency the mountains were last set to
 local allowNear = true
 local lastGradAlt = math.huge
 -- Chapter 2 screen layers (#338)
@@ -226,7 +236,8 @@ local function buildMountains()
 		local p = newPart("Mountains", Vector3.new(w + 0.2, h, 0.05))
 		p.CFrame =
 			CFrame.new(ORIGIN.X + (x0 + m.tileW / 2) * k, ORIGIN.Y + (m.top + m.bottom) / 2 * k, ORIGIN.Z + planeZ(d))
-		newImage(newGui(p, Vector2.new(1024, 1024 * (m.top - m.bottom) / m.tileW)), image)
+		local img = newImage(newGui(p, Vector2.new(1024, 1024 * (m.top - m.bottom) / m.tileW)), image)
+		table.insert(mountainImages, img)
 	end
 end
 
@@ -280,7 +291,16 @@ local DEPTH = {
 	bigMoon = CAM_DIST / 0.3 + 12,
 	station = CAM_DIST / 0.3 + 4.7,
 	satellite = CAM_DIST / 0.3 + 4.4,
+	-- the rift landmark, in a free slot: behind the Earth (+5) and the event tint / bolts /
+	-- storm / silhouettes (+2..+4), so an event's tint still colours it; in front of the far
+	-- event cards (flare +6, rift event +8, comet, eclipse, aurora)
+	riftLand = CAM_DIST / 0.3 + 5.5,
 }
+
+-- tiles side by side: the card's left edge scrolls between -tileW and 0, so it covers
+-- (RIFT_LAND_TILES - 1) * tileW = 2000 units at heightFrac 0.42, i.e. screens up to 3.2:1
+-- (620 units tall): 20:9 phones and 21:9 PCs included
+local RIFT_LAND_TILES = 4
 
 local function buildScreenLayers()
 	-- sky gradient (farthest)
@@ -322,6 +342,18 @@ local function buildScreenLayers()
 
 	local pc = screenCard("Planet", DEPTH.planet, Vector2.new(512, 300))
 	planetCard, planetLabel = pc, newImage(pc.gui, SkyArt.planet.image)
+
+	-- rift landmark: RIFT_LAND_TILES copies of the tier's tileable image on one card (#530)
+	local rl = SkyArt.riftLandmarks
+	local rc = screenCard("RiftLandmark", DEPTH.riftLand, Vector2.new(512 * RIFT_LAND_TILES, 512 * rl.pxH / rl.pxW))
+	rc.gui.Enabled = false
+	riftLandCard, riftLandTiles, riftLandIndex, riftLandAlpha = rc, {}, 0, -1
+	for i = 1, RIFT_LAND_TILES do
+		local l = newImage(rc.gui, "")
+		l.Size = UDim2.fromScale(1 / RIFT_LAND_TILES, 1)
+		l.Position = UDim2.fromScale((i - 1) / RIFT_LAND_TILES, 0)
+		table.insert(riftLandTiles, l)
+	end
 
 	-- Earth: two tiles side by side on one card (each under Roblox's 1024 px limit, crisp limb)
 	local art = SkyArt.earth
@@ -400,6 +432,8 @@ function SkyController.finish()
 	table.clear(cullCards)
 	lastGradAlt = math.huge
 	riftLook, riftWeight, riftCloudWeight = nil, 0, -1
+	riftLandCard, riftLandTiles, riftLandIndex, riftLandWeight, riftLandAlpha = nil, {}, 0, 0, -1
+	mountainImages, mountainFade = {}, -1
 	starTwinkleAcc = STAR_TWINKLE_INTERVAL
 	lastStarCx, lastStarAlt, lastStarAspect = math.huge, math.huge, -1
 	gradientCard, gradient, starCard = nil, nil, nil
@@ -440,6 +474,22 @@ function SkyController.setRiftLook(top: Color3?, bot: Color3?, cloud: Color3?, w
 	end
 end
 
+-- Rift landmark (#530 part 2): show tier `index`'s far layer at `weight` (0..1) and fade the
+-- zone's own landmarks out by the same weight. A tier without art (6..9 for now), nil or weight 0
+-- shows no landmark (the zone's landmarks still fade while weight > 0 with art, else stay).
+function SkyController.setRiftLandmark(index: number?, weight: number)
+	local tiers = SkyArt.riftLandmarks.tiers
+	local art = if type(index) == "number" then tiers[index] else nil
+	local w = if art and weight == weight then math.clamp(weight, 0, 1) else 0
+	riftLandWeight = w
+	if art and w > 0 and riftLandIndex ~= index then
+		riftLandIndex = index :: number
+		for _, l in riftLandTiles do
+			l.Image = art.image
+		end
+	end
+end
+
 -- tints the Chapter 2 big Moon toward `color` by `amount` (0..1); nil or 0 restores it (Blood Moon event)
 function SkyController.setMoonTint(color: Color3?, amount: number)
 	local m = ch2Moon
@@ -455,6 +505,7 @@ local function showSprite(sp: Sprite?, a: number, sx: number, sy: number, w: num
 	if not sp then
 		return
 	end
+	a *= 1 - riftLandWeight -- a rift landmark replaces the zone's own
 	local on = a > 0.001
 	if sp.card.gui.Enabled ~= on then
 		sp.card.gui.Enabled = on
@@ -526,6 +577,44 @@ function SkyController.update(dt: number)
 		placeScreen(gradientCard, wUnits / 2, VIEW_UNITS / 2, wUnits * 1.6, VIEW_UNITS * 1.6)
 	end
 
+	-- rift landmark (#530): the tier's tileable far layer, scrolled with a small parallax and a
+	-- gentle bob; Flicker's spires pulse slowly (0.2 Hz, never a flash)
+	if riftLandCard then
+		local w = riftLandWeight
+		local on = w > 0.001 and riftLandIndex > 0
+		if riftLandCard.gui.Enabled ~= on then
+			riftLandCard.gui.Enabled = on
+			riftLandAlpha = -1
+		end
+		if on then
+			local rl = SkyArt.riftLandmarks
+			local art = rl.tiers[riftLandIndex]
+			local h = VIEW_UNITS * (art.heightFrac or rl.heightFrac)
+			local tileW = h * rl.pxW / rl.pxH
+			local scroll = (cx * rl.parallax) % tileW
+			local bob = math.sin(clock * 0.5) * 4
+			-- a bottom band overhangs the screen edge by more than the bob, so no strip of sky
+			-- ever shows under its solid ground
+			local sy = if art.anchor == "top" then h / 2 + rl.topOffset + bob else VIEW_UNITS - h / 2 + 6 + bob
+			placeScreen(riftLandCard, RIFT_LAND_TILES * tileW / 2 - scroll, sy, RIFT_LAND_TILES * tileW, h)
+			local a = (art.alpha or rl.alpha) * (if art.pulse then w * (0.85 + 0.15 * math.sin(clock * 1.25)) else w)
+			if math.abs(a - riftLandAlpha) > 0.002 then
+				riftLandAlpha = a
+				for _, l in riftLandTiles do
+					l.ImageTransparency = 1 - a
+				end
+			end
+		end
+	end
+	-- the far mountains fade with the rift landmark (only when the value moved: 4 tiles)
+	local mFade = math.floor(riftLandWeight * 50 + 0.5) / 50
+	if mFade ~= mountainFade then
+		mountainFade = mFade
+		for _, img in mountainImages do
+			img.ImageTransparency = mFade
+		end
+	end
+
 	-- stars
 	local sa = if chapter == 2 then 1 else clamp01((alt - 2900) / 1600)
 	if starCard then
@@ -577,7 +666,8 @@ function SkyController.update(dt: number)
 	end
 
 	-- sun glow (upper right, gone by ~35 km)
-	local sunA = if chapter == 2 then 0 else clamp01(1 - alt / 3500)
+	local keep = 1 - riftLandWeight -- the zone's landmarks fade out while a rift landmark shows
+	local sunA = (if chapter == 2 then 0 else clamp01(1 - alt / 3500)) * keep
 	if sunCard and sunLabel then
 		local sunOn = sunA > 0
 		if sunCard.gui.Enabled ~= sunOn then
@@ -590,7 +680,7 @@ function SkyController.update(dt: number)
 	end
 
 	-- moon (upper left)
-	local ma = if chapter == 2 then 0 else clamp01((alt - 3000) / 1200)
+	local ma = (if chapter == 2 then 0 else clamp01((alt - 3000) / 1200)) * keep
 	if moonCard and moonLabel then
 		local moonOn = ma > 0
 		if moonCard.gui.Enabled ~= moonOn then
@@ -611,7 +701,7 @@ function SkyController.update(dt: number)
 	end
 
 	-- ringed planet
-	local pa = if chapter == 2 then 0 else clamp01((alt - 2600) / 1400)
+	local pa = (if chapter == 2 then 0 else clamp01((alt - 2600) / 1400)) * keep
 	if planetCard and planetLabel then
 		local planetOn = pa > 0
 		if planetCard.gui.Enabled ~= planetOn then
@@ -632,7 +722,7 @@ function SkyController.update(dt: number)
 	end
 
 	-- Earth curve with its blue rim: sinks and shrinks slightly as the drone climbs
-	local ea = if chapter == 2 then clamp01((3000 - alt) / 500) else clamp01((alt - 3700) / 900)
+	local ea = (if chapter == 2 then clamp01((3000 - alt) / 500) else clamp01((alt - 3700) / 900)) * keep
 	if earthCard and #earthLabels > 0 then
 		local earthOn = ea > 0
 		if earthCard.gui.Enabled ~= earthOn then
