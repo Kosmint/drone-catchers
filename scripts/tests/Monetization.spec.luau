@@ -233,6 +233,20 @@ check(amountOf("ExtraBoostSlots", "boostSlots") == 3, "Extra Boost Slots +3")
 check(amountOf("BiggerStorage", "storage") == 100, "Bigger Storage +100")
 check(amountOf("FastLaunch", "launchCooldown") == 0.5, "Fast Launch -50% cooldown")
 check(amountOf("BiggerCargo", "cargo") == 3, "Bigger Cargo +3")
+-- all launchCooldown passes together stay under 1 (the cooldown never reaches 0; #608 review)
+do
+	local total = 0
+	for _, e in Monetization.list do
+		if e.kind == "pass" then
+			for _, fx in e.effects do
+				if fx.kind == "launchCooldown" then
+					total += fx.amount
+				end
+			end
+		end
+	end
+	check(total < 1, "launchCooldown passes add up to less than 1")
+end
 
 -- Extra Boost Slots must fit under the boost slot max with every expansion bought
 local expansionSlots = 0

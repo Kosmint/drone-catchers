@@ -94,7 +94,11 @@ function SkinRules.canBuy(data: any, id: any): (boolean, string?, number?)
 	if skin.source.kind ~= "coins" or type(cost) ~= "number" then
 		return false, "not_for_coins", nil
 	end
-	if SkinRules.isOwned(data.skins, id) then
+	local skins = data.skins
+	if type(skins) ~= "table" or type(skins.owned) ~= "table" then
+		return false, "bad", cost -- never take coins for a skin that can't be recorded
+	end
+	if SkinRules.isOwned(skins, id) then
 		return false, "owned", cost
 	end
 	local coins = data.coins
