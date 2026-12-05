@@ -15,6 +15,8 @@
 --     "claimed", "not_ready", "failed" (reward refused; nothing changed).
 --   ClaimDailyReward() -> { ok, day?, reason? }   day = reward slot 1..7
 --     Reasons: "no_data", "claimed" (already taken today), "failed".
+--   RedeemCode(code) / CheckGroupReward() (Stage 12 contract, plan/01_ARCHITECTURE.md §4d): stubs
+--     that answer { ok = false, reason = "not_ready" } until the codes / group reward Issue.
 -- Claim rule: check -> mark claimed -> Rewards.grant (no yield in between, so a double fire grants
 -- once); a refused grant undoes the mark.
 --
@@ -231,6 +233,13 @@ end
 function RetentionService.init()
 	Net.on("ClaimMission", RetentionService.claimMission)
 	Net.on("ClaimDailyReward", RetentionService.claimDaily)
+	-- Stage 12 contract stubs (codes + group reward Issue fills them in)
+	Net.on("RedeemCode", function(_player: Player, _code: unknown): Reply
+		return { ok = false, reason = "not_ready" }
+	end)
+	Net.on("CheckGroupReward", function(_player: Player): Reply
+		return { ok = false, reason = "not_ready" }
+	end)
 	ProgressEvents.connect(onProgress)
 	DataService.Loaded:Connect(onLoaded)
 	DebugService.commands.retention = debugRetention

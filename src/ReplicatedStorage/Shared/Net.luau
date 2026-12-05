@@ -85,6 +85,16 @@ local DEFINITIONS: { [string]: Def } = {
 	--   RiftAnnounce({ name: string, riftId: string, index: number, global: boolean }) someone opened
 	--     an R3+ rift in this server, or an R6+ rift in any server (global = true)
 	RiftAnnounce = { kind = "event" },
+	-- Stage 12 (contract, plan/01_ARCHITECTURE.md §4d); every reply is { ok, reason?, ... }.
+	-- Purchases need no remote: the client prompts MarketplaceService itself and only the server
+	-- grants (ProcessReceipt, gamepass ownership). Nothing here is ever a purchase.
+	EquipSkin = { kind = "function", rate = 2, burst = 4 }, -- (kind: "rocket"|"drone", skinId), SkinService
+	BuySkin = { kind = "function", rate = 1, burst = 3 }, -- (skinId: a Config/Skins coin skin), SkinService
+	RedeemCode = { kind = "function", rate = 0.5, burst = 3 }, -- (code: 1..20 chars A-Z 0-9), RetentionService
+	CheckGroupReward = { kind = "function", rate = 0.2, burst = 2 }, -- (), group re-check, RetentionService
+	-- server -> client only, MonetizationService: someone bought Server Luck in this server
+	--   ServerLuckStarted({ name: string, mult: number, seconds: number, endsAt: number })
+	ServerLuckStarted = { kind = "event" },
 }
 
 local FOLDER_NAME = "Remotes"
