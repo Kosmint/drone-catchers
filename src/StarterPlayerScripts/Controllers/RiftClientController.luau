@@ -1,19 +1,20 @@
 --!strict
 -- RiftClientController (Stage 11 #523): the rift look while the drone is inside a rift.
--- show() plays the tier's entrance (RiftEntranceController, R1-R5; R6-R9 reuse R5 until their
--- cinematics exist), then shows the Drone Feed overlay plus a small seconds countdown under its
--- header. hide() stops a running entrance and fades the feed out. ExpeditionController calls
+-- show() plays the tier's entrance (RiftEntranceController screen effects for R1-R5,
+-- RiftCinematicController cinematics for R6-R9, #529), then shows the Drone Feed overlay plus a
+-- small seconds countdown under its header. hide() stops a running entrance and fades the feed out. ExpeditionController calls
 -- show() on RiftOpened and hide() on RiftClosed / run end.
 
 local Players = game:GetService("Players")
 
 local DroneFeedController = require(script.Parent.DroneFeedController)
+local RiftCinematicController = require(script.Parent.RiftCinematicController)
 local RiftEntranceController = require(script.Parent.RiftEntranceController)
 local UiLayers = require(script.Parent.UiLayers)
 
 local RiftClientController = {}
 
-local MAX_CINEMATIC_TIER = 5
+local MAX_SCREEN_TIER = 5 -- R1-R5: screen effects; above: cinematics
 
 local gui: ScreenGui? = nil
 local timer: TextLabel? = nil
@@ -77,18 +78,27 @@ function RiftClientController.show(tier: number, name: string, duration: number,
 	gen += 1
 	local myGen = gen
 	endsAt = os.clock() + duration
-	RiftEntranceController.play(math.min(tier, MAX_CINEMATIC_TIER), function()
+	local function afterEntrance()
 		if gen ~= myGen then
 			return
 		end
 		DroneFeedController.show(tier, name)
 		startCountdown(color1)
-	end)
+	end
+	-- never both on screen: a new RiftOpened without a RiftClosed first stops the other kind
+	if tier > MAX_SCREEN_TIER then
+		RiftEntranceController.stop()
+		RiftCinematicController.play(tier, afterEntrance)
+	else
+		RiftCinematicController.stop()
+		RiftEntranceController.play(tier, afterEntrance)
+	end
 end
 
 function RiftClientController.hide()
 	gen += 1
 	RiftEntranceController.stop()
+	RiftCinematicController.stop()
 	DroneFeedController.hide()
 	if gui then
 		gui.Enabled = false
