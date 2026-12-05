@@ -2099,7 +2099,8 @@ local function buildRootGui()
 		DisplayOrder = UiLayers.PanelLow,
 	})
 	trove:Add(gui)
-	rootScale = bindUiScale(gui, trove)
+	local uiScale = bindUiScale(gui, trove)
+	rootScale = uiScale
 	trove:Add(function()
 		rootScale = nil
 	end)
@@ -2143,6 +2144,8 @@ local function buildRootGui()
 	})
 
 	-- Compact progress badge on top-right corner of the Book button
+	local badgeCorner: UICorner = make("UICorner", { CornerRadius = UDim.new(0, 9) })
+	local badgePad: UIPadding = make("UIPadding", { PaddingLeft = UDim.new(0, 5), PaddingRight = UDim.new(0, 5) })
 	local badge: Frame = make("Frame", {
 		Name = "Badge",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -2154,11 +2157,11 @@ local function buildRootGui()
 		ZIndex = 6,
 		Parent = btn,
 	}, {
-		corner(9),
-		make("UIPadding", { PaddingLeft = UDim.new(0, 5), PaddingRight = UDim.new(0, 5) }),
+		badgeCorner :: Instance,
+		badgePad :: Instance,
 		stroke(C.panel, 0, 1.5),
 	})
-	badgeLabel = makeLabel({
+	local countLabel: TextLabel = makeLabel({
 		Name = "Count",
 		Text = "0/18",
 		Font = FONT_HEAVY,
@@ -2170,6 +2173,32 @@ local function buildRootGui()
 		ZIndex = 7,
 		Parent = badge,
 	})
+	badgeLabel = countLabel
+
+	local function applyBadgeScale()
+		local sc = uiScale.Scale
+		local textSize = if sc < 1 then math.max(10, math.ceil(MIN_SCREEN_TEXT / math.max(sc, 0.25))) else 10
+		countLabel.TextSize = textSize
+		if textSize > 10 then
+			local h = math.max(18, textSize + 7)
+			local shiftY = math.min(2, math.floor((h - 18) / 3))
+			badge.AnchorPoint = Vector2.new(1, 0.5)
+			badge.Position = UDim2.new(1, 10, 0, 4 - shiftY)
+			badge.Size = UDim2.fromOffset(0, h)
+			badgeCorner.CornerRadius = UDim.new(0, math.ceil(h / 2))
+			badgePad.PaddingLeft = UDim.new(0, 6)
+			badgePad.PaddingRight = UDim.new(0, 6)
+		else
+			badge.AnchorPoint = Vector2.new(0.5, 0.5)
+			badge.Position = UDim2.new(1, -4, 0, 4)
+			badge.Size = UDim2.fromOffset(0, 18)
+			badgeCorner.CornerRadius = UDim.new(0, 9)
+			badgePad.PaddingLeft = UDim.new(0, 5)
+			badgePad.PaddingRight = UDim.new(0, 5)
+		end
+	end
+	applyBadgeScale()
+	trove:Connect(uiScale:GetPropertyChangedSignal("Scale"), applyBadgeScale)
 
 	trove:Connect(btn.MouseButton1Down, function()
 		btnScale.Scale = 0.92
