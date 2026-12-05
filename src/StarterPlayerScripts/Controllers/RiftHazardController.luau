@@ -25,6 +25,7 @@ local Net = require(Shared.Net)
 local RiftHazards = require(Shared.RiftHazards)
 local RiftHazardTimeline = require(Shared.RiftHazardTimeline)
 local RiftHazardView = require(Shared.RiftHazardView)
+local RiftHitPips = require(Shared.RiftHitPips)
 
 local AudioController = require(script.Parent.AudioController)
 local CameraController = require(script.Parent.CameraController)
@@ -36,6 +37,7 @@ local RiftHazardController = {}
 local POOL_SIZE = 6 -- hazards are at least 1.5 s apart and warn at most 1.5 s: 3 at once is the worst case
 local WHITE = Color3.new(1, 1, 1)
 local PIP_LEFT = Color3.fromRGB(255, 120, 140)
+local NAVY = Color3.fromRGB(10, 14, 36)
 local PIP_SPENT = Color3.fromRGB(40, 36, 52)
 local PIP_SIZE = 14
 
@@ -43,8 +45,12 @@ type Slot = {
 	part: Part,
 	gui: BillboardGui,
 	fill: Frame,
-	shadow: Frame,
-	shadowStroke: UIStroke,
+	backing: Frame, -- dark disc under the fill so the danger zone reads on any sky
+	outline: Frame, -- dark outer outline, wider than the ring
+	outlineStroke: UIStroke,
+	rim: Frame, -- accent rim just inside the ring
+	rimStroke: UIStroke,
+	style: RiftHazardView.Style,
 	ring: Frame,
 	ringStroke: UIStroke,
 	flash: Frame,
@@ -74,20 +80,12 @@ local slotOf: { [number]: Slot } = {}
 -- screen parts (built once, reused for every rift)
 local pipGui: ScreenGui? = nil
 local pipFrames: { Frame } = {}
+local pipNext: Frame? = nil -- the "next" pip, pulsed while only one hit is left
+local pipDanger = false
 local ejectGui: ScreenGui? = nil
 local ejectFlash: Frame? = nil
 local ejectLabel: TextLabel? = nil
 local ejectTween: Tween? = nil
-
--- true = a hit left, false = spent (the row the HUD draws, left to right)
-local function pipsRow(hits: number, max: number): { boolean }
-	local row: { boolean } = {}
-	local left = math.max(0, max - math.max(0, hits))
-	for i = 1, max do
-		row[i] = i <= left
-	end
-	return row
-end
 
 local function circle(parent: Instance, name: string): Frame
 	local f = Instance.new("Frame")
@@ -129,13 +127,18 @@ local function makeSlot(parent: Instance): Slot
 	gui.LightInfluence = 0
 	gui.Size = UDim2.fromScale(8, 8)
 	gui.Enabled = false
+	-- layers, bottom to top: dark backing disc, kind-coloured fill, dark outline (wider than the
+	-- ring), bright ring, accent rim just inside it: readable on pale and dark rift skies alike
+	local backing = circle(gui, "Backing")
+	backing.BackgroundColor3 = NAVY
 	local fill = circle(gui, "Fill")
-	fill.BackgroundTransparency = 1
-	-- a dark rim under the bright ring keeps it readable on pale and dark skies alike
-	local shadow = circle(gui, "RingShadow")
-	local shadowStroke = stroke(shadow, 9)
+	local outline = circle(gui, "Outline")
+	local outlineStroke = stroke(outline, 9)
+	outlineStroke.Color = NAVY
 	local ring = circle(gui, "Ring")
 	local ringStroke = stroke(ring, 5)
+	local rim = circle(gui, "Rim")
+	local rimStroke = stroke(rim, 3)
 	local flash = circle(gui, "Flash")
 	flash.BackgroundColor3 = WHITE
 	gui.Parent = part
@@ -144,8 +147,12 @@ local function makeSlot(parent: Instance): Slot
 		part = part,
 		gui = gui,
 		fill = fill,
-		shadow = shadow,
-		shadowStroke = shadowStroke,
+		backing = backing,
+		outline = outline,
+		outlineStroke = outlineStroke,
+		rim = rim,
+		rimStroke = rimStroke,
+		style = RiftHazardView.style(nil),
 		ring = ring,
 		ringStroke = ringStroke,
 		flash = flash,
@@ -173,8 +180,9 @@ local function slotFor(h: RiftHazards.Hazard): Slot?
 			c.gui.Size = UDim2.fromScale(4 * h.radius, 4 * h.radius)
 			c.part.Position = FlightController.toWorld(anchorX + h.x, anchorY + h.y)
 			local st = RiftHazardView.style(h.kind)
+			c.style = st
 			c.fill.BackgroundColor3 = st.color
-			c.shadowStroke.Color = st.accent
+			c.rimStroke.Color = st.accent
 			c.ringStroke.Color = st.color
 			c.gui.Enabled = true
 			return c
@@ -184,18 +192,22 @@ local function slotFor(h: RiftHazards.Hazard): Slot?
 end
 
 local function drawSlot(s: Slot, a: RiftHazardTimeline.Active)
-	local h = a.hazard
 	local f = RiftHazardView.frame(a)
-	local st = RiftHazardView.style(h.kind)
+	local st = s.style
 	local ringSize = f.ringScale * 0.5 -- of the 4r canvas: the disc is 0.5
 	local size = UDim2.fromScale(ringSize, ringSize)
 	s.ring.Size = size
-	s.shadow.Size = size
-	s.fill.BackgroundTransparency = 1 - math.clamp(f.fillAlpha + 0.15, 0, 1)
+	s.outline.Size = UDim2.fromScale(ringSize * 1.1, ringSize * 1.1)
+	s.rim.Size = UDim2.fromScale(ringSize * 0.88, ringSize * 0.88)
+	s.backing.Size = size
+	local fillA = math.clamp(f.fillAlpha + 0.15, 0, 1)
+	s.fill.BackgroundTransparency = 1 - fillA
+	s.backing.BackgroundTransparency = 1 - math.clamp(fillA * 1.4, 0, 0.7)
 	-- blink toward white as the hit nears: reads on the dark Null palette too
 	s.ringStroke.Color = st.color:Lerp(WHITE, 0.6 * f.pulse)
 	s.ringStroke.Transparency = 1 - f.ringAlpha
-	s.shadowStroke.Transparency = 1 - f.ringAlpha * 0.85
+	s.outlineStroke.Transparency = 1 - math.clamp(f.ringAlpha * 0.9 + 0.1, 0, 1) * 0.75
+	s.rimStroke.Transparency = 1 - f.ringAlpha
 	local flashSize = 0.5 * (1 + 0.35 * f.flash)
 	s.flash.Size = UDim2.fromScale(flashSize, flashSize)
 	s.flash.BackgroundTransparency = 1 - f.flash * 0.8
@@ -203,13 +215,20 @@ end
 
 local function setPips(hits: number)
 	hitsTaken = hits
-	local row = pipsRow(hits, maxHits)
+	local row = RiftHitPips.row(hits, maxHits)
+	pipDanger = row.danger
+	pipNext = nil
 	for i, f in pipFrames do
-		local left = row[i] == true
+		local kind = row.pips[i]
+		local left = kind ~= "lost"
 		f.BackgroundColor3 = if left then PIP_LEFT else PIP_SPENT
+		f.Size = UDim2.fromOffset(PIP_SIZE, PIP_SIZE)
 		local s = f:FindFirstChildOfClass("UIStroke")
 		if s then
 			s.Color = if left then WHITE else Color3.fromRGB(110, 100, 130)
+		end
+		if kind == "next" then
+			pipNext = f
 		end
 	end
 end
@@ -396,6 +415,12 @@ function RiftHazardController.update(droneX: number, droneY: number)
 		return
 	end
 	frameNo += 1
+	local nextPip = pipNext
+	if nextPip and pipDanger then
+		-- one hit left: the "next" pip beats
+		local px = math.floor(PIP_SIZE * (1 + 0.35 * (0.5 + 0.5 * math.sin(os.clock() * 9))))
+		nextPip.Size = UDim2.fromOffset(px, px)
+	end
 	local t = os.clock() - openAt
 	cursor = math.max(cursor, RiftHazardTimeline.firstLive(hazards, t))
 	local active = RiftHazardTimeline.activeAt(hazards, t, cursor)
