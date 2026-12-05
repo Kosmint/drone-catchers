@@ -68,7 +68,7 @@ Only Issues from the approved plan (`plan/STAGES.md`), in the current stage.
   runs collide, and DeepSeek's single concurrency group drops waiting runs). Write the planned order
   in the Issues and leave the queued ones unassigned until their turn. A helper's planned queue is at
   most **3** Issues; past that, spread the work over the other helpers (both Geminis, Kosmint's
-  Claude, DeepSeek) before you take any of it yourself ("Token budget").
+  Claude; DeepSeek gets no work since 2026-12-05) before you take any of it yourself ("Token budget").
 - Write the Issue so a helper can finish it alone: goal, files it owns, contract to use, acceptance
   checks, what to put in the PR. Only open it when its dependencies are merged.
 - **Model tier** (AUTOMATION.md "Model tiers"): add `model:guclu` before assigning when the Issue is
