@@ -14,7 +14,8 @@
 --     (a skipped hit is not forced by the server);
 --   * a hit is only reported when the drone's centre is inside the hazard's disc during its hit
 --     window (RiftHazardTimeline.hits, no pad), once per hazard.
--- Drawing uses a fixed pool of BillboardGuis made once per rift: nothing is created per frame.
+-- Drawing uses a fixed pool of screen-space canvases (one ScreenGui, built once): nothing is created
+-- per frame. They are placed by projecting each hazard onto the screen, like the scanner rings.
 --
 -- Readability (#580 review): the client knows the whole schedule, so each hazard gets a faint
 -- pre-telegraph RiftHazardView.PRE_TIME seconds before its warn phase (client only, the server's
@@ -57,8 +58,9 @@ local CHEVRON_PX = 34
 local CHEVRON_MARGIN = 30 -- px from the screen edge to the chevron's centre
 
 type Slot = {
-	part: Part,
-	gui: BillboardGui,
+	world: Vector3, -- the hazard's centre on the flight plane
+	radius: number, -- studs
+	gui: Frame, -- screen-space canvas, 4r studs across, centred on the projected hazard
 	fill: Frame,
 	backing: Frame, -- dark disc under the fill so the danger zone reads on any sky
 	outline: Frame, -- dark outer outline, wider than the ring
@@ -88,13 +90,12 @@ local reported: { [number]: boolean } = {}
 local ejectShown = false
 local frameNo = 0
 
--- pooled visuals
-local folder: Folder? = nil
+-- pooled visuals (screen space, built once and reused for every rift)
 local slots: { Slot } = {}
 local slotOf: { [number]: Slot } = {}
 
 -- screen parts (built once, reused for every rift)
-local chevronGui: ScreenGui? = nil
+local hazardGui: ScreenGui? = nil
 local strokeScale = 1 -- viewport height / 1080, refreshed per frame
 local pipGui: ScreenGui? = nil
 local pipFrames: { Frame } = {}
@@ -129,18 +130,20 @@ local function stroke(f: Frame, thickness: number): UIStroke
 	return s
 end
 
-local function ensureChevronGui(): ScreenGui
-	local existing = chevronGui
+-- One ScreenGui holds the hazard canvases and their edge chevrons. IgnoreGuiInset, so its pixels
+-- match Camera:WorldToViewportPoint.
+local function ensureHazardGui(): ScreenGui
+	local existing = hazardGui
 	if existing and existing.Parent then
 		return existing
 	end
 	local g = Instance.new("ScreenGui")
-	g.Name = "RiftHazardChevrons"
+	g.Name = "RiftHazards"
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
 	g.DisplayOrder = UiLayers.ScreenFx
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-	chevronGui = g
+	hazardGui = g
 	return g
 end
 
@@ -154,6 +157,7 @@ local function makeChevron(parent: Instance): TextLabel
 	c.Font = Enum.Font.GothamBlack
 	c.Text = "▶"
 	c.TextSize = CHEVRON_PX
+	c.ZIndex = 5
 	c.Visible = false
 	local s = Instance.new("UIStroke")
 	s.Thickness = 3
@@ -163,22 +167,17 @@ local function makeChevron(parent: Instance): TextLabel
 	return c
 end
 
+-- A hazard is drawn in screen space (like the scanner's rings): a square canvas that update()
+-- moves onto the projected hazard centre and sizes to 4r studs each frame. The layers inside are
+-- sized as fractions of it.
 local function makeSlot(parent: Instance): Slot
-	local part = Instance.new("Part")
-	part.Name = "RiftHazard"
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.CastShadow = false
-	part.Transparency = 1
-	part.Size = Vector3.one
-	local gui = Instance.new("BillboardGui")
-	gui.Adornee = part
-	gui.AlwaysOnTop = true
-	gui.LightInfluence = 0
-	gui.Size = UDim2.fromScale(8, 8)
-	gui.Enabled = false
+	local gui = Instance.new("Frame")
+	gui.Name = "RiftHazard"
+	gui.AnchorPoint = Vector2.new(0.5, 0.5)
+	gui.BackgroundTransparency = 1
+	gui.BorderSizePixel = 0
+	gui.ZIndex = 1
+	gui.Visible = false
 	-- layers, bottom to top: dark backing disc, kind-coloured fill, dark outline (wider than the
 	-- ring), bright ring, accent rim just inside it: readable on pale and dark rift skies alike
 	local backing = circle(gui, "Backing")
@@ -193,10 +192,10 @@ local function makeSlot(parent: Instance): Slot
 	local rimStroke = stroke(rim, RIM_PX)
 	local flash = circle(gui, "Flash")
 	flash.BackgroundColor3 = WHITE
-	gui.Parent = part
-	part.Parent = parent
+	gui.Parent = parent
 	return {
-		part = part,
+		world = Vector3.zero,
+		radius = 1,
 		gui = gui,
 		fill = fill,
 		backing = backing,
@@ -208,7 +207,7 @@ local function makeSlot(parent: Instance): Slot
 		ring = ring,
 		ringStroke = ringStroke,
 		flash = flash,
-		chevron = makeChevron(ensureChevronGui()),
+		chevron = makeChevron(parent),
 		id = 0,
 		stamp = 0,
 	}
@@ -217,7 +216,7 @@ end
 local function releaseSlot(s: Slot)
 	slotOf[s.id] = nil
 	s.id = 0
-	s.gui.Enabled = false
+	s.gui.Visible = false
 	s.chevron.Visible = false
 end
 
@@ -237,9 +236,9 @@ local function slotFor(h: RiftHazards.Hazard): Slot?
 		if c.id == 0 then
 			c.id = h.id
 			slotOf[h.id] = c
-			-- the canvas holds the widest ring (2x the radius): 4r studs across
-			c.gui.Size = UDim2.fromScale(4 * h.radius, 4 * h.radius)
-			c.part.Position = FlightController.toWorld(anchorX + h.x, anchorY + h.y)
+			-- the canvas holds the warn's widest ring (2x the radius): 4r studs across, sized per frame
+			c.radius = h.radius
+			c.world = FlightController.toWorld(anchorX + h.x, anchorY + h.y)
 			local st = RiftHazardView.style(h.kind)
 			c.style = st
 			c.fill.BackgroundColor3 = st.color
@@ -247,7 +246,7 @@ local function slotFor(h: RiftHazards.Hazard): Slot?
 			c.ringStroke.Color = st.color
 			c.chevron.TextColor3 = st.color
 			applyStrokes(c)
-			c.gui.Enabled = true
+			c.gui.Visible = true
 			return c
 		end
 	end
@@ -263,17 +262,22 @@ local function drawSlot(s: Slot, f: RiftHazardView.Frame, phase: string)
 	s.outline.Size = UDim2.fromScale(ringSize * 1.1, ringSize * 1.1)
 	s.rim.Size = UDim2.fromScale(ringSize * 0.88, ringSize * 0.88)
 	s.backing.Size = size
-	local fillA = math.clamp(f.fillAlpha + (if phase == "pre" then 0 else 0.15), 0, 1)
+	-- pre ramps every layer up to exactly where the warn starts (pre progress = ringAlpha / 0.35),
+	-- so the handover doesn't pop
+	local preP = if phase == "pre" then math.clamp(f.ringAlpha / 0.35, 0, 1) else 1
+	local fillA = math.clamp(f.fillAlpha + 0.15 * preP, 0, 1)
 	s.fill.BackgroundTransparency = 1 - fillA
-	-- the dark backing carries the ring on pale skies: faint in pre, 45 % -> 75 % opaque through
-	-- the warn, fading out with the hit
+	-- the dark backing carries the ring on pale skies: 45 % -> 75 % opaque through the warn,
+	-- fading out with the hit
 	local backingA = if phase == "warn"
 		then 0.45 + 0.3 * f.ringAlpha
 		elseif phase == "hit" then 0.75 * f.ringAlpha
-		else 0.5 * f.ringAlpha
+		else (0.45 + 0.3 * 0.35) * preP
 	s.backing.BackgroundTransparency = 1 - backingA
-	-- blink to white through the warn (the pulse speeds up toward the hit): reads on every palette
-	s.ringStroke.Color = st.color:Lerp(WHITE, 0.85 * f.pulse)
+	-- blink to white through the warn (the pulse speeds up toward the hit): reads on every palette.
+	-- The warn's pulse starts at 0.5, so pre eases into that tint.
+	local whiteness = if phase == "pre" then 0.85 * 0.5 * preP else 0.85 * f.pulse
+	s.ringStroke.Color = st.color:Lerp(WHITE, whiteness)
 	s.ringStroke.Transparency = 1 - f.ringAlpha
 	s.outlineStroke.Transparency = 1 - math.clamp(f.ringAlpha * 0.9 + 0.1, 0, 1) * 0.75
 	s.rimStroke.Transparency = 1 - f.ringAlpha
@@ -284,12 +288,21 @@ end
 
 -- Edge chevron: shown while the hazard's centre is outside the view during pre / warn, pinned to
 -- the screen edge on the line from the screen centre to the hazard and pointing at it.
-local function placeChevron(s: Slot, cam: Camera, vp: Vector2, show: boolean)
+-- Moves the canvas onto the projected hazard centre and sizes it to 4r studs (pxPerStud is the
+-- flight plane's scale this frame). Returns the projected point for the chevron.
+local function placeCanvas(s: Slot, cam: Camera, pxPerStud: number): Vector3
+	local p = cam:WorldToViewportPoint(s.world)
+	local px = 4 * s.radius * pxPerStud
+	s.gui.Position = UDim2.fromOffset(p.X, p.Y)
+	s.gui.Size = UDim2.fromOffset(px, px)
+	return p
+end
+
+local function placeChevron(s: Slot, p: Vector3, vp: Vector2, show: boolean)
 	if not show then
 		s.chevron.Visible = false
 		return
 	end
-	local p = cam:WorldToViewportPoint(s.part.Position)
 	local inside = p.Z > 0 and p.X >= 0 and p.X <= vp.X and p.Y >= 0 and p.Y <= vp.Y
 	if inside then
 		s.chevron.Visible = false
@@ -456,17 +469,15 @@ function RiftHazardController.begin(info: {
 	cursor = 1
 	table.clear(reported)
 	ejectShown = false
-	if not folder or not folder.Parent then
-		local f = Instance.new("Folder")
-		f.Name = "RiftHazardFx"
-		f.Parent = workspace:FindFirstChild("FlightSpace") or workspace
-		folder = f
+	local g = ensureHazardGui()
+	if #slots == 0 or slots[1].gui.Parent ~= g then
 		for _, s in slots do
-			s.chevron:Destroy() -- the old slots' parts went with the old FlightSpace; their chevrons didn't
+			s.gui:Destroy()
+			s.chevron:Destroy()
 		end
 		table.clear(slots)
 		for _ = 1, POOL_SIZE do
-			table.insert(slots, makeSlot(f))
+			table.insert(slots, makeSlot(g))
 		end
 	end
 	buildPips()
@@ -524,6 +535,14 @@ function RiftHazardController.update(droneX: number, droneY: number)
 	local newScale = math.max(vp.Y, 1) / 1080
 	local rescale = math.abs(newScale - strokeScale) > 0.01
 	strokeScale = newScale
+	-- px per stud on the flight plane this frame (the canvases are sized in studs)
+	local pxPerStud = 0
+	if cam then
+		local here = FlightController.toWorld(droneX, droneY)
+		local a = cam:WorldToViewportPoint(here)
+		local b = cam:WorldToViewportPoint(here + Vector3.new(1, 0, 0))
+		pxPerStud = math.abs(b.X - a.X)
+	end
 	cursor = math.max(cursor, RiftHazardTimeline.firstLive(hazards, t))
 	local active = RiftHazardTimeline.activeAt(hazards, t, cursor)
 	local dx, dy = droneX - anchorX, droneY - anchorY
@@ -537,7 +556,7 @@ function RiftHazardController.update(droneX: number, droneY: number)
 			s.stamp = frameNo
 			drawSlot(s, RiftHazardView.frame(a), a.phase)
 			if cam then
-				placeChevron(s, cam, vp, a.phase == "warn")
+				placeChevron(s, placeCanvas(s, cam, pxPerStud), vp, a.phase == "warn")
 			end
 		end
 		if a.phase == "hit" and not reported[h.id] and RiftHazardTimeline.hits(h, t, dx, dy) then
@@ -559,7 +578,7 @@ function RiftHazardController.update(droneX: number, droneY: number)
 				s.stamp = frameNo
 				drawSlot(s, RiftHazardView.preFrame(1 - (warnAt - t) / PRE_TIME), "pre")
 				if cam then
-					placeChevron(s, cam, vp, true)
+					placeChevron(s, placeCanvas(s, cam, pxPerStud), vp, true)
 				end
 			end
 		end
