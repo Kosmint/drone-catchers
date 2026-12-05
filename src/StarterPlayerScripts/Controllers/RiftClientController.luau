@@ -6,8 +6,13 @@
 -- show() on RiftOpened and hide() on RiftClosed / run end.
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local RiftSkyPalette = require(ReplicatedStorage.Shared.RiftSkyPalette)
 
 local DroneFeedController = require(script.Parent.DroneFeedController)
+local SkyController = require(script.Parent.SkyController)
 local RiftCinematicController = require(script.Parent.RiftCinematicController)
 local RiftEntranceController = require(script.Parent.RiftEntranceController)
 local UiLayers = require(script.Parent.UiLayers)
@@ -21,6 +26,36 @@ local timer: TextLabel? = nil
 local endsAt = 0
 local counting: thread? = nil
 local gen = 0 -- bumped by every show() / hide(): a stale entrance callback does nothing
+local skyConn: RBXScriptConnection? = nil -- drives the rift sky look (#530) while a rift is open
+
+local SKY_FADE_IN = 2.5 -- seconds: the sky turns into the rift's sky while the entrance plays
+local SKY_FADE_OUT = 2 -- seconds before the rift closes, it turns back
+
+local function rgb(c: { r: number, g: number, b: number }): Color3
+	return Color3.fromRGB(c.r, c.g, c.b)
+end
+
+local function stopSky()
+	if skyConn then
+		skyConn:Disconnect()
+		skyConn = nil
+	end
+	SkyController.setRiftLook(nil, nil, nil, 0)
+end
+
+-- the rift's own sky: SkyController blends toward this tier's palette over the rift's life
+local function startSky(tier: number, openAt: number, closeAt: number)
+	stopSky()
+	local pal = RiftSkyPalette.get(tier)
+	if not pal then
+		return
+	end
+	local top, bot, cloud = rgb(pal.top), rgb(pal.bottom), rgb(pal.cloud)
+	skyConn = RunService.Heartbeat:Connect(function()
+		local w = RiftSkyPalette.weight(os.clock(), openAt, closeAt, SKY_FADE_IN, SKY_FADE_OUT)
+		SkyController.setRiftLook(top, bot, cloud, w)
+	end)
+end
 
 local function build(): (ScreenGui, TextLabel)
 	local g = Instance.new("ScreenGui")
@@ -78,6 +113,7 @@ function RiftClientController.show(tier: number, name: string, duration: number,
 	gen += 1
 	local myGen = gen
 	endsAt = os.clock() + duration
+	startSky(tier, os.clock(), endsAt)
 	local function afterEntrance()
 		if gen ~= myGen then
 			return
@@ -97,6 +133,7 @@ end
 
 function RiftClientController.hide()
 	gen += 1
+	stopSky()
 	RiftEntranceController.stop()
 	RiftCinematicController.stop()
 	DroneFeedController.hide()
