@@ -54,6 +54,8 @@ $StrongLabel = 'model:guclu'
 $MaxContinueRuns = 3          # stop re-running an unfinished Issue after this many runs with no new comments
 $PromptName = '.agy-helper-prompt.md'   # written in the clone, hidden from git via .git/info/exclude
 $CmdFileName = '.agy-cmd.txt'           # the agent writes its git/gh command here, also hidden from git
+$BodyFileName = '.agy-body.txt'         # the agent writes PR/comment bodies here (gh --body-file); hidden from git too:
+                                        # left over from a run it counted as an uncommitted change and every round was skipped
 
 # Tool permissions for agy (merged into ~/.gemini/antigravity-cli/settings.json).
 # agy headless matches command(...) allow-rules against the WHOLE command line, exactly: command(git),
@@ -269,8 +271,8 @@ function Get-GateNote {
         $script:GateCmd,
         '',
         'Its output is the output of your git/gh command, followed by `[exit N]`. `REFUSED: ...` means the gate blocks that command; do not try to get around it.',
-        "Put long text in a file and pass it by path: ``git commit -F <file>``, ``gh pr create --body-file <file>``, ``gh issue comment <n> --body-file <file>``, ``gh pr comment <n> --body-file <file>``.",
-        "``gh`` only works on Kosmint/drone-catchers. ``gh api`` is GET only and only for paths written out in full, e.g. ``repos/Kosmint/drone-catchers/pulls/<n>/comments`` (not ``{owner}/{repo}``). ``gh pr review`` and ``gh pr merge`` are refused. git allows only: status, add, commit, push, fetch, pull, checkout, switch, branch, log, diff, show, rev-parse, restore, rm, mv, merge, rebase --continue/--abort, ls-files. Use plain ASCII for titles and short messages. Do not commit ``$CmdFileName`` or ``$PromptName`` (they are hidden from git). Do not create other scripts.",
+        "Put long text in the file ``$BodyFileName`` (always this name, overwrite it each time) and pass it by path: ``git commit -F $BodyFileName``, ``gh pr create --body-file $BodyFileName``, ``gh issue comment <n> --body-file $BodyFileName``, ``gh pr comment <n> --body-file $BodyFileName``.",
+        "``gh`` only works on Kosmint/drone-catchers. ``gh api`` is GET only and only for paths written out in full, e.g. ``repos/Kosmint/drone-catchers/pulls/<n>/comments`` (not ``{owner}/{repo}``). ``gh pr review`` and ``gh pr merge`` are refused. git allows only: status, add, commit, push, fetch, pull, checkout, switch, branch, log, diff, show, rev-parse, restore, rm, mv, merge, rebase --continue/--abort, ls-files. Use plain ASCII for titles and short messages. Do not commit ``$CmdFileName``, ``$BodyFileName`` or ``$PromptName`` (they are hidden from git). Do not create other scripts.",
         ''
     ) -join "`n"
 }
@@ -411,9 +413,9 @@ if ($Helpers -notcontains $script:Me) {
     throw "This runner is for the Gemini helpers ($($Helpers -join ', ')). gh is logged in as '$script:Me'."
 }
 
-# Keep the prompt file out of git, so it never counts as an uncommitted change.
+# Keep the helper's scratch files out of git, so they never count as an uncommitted change.
 $exclude = Join-Path $script:Root '.git\info\exclude'
-foreach ($hidden in @($PromptName, $CmdFileName)) {
+foreach ($hidden in @($PromptName, $CmdFileName, $BodyFileName)) {
     if (-not (Select-String -Path $exclude -SimpleMatch $hidden -Quiet -ErrorAction SilentlyContinue)) {
         Add-Content -Path $exclude -Value $hidden -Encoding UTF8
     }
