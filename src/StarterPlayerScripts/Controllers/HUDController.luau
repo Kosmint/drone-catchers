@@ -2157,10 +2157,7 @@ function HUDController.showResults(results: any, onContinue: () -> (), rift: { t
 				local rr = Rarities.byId[rift.tier.rarity]
 				local riftAccent: Frame = make("Frame", {
 					Name = "RiftAccent",
-					BackgroundColor3 = if shimmer
-						then Color3.new(1, 1, 1)
-						elseif rr then rr.color
-						else C.cyan,
+					BackgroundColor3 = if shimmer then Color3.new(1, 1, 1) elseif rr then rr.color else C.cyan,
 					BorderSizePixel = 0,
 					Position = UDim2.fromOffset(0, 0),
 					Size = UDim2.new(0, 3, 1, 0),
