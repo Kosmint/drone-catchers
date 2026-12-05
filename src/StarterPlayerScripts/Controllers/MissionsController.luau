@@ -45,6 +45,8 @@ local STATION_ID = "Missions"
 local DAY = 86400
 -- Text must be >= 10.5 real px; the panel scale floor is 0.65, so no TextSize below 17 (17 * 0.65 = 11).
 local TEXT_MIN = 17
+local MIN_BADGE_SCREEN_TEXT = 11
+local BADGE_BASE_SIZE = 24
 local PANEL_MIN = Vector2.new(320, 260)
 local PANEL_MAX = Vector2.new(880, 560)
 local TILE_H = 104
@@ -958,7 +960,7 @@ local function buildMenuButton(trove: any)
 		DisplayOrder = UiLayers.PanelLow,
 	})
 	trove:Add(sg)
-	PanelLayout.bindScale(sg, trove)
+	local uiScale = PanelLayout.bindScale(sg, trove)
 	local btn: TextButton = make("TextButton", {
 		Name = "DailyButton",
 		Text = "",
@@ -1011,18 +1013,19 @@ local function buildMenuButton(trove: any)
 		Size = UDim2.new(1, -4, 0, 20),
 		Parent = btn,
 	})
+	local badgeCorner: UICorner = make("UICorner", { CornerRadius = UDim.new(0, BADGE_BASE_SIZE / 2) })
 	local badge: Frame = make("Frame", {
 		Name = "Badge",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.new(1, -4, 0, 4),
-		Size = UDim2.fromOffset(24, 24),
+		Size = UDim2.fromOffset(BADGE_BASE_SIZE, BADGE_BASE_SIZE),
 		BackgroundColor3 = C.danger,
 		BorderSizePixel = 0,
 		Visible = false,
 		ZIndex = 3,
 		Parent = btn,
-	}, { corner(12), make("UIStroke", { Color = C.panel, Thickness = 1.5 }) })
-	label({
+	}, { badgeCorner :: Instance, make("UIStroke", { Color = C.panel, Thickness = 1.5 }) })
+	local badgeLabel = label({
 		Text = "!",
 		Font = Enum.Font.GothamBlack,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -1030,6 +1033,18 @@ local function buildMenuButton(trove: any)
 		ZIndex = 4,
 		Parent = badge,
 	})
+	local function applyBadgeScale()
+		local sc = uiScale.Scale
+		local textSize = if sc < 1
+			then math.max(TEXT_MIN, math.ceil(MIN_BADGE_SCREEN_TEXT / math.max(sc, 0.25)))
+			else TEXT_MIN
+		badgeLabel.TextSize = textSize
+		local sz = if textSize > TEXT_MIN then math.max(BADGE_BASE_SIZE, textSize + 7) else BADGE_BASE_SIZE
+		badge.Size = UDim2.fromOffset(sz, sz)
+		badgeCorner.CornerRadius = UDim.new(0, math.ceil(sz / 2))
+	end
+	applyBadgeScale()
+	trove:Connect(uiScale:GetPropertyChangedSignal("Scale"), applyBadgeScale)
 	local s: UIScale = make("UIScale", { Parent = btn })
 	trove:Connect(btn.MouseButton1Down, function()
 		s.Scale = 0.92

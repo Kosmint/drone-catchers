@@ -53,6 +53,9 @@ local ROW_H = 76
 -- card height = list top (84) + list + footer room (56); the list scrolls above CARD_MAX_H
 local CARD_TOP, CARD_FOOT, CARD_MAX_H = 84, 56, 460
 local EMPTY_LIST_H = 60
+local MIN_BADGE_SCREEN_TEXT = 11
+local BADGE_BASE_TEXT = 14
+local BADGE_BASE_W, BADGE_BASE_H = 28, 22
 
 local trove: any = nil
 local button: TextButton? = nil
@@ -396,7 +399,7 @@ local function build()
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		DisplayOrder = UiLayers.HudMenus,
 	})
-	PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
+	local uiScale = PanelLayout.bindScale(sg, trove) -- the panel scale rule + safe area (phone test K3)
 
 	-- flask button right of the settings gear (70 px logical: >= 44 px at the 0.65 phone scale).
 	-- Not under it: the left column is gear, Book (CollectionBook) and Players (Social), and a fourth
@@ -449,18 +452,41 @@ local function build()
 		Name = "Badge",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, 2, 0, -2),
-		Size = UDim2.fromOffset(28, 22),
+		Size = UDim2.fromOffset(BADGE_BASE_W, BADGE_BASE_H),
 		BackgroundColor3 = C.warn,
 		BorderSizePixel = 0,
 		Font = FONT_HEAVY,
 		Text = "0",
 		TextColor3 = C.cyanDark,
-		TextSize = 14,
+		TextSize = BADGE_BASE_TEXT,
 		Visible = false,
 		ZIndex = 5,
 	}, btn)
 	badge = badgeLabel
-	corner(badgeLabel, 11)
+	local badgeCorner: UICorner = make("UICorner", { CornerRadius = UDim.new(0, 11) }, badgeLabel)
+	local function applyBadgeScale()
+		local sc = uiScale.Scale
+		local textSize = if sc < 1
+			then math.max(BADGE_BASE_TEXT, math.ceil(MIN_BADGE_SCREEN_TEXT / math.max(sc, 0.25)))
+			else BADGE_BASE_TEXT
+		badgeLabel.TextSize = textSize
+		if textSize > BADGE_BASE_TEXT then
+			local grow = textSize - BADGE_BASE_TEXT
+			local h = BADGE_BASE_H + math.ceil(grow * 4 / 3)
+			local w = BADGE_BASE_W + math.ceil(grow * 8 / 3)
+			local extraH = h - BADGE_BASE_H
+			local extraW = w - BADGE_BASE_W
+			badgeLabel.Size = UDim2.fromOffset(w, h)
+			badgeLabel.Position = UDim2.new(1, 2 + math.min(6, extraW), 0, -2 - extraH)
+			badgeCorner.CornerRadius = UDim.new(0, math.ceil(h / 2))
+		else
+			badgeLabel.Size = UDim2.fromOffset(BADGE_BASE_W, BADGE_BASE_H)
+			badgeLabel.Position = UDim2.new(1, 2, 0, -2)
+			badgeCorner.CornerRadius = UDim.new(0, 11)
+		end
+	end
+	applyBadgeScale()
+	trove:Connect(uiScale:GetPropertyChangedSignal("Scale"), applyBadgeScale)
 	trove:Connect(btn.Activated, function()
 		AudioController.play("Click")
 		setPanelOpen(not panelOpen)

@@ -811,6 +811,33 @@ end
 ----------------------------------------------------------------------------
 -- Top-Center Warning Banner (Stage 3 hazards + info alerts)
 ----------------------------------------------------------------------------
+local MIN_BADGE_SCREEN_TEXT = 11
+local WARN_BADGE_BASE_TEXT = 16
+local WARN_BADGE_BASE_SIZE = 24
+local WARN_BADGE_BASE_RADIUS = 5
+
+local function applyWarnBadgeScale()
+	local badge = refs.warnBadge :: Frame?
+	local badgeLabel = refs.warnBadgeLabel :: TextLabel?
+	local badgeCorner = refs.warnBadgeCorner :: UICorner?
+	if not (badge and badgeLabel and badgeCorner) then
+		return
+	end
+	local sc = if hudScale and hudScale.Scale > 0 then hudScale.Scale else 1
+	local textSize = if sc < 1
+		then math.max(WARN_BADGE_BASE_TEXT, math.ceil(MIN_BADGE_SCREEN_TEXT / math.max(sc, 0.25)))
+		else WARN_BADGE_BASE_TEXT
+	badgeLabel.TextSize = textSize
+	local sz = if textSize > WARN_BADGE_BASE_TEXT
+		then math.max(WARN_BADGE_BASE_SIZE, textSize + 8)
+		else WARN_BADGE_BASE_SIZE
+	badge.Size = UDim2.fromOffset(sz, sz)
+	local radius = if sz > WARN_BADGE_BASE_SIZE
+		then math.ceil(sz * WARN_BADGE_BASE_RADIUS / WARN_BADGE_BASE_SIZE)
+		else WARN_BADGE_BASE_RADIUS
+	badgeCorner.CornerRadius = UDim.new(0, radius)
+end
+
 local function buildWarning()
 	warningFrame = make("CanvasGroup", {
 		Name = "Warning",
@@ -841,27 +868,31 @@ local function buildWarning()
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = warningFrame,
 	})
+	local badgeCorner: UICorner = make("UICorner", { CornerRadius = UDim.new(0, WARN_BADGE_BASE_RADIUS) })
 	local badge = make("Frame", {
 		Name = "Badge",
 		BackgroundColor3 = C.cyan,
 		BorderSizePixel = 0,
-		Size = UDim2.fromOffset(24, 24),
+		Size = UDim2.fromOffset(WARN_BADGE_BASE_SIZE, WARN_BADGE_BASE_SIZE),
 		LayoutOrder = 1,
 		Parent = warningFrame,
 	}, {
-		corner(5),
+		badgeCorner :: Instance,
 		aspect(1),
 	})
-	label({
+	local badgeLabel = label({
 		Text = "!",
 		Font = FONT_HEAVY,
-		TextSize = 16,
+		TextSize = WARN_BADGE_BASE_TEXT,
 		TextColor3 = C.cyanDark,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		Size = UDim2.fromScale(1, 1),
 		Parent = badge,
 	})
 	refs.warnBadge = badge
+	refs.warnBadgeLabel = badgeLabel
+	refs.warnBadgeCorner = badgeCorner
+	applyWarnBadgeScale()
 	refs.warnText = label({
 		Text = "",
 		Font = FONT_HEAVY,
@@ -2560,6 +2591,7 @@ function HUDController.init()
 	-- above the bay's band today; it is watched in case the layout moves)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(queueCargoLayout)
 	uiScale:GetPropertyChangedSignal("Scale"):Connect(queueCargoLayout)
+	uiScale:GetPropertyChangedSignal("Scale"):Connect(applyWarnBadgeScale)
 	for _, key in { "statusPanel", "altPanel", "recall", "beam" } do
 		local o = refs[key] :: GuiObject?
 		if o then
