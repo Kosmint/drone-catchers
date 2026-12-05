@@ -138,9 +138,9 @@ local function fireDone(cb: (() -> ())?)
 	if not cb then
 		return
 	end
-	local ok, err = pcall(cb)
-	if not ok then
-		warn("[RiftEntranceController] onDone callback failed: " .. tostring(err))
+	local result = table.pack(pcall(cb))
+	if not result[1] then
+		warn("[RiftEntranceController] onDone callback failed: " .. tostring(result[2]))
 	end
 end
 
@@ -930,13 +930,13 @@ local function makeGhostPerimeter(parent: Instance, name: string, color: Color3,
 			hSize = UDim2.new(cornerSize, 0, 0, 3),
 			vSize = UDim2.new(0, 3, cornerSize * 1.4, 0),
 			hPos = UDim2.fromScale(-cornerSize, 0),
-			vPos = UDim2.new(0, -3, 0, 0),
+			vPos = UDim2.fromOffset(-3, 0),
 		},
 		{
 			pos = UDim2.fromScale(0.025, 0.965),
 			hSize = UDim2.new(cornerSize, 0, 0, 3),
 			vSize = UDim2.new(0, 3, cornerSize * 1.4, 0),
-			hPos = UDim2.new(0, 0, 0, -3),
+			hPos = UDim2.fromOffset(0, -3),
 			vPos = UDim2.fromScale(0, -cornerSize * 1.4),
 		},
 		{
