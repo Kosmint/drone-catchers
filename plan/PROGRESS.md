@@ -215,11 +215,18 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - #585 (#582): the zone's giant silhouettes fade out (0.6 s) while a rift is open and come back after it.
   - #588 (#587): full-screen Catch Card for T6-T10 (Çağan's Gemini). T7 soft backdrop, T8-T9 darker backdrop with light rays, T10 Null black backdrop with an inverted card. Tested on PC and at 667x375.
   - #589 (#583): ColorContrast, WCAG contrast ratio and the best outline colour for a set of sky colours (DeepSeek), for the #580 ring fix.
+- [x] 2026-12-06 night: #606 (#602): Secret creatures spawn in flight. The lead built it because Kosmint's Claude was out of tokens.
+  - HushLantern (Ch1, Edge of Space) and RedHollowMoth (Ch2, Moon Approach).
+  - The server rolls once per run at launch: its own sky-event snapshot, server luck, server Random. `SecretSpawns.ROLL_GAP` = 90 s between a player's eligible rolls, so abort-and-relaunch can't reroll.
+  - A catch of id 150001 is accepted only when the server planned the secret for this run, and only once. A forged catch is refused (`gone`) and logged once.
+  - A Secret has a "???" card in the book but doesn't count toward completion (lead decision): no companion-slot or Tech-unlock change for existing players.
+  - Debug: `secret` / `secret 'clear'`.
+  - Studio-tested: planned, seen in Edge of Space, caught (15B), duplicate and forged catches refused. The T9 card was not checked, because MCP can't hold the beam.
 - [ ] Open:
-  - #578 / PR #580: rift hazards on the client (Kosmint's Claude).
-    - Changes requested: the telegraph ring can't be seen on the Anomaly's green sky.
-    - Also: use RiftHitPips.
-    - Hit report and pips work in Studio.
+  - #578 / PR #580: rift hazards on the client. The lead took over the fixes because Kosmint's Claude ran out of tokens.
+    - Done: rings readable (thick outline, dark backing, white blink, 1.5 s pre-telegraph), drawn after the camera update and over the HUD panels. The edge arrows are gone.
+    - Done: "Dodge the ring!" on the first two hazards of a rift, a HITS LEFT label, and a lost pip pops.
+    - Waiting for muhammet842's R1 + R9 look in the morning of 2026-12-06.
   - #586 / PR #590: rift catch celebrations T6-T10 (Kosmint's Gemini).
   - #563: closes after #580 merges and the lead's end-to-end Studio test.
   - #531: rift economy end-to-end test (lead).
@@ -339,7 +346,7 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
 | 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 done (-22 % Ch2 flight GPU). Gate Issue after #448 | — |
 | 10 Achievements, Quests, Tutorial, Balance | ✅ | gate #520 |
-| 11 Luck & Rift Ladder | 🔨 started 2026-12-04; see the Stage 11 section. Done: contract (#502), RiftRules (#503), RiftService R1-R9, creatures R2-R9, cinematics, entrance + Drone Feed, rift skies with R1-R5 landmarks, Collection Book RIFTS tab, debrief rift section, achievements, Rift Odds, server hazard checks, the eject debrief, silhouettes fade in rifts, full-screen T6-T10 catch card. Open: client hazards (#580), T6-T10 celebrations (#590), economy end-to-end test (#531), R6-R9 landmarks (#591), Secret creatures | — |
+| 11 Luck & Rift Ladder | 🔨 started 2026-12-04; see the Stage 11 section. Done: contract (#502), RiftRules (#503), RiftService R1-R9, creatures R2-R9, cinematics, entrance + Drone Feed, rift skies with R1-R5 landmarks, Collection Book RIFTS tab, debrief rift section, achievements, Rift Odds, server hazard checks, the eject debrief, silhouettes fade in rifts, full-screen T6-T10 catch card, Secret creatures in flight (#606). Open: client hazards (#580), T6-T10 celebrations (#590), economy end-to-end test (#531), R6-R9 landmarks (#591) | — |
 | 12 Monetization, Skins, Retention | ⏳ | — |
 | 13 Buffer | ⏳ | — |
 | 14 Polish & Release | ⏳ | — |
@@ -409,6 +416,8 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Quest NPC homes (#487): the Collector and the Engineer stand on ledges outside the Sky Garden / Lab Wing rim barrier, players talk to them across it; the way to the Collector past a bush and an EdgeStone is only about 2.5 studs wide; the Achievement Board sign is small from the spawn (about 75 studs).
 - Quest dialog (#490): the NPC portrait is a coloured circle with the NPC's initial, until NPC portrait art exists. Claim answers "Quests open soon!" until QuestService (#493) merges.
 - DAILY HUD button (#494): the calendar icon is built from frames and a star glyph, not uploaded art.
+- Secret creatures HushLantern and RedHollowMoth (#606) fly with the shared Placeholder model. The lead makes the real models (Blender).
+- A Secret catch has no server-wide announce yet (#606): the only banner path is rift-only, so it gets the T9 celebration only. The design table says "T9 + server announce".
 - ~~Chapter 2 creatures spawn with the Placeholder model~~: replaced by the 11 Fable models (#387, 2026-12-02).
 - ~~`Config/Boosts` Ch2 boosts shown "(soon)"~~: live since #449 (2026-12-04).
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
