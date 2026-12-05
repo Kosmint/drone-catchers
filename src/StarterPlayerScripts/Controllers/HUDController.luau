@@ -16,6 +16,7 @@ local Chapters = require(Shared.Config.Chapters)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
 local Modifiers = require(Shared.Config.Modifiers)
+local RiftDebriefView = require(Shared.RiftDebriefView)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local StationRules = require(Shared.StationRules)
 local Stats = require(Shared.Stats)
@@ -1981,7 +1982,7 @@ local function refreshWallet()
 end
 
 -- results = server EndRun reply
-function HUDController.showResults(results: any, onContinue: () -> ())
+function HUDController.showResults(results: any, onContinue: () -> (), rift: { tier: any, seconds: number }?)
 	local list = refs.resList :: ScrollingFrame
 	for _, c in list:GetChildren() do
 		if not c:IsA("UIListLayout") then
@@ -2019,10 +2020,13 @@ function HUDController.showResults(results: any, onContinue: () -> ())
 
 	-- One row per group of identical catches (creature + modifiers + size), rarest first.
 	-- greyed = lost in the explosion; savedId = the capsule's guaranteed save (#66).
-	local function addRows(items: { any }, greyed: boolean, savedId: number?)
+	local function addRows(items: { any }, greyed: boolean, savedId: number?, riftOnly: boolean?)
 		local groups: { [string]: any } = {}
 		local keys: { string } = {}
 		for _, item in items do
+			if riftOnly ~= nil and (Creatures.byId[item.creature].rift ~= nil) ~= riftOnly then
+				continue
+			end
 			local key = item.creature .. "|" .. table.concat(item.modifiers or {}, ",") .. "|" .. tostring(item.size)
 			if not groups[key] then
 				groups[key] = { item = item, n = 0, value = 0, saved = false }
@@ -2056,6 +2060,17 @@ function HUDController.showResults(results: any, onContinue: () -> ())
 			}, { corner(6) })
 			if g.saved then
 				stroke(C.amber, 0.15, 2).Parent = row
+			end
+			if riftOnly == true and rift then
+				local rr = Rarities.byId[rift.tier.rarity]
+				make("Frame", {
+					BackgroundColor3 = if rr then rr.color else C.cyan,
+					BorderSizePixel = 0,
+					Position = UDim2.fromOffset(0, 0),
+					Size = UDim2.new(0, 3, 1, 0),
+					ZIndex = 25,
+					Parent = row,
+				}, { corner(2) })
 			end
 			make("Frame", {
 				BackgroundColor3 = if greyed then C.disabled else rarity.color,
@@ -2106,13 +2121,63 @@ function HUDController.showResults(results: any, onContinue: () -> ())
 	if exploded and #kept + #lost > 0 then
 		note(string.format("Recovered %d of %d creatures", #kept, #kept + #lost), C.fg)
 	end
-	if #kept == 0 then
+	if #kept == 0 and not rift then
 		note(
 			if exploded and #lost == 0 then "The capsule made it home safe" else "No creatures caught this run",
 			C.muted
 		)
 	end
-	addRows(kept, false, if exploded then tonumber(results.saved) else nil)
+	local savedId = if exploded then tonumber(results.saved) else nil
+	local view: any = nil
+	if rift then
+		local catches: { any } = {}
+		for _, item in kept do
+			local def = Creatures.byId[item.creature]
+			table.insert(catches, {
+				creatureId = item.creature,
+				name = def.name,
+				rarity = def.rarity,
+				value = item.value,
+			})
+		end
+		view = RiftDebriefView.build(catches, rift.tier, rift.seconds, function(id: any): boolean
+			local def = Creatures.byId[id]
+			return def ~= nil and def.rift ~= nil
+		end)
+	end
+	if view then
+		local rarity = Rarities.byId[(rift :: any).tier.rarity]
+		local rc = if rarity then rarity.color else C.cyan
+		local box = make("Frame", {
+			BackgroundColor3 = rc,
+			BorderSizePixel = 0,
+			Size = UDim2.new(1, -6, 0, 30),
+			LayoutOrder = nextOrder(),
+			ZIndex = 23,
+			Parent = list,
+		}, { corner(6) })
+		label({
+			Text = view.header,
+			Font = FONT_HEAVY,
+			TextSize = 16,
+			TextColor3 = C.fg,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Size = UDim2.fromScale(1, 1),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = 24,
+			Parent = box,
+		})
+		if view.empty then
+			note(view.emptyText or "", C.muted)
+		end
+		addRows(kept, false, savedId, true)
+		if not view.empty then
+			note(view.riftTotalText, C.amber)
+		end
+		addRows(kept, false, savedId, false)
+	else
+		addRows(kept, false, savedId)
+	end
 	if #lost > 0 then
 		note("Lost in the explosion", C.muted)
 		addRows(lost, true, nil)

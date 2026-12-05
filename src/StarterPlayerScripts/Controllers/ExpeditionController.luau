@@ -69,6 +69,10 @@ local forcedResults: any = nil
 -- rift (#505): RiftOpened can arrive just before this client's deploy; it waits here until then
 local pendingRift: { runId: number, info: any, at: number }? = nil
 local inRift = false
+-- the run's rift for the debrief (display only): tier + client-measured seconds inside
+local lastRiftTier: any = nil
+local lastRiftStart = 0
+local lastRiftSeconds = 0
 
 -- Freeze the character at the base while the drone flies (WASD/Space drive the
 -- drone). Works with or without the default PlayerModule (this place has none).
@@ -250,6 +254,9 @@ local function enterRift(info: any, at: number)
 	local spawns = RiftSpawns.build(seed, tier) -- the same list the server checks catches against
 	local fs = FlightController.state
 	inRift = true
+	lastRiftTier = tier
+	lastRiftStart = at
+	lastRiftSeconds = 0
 	CreatureSimClient.beginRift(spawns, HazardClient.clock() - (os.clock() - at), duration, fs.x, fs.y)
 	FlightController.setBatteryPaused(true)
 	local rarity = Rarities.byId[tier.rarity]
@@ -268,6 +275,7 @@ local function leaveRift()
 		return
 	end
 	inRift = false
+	lastRiftSeconds = math.max(0, os.clock() - lastRiftStart)
 	CreatureSimClient.endRift()
 	FlightController.setBatteryPaused(false)
 	RiftClientController.hide()
@@ -551,11 +559,13 @@ local function closeRun(reason: string, covered: boolean?)
 		end
 		HUDController.fade(0, 0.5)
 	end
+	local riftTier = lastRiftTier
+	lastRiftTier = nil -- one debrief per rift
 	HUDController.showResults(results, function()
 		phase = "base"
 		InputController.setMode("base")
 		refreshLaunchButton()
-	end)
+	end, if riftTier then { tier = riftTier, seconds = lastRiftSeconds } else nil)
 end
 
 function endRun(reason: string)
