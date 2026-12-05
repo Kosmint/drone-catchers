@@ -504,7 +504,7 @@ local list: { Creature } = {
 		rift = "Prism",
 		rarity = "Prismatic",
 		behavior = "Skittish",
-		boost = { family = "Money", stat = "income", amount = 1.5 },
+		boost = { family = "Money", stat = "income", amount = 0.6 },
 		lore = "Its antlers split the light into a rainbow wherever it steps.",
 	},
 	{
@@ -515,7 +515,7 @@ local list: { Creature } = {
 		rift = "Prism",
 		rarity = "Prismatic",
 		behavior = "Drifter",
-		boost = { family = "Luck", stat = "luck", amount = 0.8 },
+		boost = { family = "Luck", stat = "luck", amount = 1.0 },
 		lore = "Bends light around itself, so it is never quite where it looks.",
 	},
 	{
@@ -526,7 +526,7 @@ local list: { Creature } = {
 		rift = "Prism",
 		rarity = "Prismatic",
 		behavior = "Swarm",
-		boost = { family = "Speed", stat = "droneSpeed", amount = 0.4 },
+		boost = { family = "Speed", stat = "droneSpeed", amount = 0.2 },
 		lore = "A cloud of glass slivers that flashes every colour at once.",
 	},
 	-- R7 Abyssal: deep dark; Deep Leviathan is colossal (Heavy, slow)
@@ -538,7 +538,7 @@ local list: { Creature } = {
 		rift = "Abyssal",
 		rarity = "Abyssal",
 		behavior = "Skittish",
-		boost = { family = "Luck", stat = "luck", amount = 1.2 },
+		boost = { family = "Luck", stat = "luck", amount = 1.3 },
 		lore = "Its little lantern is the only light for a very long way.",
 	},
 	{
@@ -549,7 +549,7 @@ local list: { Creature } = {
 		rift = "Abyssal",
 		rarity = "Abyssal",
 		behavior = "Phaser",
-		boost = { family = "Money", stat = "income", amount = 2.5 },
+		boost = { family = "Money", stat = "income", amount = 0.75 },
 		lore = "An eye with nothing behind it. It blinks in and out of the dark.",
 	},
 	{
@@ -561,7 +561,7 @@ local list: { Creature } = {
 		rarity = "Abyssal",
 		behavior = "Heavy",
 		resistMult = 2,
-		boost = { family = "Money", stat = "income", amount = 4 },
+		boost = { family = "Money", stat = "income", amount = 0.9 },
 		lore = "As long as a skyscraper, and it has barely noticed you.",
 	},
 	-- R8 Hollow: only outlines are left (Phaser for the hidden one)
@@ -573,7 +573,7 @@ local list: { Creature } = {
 		rift = "Hollow",
 		rarity = "Hollow",
 		behavior = "Phaser",
-		boost = { family = "Luck", stat = "luck", amount = 1.8 },
+		boost = { family = "Luck", stat = "luck", amount = 1.6 },
 		lore = "Just a drawn line of a creature. You can only catch the outline.",
 	},
 	{
@@ -584,7 +584,7 @@ local list: { Creature } = {
 		rift = "Hollow",
 		rarity = "Hollow",
 		behavior = "Drifter",
-		boost = { family = "Speed", stat = "droneSpeed", amount = 0.7 },
+		boost = { family = "Speed", stat = "droneSpeed", amount = 0.25 },
 		lore = "A huge whale-shaped gap that sings softly as it passes.",
 	},
 	-- R9 Null: the end of the picture; The Unmade is the colossal centerpiece (Heavy)
@@ -596,7 +596,7 @@ local list: { Creature } = {
 		rift = "Null",
 		rarity = "Null",
 		behavior = "Drifter",
-		boost = { family = "Money", stat = "income", amount = 5 },
+		boost = { family = "Money", stat = "income", amount = 1.0 },
 		lore = "Walks through the rift as if there were nothing to walk on.",
 	},
 	{
@@ -607,7 +607,7 @@ local list: { Creature } = {
 		rift = "Null",
 		rarity = "Null",
 		behavior = "Phaser",
-		boost = { family = "Luck", stat = "luck", amount = 2.5 },
+		boost = { family = "Luck", stat = "luck", amount = 1.8 },
 		lore = "Hidden in the static, it is only there when you stop looking.",
 	},
 	{
@@ -619,7 +619,7 @@ local list: { Creature } = {
 		rarity = "Null",
 		behavior = "Heavy",
 		resistMult = 2,
-		boost = { family = "Money", stat = "income", amount = 10 },
+		boost = { family = "Money", stat = "income", amount = 1.0 },
 		lore = "Everything it touches goes quiet. It is still being made, or unmade.",
 	},
 }
