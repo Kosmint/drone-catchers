@@ -191,6 +191,27 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 - [x] 2026-12-04: #462 (plan Stage 9), #474 (balance simulation: with the current Config, Ch1 takes about 8 h 42 min to 10 h against the 45-75 min target; the suggested numbers are not applied, muhammet842 decides on #26, lead report 2026-12-04), #477 (Gemini paused) and #479 (Stage 10 contract) merged.
 - Draft Issues #336–#342: contract (Ch2 data behind the chapter gate), Orbital Booster + Rocket T3, Ch2 sky + 3D Earth/Moon, Ch2 hazards, Ch2 creatures, Ch2 events, space music + Drone T2. They start after the Stage 8 gate.
 
+## Stage 11 — Luck & Rift Ladder (started 2026-12-04)
+- [x] 2026-12-05 morning: #515 (Rift Odds in the Luck Reactor), #516 (RiftCollectionView), #519 (Drone Feed overlay), #522 (entrance effects R1-R5), #525 (rift look in flight), #533 (RiftDebriefView), #534 (R2-R5 creatures), #538 (R6-R9 cinematics), #539 (RiftSkyPalette), #542 (rift section in the Mission Debrief), #543 (RiftEconomy spec), #545 (Collection Book RIFTS tab) merged.
+- [x] 2026-12-05 afternoon:
+  - #550 (rift achievement tracks) and #556 (their spec) merged. #551 adds `rift <n> natural`, a Studio-only debug command that opens a rift the real rolled way.
+  - #552: the pure RiftHazards schedule.
+  - #554 / #564: the R6-R9 creatures, with their boosts capped like the rest. A colossal creature is rare: at most one per rift, weight 0.2.
+  - #555 / #566 (#530 parts 1-2): rift skies.
+    - The gradient and clouds blend into the tier's palette.
+    - R1-R5 each have their own far landmark layer (`art/rift_sky.py`, `SkyArt.riftLandmarks`), 4 tiles, so screens up to 3.2:1 are covered.
+  - #557 / #558 / #559: the debrief's rift header.
+    - Recalling while the rift is still open now says "You left the rift".
+    - The rows pop in.
+  - #565 (#562): the Collection Book is readable on phones. The smallest text is 11 px on screen, tabs and Close are 44 px; PC is unchanged.
+- [ ] Open:
+  - #560: RiftHazardTimeline. DeepSeek ran twice with no output, so the lead took it (PR #569).
+  - #563: server rift hazards, maxHits eject and reach (lead, after #569).
+  - #531: rift economy end-to-end test (lead).
+  - #567: phone badges (Kosmint's Gemini).
+  - #568: landmark config spec (DeepSeek).
+  - Later #530 parts: R6-R9 landmarks; the zone silhouette giants don't fade inside a rift yet.
+
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
 User: scrap the painted sky, the 3D clouds and the whole Storm Layer; copy the approved Stage 0.5 browser demo style (flat low-poly 2D) into the game. Keep the drone + creature models. Zones = **Low Sky / Sunset Heights / Edge of Space** (no storm: "not realistic, clouds end in Low Sky"). Later chapters will be much longer (Low Sky ~300 km+).
 - [x] `SkyController` (client) rebuilds the demo sky every flight, 1:1 with the demo code: altitude sky gradient (demo keyframes), sun glow (fades by 35 km), 180 twinkling stars, ringed planet, moon (new), Earth curve with blue rim, far blue mountains (depth 0.3), **80 flat faceted 2D clouds** at depths 0.4/0.6/0.85/1/1.25 tinted per altitude like the demo (1.25 = half-transparent in front of the drone). World layers sit at real 3D depths so perspective = the demo's parallax; screen layers are camera-locked cards in demo screen units.
@@ -305,7 +326,7 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
 | 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 done (-22 % Ch2 flight GPU). Gate Issue after #448 | — |
 | 10 Achievements, Quests, Tutorial, Balance | ✅ | gate #520 |
-| 11 Luck & Rift Ladder | 🔨 started 2026-12-04: contract (#502), RiftRules (#503), RiftService + R1 end to end (#507), Timeline (#508), announcements (#511), RiftOddsView (#512), RiftCollectionView (#516) merged. Open: #515 Rift Odds panel (changes requested), #519 Drone Feed (Kosmint's Gemini), #501 entrances R1-R5 (queued). Next: rift zone look, R2-R9 creatures, Collection Book rift page, cinematics R6-R9 | — |
+| 11 Luck & Rift Ladder | 🔨 started 2026-12-04; see the Stage 11 section. Done: contract, RiftService R1-R9, creatures R2-R9, cinematics, entrance + Drone Feed, rift skies with R1-R5 landmarks, Collection Book RIFTS tab, debrief rift section, achievements, Rift Odds. Open: server hazards (#560/#563), economy end-to-end test (#531), R6-R9 landmarks | — |
 | 12 Monetization, Skins, Retention | ⏳ | — |
 | 13 Buffer | ⏳ | — |
 | 14 Polish & Release | ⏳ | — |
@@ -393,6 +414,8 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
   Sky event stings and loops (#284) will be added here too.
 - Chapter 2 Moon: richer 2D art in draft PR #448, waiting for a human to upload `art/out/ch2/moon_big.png` (the MCP `upload_image` is blocked). The Earth part of #404 waits on the same upload.
 - Achievement Board panel (#478): reward icons are letter chips (C/E/P/T) until icon art exists.
+- Rift creatures R2-R9 (#534, #554): all 20 use the shared placeholder rift model until their own models exist. R2-R5: StrobeRay, BlinkSprite, NoiseEel, SnowCrab, EchoManta, ReverbWisp, MirrorBat, HazeSerpent, OasisJelly. R6-R9: PrismStag, RefractionSerpent, ShardSwarm, AbyssAngler, HollowEye, DeepLeviathan, OutlineWraith, EmptyWhale, NullWanderer, NothingMoth, TheUnmade.
+- Rift landmarks (#566): R6-R9 have none yet (palette only); the zone's silhouette giants still show inside a rift.
 - Sky event visuals (#284) use first-pass sprites from `art/sky_events.py` (PR #308); they are tuned in flight once the code lands.
 
 ## Known issues
