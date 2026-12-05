@@ -74,7 +74,9 @@ local function label(parent: Instance, text: string, props: { [string]: any }): 
 	l.TextScaled = true
 	l.Text = text
 	for k, v in props do
-		(l :: any)[k] = v
+		if k ~= "MaxText" then -- ours, not a TextLabel property
+			(l :: any)[k] = v
+		end
 	end
 	l.Parent = parent
 	local lim = Instance.new("UITextSizeConstraint")
