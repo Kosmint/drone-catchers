@@ -42,6 +42,7 @@ local LaunchEvents = require(Controllers.LaunchEvents)
 local CloudTransition = require(Controllers.CloudTransition)
 local AscentDebris = require(Controllers.AscentDebris)
 local SilhouetteController = require(Controllers.SilhouetteController)
+local SkyEventChip = require(Controllers.SkyEventChip)
 local SkyEventFx = require(Controllers.SkyEventFx)
 local PlotLocator = require(Controllers.PlotLocator)
 local TechUnlockController = require(Controllers.TechUnlockController)
@@ -270,6 +271,7 @@ local function enterRift(info: any, at: number)
 		if rarity then rarity.color2 else nil
 	)
 	SilhouetteController.suppress(true)
+	SkyEventChip.suppress(true)
 end
 
 local function leaveRift()
@@ -283,6 +285,7 @@ local function leaveRift()
 	FlightController.setBatteryPaused(false)
 	RiftClientController.hide()
 	SilhouetteController.suppress(false)
+	SkyEventChip.suppress(false)
 end
 
 -- forward declarations: defined below, needed by the launch error recovery
