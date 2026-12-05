@@ -269,6 +269,7 @@ local function enterRift(info: any, at: number)
 		if rarity then rarity.color else CYAN,
 		if rarity then rarity.color2 else nil
 	)
+	SilhouetteController.suppress(true)
 end
 
 local function leaveRift()
@@ -281,6 +282,7 @@ local function leaveRift()
 	CreatureSimClient.endRift()
 	FlightController.setBatteryPaused(false)
 	RiftClientController.hide()
+	SilhouetteController.suppress(false)
 end
 
 -- forward declarations: defined below, needed by the launch error recovery
