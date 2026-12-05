@@ -912,6 +912,7 @@ function MissionsController.open()
 	if not isAtBase() then
 		return
 	end
+	autoOpened = true -- seen it (by hand or auto): the join auto-open must not show it again
 	local existing = gui
 	local sg: ScreenGui = if existing and existing.Parent then existing else buildGui()
 	gui = sg
@@ -1058,6 +1059,7 @@ end
 -- It must never get in the player's way (#526, 2026-12-05):
 --   * not while the first-run tutorial runs: it waits for the tutorial to end (finished or
 --     skipped) and then opens at the base as a reward moment;
+--   * not again after the player opened it by hand (open() marks it seen);
 --   * not once the player has started playing: leaving the base (LAUNCH) before it opened cancels
 --     it for this session, so it never pops up over the debrief or the next launch. The DAILY
 --     button's "!" badge still shows the reward.
