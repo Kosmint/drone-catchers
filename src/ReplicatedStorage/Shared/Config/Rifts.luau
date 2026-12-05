@@ -96,7 +96,7 @@ Rifts.list = {
 		entrance = "cinematic",
 		duration = 90,
 		maxHits = 5,
-		creatures = {},
+		creatures = { "PrismStag", "RefractionSerpent", "ShardSwarm" },
 	},
 	{
 		id = "Abyssal",
@@ -107,7 +107,7 @@ Rifts.list = {
 		entrance = "cinematic",
 		duration = 100,
 		maxHits = 6,
-		creatures = {},
+		creatures = { "AbyssAngler", "HollowEye", "DeepLeviathan" },
 	},
 	{
 		id = "Hollow",
@@ -118,7 +118,7 @@ Rifts.list = {
 		entrance = "cinematic",
 		duration = 110,
 		maxHits = 6,
-		creatures = {},
+		creatures = { "OutlineWraith", "EmptyWhale" },
 	},
 	{
 		id = "Null",
@@ -129,7 +129,7 @@ Rifts.list = {
 		entrance = "cinematic",
 		duration = 120,
 		maxHits = 6,
-		creatures = {},
+		creatures = { "NullWanderer", "NothingMoth", "TheUnmade" },
 	},
 } :: { Rift }
 
