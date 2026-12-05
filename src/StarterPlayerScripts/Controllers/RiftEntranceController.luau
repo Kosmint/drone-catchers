@@ -1325,6 +1325,14 @@ function RiftEntranceController.play(tier: number, onDone: (() -> ())?)
 	end)
 end
 
+-- Stops a running entrance right now: same cleanup as a finished one (onDone still fires once).
+function RiftEntranceController.stop()
+	local s = activeSession
+	if s then
+		finishSession(s)
+	end
+end
+
 function RiftEntranceController.isPlaying(): boolean
 	return activeSession ~= nil
 end
