@@ -43,7 +43,11 @@ def facet_shade(col, nrm, lo=0.62, hi=1.08):
     return tuple(int(max(0, min(255, c * k))) for c in col) + (255,)
 
 
-def sphere_facets(d, cx, cy, r, rings, segs, colour_for, rnd, jitter=0.0):
+def blend(col, to, a):
+    return tuple(int(c + (t - c) * a) for c, t in zip(col[:3], to)) + (255,)
+
+
+def sphere_facets(d, cx, cy, r, rings, segs, colour_for, rnd, jitter=0.0, night=None):
     """A faceted disc: a lat/lon grid on the front hemisphere, each triangle flat-shaded."""
     pts = {}
     for i in range(rings + 1):
@@ -70,12 +74,24 @@ def sphere_facets(d, cx, cy, r, rings, segs, colour_for, rnd, jitter=0.0):
                 nrm = sum(q[2] for q in p) / 3
                 lo = sum(q[0] for q in tri) / 3
                 la = sum(q[1] for q in tri) / 3
-                d.polygon([(q[0], q[1]) for q in p], fill=facet_shade(colour_for(lo, la, rnd), nrm))
+                fill = facet_shade(colour_for(lo, la, rnd), nrm)
+                if night is not None:
+                    fill = blend(fill, NIGHT_TINT, night(nrm))
+                d.polygon([(q[0], q[1]) for q in p], fill=fill)
     return proj
 
 
 # --------------------------------------------------------------------------- Moon Approach
 MOON_BASE = [hexc("#d9d4e6"), hexc("#cfc9de"), hexc("#e2ddec")]
+NIGHT_TINT = (26, 22, 58)
+MOON_SUN = np.array([0.80, 0.45, 0.40])  # the terminator's sun: upper right, more from the side
+MOON_SUN /= np.linalg.norm(MOON_SUN)
+
+
+def moon_night(nrm):
+    # how far into the night side a facet is, in flat steps (#404): a faceted terminator
+    lam = float(np.asarray(nrm) @ MOON_SUN) / max(1e-6, float(np.linalg.norm(nrm)))
+    return 0.80 if lam < -0.18 else 0.60 if lam < 0.0 else 0.32 if lam < 0.16 else 0.0
 MOON_MARE = hexc("#a9a3c2")
 MOON_MARIA = [(-30, 20, 26), (18, 32, 18), (10, -18, 22), (-42, -26, 12)]  # (lon, lat, radius deg)
 MOON_CRATERS = [(-55, 48, 9), (40, -44, 11), (55, 10, 7), (-12, -52, 8), (28, 58, 6), (-62, -8, 7), (2, 6, 5)]
@@ -95,10 +111,23 @@ def render_moon_big():
                 return MOON_MARE
         return MOON_BASE[rnd.randrange(3)]
 
-    proj = sphere_facets(d, cx, cy, r, 22, 22, colour, rnd, jitter=2.2)
+    proj = sphere_facets(d, cx, cy, r, 26, 26, colour, rnd, jitter=2.2, night=moon_night)
+    # craters (#404): the hand-placed ones plus a seeded scatter of small and mid craters, so the
+    # surface reads as cratered at a glance. None closer than their size to another one.
+    crater_rnd = random.Random(404)
+    craters = list(MOON_CRATERS)
+    tries = 0
+    while len(craters) < 34 and tries < 4000:
+        tries += 1
+        lo = crater_rnd.uniform(-74, 74)
+        la = crater_rnd.uniform(-72, 72)
+        cr = crater_rnd.choice([2.6, 3.2, 3.8, 4.5, 5.5, 7.0])
+        if all((lo - o) ** 2 + (la - a) ** 2 > (cr + oc + 2.5) ** 2 for (o, a, oc) in craters):
+            craters.append((lo, la, cr))
     # craters: a shallow bowl. The floor is a little darker than the surface; the inner wall
     # facing away from the light (upper right) is in shadow, the one facing it (lower left) is lit.
-    for (lo, la, cr) in MOON_CRATERS:
+    for (lo, la, cr) in craters:
+        dark = moon_night(proj(lo, la)[2])
         ring = []
         for k in range(12):
             ang = k / 12 * 2 * math.pi
@@ -106,7 +135,7 @@ def render_moon_big():
             ring.append((x, y))
         cxp = sum(p[0] for p in ring) / 12
         cyp = sum(p[1] for p in ring) / 12
-        d.polygon(ring, fill=hexc("#c2bcd6") + (255,))
+        d.polygon(ring, fill=blend(hexc("#c2bcd6"), NIGHT_TINT, dark))
         # shadowed upper-right inner wall: the ring points with angle in (-pi/2 .. pi/6) (screen y down)
         for k in range(12):
             a0, a1 = ring[k], ring[(k + 1) % 12]
@@ -116,21 +145,23 @@ def render_moon_big():
             sx, sy = math.cos(ang), -math.sin(ang)  # screen direction of this wall segment
             facing = sx * 0.66 + sy * -0.75  # toward the upper right
             col = hexc("#9d97b8") if facing > 0.2 else (hexc("#e6e2f0") if facing < -0.35 else hexc("#c2bcd6"))
-            d.polygon([a0, a1, inner1, inner0], fill=col + (255,))
-    # soft terminator: the lower-left limb in shadow
-    shade = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            d.polygon([a0, a1, inner1, inner0], fill=blend(col, NIGHT_TINT, dark))
+    # the night side is drawn per facet above (moon_night); here only the rim light
     yy, xx = np.mgrid[0:H * SS:SS, 0:W * SS:SS].astype(np.float32)
     nx = (xx / SS - cx) / r
     ny = (cy - yy / SS) / r
-    inside = nx * nx + ny * ny <= 1
-    nz = np.sqrt(np.clip(1 - nx * nx - ny * ny, 0, 1))
-    lam = nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]
-    a = np.clip((0.18 - lam) / 0.5, 0, 0.55) * inside
-    sh = np.zeros((H, W, 4), np.uint8)
-    sh[..., :3] = (40, 36, 80)
-    sh[..., 3] = (a * 255).astype(np.uint8)
-    shade = Image.fromarray(sh, "RGBA").resize(img.size, Image.NEAREST)
-    img = Image.alpha_composite(img, shade)
+    rr = nx * nx + ny * ny
+    inside = rr <= 1
+    nz = np.sqrt(np.clip(1 - rr, 0, 1))
+    sun = MOON_SUN
+    lam = nx * sun[0] + ny * sun[1] + nz * sun[2]
+    # rim light: a thin bright edge on the sunlit limb
+    rim = np.clip((np.sqrt(rr) - 0.955) / 0.045, 0, 1) * np.clip((lam - 0.05) / 0.35, 0, 1) * inside
+    rl = np.zeros((H, W, 4), np.uint8)
+    rl[..., :3] = (248, 246, 255)
+    rl[..., 3] = (np.minimum(rim, 1.0) * 200).astype(np.uint8)
+    rim_img = Image.fromarray(rl, "RGBA").resize(img.size, Image.BILINEAR)
+    img = Image.alpha_composite(img, rim_img)
     # clip to the disc
     mask = Image.new("L", img.size, 0)
     ImageDraw.Draw(mask).ellipse([(cx - r) * SS, (cy - r) * SS, (cx + r) * SS, (cy + r) * SS], fill=255)
