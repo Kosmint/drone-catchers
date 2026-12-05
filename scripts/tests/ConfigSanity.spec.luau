@@ -149,7 +149,14 @@ end
 do
 	local Boosts = mock.require(Config.Boosts)
 	local ch2 = Creatures.inChapter(2)
-	check(#ch2 == 11, ("creatures: chapter 2 should have 11 creatures, has %d"):format(#ch2))
+	local ch2Secrets = 0 -- the chapter's Secret (#602) comes on top of the 11
+	for _, c in ch2 do
+		if c.rarity == "Secret" then
+			ch2Secrets += 1
+		end
+	end
+	check(#ch2 - ch2Secrets == 11, ("creatures: chapter 2 should have 11 creatures, has %d"):format(#ch2 - ch2Secrets))
+	check(ch2Secrets == 1, "creatures: chapter 2 should have 1 Secret")
 	local perZone: { [string]: number } = {}
 	for _, c in ch2 do
 		local where = "creatures: " .. c.id

@@ -212,6 +212,21 @@ local list: { Creature } = {
 		boost = { family = "Money", stat = "income", amount = 0.10 },
 		lore = "Its call can be heard for a hundred kilometers.",
 	},
+	-- Secret creatures (Stage 11 #593/#602, Config/Secrets): never in a zone spawn table (Secret has
+	-- no Rarities.spawnWeights entry and SpawnGen skips the rarity); the server adds one to a run
+	-- only through the secret roll (Shared/SecretSpawns). Placeholder look (shared model).
+	{
+		id = "HushLantern",
+		color = rgb(200, 255, 235),
+		name = "Hush Lantern",
+		zone = "EdgeOfSpace",
+		rarity = "Secret",
+		behavior = "Drifter",
+		boost = { family = "Luck", stat = "luck", amount = 1.0 },
+		lore = "A paper-thin lantern that only lights up when the aurora sings.",
+		look = "Small floating paper lantern with a soft mint-white glow inside and two tiny fins; pale "
+			.. "aurora green so it reads against the dark Edge of Space sky. Placeholder until the real model.",
+	},
 	-- Chapter 2: Near Space (plan/02_CONTENT.md §3). Zone skies: Low Orbit = black sky over a big
 	-- blue Earth; Moon Approach = black sky, grey Moon and dust; Asteroid Belt = brown rocks with a
 	-- warm dust glow. Body colours are picked to read against those skies.
@@ -357,6 +372,19 @@ local list: { Creature } = {
 		lore = "A star-speckled orca that swims through space and splashes back.",
 		look = "Orca with a deep-indigo body full of tiny star specks and a glowing violet belly patch and "
 			.. "outline, so it reads on the black sky; Mythic red-orange accents.",
+	},
+	-- Chapter 2 Secret (#602, Config/Secrets): only through the secret roll, like Hush Lantern.
+	{
+		id = "RedHollowMoth",
+		color = rgb(190, 40, 60),
+		name = "Red Hollow Moth",
+		zone = "MoonApproach",
+		rarity = "Secret",
+		behavior = "Drifter",
+		boost = { family = "Money", stat = "income", amount = 1.0 },
+		lore = "Its hollow wings fill with red light whenever the Blood Moon rises.",
+		look = "Moth with see-through hollow wing frames that glow deep red from inside; dark crimson body "
+			.. "against the grey Moon dust. Placeholder until the real model.",
 	}, -- Rift creatures (Stage 11 #505, plan/02_CONTENT.md "Rift creatures"): only inside their rift
 	-- (Config/Rifts `creatures`, Shared/RiftSpawns), never in a chapter zone. Placeholder look.
 	-- R1 Anomaly: glitchy flicker

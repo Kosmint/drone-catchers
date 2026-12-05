@@ -128,7 +128,10 @@ local full = loadAll(false)
 local ch1 = loadAll(true)
 
 -- the stripped copy really lost Chapter 2 (otherwise this spec proves nothing)
-check(#full.Creatures.list == #ch1.Creatures.list + 11, "the stripped roster lost the 11 Chapter 2 creatures")
+check(
+	#full.Creatures.list == #ch1.Creatures.list + 12,
+	"the stripped roster lost the 11 Chapter 2 creatures and the Chapter 2 Secret"
+)
 check(full.Creatures.byId.VoidOrca ~= nil and ch1.Creatures.byId.VoidOrca == nil, "VoidOrca only in the full roster")
 
 -- the one rule: Stats.maxChapter(data) picks the roster through Creatures.upTo
@@ -158,7 +161,7 @@ do
 	end
 	check(deepEqual(ids, ids1), "upTo(1) = the Chapter 1 roster, same order")
 	check(#full.Creatures.upTo(2) == #full.Creatures.list - riftCount, "upTo(2) = the whole roster but rifts")
-	check(#full.Creatures.inChapter(2) == 11, "inChapter(2) has 11 creatures")
+	check(#full.Creatures.inChapter(2) == 12, "inChapter(2) has 11 creatures + the Secret (#602)")
 	check(full.Creatures.chapterOf("OrbitMite") == 2, "chapterOf OrbitMite = 2")
 	check(full.Creatures.chapterOf("Nope") == nil, "chapterOf unknown = nil")
 	check(#full.Creatures.upTo(0 / 0) == #ids, "upTo(NaN) falls back to chapter 1")

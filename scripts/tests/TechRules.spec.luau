@@ -40,11 +40,14 @@ check(OB ~= nil and OB.chapter == 2 and OB.requires == "Chemical", "Orbital Boos
 check(OB.collectionPct == 0.6, "Orbital Booster needs 60 % of Chapter 1")
 check(Tech.cinematic.seconds > 0 and Tech.cinematic.swapAt < Tech.cinematic.seconds, "cinematic timing")
 
--- Chapter 1 creature ids, sorted the way the Collection Book shows them
+-- Chapter 1 creature ids that count for the book, sorted the way the Collection Book shows them
+-- (a Secret has a card but never counts toward completion, #602)
 local ch1: { string } = {}
 for _, z in CollectionRules.chapterSummary(1, {}).zones do
 	for _, c in z.creatures do
-		table.insert(ch1, c.id)
+		if c.rarity ~= "Secret" then
+			table.insert(ch1, c.id)
+		end
 	end
 end
 local TOTAL = #ch1

@@ -23,6 +23,7 @@ local Rifts = require(Shared.Config.Rifts)
 local Rarities = require(Shared.Config.Rarities)
 local RiftRules = require(Shared.RiftRules)
 local RiftSpawns = require(Shared.RiftSpawns)
+local SecretSpawns = require(Shared.SecretSpawns)
 
 local Controllers = script.Parent
 local InputController = require(Controllers.InputController)
@@ -382,7 +383,7 @@ local function flyAfterReply(res: any)
 	SkyController.begin()
 	SilhouetteController.begin(res.seed) -- giant sky silhouettes (#162)
 	SkyEventFx.begin() -- Sky Event visuals (#284)
-	CreatureSimClient.begin(plan)
+	CreatureSimClient.begin(plan, SecretSpawns.fromReply(res.secret)) -- the server's Secret roll (#602)
 	BeamController.begin(res, FlightController.nozzleAttachment())
 	-- the world swap happens while CloudTransition covers the screen (end of the ascent); the
 	-- ascent camera (#154) carries its framing of the drone into the flight view

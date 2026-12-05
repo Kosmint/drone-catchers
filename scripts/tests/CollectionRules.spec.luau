@@ -72,10 +72,38 @@ check(#CollectionRules.creaturesForZone("UnknownZone") == 0, "unknown zone -> em
 
 -- chapterSummary counts match collection
 local emptySum = CollectionRules.chapterSummary(1, {})
-check(
-	emptySum.caught == 0 and emptySum.total == #Creatures.inChapter(1),
-	"empty collection has 0 caught and full Ch1 total"
-)
+local ch1Counted = 0 -- a Secret has a card but never counts toward completion (#602)
+for _, c in Creatures.inChapter(1) do
+	if c.rarity ~= "Secret" then
+		ch1Counted += 1
+	end
+end
+check(emptySum.caught == 0 and emptySum.total == ch1Counted, "empty collection has 0 caught and full Ch1 total")
+
+-- Secrets (#602): a card in their zone, but never part of caught / total (companion slot, Tech %)
+do
+	local edge = CollectionRules.creaturesForZone("EdgeOfSpace")
+	local hasCard = false
+	for _, c in edge do
+		if c.id == "HushLantern" then
+			hasCard = true
+		end
+	end
+	check(hasCard, "Hush Lantern has a card on the Edge of Space page")
+	local withSecret =
+		CollectionRules.chapterSummary(1, { HushLantern = { caught = 1, maxStage = 1, firstCaughtAt = 1 } })
+	check(withSecret.caught == 0 and withSecret.total == emptySum.total, "a caught Secret changes no book count")
+	local edgeZone = nil
+	for _, z in withSecret.zones do
+		if z.zone.id == "EdgeOfSpace" then
+			edgeZone = z
+		end
+	end
+	check(
+		edgeZone ~= nil and edgeZone.caught == 0 and edgeZone.total == #edgeZone.creatures - 1,
+		"the Edge of Space zone count leaves the Secret out"
+	)
+end
 -- chapter gate (#336): the Chapter 1 book counts 18 creatures, no matter how many later chapters add
 check(emptySum.total == 18, "Chapter 1 book total stays 18 with Chapter 2 in the roster")
 check(CollectionRules.chapterSummary(2, {}).total == 11, "Chapter 2 book total is 11")
