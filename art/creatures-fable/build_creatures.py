@@ -35,6 +35,8 @@ ORDER = [
     "StarKrill", "AuroraWisp", "FrostDrifter", "Skyhorn",
     # Chapter 2 (#340)
     "OrbitMite", "SolarLeaf", "SatCrab", "CraterMoth", "LunarJelly", "DustSerpent", "GravityPearl", "RockNibbler", "CometFox", "BeltWarden", "VoidOrca",
+    # Secret (#593/#602): one per chapter, never in a zone spawn table
+    "HushLantern", "RedHollowMoth",
 ]
 
 

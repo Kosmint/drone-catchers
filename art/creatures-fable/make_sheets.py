@@ -35,6 +35,8 @@ ORDER = [
     "PuffMole", "AmberKite", "CinderSnout", "DuskManta", "PebbleSurfer", "StarKrill", "AuroraWisp", "FrostDrifter", "Skyhorn",
     # Chapter 2 (#340)
     "OrbitMite", "SolarLeaf", "SatCrab", "CraterMoth", "LunarJelly", "DustSerpent", "GravityPearl", "RockNibbler", "CometFox", "BeltWarden", "VoidOrca",
+    # Secret (#593/#602)
+    "HushLantern", "RedHollowMoth",
 ]
 OLD_S1 = "origin/gate/stage-2-shots:gate/stage-6/236-roster-stage1.jpg"
 OLD_S3 = "origin/gate/stage-2-shots:gate/stage-6/236-roster-stage3.jpg"
@@ -296,9 +298,10 @@ def roster():
 ZONE_SKY = {
     "SunsetHeights": ((129, 78, 147), (167, 106, 156)),  # a mid magenta-violet
     "EdgeOfSpace": ((4, 2, 60), (14, 5, 84)),  # a deep navy
+    "MoonApproach": ((6, 6, 12), (18, 18, 26)),  # black sky (estimated, no lineup shot yet)
 }
 ZONE_CHECK = [("DuskMoth", "SunsetHeights"), ("EmberRay", "SunsetHeights"), ("StarKrill", "EdgeOfSpace")]
-ZONE_OF = {"DuskManta": "SunsetHeights"}  # for --zone-tile
+ZONE_OF = {"DuskManta": "SunsetHeights", "HushLantern": "EdgeOfSpace", "RedHollowMoth": "MoonApproach"}  # for --zone-tile
 
 
 def zone_sky(size, zone):
