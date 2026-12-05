@@ -39,8 +39,11 @@ do
 	check(RiftOddsView.oneIn(250000) == "1 in 250K", "oneIn 250000")
 	check(RiftOddsView.oneIn(1e7) == "1 in 10M", "oneIn 1e7")
 	check(RiftOddsView.oneIn(1e8) == "1 in 100M", "oneIn 1e8")
-	check(RiftOddsView.oneIn(2.5) == "1 in 2.5", "oneIn 2.5 keeps one decimal under 1000")
-	check(RiftOddsView.oneIn(212.766) == "1 in 212.8", "oneIn 212.766 rounds to one decimal")
+	check(RiftOddsView.oneIn(2.5) == "1 in 3", "oneIn 2.5 rounds to a whole number under 1000")
+	check(RiftOddsView.oneIn(208.5) == "1 in 209", "oneIn 208.5 -> 209")
+	check(RiftOddsView.oneIn(212.766) == "1 in 213", "oneIn 212.766 rounds to a whole number")
+	check(RiftOddsView.oneIn(999.6) == "1 in 1K", "oneIn 999.6 carries to 1K")
+	check(RiftOddsView.oneIn(0.4) == "1 in 1", "oneIn below 1 stays 1")
 end
 
 -- oneIn: junk input
