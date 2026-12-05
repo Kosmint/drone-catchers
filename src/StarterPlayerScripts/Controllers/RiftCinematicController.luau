@@ -42,8 +42,7 @@ type Ctx = {
 	rng: Random,
 }
 
-local session: { trove: any, done: (() -> ())?, gen: number }? = nil
-local gen = 0
+local session: { trove: any, done: (() -> ())?, tl: any? }? = nil
 
 ----------------------------------------------------------------------------
 -- small builders (nothing Active, nothing clickable)
@@ -171,8 +170,12 @@ local function prism(ctx: Ctx): { any }
 			untilT = 1.9,
 			update = function(a: number)
 				local e = smooth(a)
+				-- fade in over ~0.1 s and never above 50 % opacity (photosensitivity: no sudden
+				-- full-screen bright change), then fade out while flying away
+				local fadeIn = smooth(math.clamp(a / 0.06, 0, 1))
+				local fadeOut = math.clamp((a - 0.45) / 0.55, 0, 1)
 				for _, s in shards do
-					s.f.BackgroundTransparency = lerp(0.25, 1, math.clamp((a - 0.45) / 0.55, 0, 1))
+					s.f.BackgroundTransparency = lerp(lerp(1, 0.5, fadeIn), 1, fadeOut)
 					s.f.Position = s.from + UDim2.fromScale(s.dir.X * e * 0.9, s.dir.Y * e * 0.9)
 					s.f.Rotation = s.rot0 + s.spin * e
 				end
@@ -266,7 +269,7 @@ local function abyssal(ctx: Ctx): { any }
 			at = 0.6,
 			untilT = 4.2,
 			update = function(a: number)
-				-- a slow heartbeat: two soft pulses a second, never a flash
+				-- a slow heartbeat: one soft pulse a second, never a flash
 				local t = a * 3.6
 				local beat = math.max(0, math.sin(t * math.pi * 2)) ^ 6
 				dark.BackgroundTransparency = 0.12 + 0.18 * beat
@@ -636,9 +639,17 @@ local BUILDERS: { [number]: (Ctx) -> { any } } = {
 ----------------------------------------------------------------------------
 -- playback
 ----------------------------------------------------------------------------
-local function finish(s: { trove: any, done: (() -> ())?, gen: number })
+local function finish(s: { trove: any, done: (() -> ())?, tl: any? })
 	if session == s then
 		session = nil
+	end
+	-- Timeline pcalls every step: report what failed instead of a silently frozen step
+	local tl = s.tl
+	if tl then
+		for _, e in tl:errors() do
+			warn("[RiftCinematic] step failed: " .. tostring(e))
+		end
+		s.tl = nil
 	end
 	s.trove:Clean()
 	local done = s.done
@@ -657,7 +668,6 @@ function RiftCinematicController.play(index: number, onDone: (() -> ())?)
 		return
 	end
 	RiftCinematicController.stop()
-	gen += 1
 	local trove = Trove.new()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "RiftCinematic"
@@ -671,7 +681,7 @@ function RiftCinematicController.play(index: number, onDone: (() -> ())?)
 	cc.Parent = Lighting
 	local ctx: Ctx = { gui = gui, cc = cc, trove = trove, rng = Random.new() }
 	local ok, steps = pcall(build, ctx)
-	local s = { trove = trove, done = onDone, gen = gen }
+	local s: { trove: any, done: (() -> ())?, tl: any? } = { trove = trove, done = onDone, tl = nil }
 	session = s
 	if not ok then
 		warn("[RiftCinematic] build failed: " .. tostring(steps))
@@ -680,6 +690,7 @@ function RiftCinematicController.play(index: number, onDone: (() -> ())?)
 	end
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	local tl = Timeline.new(steps)
+	s.tl = tl
 	tl:onDone(function()
 		task.defer(finish, s)
 	end)
@@ -708,7 +719,8 @@ function RiftCinematicController.start()
 	end
 	ReplicatedStorage:GetAttributeChangedSignal("DebugRiftCinematic"):Connect(function()
 		local v = ReplicatedStorage:GetAttribute("DebugRiftCinematic")
-		if type(v) == "number" and BUILDERS[v] then
+		-- Studio only; never cut a real rift's cinematic short
+		if type(v) == "number" and BUILDERS[v] and not session then
 			RiftCinematicController.play(v)
 		end
 	end)

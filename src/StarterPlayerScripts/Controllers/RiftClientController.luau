@@ -85,9 +85,12 @@ function RiftClientController.show(tier: number, name: string, duration: number,
 		DroneFeedController.show(tier, name)
 		startCountdown(color1)
 	end
+	-- never both on screen: a new RiftOpened without a RiftClosed first stops the other kind
 	if tier > MAX_SCREEN_TIER then
+		RiftEntranceController.stop()
 		RiftCinematicController.play(tier, afterEntrance)
 	else
+		RiftCinematicController.stop()
 		RiftEntranceController.play(tier, afterEntrance)
 	end
 end
