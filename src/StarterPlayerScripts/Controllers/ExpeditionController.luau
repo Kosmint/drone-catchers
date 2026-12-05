@@ -47,6 +47,7 @@ local PlotLocator = require(Controllers.PlotLocator)
 local TechUnlockController = require(Controllers.TechUnlockController)
 local ModalState = require(Controllers.ModalState)
 local RiftClientController = require(Controllers.RiftClientController)
+local RiftHazardController = require(Controllers.RiftHazardController)
 
 local player = Players.LocalPlayer
 local ORIGIN = Balance.flight.origin
@@ -146,6 +147,9 @@ local function stepFlight(rawDt: number)
 	-- hazards end at Recall (#357): none on the way home, none once it explodes
 	if phaseIs("flight") then
 		HazardClient.step(rawDt) -- hazard clock runs on real time, like the server's
+		if inRift then
+			RiftHazardController.update(fs.x, fs.y)
+		end
 	end
 
 	local nozzle = FlightController.nozzleWorld()
@@ -261,14 +265,27 @@ local function enterRift(info: any, at: number)
 	lastRiftClosedBy = nil
 	CreatureSimClient.beginRift(spawns, HazardClient.clock() - (os.clock() - at), duration, fs.x, fs.y)
 	FlightController.setBatteryPaused(true)
+	-- the same hazard list the server has; its clock starts when RiftOpened arrived (#578)
+	RiftHazardController.begin({
+		runId = run.runId,
+		seed = seed,
+		index = tier.index,
+		duration = duration,
+		maxHits = tier.maxHits,
+		at = at,
+		anchorX = fs.x,
+		anchorY = fs.y,
+	})
 	local rarity = Rarities.byId[tier.rarity]
 	RiftClientController.show(
 		tier.index,
 		tier.name,
 		duration - (os.clock() - at),
 		if rarity then rarity.color else CYAN,
-		if rarity then rarity.color2 else nil
+		if rarity then rarity.color2 else nil,
+		RiftHazardController.entranceDone
 	)
+	SkyEventFx.suppress(true) -- no sky event inside a rift
 end
 
 local function leaveRift()
@@ -281,6 +298,8 @@ local function leaveRift()
 	CreatureSimClient.endRift()
 	FlightController.setBatteryPaused(false)
 	RiftClientController.hide()
+	RiftHazardController.finish()
+	SkyEventFx.suppress(false)
 end
 
 -- forward declarations: defined below, needed by the launch error recovery
@@ -723,6 +742,9 @@ function ExpeditionController.init()
 		if run and runId == run.runId then
 			if inRift and typeof(reason) == "string" then
 				lastRiftClosedBy = reason -- the debrief says "the rift closed" or "you left" from this
+				if reason == "ejected" then
+					RiftHazardController.eject()
+				end
 			end
 			leaveRift()
 		end
