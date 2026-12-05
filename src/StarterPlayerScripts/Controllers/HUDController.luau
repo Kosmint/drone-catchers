@@ -2103,8 +2103,10 @@ function HUDController.showResults(
 			Font = FONT_BODY,
 			TextSize = 16,
 			TextColor3 = color,
+			TextWrapped = true,
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Size = UDim2.new(1, 0, 0, 26),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			Size = UDim2.new(1, -6, 0, 26),
 			LayoutOrder = nextOrder(),
 			ZIndex = 23,
 			Parent = list,
@@ -2272,7 +2274,7 @@ function HUDController.showResults(
 		)
 	end
 	local savedId = if exploded then tonumber(results.saved) else nil
-	local view: any = nil
+	local view: RiftDebriefView.View? = nil
 	if rift then
 		local catches: { any } = {}
 		for _, item in kept do
@@ -2351,7 +2353,9 @@ function HUDController.showResults(
 		})):Play()
 
 		if view.empty then
-			note(view.emptyText or "", C.muted)
+			note(view.emptyText or "", if view.ejected then C.amber else C.muted)
+		elseif view.ejectedText then
+			note(view.ejectedText, C.amber)
 		end
 		addRows(kept, false, savedId, true)
 
