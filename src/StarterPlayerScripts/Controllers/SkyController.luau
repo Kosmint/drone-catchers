@@ -418,10 +418,15 @@ end
 function SkyController.setRiftLook(top: Color3?, bot: Color3?, cloud: Color3?, weight: number)
 	local w = if top and bot and cloud and weight == weight then math.clamp(weight, 0, 1) else 0
 	if w <= 0 then
+		if riftLook then
+			lastGradAlt = math.huge -- once: the normal gradient comes back on the next update
+		end
 		riftLook, riftWeight = nil, 0
-		lastGradAlt = math.huge -- the normal gradient comes back on the next update
 	else
-		riftLook = { top = top :: Color3, bot = bot :: Color3, cloud = cloud :: Color3 }
+		local look = riftLook
+		if not (look and look.top == top and look.bot == bot and look.cloud == cloud) then
+			riftLook = { top = top :: Color3, bot = bot :: Color3, cloud = cloud :: Color3 }
+		end
 		riftWeight = w
 	end
 	if math.abs(w - riftCloudWeight) > 0.02 or (w == 0 and riftCloudWeight ~= 0) then
