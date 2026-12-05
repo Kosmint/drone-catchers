@@ -7,6 +7,11 @@
 --                             Random over the tiers that have creatures (or uses a QA-forced one)
 --                             and stores run.rift = { id, index, seed, forced, ... }. Not in the
 --                             launch reply.
+--   hit(player, run, id)      from ExpeditionService's HazardHit (#563): a reported rift hazard hit
+--                             checked by RiftHazardRules against run.rift.hazards (the server's own
+--                             RiftHazards.build list); counted once per hazard; at Config maxHits
+--                             the rift closes with "ejected" (the drone keeps its catch). Returns
+--                             the verdict and the hit count.
 --   onRunEnded(player, runId) from every run-ending path (recall, hull 0, EndRun, timeout, a new
 --                             launch, leaving): closes an open rift with "ended"; a rift that
 --                             hasn't opened yet is lost (no open, no progress).
@@ -34,6 +39,8 @@ local Rocket = require(Shared.Config.Rocket)
 local LaunchRules = require(Shared.LaunchRules)
 local RiftRules = require(Shared.RiftRules)
 local RiftSpawns = require(Shared.RiftSpawns)
+local RiftHazards = require(Shared.RiftHazards)
+local RiftHazardRules = require(Shared.RiftHazardRules)
 local AnnounceService = require(script.Parent.AnnounceService)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
@@ -47,6 +54,10 @@ export type RunRift = {
 	forced: boolean,
 	duration: number, -- seconds from openAt (RiftRules.duration), entrance included
 	spawns: { RiftSpawns.RiftSpawn }, -- RiftSpawns.build(seed, tier): the server's own list
+	hazards: { RiftHazards.Hazard }, -- RiftHazards.build(seed, index, duration) (#563)
+	hits: { [number]: boolean }, -- hazard ids already counted
+	hitCount: number,
+	maxHits: number,
 	openAt: number?, -- os.clock() when RiftOpened fired; nil = not open yet
 	closeAt: number?, -- os.clock() when RiftClosed fired; nil = not closed yet
 }
@@ -92,7 +103,7 @@ local function flightStart(run: RunView): number
 	return run.minigameAt + run.minigame.timeout + Rocket.minigame.clockSlack + 1 + run.ascentSeconds
 end
 
-local function close(player: Player, run: RunView, reason: "time" | "ended")
+local function close(player: Player, run: RunView, reason: "time" | "ended" | "ejected")
 	active[player] = nil
 	local rift = run.rift
 	if not rift or not rift.openAt or rift.closeAt then
@@ -219,15 +230,40 @@ function RiftService.rollFor(player: Player, run: RunView)
 		return
 	end
 	local seed = rng:NextInteger(1, 2 ^ 31 - 2)
+	local duration = RiftRules.duration(tier.duration)
 	run.rift = {
 		id = tier.id,
 		index = tier.index,
 		seed = seed,
 		forced = forced ~= nil and not natural,
-		duration = RiftRules.duration(tier.duration),
+		duration = duration,
 		spawns = RiftSpawns.build(seed, tier),
+		hazards = RiftHazards.build(seed, tier.index, duration),
+		hits = {},
+		hitCount = 0,
+		maxHits = tier.maxHits,
 	}
 	active[player] = run
+end
+
+-- A reported rift hazard hit (#563). Only for the player's tracked run while its rift is open;
+-- an accepted hit is counted once, and the hit that reaches maxHits closes the rift ("ejected").
+function RiftService.hit(player: Player, run: RunView, id: number): (RiftHazardRules.Verdict, number)
+	local rift = run.rift
+	local openAt = if rift then rift.openAt else nil
+	if not rift or not openAt or rift.closeAt or active[player] ~= run then
+		return "unknown" :: RiftHazardRules.Verdict, 0
+	end
+	local verdict = RiftHazardRules.canHit(rift.hazards, id, os.clock() - openAt, rift.hits)
+	if verdict ~= "ok" then
+		return verdict :: RiftHazardRules.Verdict, rift.hitCount
+	end
+	rift.hits[id] = true
+	rift.hitCount += 1
+	if RiftRules.ejected(rift.hitCount, rift.maxHits) then
+		close(player, run, "ejected")
+	end
+	return "ok" :: RiftHazardRules.Verdict, rift.hitCount
 end
 
 -- From every run-ending path. Safe to call more than once and for runs without a rift.
