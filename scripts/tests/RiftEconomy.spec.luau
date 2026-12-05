@@ -15,6 +15,7 @@ local Rifts = mock.require(mock.Shared.Config.Rifts)
 local Rarities = mock.require(mock.Shared.Config.Rarities)
 local Modifiers = mock.require(mock.Shared.Config.Modifiers)
 local Chapters = mock.require(mock.Shared.Config.Chapters)
+local Boosts = mock.require(mock.Shared.Config.Boosts)
 local NumberFormat = mock.require(mock.Shared.Util.NumberFormat)
 
 local failures, passed = 0, 0
@@ -145,6 +146,18 @@ print("riftOnly = the rift whose catches may roll this modifier")
 for _, m in Modifiers.list do
 	if type(m) == "table" and m.riftOnly ~= nil then
 		check(Rifts.byId[m.riftOnly] ~= nil, `modifier {m.id}: riftOnly {m.riftOnly} names a real rift`)
+	end
+end
+
+-- a creature's boost.amount must not exceed its stat's cap (the card would promise more than
+-- BoostRules gives)
+print("boost.amount <= Boosts.stats[stat].cap")
+for _, c in Creatures.list do
+	local b = c.boost
+	local def = Boosts.stats[b.stat]
+	check(def ~= nil, `{c.id}: boost stat {b.stat} exists`)
+	if def ~= nil then
+		check(b.amount <= def.cap, `{c.id}: boost {b.stat} {b.amount} <= cap {def.cap}`)
 	end
 end
 
