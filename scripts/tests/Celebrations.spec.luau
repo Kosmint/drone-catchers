@@ -170,10 +170,7 @@ end
 -- 7. Every rarity in Config/Rarities maps to an exact tier <= MAX_TIER
 for _, r in Rarities.list do
 	check(r.tier >= 0 and r.tier <= Celebrations.MAX_TIER, "rarity " .. r.id .. " tier within 0..MAX_TIER")
-	check(
-		Celebrations.forTier(r.tier) == Celebrations.tiers[r.tier],
-		"rarity " .. r.id .. " maps directly to its tier"
-	)
+	check(Celebrations.forTier(r.tier) == Celebrations.tiers[r.tier], "rarity " .. r.id .. " maps directly to its tier")
 end
 
 if failures > 0 then
