@@ -34,6 +34,7 @@ for _, tier in Rifts.list do
 	local duration = RiftRules.duration(tier.duration)
 	local list = RiftHazards.build(4242 + tier.index, tier.index, duration)
 	check(#list >= RiftHazards.MIN_COUNT, tier.id .. ": schedule has hazards")
+	check(#list >= tier.maxHits, tier.id .. ": enough hazards to reach maxHits (an eject is possible)")
 	local hits: { [number]: boolean } = {}
 	for _, h in list do
 		local where = tier.id .. " hazard " .. h.id
