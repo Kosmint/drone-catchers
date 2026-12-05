@@ -204,13 +204,14 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - #557 / #558 / #559: the debrief's rift header.
     - Recalling while the rift is still open now says "You left the rift".
     - The rows pop in.
+  - #569 (#560): RiftHazardTimeline, the warn / hit phases per time and the server hit check. DeepSeek ran twice with no output, so the lead did it.
   - #565 (#562): the Collection Book is readable on phones. The smallest text is 11 px on screen, tabs and Close are 44 px; PC is unchanged.
 - [ ] Open:
-  - #560: RiftHazardTimeline. DeepSeek ran twice with no output, so the lead took it (PR #569).
-  - #563: server rift hazards, maxHits eject and reach (lead, after #569).
+  - #563: server rift hazards, maxHits eject and reach (lead).
   - #531: rift economy end-to-end test (lead).
   - #567: phone badges (Kosmint's Gemini).
-  - #568: landmark config spec (DeepSeek).
+  - #568: landmark config spec (DeepSeek, PR #571).
+  - #572: RiftHazardView (DeepSeek).
   - Later #530 parts: R6-R9 landmarks; the zone silhouette giants don't fade inside a rift yet.
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
