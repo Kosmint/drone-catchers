@@ -111,7 +111,15 @@ local function startCountdown(color: Color3)
 end
 
 -- tier = rift index 1..9; duration in seconds from now; color1 = the rift rarity's colour.
-function RiftClientController.show(tier: number, name: string, duration: number, color1: Color3, _color2: Color3?)
+-- onEntered (optional) runs once the entrance is over and the Drone Feed shows (not when hide() came first).
+function RiftClientController.show(
+	tier: number,
+	name: string,
+	duration: number,
+	color1: Color3,
+	_color2: Color3?,
+	onEntered: (() -> ())?
+)
 	gen += 1
 	local myGen = gen
 	endsAt = os.clock() + duration
@@ -122,6 +130,9 @@ function RiftClientController.show(tier: number, name: string, duration: number,
 		end
 		DroneFeedController.show(tier, name)
 		startCountdown(color1)
+		if onEntered then
+			onEntered()
+		end
 	end
 	-- never both on screen: a new RiftOpened without a RiftClosed first stops the other kind
 	if tier > MAX_SCREEN_TIER then
