@@ -271,8 +271,8 @@ function Get-GateNote {
         $script:GateCmd,
         '',
         'Its output is the output of your git/gh command, followed by `[exit N]`. `REFUSED: ...` means the gate blocks that command; do not try to get around it.',
-        "Put long text in a file and pass it by path: ``git commit -F <file>``, ``gh pr create --body-file <file>``, ``gh issue comment <n> --body-file <file>``, ``gh pr comment <n> --body-file <file>``.",
-        "``gh`` only works on Kosmint/drone-catchers. ``gh api`` is GET only and only for paths written out in full, e.g. ``repos/Kosmint/drone-catchers/pulls/<n>/comments`` (not ``{owner}/{repo}``). ``gh pr review`` and ``gh pr merge`` are refused. git allows only: status, add, commit, push, fetch, pull, checkout, switch, branch, log, diff, show, rev-parse, restore, rm, mv, merge, rebase --continue/--abort, ls-files. Use plain ASCII for titles and short messages. Do not commit ``$CmdFileName`` or ``$PromptName`` (they are hidden from git). Do not create other scripts.",
+        "Put long text in the file ``$BodyFileName`` (always this name, overwrite it each time) and pass it by path: ``git commit -F $BodyFileName``, ``gh pr create --body-file $BodyFileName``, ``gh issue comment <n> --body-file $BodyFileName``, ``gh pr comment <n> --body-file $BodyFileName``.",
+        "``gh`` only works on Kosmint/drone-catchers. ``gh api`` is GET only and only for paths written out in full, e.g. ``repos/Kosmint/drone-catchers/pulls/<n>/comments`` (not ``{owner}/{repo}``). ``gh pr review`` and ``gh pr merge`` are refused. git allows only: status, add, commit, push, fetch, pull, checkout, switch, branch, log, diff, show, rev-parse, restore, rm, mv, merge, rebase --continue/--abort, ls-files. Use plain ASCII for titles and short messages. Do not commit ``$CmdFileName``, ``$BodyFileName`` or ``$PromptName`` (they are hidden from git). Do not create other scripts.",
         ''
     ) -join "`n"
 }
