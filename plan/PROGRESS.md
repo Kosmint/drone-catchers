@@ -192,8 +192,9 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 - Draft Issues #336–#342: contract (Ch2 data behind the chapter gate), Orbital Booster + Rocket T3, Ch2 sky + 3D Earth/Moon, Ch2 hazards, Ch2 creatures, Ch2 events, space music + Drone T2. They start after the Stage 8 gate.
 
 ## Stage 11 — Luck & Rift Ladder (started 2026-12-04)
-- [x] 2026-12-05 morning: #515 (Rift Odds in the Luck Reactor), #516 (RiftCollectionView), #519 (Drone Feed overlay), #522 (entrance effects R1-R5), #525 (rift look in flight), #533 (RiftDebriefView), #534 (R2-R5 creatures), #538 (R6-R9 cinematics), #539 (RiftSkyPalette), #542 (rift section in the Mission Debrief), #543 (RiftEconomy spec), #545 (Collection Book RIFTS tab) merged.
-- [x] 2026-12-05 afternoon:
+- [x] 2026-12-04: contract #502 and RiftRules #503 merged; the rest of 12-04 is in the Stage 9 list above (night to 12-05 morning).
+- [x] 2026-12-05, first half: #515 (Rift Odds in the Luck Reactor), #519 (Drone Feed overlay), #522 (entrance effects R1-R5), #525 (rift look in flight), #533 (RiftDebriefView), #534 (R2-R5 creatures), #538 (R6-R9 cinematics), #539 (RiftSkyPalette), #542 (rift section in the Mission Debrief), #543 (RiftEconomy spec), #545 (Collection Book RIFTS tab) merged. Also: #537 (#535 Market phone layout shows 2+ rows) and #527 (#526 Daily Rewards auto-open never gets in the way, Stage 10 follow-up).
+- [x] 2026-12-05, second half:
   - #550 (rift achievement tracks) and #556 (their spec) merged. #551 adds `rift <n> natural`, a Studio-only debug command that opens a rift the real rolled way.
   - #552: the pure RiftHazards schedule.
   - #554 / #564: the R6-R9 creatures, with their boosts capped like the rest. A colossal creature is rare: at most one per rift, weight 0.2.
@@ -326,7 +327,7 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
 | 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 done (-22 % Ch2 flight GPU). Gate Issue after #448 | — |
 | 10 Achievements, Quests, Tutorial, Balance | ✅ | gate #520 |
-| 11 Luck & Rift Ladder | 🔨 started 2026-12-04; see the Stage 11 section. Done: contract, RiftService R1-R9, creatures R2-R9, cinematics, entrance + Drone Feed, rift skies with R1-R5 landmarks, Collection Book RIFTS tab, debrief rift section, achievements, Rift Odds. Open: server hazards (#560/#563), economy end-to-end test (#531), R6-R9 landmarks | — |
+| 11 Luck & Rift Ladder | 🔨 started 2026-12-04; see the Stage 11 section. Done: contract (#502), RiftRules (#503), RiftService R1-R9, creatures R2-R9, cinematics, entrance + Drone Feed, rift skies with R1-R5 landmarks, Collection Book RIFTS tab, debrief rift section, achievements, Rift Odds. Open: server hazards (#560/#563), economy end-to-end test (#531), R6-R9 landmarks | — |
 | 12 Monetization, Skins, Retention | ⏳ | — |
 | 13 Buffer | ⏳ | — |
 | 14 Polish & Release | ⏳ | — |
