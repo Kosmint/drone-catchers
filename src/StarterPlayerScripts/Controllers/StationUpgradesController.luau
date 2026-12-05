@@ -102,7 +102,7 @@ local DEFS: { StationDef } = {
 		id = "LuckReactor",
 		upgradeId = "luckReactor",
 		subtitle = "STATION // LUCK REACTOR",
-		statTitle = "TOTAL LUCK",
+		statTitle = "REACTOR + CREATURES",
 		accent = Color3.fromRGB(102, 232, 156),
 	},
 }
@@ -658,11 +658,14 @@ local function buildPanel(def: StationDef): Panel
 	}, { corner(10), stroke(def.accent, 0.65, 1.2) })
 	trove:Connect(closeBtn.Activated, close)
 
+	-- Reactor has an UPGRADE | RIFT ODDS toggle (34 px + 6 gap) under the header: push the body down
+	local bodyY = if def.id == "LuckReactor" then 40 else 0
+
 	-- stat card: current value, level bar, next level
 	local cardStroke = stroke(def.accent, 0.6, 1.4)
 	local card: Frame = make("Frame", {
 		Name = "Stat",
-		Position = UDim2.fromOffset(0, 76),
+		Position = UDim2.fromOffset(0, 76 + bodyY),
 		Size = UDim2.new(1, 0, 0, 128),
 		BackgroundColor3 = C.inset,
 		BorderSizePixel = 0,
@@ -744,7 +747,7 @@ local function buildPanel(def: StationDef): Panel
 		Text = "",
 		TextSize = 12,
 		TextColor3 = C.muted,
-		Position = UDim2.fromOffset(2, 212),
+		Position = UDim2.fromOffset(2, 212 + bodyY),
 		Size = UDim2.new(1, -4, 0, 16),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 3,
@@ -753,7 +756,7 @@ local function buildPanel(def: StationDef): Panel
 	local chips: Frame = make("Frame", {
 		Name = "Chips",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 232),
+		Position = UDim2.fromOffset(0, 232 + bodyY),
 		Size = UDim2.new(1, 0, 0, 72), -- 2 rows x 7 cells = all 14 modifiers
 		ClipsDescendants = true,
 		ZIndex = 3,
