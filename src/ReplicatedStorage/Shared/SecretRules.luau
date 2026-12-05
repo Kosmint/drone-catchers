@@ -5,7 +5,7 @@
 --
 --   eligible(chapter, zoneId, activeEventIds) -> secret id or nil
 --   effectiveOdds(odds, luck)                 -> "1 in N" after luck (luck capped at MAX_LUCK, N >= 1)
---   roll(secretId, luck, rng)                 -> boolean (junk input -> false, never errors)
+--   roll(secretId, luck, rng)                 -> boolean (junk input or a bad / throwing rng -> false)
 
 local Shared = script.Parent
 local Secrets = require(Shared.Config.Secrets)
@@ -48,8 +48,8 @@ function SecretRules.effectiveOdds(odds: number, luck: number?): number
 	return math.max(o / l, 1)
 end
 
--- One roll for a secret: true when rng() < 1 / effectiveOdds. Unknown or nil id, or a non-function
--- rng, gives false.
+-- One roll for a secret: true when rng() < 1 / effectiveOdds. Unknown or nil id, a non-function
+-- rng, an rng that throws, or an rng value outside [0, 1) gives false.
 function SecretRules.roll(secretId: string?, luck: number?, rng: () -> number): boolean
 	if type(secretId) ~= "string" or type(rng) ~= "function" then
 		return false
@@ -58,8 +58,9 @@ function SecretRules.roll(secretId: string?, luck: number?, rng: () -> number): 
 	if not secret then
 		return false
 	end
-	local r = rng()
-	if finiteNumber(r) == nil then
+	local ok, value = pcall(rng)
+	local r = if ok then finiteNumber(value) else nil
+	if r == nil or r < 0 or r >= 1 then
 		return false
 	end
 	return r < 1 / SecretRules.effectiveOdds(secret.odds, luck)

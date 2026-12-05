@@ -29,6 +29,7 @@ do
 	check(Secrets.byChapter[1] ~= nil and Secrets.byChapter[1].id == "HushLantern", "chapter 1 secret")
 	check(Secrets.byChapter[2] ~= nil and Secrets.byChapter[2].id == "RedHollowMoth", "chapter 2 secret")
 	check(Secrets.MAX_LUCK == 4, "luck cap is 4")
+	check(table.isfrozen(Secrets.list) and table.isfrozen(Secrets.byId), "config is frozen")
 	local seen: { [string]: boolean } = {}
 	for _, s in Secrets.list do
 		check(not seen[s.id], s.id .. " id is unique")
@@ -73,6 +74,8 @@ do
 	check(SecretRules.eligible(1, "EdgeOfSpace", nil :: any) == nil, "nil list")
 	check(SecretRules.eligible(9, "EdgeOfSpace", { "AuroraNight" }) == nil, "unknown chapter")
 	check(SecretRules.eligible(1, nil :: any, { "AuroraNight" }) == nil, "nil zone")
+	check(SecretRules.eligible(nil :: any, "EdgeOfSpace", { "AuroraNight" }) == nil, "nil chapter")
+	check(SecretRules.eligible(0 / 0, "EdgeOfSpace", { "AuroraNight" }) == nil, "NaN chapter")
 end
 
 -- effectiveOdds
@@ -106,6 +109,16 @@ do
 	check(SecretRules.roll("Nope", 1, const(0)) == false, "unknown id")
 	check(SecretRules.roll("HushLantern", 1, nil :: any) == false, "nil rng")
 	check(SecretRules.roll("HushLantern", 1, const(nan)) == false, "NaN rng")
+	check(SecretRules.roll("HushLantern", 1, const(-1)) == false, "negative rng")
+	check(SecretRules.roll("HushLantern", 1, const(1)) == false, "rng 1 is out of range")
+	check(SecretRules.roll("HushLantern", 1, const(math.huge)) == false, "inf rng")
+	local okThrow, hitThrow = pcall(SecretRules.roll, "HushLantern", 1, function(): number
+		error("boom")
+	end)
+	check(okThrow and hitThrow == false, "throwing rng -> false, no error")
+	check(SecretRules.roll("HushLantern", nan, const(1 / 2000 - 1e-9)) == true, "NaN luck counts as 1 (hit)")
+	check(SecretRules.roll("HushLantern", nan, const(1 / 2000)) == false, "NaN luck counts as 1 (miss)")
+	check(SecretRules.roll("HushLantern", -3, const(1 / 1000)) == false, "negative luck gives no bonus")
 end
 
 -- distribution: 200000 rolls at luck 1 hit about 100 times (deterministic LCG)
