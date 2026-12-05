@@ -6,7 +6,9 @@
 -- the run's cargo (creatureId/name/rarity/modifiers/value), the rift (Config/Rifts entry shape)
 -- and a function that says which catches are rift creatures.
 --
---   build(catches, rift, seconds, isRift) -> View?
+--   build(catches, rift, seconds, isRift, closedBy?) -> View?
+--   closedBy = the server's RiftClosed reason: "time" (the rift ran out) or "ended" (the player
+--   recalled / the run ended while it was open). nil = unknown: guessed from seconds vs duration.
 --
 -- Covered by scripts/tests/RiftDebriefView.spec.luau (run with lune).
 
@@ -140,7 +142,8 @@ function RiftDebriefView.build(
 	catches: { any }?,
 	rift: any?,
 	seconds: any?,
-	isRift: ((creatureId: any) -> boolean)?
+	isRift: ((creatureId: any) -> boolean)?,
+	closedBy: any?
 ): View?
 	if type(rift) ~= "table" then
 		return nil
@@ -214,11 +217,17 @@ function RiftDebriefView.build(
 	local t = timeText(seconds)
 	local header = if t ~= nil then title .. " · " .. t .. " inside" else title
 	local empty = #riftRows == 0
-	-- left early = the player recalled while the rift was still open (seconds inside clearly
-	-- below the rift's duration); unknown seconds or duration keep the "rift closed" wording
-	local inside = finiteNumber(seconds)
-	local duration = finiteNumber(rift.duration)
-	local leftEarly = inside ~= nil and duration ~= nil and inside >= 0 and inside < duration - LEFT_EARLY_SLACK
+	-- left early = the run ended while the rift was still open. The server's reason decides;
+	-- without one (nil) the seconds inside are compared with the rift's duration. Any other
+	-- reason (a later "hits" eject, junk) keeps the neutral "rift closed" wording.
+	local leftEarly = false
+	if closedBy == "ended" then
+		leftEarly = true
+	elseif closedBy == nil then
+		local inside = finiteNumber(seconds)
+		local duration = finiteNumber(rift.duration)
+		leftEarly = inside ~= nil and duration ~= nil and inside >= 0 and inside < duration - LEFT_EARLY_SLACK
+	end
 
 	return {
 		header = header,

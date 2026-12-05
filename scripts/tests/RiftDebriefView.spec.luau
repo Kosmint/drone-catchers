@@ -162,6 +162,34 @@ do
 	check(RiftDebriefView.build(nil, timed, -5, isRift).emptyText == CLOSED, "negative seconds -> closed")
 	local badDuration = { id = "Anomaly", name = "Anomaly", index = 1, duration = "60" }
 	check(RiftDebriefView.build(nil, badDuration, 10, isRift).emptyText == CLOSED, "junk duration -> closed")
+	check(RiftDebriefView.build(nil, timed, 58, isRift).emptyText == CLOSED, "58 s of 60 -> closed (boundary)")
+	check(RiftDebriefView.build(nil, timed, 57.9, isRift).emptyText == LEFT, "57.9 s of 60 -> left")
+	check(RiftDebriefView.build(nil, timed, math.huge, isRift).emptyText == CLOSED, "inf seconds -> closed")
+	for _, d in { 0 / 0, math.huge, -math.huge } do
+		local r = { id = "Anomaly", name = "Anomaly", index = 1, duration = d }
+		check(RiftDebriefView.build(nil, r, 10, isRift).emptyText == CLOSED, "junk duration " .. tostring(d))
+	end
+	check(RiftDebriefView.build(nil, anomaly, 10, isRift).emptyText == CLOSED, "no duration -> closed")
+
+	-- the server's RiftClosed reason wins over the time guess
+	check(RiftDebriefView.build(nil, timed, 60, isRift, "ended").emptyText == LEFT, "ended at 60 s -> left")
+	check(RiftDebriefView.build(nil, timed, 10, isRift, "time").emptyText == CLOSED, "time at 10 s -> closed")
+	check(RiftDebriefView.build(nil, anomaly, nil, isRift, "ended").emptyText == LEFT, "ended, no timing -> left")
+	check(RiftDebriefView.build(nil, timed, 10, isRift, "hits").emptyText == CLOSED, "other reason -> closed")
+	check(RiftDebriefView.build(nil, timed, 10, isRift, 7).emptyText == CLOSED, "junk reason -> closed")
+end
+
+-- rift catches + leaving early: never an empty text
+do
+	local timed = { id = "Anomaly", name = "Anomaly", index = 1, duration = 60 }
+	local v = RiftDebriefView.build(
+		{ catch("GlitchMoth", "Glitch Moth", "Anomalous", 100) },
+		timed,
+		10,
+		riftIds({ GlitchMoth = true }),
+		"ended"
+	)
+	check(v.empty == false and v.emptyText == nil, "rift catch + left early -> no empty text")
 end
 
 -- junk input: skipped entries, NaN/negative values, name fallback, non-string modifiers
