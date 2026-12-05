@@ -466,15 +466,21 @@ local function null(ctx: Ctx): { any }
 		local c = frame(g, {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(from.X, from.Y),
-			Size = UDim2.fromScale(0.09, 0.14),
-			BackgroundColor3 = Color3.fromRGB(14, 14, 18),
+			Size = UDim2.fromScale(0.12, 0.18),
+			BackgroundColor3 = Color3.fromRGB(16, 16, 22),
 		})
 		round(c)
+		-- a pale rim, or the dark body vanishes against the dark screen and only the eyes show
+		local rim = Instance.new("UIStroke")
+		rim.Color = Color3.fromRGB(200, 205, 225)
+		rim.Thickness = 2
+		rim.Transparency = 0.45
+		rim.Parent = c
 		for _, ex in { 0.35, 0.65 } do
 			local e = frame(c, {
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.fromScale(ex, 0.4),
-				Size = UDim2.fromScale(0.14, 0.1),
+				Size = UDim2.fromScale(0.16, 0.13),
 				BackgroundColor3 = WHITE,
 			})
 			round(e)
@@ -606,6 +612,10 @@ local function null(ctx: Ctx): { any }
 				stroke.Transparency = e
 				for _, c in crawlers do
 					c.f.BackgroundTransparency = e
+					local rim = c.f:FindFirstChildOfClass("UIStroke")
+					if rim then
+						rim.Transparency = lerp(0.45, 1, e)
+					end
 				end
 				for _, ge in giantEyes do
 					ge.BackgroundTransparency = e
