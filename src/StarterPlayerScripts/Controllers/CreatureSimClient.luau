@@ -11,6 +11,9 @@
 -- creatures), and Conditional (only during a sky event, Shared/EventSpawns: meteor riders
 -- pop in during a meteor shower by the hazard clock, surf on a glowing pebble with an ember
 -- trail and fly away when the shower ends).
+-- Secret (Stage 11 #602, Shared/SecretSpawns): the server's once-per-run roll arrives in the launch
+-- reply; on a hit the secret is in its zone from the deploy, like an active plan spawn, but in no
+-- zone queue (its catch refills nothing, the server does the same).
 -- Epic creatures blink away while being pulled (Shared/EpicBlink, Balance.epicBlink).
 -- Packs (Stage 8 #285, Config/Packs + Shared/PackRules): a pack member's ROLE replaces its own
 -- behaviour while the pack holds together: guards orbit the giant and chase a close drone,
@@ -35,6 +38,7 @@ local SpawnGen = require(Shared.SpawnGen)
 local SpawnWindow = require(Shared.SpawnWindow)
 local EventSpawns = require(Shared.EventSpawns)
 local RiftSpawns = require(Shared.RiftSpawns)
+local SecretSpawns = require(Shared.SecretSpawns)
 local EpicBlink = require(Shared.EpicBlink)
 local FleeMotion = require(Shared.FleeMotion)
 local PhaserRhythm = require(Shared.PhaserRhythm)
@@ -1346,7 +1350,8 @@ end
 ----------------------------------------------------------------------------
 -- API
 ----------------------------------------------------------------------------
-function CreatureSimClient.begin(plan: SpawnGen.Plan)
+-- `secret` = the launch reply's Secret (#602, SecretSpawns.fromReply), nil = none this run
+function CreatureSimClient.begin(plan: SpawnGen.Plan, secret: SecretSpawns.Secret?)
 	CreatureSimClient.finish()
 	updateCameraPlane()
 	runSeed = plan.seed
@@ -1413,6 +1418,11 @@ function CreatureSimClient.begin(plan: SpawnGen.Plan)
 		while zoneQueues[zp.zone].nextIndex < to do
 			activateNext(zp.zone)
 		end
+	end
+	-- the Secret (#602): placed in its zone of this plan (nil when the route no longer reaches it)
+	local secretSpawn = SecretSpawns.place(secret, plan)
+	if secretSpawn then
+		activate(secretSpawn)
 	end
 end
 
@@ -1738,8 +1748,9 @@ function CreatureSimClient.confirmCatch(l: Live, info: CatchEvents.CatchInfo)
 	end
 	l.packChase, l.packFlee, l.packTimer = false, 0, 0
 	packCaught(l)
-	if l.leaveAt == nil then
-		activateNext(l.spawn.zone) -- sky-event spawns don't refill a zone queue (server does the same)
+	if l.leaveAt == nil and not SecretSpawns.isSecretId(l.spawn.id) then
+		-- sky-event spawns and the Secret (#602) don't refill a zone queue (server does the same)
+		activateNext(l.spawn.zone)
 	end
 end
 

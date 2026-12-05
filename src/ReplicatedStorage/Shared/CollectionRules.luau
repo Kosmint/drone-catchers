@@ -17,8 +17,8 @@ export type CollectionEntry = {
 
 export type ZoneSummary = {
 	zone: Chapters.Zone,
-	creatures: { Creatures.Creature },
-	caught: number,
+	creatures: { Creatures.Creature }, -- every card of the zone, Secrets included
+	caught: number, -- caught / total leave Secrets out (#602: a bonus, never needed for completion)
 	total: number,
 }
 
@@ -97,18 +97,24 @@ function CollectionRules.chapterSummary(chapterId: number, collection: { [string
 	for _, zone in chapter.zones do
 		local list = CollectionRules.creaturesForZone(zone.id)
 		local zoneCaught = 0
+		local zoneTotal = 0
 		for _, c in list do
-			if CollectionRules.isCaught(collection, c.id) then
-				zoneCaught += 1
+			-- a Secret (#602) has a card in its zone but is a bonus: it never counts toward completion
+			-- (companion slot, Tech unlock %), so a 1 in 2000 roll never gates progress
+			if c.rarity ~= "Secret" then
+				zoneTotal += 1
+				if CollectionRules.isCaught(collection, c.id) then
+					zoneCaught += 1
+				end
 			end
 		end
 		totalCaught += zoneCaught
-		totalCreatures += #list
+		totalCreatures += zoneTotal
 		table.insert(zones, {
 			zone = zone,
 			creatures = list,
 			caught = zoneCaught,
-			total = #list,
+			total = zoneTotal,
 		})
 	end
 

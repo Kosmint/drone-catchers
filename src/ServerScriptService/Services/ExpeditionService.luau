@@ -6,7 +6,8 @@
 --  ReportCatch(runId, spawnId)     -> { modifiers, size, value, batteryAllowance } (server rolls
 --                                     both; batteryAllowance = run's total flight seconds)
 --                                     (spawnId > EventSpawns.ID_OFFSET = sky-event spawn, #142;
---                                     RiftSpawns ids above Rifts.ID_OFFSET = rift spawn, #505)
+--                                     RiftSpawns ids above Rifts.ID_OFFSET = rift spawn, #505;
+--                                     SecretSpawns.ID = this run's Secret, #602)
 --  EndRun(runId, reason, peakAlt)  -> results; cargo moves into the inventory
 --                                     (hull 0 = exploded: the capsule saves half, #66)
 -- The client simulates flight; the server validates every catch against the same
@@ -28,6 +29,13 @@
 -- run.rift and opens / closes it on the server clock. While it is open only its own spawns
 -- (Shared/RiftSpawns) can be caught, normal hazard / predator hits are refused and the battery
 -- pauses: every battery deadline adds the measured closeAt - openAt (riftPause).
+--
+-- Secrets (Stage 11 #602, Shared/SecretSpawns): once per run, at launch, the server rolls the
+-- chapter's Secret when the planned route reaches its zone and its sky event is on there in the
+-- server's own snapshot (SecretRules.eligible + roll, server luck, server Random). A hit is kept in
+-- run.secret and sent in the launch reply (`secret`) so the client can show it; a catch of
+-- SecretSpawns.ID is accepted only when run.secret exists, once, then the usual catch checks run.
+-- QA: debug `secret` forces this player's next eligible roll to hit.
 
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
@@ -66,6 +74,7 @@ local SkyEvents = require(Shared.Config.SkyEvents)
 local Rifts = require(Shared.Config.Rifts)
 local RiftSpawns = require(Shared.RiftSpawns)
 local RiftHazards = require(Shared.RiftHazards)
+local SecretSpawns = require(Shared.SecretSpawns)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local CreatureService = require(script.Parent.CreatureService)
@@ -118,6 +127,8 @@ type Run = {
 	skyEvents: { SkyEventSchedule.Occurrence }, -- occurrences that can be on during this run
 	zoneEvents: SpawnGen.ZoneInputs, -- SpawnGen per-zone inputs at launch (also sent to the client)
 	rift: RiftService.RunRift?, -- this run's rift (#505), set by RiftService.rollFor; never sent at launch
+	secret: SecretSpawns.Secret?, -- this run's Secret (#602), rolled once at launch by the server
+	secretForgeLogged: boolean?, -- an unplanned secret catch was already logged this run
 }
 
 local ExpeditionService = {}
@@ -143,6 +154,11 @@ end
 local SKY_EVENT_HORIZON_EXTRA = 300
 -- QA (`skyevent` debug command): occurrences forced into this player's next snapshots
 local forcedSkyEvents: { [Player]: { SkyEventSchedule.Occurrence } } = {}
+-- QA (`secret` debug command): this player's next eligible secret roll hits (#602)
+local forcedSecret: { [Player]: boolean } = {}
+-- os.clock() of each player's last eligible secret roll: SecretSpawns.ROLL_GAP between rolls, so
+-- abort-and-relaunch can't reroll the secret (#606 review)
+local lastSecretRoll: { [Player]: number } = {}
 
 -- The run's sky event snapshot (#283): forced QA occurrences first (they win conditionAt), then
 -- the world schedule. Built only here, never from client data.
@@ -441,6 +457,7 @@ type LaunchReply =
 		sunlightDrain: number,
 		skyEvents: { SkyEventSchedule.Occurrence },
 		zoneEvents: SpawnGen.ZoneInputs,
+		secret: SecretSpawns.Secret?,
 	}
 	| { ok: boolean, reason: string, wait: number? }
 
@@ -523,6 +540,24 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		-- same deploy activation as CreatureSimClient.begin
 		nextIndex[zp.zone] = SpawnWindow.initial(zp.queue, zp.active)
 	end
+	-- the Secret roll (#602): once per run, server snapshot + server luck + server Random only
+	-- (a QA force skips the ROLL_GAP throttle)
+	local forceSecret = forcedSecret[player] == true
+	local secret: SecretSpawns.Secret?, secretRolled = nil, false
+	if forceSecret or SecretSpawns.rollAllowed(lastSecretRoll[player], os.clock()) then
+		secret, secretRolled = SecretSpawns.roll(chapter, plan, skyEvents, nowUnix, luck, function(): number
+			return rng:NextNumber()
+		end, forceSecret)
+	end
+	if secretRolled then
+		forcedSecret[player] = nil -- a QA force is used up by the first eligible roll, hit or not
+		lastSecretRoll[player] = os.clock()
+	end
+	if secret then
+		print(
+			`[ExpeditionService] secret {secret.creature} planned in {secret.zone} for {player.Name} (run {nextRunId})`
+		)
+	end
 	local minigame = LaunchRules.params(chapter)
 	local hazards = HazardSchedule.forRun({ seed = seed, maxAltitude = maxAltitude, chapter = chapter })
 	local run: Run = {
@@ -559,6 +594,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		batteryMax = stats.battery,
 		skyEvents = skyEvents,
 		zoneEvents = zoneEvents,
+		secret = secret,
 	}
 	runs[player] = run
 	RiftService.rollFor(player, run) -- run.rift (#505); the client hears of it only on RiftOpened
@@ -583,6 +619,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		sunlightDrain = BoostRules.sunlightDrainMult(totals),
 		skyEvents = table.clone(skyEvents),
 		zoneEvents = table.clone(zoneEvents),
+		secret = if secret then table.clone(secret) else nil, -- display only; the server keeps its own
 	}
 end
 
@@ -726,6 +763,23 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	elseif riftOpen(run) then
 		-- inside the rift only its own creatures can be caught (normal plan and sky events wait)
 		return { ok = false, reason = "rift" }
+	elseif SecretSpawns.isSecretId(id) then
+		-- the Secret (#602): only when the server planned one for this run (its own roll), once, and
+		-- while its zone is still in the plan; no zone queue (a catch refills nothing)
+		local s, why = SecretSpawns.canCatch(run.secret, run.plan, id, run.caught)
+		if not s then
+			if not run.secret and not run.secretForgeLogged then
+				run.secretForgeLogged = true -- once per run: a spamming client can't flood the log
+				warn(`[ExpeditionService] refused secret catch from {player.Name} (run {run.id}): none planned`)
+			end
+			return { ok = false, reason = why or "gone" }
+		end
+		spawn = s
+		local szp = zonePlan(run, s.zone)
+		if not szp then
+			return { ok = false, reason = "gone" }
+		end
+		reachFrom = szp.from
 	elseif EventSpawns.isEventId(id) then
 		-- conditional spawn (#142): it must exist in this run's event list, be in the sky by
 		-- the server clock (its window + slack) and not be caught yet; no zone queue
@@ -1111,6 +1165,20 @@ local function registerDebug()
 		forcedSkyEvents[player] = list
 		return `{id} in {zone} for {mins} min (next launches)`
 	end
+	-- secret: this player's next ELIGIBLE secret roll hits (#602 QA). Eligible = the launch's route
+	-- reaches the chapter's secret zone and its sky event is on there (e.g. skyevent
+	-- 'AuroraNight EdgeOfSpace 10' first). secret 'clear' drops the force.
+	cmds.secret = function(player, arg)
+		if arg == "clear" then
+			forcedSecret[player] = nil
+			return "secret force cleared"
+		end
+		if arg ~= nil and arg ~= "" then
+			return "usage: secret  or  secret 'clear'"
+		end
+		forcedSecret[player] = true
+		return "next eligible secret roll hits (needs the secret's zone on the route and its sky event on)"
+	end
 end
 
 ----------------------------------------------------------------------------
@@ -1142,6 +1210,8 @@ function ExpeditionService.init()
 		lastLaunch[player] = nil
 		launchCooldown[player] = nil
 		forcedSkyEvents[player] = nil
+		forcedSecret[player] = nil
+		lastSecretRoll[player] = nil
 	end)
 end
 

@@ -143,7 +143,8 @@ function SpawnGen.build(
 		local zoneCreatures: { Creatures.Creature }? = Creatures.byZone[z.id]
 		if zoneCreatures then
 			for _, c in zoneCreatures do
-				if c.condition == nil or c.condition == zoneEvent then
+				-- Secrets (#602) never come from a zone table, only through the server's secret roll
+				if c.rarity ~= "Secret" and (c.condition == nil or c.condition == zoneEvent) then
 					local w = weights[c.rarity] or 0
 					if w > 0 then
 						table.insert(entries, { item = c, weight = w })
