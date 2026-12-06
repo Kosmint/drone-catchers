@@ -550,11 +550,18 @@ end
 
 -- The entrance (screen effects or cinematic) is over and the HUD is visible: from here hazards
 -- show. Any hazard whose telegraph began before now is skipped for good (the player could not see it).
-function RiftHazardController.entranceDone()
+-- holdSeconds (the goal card's time on screen, #580) moves that point later: no ring while the
+-- card is up. Skipped hazards are never reported, and the server never forces a hit.
+function RiftHazardController.entranceDone(holdSeconds: number?)
 	if not list or skipBefore ~= math.huge then
 		return
 	end
-	skipBefore = os.clock() - openAt
+	local hold = if typeof(holdSeconds) == "number"
+			and holdSeconds == holdSeconds
+			and holdSeconds > 0
+		then math.min(holdSeconds, 10)
+		else 0
+	skipBefore = os.clock() - openAt + hold
 	if pipGui then
 		pipGui.Enabled = true
 	end

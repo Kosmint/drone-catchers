@@ -18,6 +18,7 @@ local DroneFeedController = require(script.Parent.DroneFeedController)
 local SkyController = require(script.Parent.SkyController)
 local RiftCinematicController = require(script.Parent.RiftCinematicController)
 local RiftEntranceController = require(script.Parent.RiftEntranceController)
+local InputController = require(script.Parent.InputController)
 local UiLayers = require(script.Parent.UiLayers)
 
 local RiftClientController = {}
@@ -39,11 +40,13 @@ local skyConn: RBXScriptConnection? = nil -- drives the rift sky look (#530) whi
 local SKY_FADE_IN = 2.5 -- seconds: the sky turns into the rift's sky while the entrance plays
 local SKY_FADE_OUT = 2 -- seconds before the rift closes, it turns back
 
--- the goal card (#580): the reward first, then the rule
+-- the goal card (#580): the reward, how to catch, then the rule. Long enough to read (a 3 s card
+-- was gone before the playtester could read it); no ring starts while it is fully up (show's
+-- onEntered gets the seconds to hold the rings back)
 local GOAL_LINE_1 = "Rare rift creatures! Catch them before time runs out!"
 local GOAL_LINE_2 = "Rings cost a hit. Lose them all and you're out."
 local GOAL_FADE_IN = 0.25
-local GOAL_HOLD = 2.6
+local GOAL_HOLD = 6
 local GOAL_FADE_OUT = 0.5
 local GOAL_BG = 0.3 -- card background transparency when fully shown
 local NAVY = Color3.fromRGB(10, 14, 36)
@@ -173,8 +176,10 @@ local function build(): (ScreenGui, TextLabel)
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 10)
 	corner.Parent = card
-	goalLine("Line1", GOAL_LINE_1, Enum.Font.GothamBlack, 20, 7, 24, card)
-	goalLine("Line2", GOAL_LINE_2, Enum.Font.GothamBold, 15, 33, 18, card)
+	goalLine("Line1", GOAL_LINE_1, Enum.Font.GothamBlack, 24, 6, 28, card)
+	local hint = goalLine("Hint", "", Enum.Font.GothamBold, 17, 36, 20, card)
+	hint.TextColor3 = Color3.fromRGB(255, 226, 120)
+	goalLine("Line2", GOAL_LINE_2, Enum.Font.GothamBold, 17, 58, 20, card)
 	card.Parent = g
 
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
@@ -196,7 +201,7 @@ end
 -- 667 px phone that is about 270 px, so both lines wrap there (#580 phone test).
 local function layoutGoal()
 	local card = goalCard
-	if not card or #goalParts < 2 then
+	if not card or #goalParts < 3 then
 		return
 	end
 	local cam = workspace.CurrentCamera
@@ -208,25 +213,33 @@ local function layoutGoal()
 	if status and status:IsA("GuiObject") then
 		clear = status.AbsolutePosition.X + status.AbsoluteSize.X + 10
 	end
-	local w = math.clamp(vpX - 2 * clear, 240, 560)
+	local w = math.clamp(vpX - 2 * clear, 240, 640)
 	local narrow = w < 440
-	-- narrow: short enough (66 px) to end above the drone on a 375 px tall phone
-	card.Size = UDim2.fromOffset(w, if narrow then 66 else 58)
-	local l1, l2 = goalParts[1], goalParts[2]
+	local l1, hint, l2 = goalParts[1], goalParts[2], goalParts[3]
 	-- wide: one line each at a fitted size (TextScaled without wrapping came out at 10 px on PC);
-	-- narrow: two wrapped lines each, scaled
-	l1.TextScaled = narrow
-	l2.TextScaled = narrow
-	l1.TextWrapped = narrow
-	l2.TextWrapped = narrow
-	if not narrow then
-		l1.TextSize = fitOneLine(l1, 20, w - 14)
-		l2.TextSize = fitOneLine(l2, 15, w - 14)
+	-- narrow (phone): line 1 and line 2 wrap to two rows, scaled
+	local rows: { { label: TextLabel, h: number } } = if narrow
+		then { { label = l1, h = 30 }, { label = hint, h = 13 }, { label = l2, h = 24 } }
+		else { { label = l1, h = 28 }, { label = hint, h = 20 }, { label = l2, h = 20 } }
+	local gap = if narrow then 2 else 3
+	local y = 6
+	for _, r in rows do
+		local l = r.label
+		l.TextScaled = narrow
+		l.TextWrapped = narrow
+		l.Position = UDim2.new(0.5, 0, 0, y)
+		l.Size = UDim2.new(1, -14, 0, r.h)
+		y += r.h + gap
 	end
-	l1.Position = UDim2.new(0.5, 0, 0, if narrow then 4 else 6)
-	l1.Size = UDim2.new(1, -14, 0, if narrow then 34 else 24)
-	l2.Position = UDim2.new(0.5, 0, 0, if narrow then 39 else 33)
-	l2.Size = UDim2.new(1, -14, 0, if narrow then 24 else 18)
+	if not narrow then
+		l1.TextSize = fitOneLine(l1, 24, w - 14)
+		hint.TextSize = fitOneLine(hint, 17, w - 14)
+		l2.TextSize = fitOneLine(l2, 17, w - 14)
+	end
+	card.Size = UDim2.fromOffset(w, y + 4)
+	-- wide: under the hit pips; narrow (a 375 px tall phone): just under the drone, which the
+	-- flight camera keeps at the screen's centre, so the drone and the top row stay clear
+	card.Position = if narrow then UDim2.new(0.5, 0, 0.5, 30) else UDim2.new(0.5, 0, 0, 84)
 end
 
 local function setGoalAlpha(a: number)
@@ -261,6 +274,11 @@ local function showGoal(myGen: number)
 		return
 	end
 	hideGoal()
+	local device = InputController.device()
+	goalParts[2].Text = if device == "touch"
+		then "Hold BEAM near one to catch it."
+		elseif device == "gamepad" then "Hold the beam button near one to catch it."
+		else "Hold SPACE near one to catch it."
 	layoutGoal()
 	card.Visible = true
 	setGoalAlpha(0)
@@ -308,7 +326,8 @@ local function startCountdown(color: Color3)
 end
 
 -- tier = rift index 1..9; duration in seconds from now; color1 = the rift rarity's colour.
--- onEntered (optional) runs once the entrance is over and the Drone Feed shows (not when hide() came first).
+-- onEntered (optional) runs once the entrance is over and the Drone Feed shows (not when hide() came
+-- first), with the seconds the rings should wait: the goal card's time on screen, else 0.
 -- goal = true: the goal card shows once the entrance is over (RiftOpened `goal`, #580).
 function RiftClientController.show(
 	tier: number,
@@ -316,7 +335,7 @@ function RiftClientController.show(
 	duration: number,
 	color1: Color3,
 	_color2: Color3?,
-	onEntered: (() -> ())?,
+	onEntered: ((holdSeconds: number) -> ())?,
 	goal: boolean?
 )
 	gen += 1
@@ -334,7 +353,7 @@ function RiftClientController.show(
 			showGoal(myGen)
 		end
 		if onEntered then
-			onEntered()
+			onEntered(if goal == true then GOAL_FADE_IN + GOAL_HOLD else 0)
 		end
 	end
 	-- never both on screen: a new RiftOpened without a RiftClosed first stops the other kind
