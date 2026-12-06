@@ -117,7 +117,7 @@ local function goalLine(
 	l.TextColor3 = Color3.new(1, 1, 1)
 	local c = Instance.new("UITextSizeConstraint")
 	c.MaxTextSize = maxSize
-	c.MinTextSize = 9
+	c.MinTextSize = 10
 	c.Parent = l
 	local stroke = Instance.new("UIStroke")
 	stroke.Thickness = 1.5
@@ -169,9 +169,6 @@ local function build(): (ScreenGui, TextLabel)
 	card.BackgroundTransparency = 1
 	card.BorderSizePixel = 0
 	card.Visible = false
-	local size = Instance.new("UISizeConstraint")
-	size.MaxSize = Vector2.new(560, 58)
-	size.Parent = card
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 10)
 	corner.Parent = card
@@ -182,6 +179,34 @@ local function build(): (ScreenGui, TextLabel)
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	gui, timer, caughtLabel, goalCard = g, c, caught, card
 	return g, c
+end
+
+-- Width from the space between the left HUD panels (HUD.Flight.Status, the battery panel): on a
+-- 667 px phone that is about 270 px, so both lines wrap there (#580 phone test).
+local function layoutGoal()
+	local card = goalCard
+	if not card or #goalParts < 2 then
+		return
+	end
+	local cam = workspace.CurrentCamera
+	local vpX = if cam then cam.ViewportSize.X else 1280
+	local clear = 0
+	local hud = Players.LocalPlayer.PlayerGui:FindFirstChild("HUD")
+	local flight = hud and hud:FindFirstChild("Flight")
+	local status = flight and flight:FindFirstChild("Status")
+	if status and status:IsA("GuiObject") then
+		clear = status.AbsolutePosition.X + status.AbsoluteSize.X + 10
+	end
+	local w = math.clamp(vpX - 2 * clear, 240, 560)
+	local narrow = w < 440
+	card.Size = UDim2.fromOffset(w, if narrow then 80 else 58)
+	local l1, l2 = goalParts[1], goalParts[2]
+	l1.TextWrapped = narrow
+	l2.TextWrapped = narrow
+	l1.Position = UDim2.new(0.5, 0, 0, 6)
+	l1.Size = UDim2.new(1, -16, 0, if narrow then 40 else 24)
+	l2.Position = UDim2.new(0.5, 0, 0, if narrow then 48 else 33)
+	l2.Size = UDim2.new(1, -16, 0, if narrow then 26 else 18)
 end
 
 local function setGoalAlpha(a: number)
@@ -216,6 +241,7 @@ local function showGoal(myGen: number)
 		return
 	end
 	hideGoal()
+	layoutGoal()
 	card.Visible = true
 	setGoalAlpha(0)
 	local t0 = os.clock()
