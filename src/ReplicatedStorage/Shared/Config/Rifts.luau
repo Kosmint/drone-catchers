@@ -30,6 +30,9 @@ local Rifts = {}
 Rifts.MIN_ODDS = 2
 -- spawn ids inside a rift start above this (SpawnGen ids < EventSpawns.ID_OFFSET = 100000 < this)
 Rifts.ID_OFFSET = 200000
+-- the goal card ("Rare rift creatures! Catch them before time runs out!") shows on a player's first
+-- GOAL_CARDS rifts, counted in data.rifts.goalCards (#580); QA-forced rifts count too
+Rifts.GOAL_CARDS = 2
 
 Rifts.list = {
 	{

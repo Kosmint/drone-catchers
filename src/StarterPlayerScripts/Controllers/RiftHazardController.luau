@@ -3,8 +3,8 @@
 -- schedule as the server (Shared/RiftHazards from the rift's seed), update() draws each hazard's
 -- warning ring + hit flash, detects a hit with RiftHazardTimeline.hits and reports it once through
 -- HazardHit. A rift hit costs no hull: the hits-left pips drop from the reply's `riftHits`, and the
--- hit that reaches maxHits ejects the drone (RiftClosed "ejected": a short "Too many hits!" moment,
--- then ExpeditionController leaves the rift like a "time" close).
+-- hit that reaches maxHits ejects the drone (RiftClosed "ejected": a short "The rift threw you out!
+-- N caught" moment, #580, then ExpeditionController leaves the rift like a "time" close).
 --
 -- Rules this module keeps:
 --   * the clock is seconds since RiftOpened arrived (the server's window starts there, not after
@@ -57,7 +57,7 @@ local MIN_RING_PX = 3
 -- the first hazards of each rift carry a "Dodge the ring!" line, so a new player learns what the
 -- rings mean (#580 playtest: "I saw them but didn't know what they do")
 local HINT_COUNT = 2
-local HINT_TEXT = "Dodge the ring!"
+local HINT_TEXT = "Dodge the ring! (-1 hit)"
 local HINT_PX = 26 -- text size at a 1080 px tall screen
 
 type Slot = {
@@ -109,6 +109,8 @@ local pipKinds: { string } = {} -- each pip's last kind, to spot the one a hit j
 local ejectGui: ScreenGui? = nil
 local ejectFlash: Frame? = nil
 local ejectLabel: TextLabel? = nil
+local ejectSub: TextLabel? = nil -- "N caught" under the eject line (#580)
+local caughtNow = 0 -- rift catches so far (setCaught), for the eject line
 local ejectTween: Tween? = nil
 
 local function circle(parent: Instance, name: string): Frame
@@ -453,16 +455,16 @@ local function buildEject()
 	flash.BackgroundTransparency = 1
 	flash.BorderSizePixel = 0
 	flash.Parent = g
+	-- "The rift threw you out!" over "N caught" (#580): fits a 667 px wide phone (scaled text)
 	local label = Instance.new("TextLabel")
 	label.Name = "Text"
 	label.AnchorPoint = Vector2.new(0.5, 0.5)
 	label.Position = UDim2.fromScale(0.5, 0.4)
-	label.Size = UDim2.fromOffset(360, 56)
+	label.Size = UDim2.new(0.9, 0, 0, 52)
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.GothamBlack
-	label.Text = "Too many hits!"
-	label.TextSize = 40
-	label.TextScaled = false
+	label.Text = "The rift threw you out!"
+	label.TextScaled = true
 	label.TextColor3 = WHITE
 	label.TextTransparency = 1
 	label.Parent = g
@@ -473,8 +475,27 @@ local function buildEject()
 	s.Thickness = 3
 	s.Color = Color3.fromRGB(60, 10, 30)
 	s.Parent = label
+	local sub = Instance.new("TextLabel")
+	sub.Name = "Caught"
+	sub.AnchorPoint = Vector2.new(0, 0)
+	sub.Position = UDim2.new(0, 0, 1, 2)
+	sub.Size = UDim2.new(1, 0, 0, 30)
+	sub.BackgroundTransparency = 1
+	sub.Font = Enum.Font.GothamBlack
+	sub.Text = ""
+	sub.TextScaled = true
+	sub.TextColor3 = Color3.fromRGB(255, 226, 120)
+	sub.TextTransparency = 1
+	sub.Parent = label
+	local sc = Instance.new("UITextSizeConstraint")
+	sc.MaxTextSize = 26
+	sc.Parent = sub
+	local ss = Instance.new("UIStroke")
+	ss.Thickness = 2.5
+	ss.Color = Color3.fromRGB(60, 10, 30)
+	ss.Parent = sub
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-	ejectGui, ejectFlash, ejectLabel = g, flash, label
+	ejectGui, ejectFlash, ejectLabel, ejectSub = g, flash, label, sub
 end
 
 local function clearVisuals()
@@ -512,6 +533,7 @@ function RiftHazardController.begin(info: {
 	table.clear(reported)
 	ejectShown = false
 	hintsLeft = HINT_COUNT
+	caughtNow = 0
 	local g = ensureHazardGui()
 	if #slots == 0 or slots[1].gui.Parent ~= g then
 		for _, s in slots do
@@ -639,15 +661,21 @@ function RiftHazardController.update(droneX: number, droneY: number)
 	end
 end
 
--- "Too many hits!": a red flash and the words, fading over about 1.8 s. Once per rift.
+-- Rift catches so far (ExpeditionController, server-confirmed); the eject line shows it.
+function RiftHazardController.setCaught(n: number)
+	caughtNow = if typeof(n) == "number" and n == n and n > 0 then math.floor(n) else 0
+end
+
+-- "The rift threw you out!" + "N caught": a red flash and the words, right away (not on the results
+-- card), fading over about 2.4 s. Once per rift.
 function RiftHazardController.eject()
 	if ejectShown then
 		return
 	end
 	ejectShown = true
 	buildEject()
-	local g, flash, label = ejectGui, ejectFlash, ejectLabel
-	if not g or not flash or not label then
+	local g, flash, label, sub = ejectGui, ejectFlash, ejectLabel, ejectSub
+	if not g or not flash or not label or not sub then
 		return
 	end
 	if ejectTween then
@@ -657,9 +685,12 @@ function RiftHazardController.eject()
 	flash.BackgroundTransparency = 0.55
 	label.TextTransparency = 0
 	label.Position = UDim2.fromScale(0.5, 0.4)
-	local info = TweenInfo.new(1.8, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	sub.Text = `{caughtNow} caught`
+	sub.TextTransparency = 0
+	local info = TweenInfo.new(2.4, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	local tween = TweenService:Create(flash, info, { BackgroundTransparency = 1 })
 	TweenService:Create(label, info, { TextTransparency = 1, Position = UDim2.fromScale(0.5, 0.36) }):Play()
+	TweenService:Create(sub, info, { TextTransparency = 1 }):Play()
 	tween.Completed:Connect(function()
 		if ejectGui then
 			ejectGui.Enabled = false

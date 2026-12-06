@@ -16,13 +16,16 @@
 --                             launch, leaving): closes an open rift with "ended"; a rift that
 --                             hasn't opened yet is lost (no open, no progress).
 --   Heartbeat                 opens the rift at the run's flight start (RiftOpened, run.rift.openAt,
---                             data.rifts + the `rift` progress event unless forced) and closes it
+--                             data.rifts + the `rift` progress event unless forced; `goal` = true on
+--                             the player's first Rifts.GOAL_CARDS rifts, forced too) and closes it
 --                             with "time" once `duration` is over (RiftClosed, run.rift.closeAt).
 --                             R3+ opens are announced through AnnounceService (#509).
 --   debug `rift <1-9>`        forces that tier on the player's next launch (refused without
 --                             creatures; used up by that launch). A forced rift counts for nothing.
 --   debug `rift <1-9> natural` Studio only (#531): the forced tier opens as if rolled, so seen/best,
 --                             the progress event and the announcement run once for testing.
+--   debug `rift tips`         the goal card (RiftOpened `goal`, #580) shows again on the next
+--                             Rifts.GOAL_CARDS rifts.
 --
 -- RiftService never requires ExpeditionService (ExpeditionService requires this module): it keeps
 -- a reference to the run table it was given and reads its live clock fields.
@@ -138,6 +141,30 @@ local function noteSeen(player: Player, tier: Rifts.Rift)
 	ProgressEvents.fire(player, "rift", 1, { riftId = tier.id, index = tier.index })
 end
 
+-- The goal card (#580) on the player's first Rifts.GOAL_CARDS rifts, forced ones included (it is a
+-- tip, not progress). Counted in data.rifts.goalCards; a failure only means no card.
+local function takeGoalCard(player: Player): boolean
+	local ok, show = pcall(function(): boolean
+		local data: any = DataService.get(player)
+		if not data then
+			return false
+		end
+		if type(data.rifts) ~= "table" then
+			data.rifts = { seen = {}, best = nil, goalCards = 0 }
+		end
+		if not RiftRules.takeGoalCard(data.rifts, Rifts.GOAL_CARDS) then
+			return false
+		end
+		DataService.changed(player, "rifts")
+		return true
+	end)
+	if not ok then
+		warn(`[RiftService] goal card failed for {player.Name}: {show}`)
+		return false
+	end
+	return show == true
+end
+
 local function open(player: Player, run: RunView)
 	local rift = run.rift
 	local tier = if rift then Rifts.byId[rift.id] else nil
@@ -154,6 +181,7 @@ local function open(player: Player, run: RunView)
 			seed = rift.seed,
 			duration = rift.duration,
 			maxHits = tier.maxHits,
+			goal = takeGoalCard(player),
 		})
 	end
 	if not rift.forced then
@@ -279,10 +307,20 @@ function RiftService.init()
 		-- "rift 3" forces tier 3 (counts for nothing); "rift 3 natural" (Studio only) makes it open
 		-- like a rolled rift: seen/best, the progress event and announcements all run
 		local words = if type(arg) == "string" then string.split(arg, " ") else { arg }
+		-- "rift tips": the goal card shows again on the next two rifts (#580 playtests)
+		if words[1] == "tips" and words[2] == nil then
+			local data: any = DataService.get(player)
+			if not data or type(data.rifts) ~= "table" then
+				return "no profile loaded"
+			end
+			data.rifts.goalCards = 0
+			DataService.changed(player, "rifts")
+			return `the rift goal card shows again on your next {Rifts.GOAL_CARDS} rifts`
+		end
 		local n = if type(words[1]) == "string" then tonumber(words[1]) else words[1]
 		local wantNatural = words[2] == "natural"
 		if not Guard.int(n, 1, #Rifts.list) or (words[2] ~= nil and not wantNatural) or words[3] ~= nil then
-			return `usage: rift <1-{#Rifts.list}> [natural]`
+			return `usage: rift <1-{#Rifts.list}> [natural] | rift tips`
 		end
 		if wantNatural and not RunService:IsStudio() then
 			return "rift <n> natural only works in Studio"

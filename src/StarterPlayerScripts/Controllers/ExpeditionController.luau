@@ -77,6 +77,7 @@ local lastRiftTier: any = nil
 local lastRiftStart = 0
 local lastRiftSeconds = 0
 local lastRiftClosedBy: string? = nil -- RiftClosed reason ("time" | "ended"); nil = closed by the client only
+local riftCaught = 0 -- rift creatures caught (server-confirmed) in the current rift: CAUGHT: N (#580)
 
 -- Freeze the character at the base while the drone flies (WASD/Space drive the
 -- drone). Works with or without the default PlayerModule (this place has none).
@@ -267,6 +268,7 @@ local function enterRift(info: any, at: number)
 	lastRiftStart = at
 	lastRiftSeconds = 0
 	lastRiftClosedBy = nil
+	riftCaught = 0
 	CreatureSimClient.beginRift(spawns, HazardClient.clock() - (os.clock() - at), duration, fs.x, fs.y)
 	FlightController.setBatteryPaused(true)
 	-- the same hazard list the server has; its clock starts when RiftOpened arrived (#578)
@@ -280,6 +282,7 @@ local function enterRift(info: any, at: number)
 		anchorX = fs.x,
 		anchorY = fs.y,
 	})
+	RiftClientController.setCaught(0)
 	local rarity = Rarities.byId[tier.rarity]
 	RiftClientController.show(
 		tier.index,
@@ -287,7 +290,8 @@ local function enterRift(info: any, at: number)
 		duration - (os.clock() - at),
 		if rarity then rarity.color else CYAN,
 		if rarity then rarity.color2 else nil,
-		RiftHazardController.entranceDone
+		RiftHazardController.entranceDone,
+		typeof(info) == "table" and info.goal == true -- the goal card, first rifts only (#580)
 	)
 	SkyEventFx.suppress(true) -- no sky event inside a rift
 	SilhouetteController.suppress(true)
@@ -722,6 +726,19 @@ function ExpeditionController.init()
 		HUDController.toast("Rocket limit reached: upgrade the Engine to fly higher", PEACH)
 	end)
 	CatchEvents.Landed:Connect(onLanded)
+	-- CAUGHT: N in a rift (#580): server-confirmed catches of this rift's own creatures
+	CatchEvents.Caught:Connect(function(info: CatchEvents.CatchInfo, live: any)
+		if not inRift or info.isTest then
+			return
+		end
+		local spawn = if typeof(live) == "table" then live.spawn else nil
+		if typeof(spawn) ~= "table" or not RiftSpawns.isRiftId(spawn.id) then
+			return
+		end
+		riftCaught += 1
+		RiftClientController.setCaught(riftCaught)
+		RiftHazardController.setCaught(riftCaught)
+	end)
 	BeamController.CargoFull:Connect(function()
 		HUDController.toast(
 			if InputController.hasTouchControls() then "Cargo full: tap RECALL" else "Cargo full: press R to recall",

@@ -2,12 +2,15 @@
 -- RiftClientController (Stage 11 #523): the rift look while the drone is inside a rift.
 -- show() plays the tier's entrance (RiftEntranceController screen effects for R1-R5,
 -- RiftCinematicController cinematics for R6-R9, #529), then shows the Drone Feed overlay plus a
--- small seconds countdown under its header. hide() stops a running entrance and fades the feed out. ExpeditionController calls
--- show() on RiftOpened and hide() on RiftClosed / run end.
+-- small "TIME LEFT 48s  CAUGHT: N" row under its header, and on the player's first rifts a short goal
+-- card (#580) that fades on its own and never pauses the game. hide() stops a running entrance and
+-- fades the feed out. ExpeditionController calls show() on RiftOpened, setCaught() on every rift
+-- catch and hide() on RiftClosed / run end.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local RiftSkyPalette = require(ReplicatedStorage.Shared.RiftSkyPalette)
 
@@ -23,6 +26,9 @@ local MAX_SCREEN_TIER = 5 -- R1-R5: screen effects; above: cinematics
 
 local gui: ScreenGui? = nil
 local timer: TextLabel? = nil
+local caughtLabel: TextLabel? = nil
+local goalCard: CanvasGroup? = nil
+local goalTween: Tween? = nil
 local endsAt = 0
 local counting: thread? = nil
 local gen = 0 -- bumped by every show() / hide(): a stale entrance callback does nothing
@@ -30,6 +36,15 @@ local skyConn: RBXScriptConnection? = nil -- drives the rift sky look (#530) whi
 
 local SKY_FADE_IN = 2.5 -- seconds: the sky turns into the rift's sky while the entrance plays
 local SKY_FADE_OUT = 2 -- seconds before the rift closes, it turns back
+
+-- the goal card (#580): the reward first, then the rule
+local GOAL_LINE_1 = "Rare rift creatures! Catch them before time runs out!"
+local GOAL_LINE_2 = "Rings cost a hit. Lose them all and you're out."
+local GOAL_FADE_IN = 0.25
+local GOAL_HOLD = 2.6
+local GOAL_FADE_OUT = 0.5
+local NAVY = Color3.fromRGB(10, 14, 36)
+local STROKE = Color3.fromRGB(30, 20, 40)
 
 local function rgb(c: { r: number, g: number, b: number }): Color3
 	return Color3.fromRGB(c.r, c.g, c.b)
@@ -59,6 +74,57 @@ local function startSky(tier: number, openAt: number, closeAt: number)
 	end)
 end
 
+local function rowLabel(name: string, order: number, parent: Instance): TextLabel
+	local c = Instance.new("TextLabel")
+	c.Name = name
+	c.LayoutOrder = order
+	c.Size = UDim2.fromOffset(0, 18)
+	c.AutomaticSize = Enum.AutomaticSize.X
+	c.BackgroundTransparency = 1
+	c.Font = Enum.Font.GothamBold
+	c.TextSize = 14
+	c.TextColor3 = Color3.new(1, 1, 1)
+	c.TextTransparency = 0.1
+	c.Text = ""
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 1.5
+	stroke.Color = STROKE
+	stroke.Parent = c
+	c.Parent = parent
+	return c
+end
+
+local function goalLine(
+	name: string,
+	text: string,
+	font: Enum.Font,
+	maxSize: number,
+	y: number,
+	h: number,
+	parent: Instance
+)
+	local l = Instance.new("TextLabel")
+	l.Name = name
+	l.AnchorPoint = Vector2.new(0.5, 0)
+	l.Position = UDim2.new(0.5, 0, 0, y)
+	l.Size = UDim2.new(1, -20, 0, h)
+	l.BackgroundTransparency = 1
+	l.Font = font
+	l.Text = text
+	l.TextScaled = true
+	l.TextColor3 = Color3.new(1, 1, 1)
+	local c = Instance.new("UITextSizeConstraint")
+	c.MaxTextSize = maxSize
+	c.MinTextSize = 9
+	c.Parent = l
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 1.5
+	stroke.Color = NAVY
+	stroke.Parent = l
+	l.Parent = parent
+	return l
+end
+
 local function build(): (ScreenGui, TextLabel)
 	local g = Instance.new("ScreenGui")
 	g.Name = "RiftOverlay"
@@ -68,26 +134,88 @@ local function build(): (ScreenGui, TextLabel)
 	g.Enabled = false
 
 	-- small, centred just under the feed header: clear of the battery panel and the top-right chip
-	local c = Instance.new("TextLabel")
-	c.Name = "Timer"
-	c.AnchorPoint = Vector2.new(0.5, 0)
-	c.Position = UDim2.new(0.5, 0, 0, 44)
-	c.Size = UDim2.fromOffset(80, 18)
-	c.BackgroundTransparency = 1
-	c.Font = Enum.Font.GothamBold
-	c.TextSize = 14
-	c.TextColor3 = Color3.new(1, 1, 1)
-	c.TextTransparency = 0.1
-	c.Text = ""
-	c.Parent = g
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 1.5
-	stroke.Color = Color3.fromRGB(30, 20, 40)
-	stroke.Parent = c
+	local row = Instance.new("Frame")
+	row.Name = "Status"
+	row.AnchorPoint = Vector2.new(0.5, 0)
+	row.Position = UDim2.new(0.5, 0, 0, 44)
+	row.Size = UDim2.fromOffset(0, 18)
+	row.AutomaticSize = Enum.AutomaticSize.X
+	row.BackgroundTransparency = 1
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Horizontal
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.VerticalAlignment = Enum.VerticalAlignment.Center
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Padding = UDim.new(0, 14)
+	layout.Parent = row
+	local c = rowLabel("Timer", 1, row)
+	local caught = rowLabel("Caught", 2, row)
+	caught.Text = "CAUGHT: 0"
+	row.Parent = g
+
+	-- the goal card (#580): under the hit pips (RiftHazardController, y 66-80), narrow enough to
+	-- leave the drone and most of the sky clear, and gone in about 3 s
+	local card = Instance.new("CanvasGroup")
+	card.Name = "GoalCard"
+	card.AnchorPoint = Vector2.new(0.5, 0)
+	card.Position = UDim2.new(0.5, 0, 0, 90)
+	card.Size = UDim2.new(0.86, 0, 0, 58)
+	card.BackgroundColor3 = NAVY
+	card.BackgroundTransparency = 0.3
+	card.BorderSizePixel = 0
+	card.GroupTransparency = 1
+	card.Visible = false
+	local size = Instance.new("UISizeConstraint")
+	size.MaxSize = Vector2.new(560, 58)
+	size.Parent = card
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 10)
+	corner.Parent = card
+	goalLine("Line1", GOAL_LINE_1, Enum.Font.GothamBlack, 20, 7, 24, card)
+	goalLine("Line2", GOAL_LINE_2, Enum.Font.GothamBold, 15, 33, 18, card)
+	card.Parent = g
 
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-	gui, timer = g, c
+	gui, timer, caughtLabel, goalCard = g, c, caught, card
 	return g, c
+end
+
+local function hideGoal()
+	if goalTween then
+		goalTween:Cancel()
+		goalTween = nil
+	end
+	if goalCard then
+		goalCard.Visible = false
+		goalCard.GroupTransparency = 1
+	end
+end
+
+-- fade in, hold, fade out; never modal, and a hide() / new show() cuts it short
+local function showGoal(myGen: number)
+	local card = goalCard
+	if not card then
+		return
+	end
+	hideGoal()
+	card.Visible = true
+	local fadeIn = TweenService:Create(card, TweenInfo.new(GOAL_FADE_IN), { GroupTransparency = 0 })
+	goalTween = fadeIn
+	fadeIn:Play()
+	task.delay(GOAL_FADE_IN + GOAL_HOLD, function()
+		if gen ~= myGen or goalTween ~= fadeIn then
+			return
+		end
+		local fadeOut = TweenService:Create(card, TweenInfo.new(GOAL_FADE_OUT), { GroupTransparency = 1 })
+		goalTween = fadeOut
+		fadeOut.Completed:Connect(function(state: Enum.PlaybackState)
+			if state == Enum.PlaybackState.Completed and goalTween == fadeOut then
+				card.Visible = false
+				goalTween = nil
+			end
+		end)
+		fadeOut:Play()
+	end)
 end
 
 local function startCountdown(color: Color3)
@@ -97,12 +225,15 @@ local function startCountdown(color: Color3)
 	end
 	local label = c :: TextLabel
 	label.TextColor3 = color:Lerp(Color3.new(1, 1, 1), 0.55)
-	label.Text = string.format("%ds", math.max(0, math.ceil(endsAt - os.clock())));
+	if caughtLabel then
+		caughtLabel.TextColor3 = label.TextColor3
+	end
+	label.Text = string.format("TIME LEFT %ds", math.max(0, math.ceil(endsAt - os.clock())));
 	(g :: ScreenGui).Enabled = true
 	if not counting then
 		counting = task.spawn(function()
 			while gui and gui.Enabled do
-				label.Text = string.format("%ds", math.max(0, math.ceil(endsAt - os.clock())))
+				label.Text = string.format("TIME LEFT %ds", math.max(0, math.ceil(endsAt - os.clock())))
 				task.wait(0.25)
 			end
 			counting = nil
@@ -112,13 +243,15 @@ end
 
 -- tier = rift index 1..9; duration in seconds from now; color1 = the rift rarity's colour.
 -- onEntered (optional) runs once the entrance is over and the Drone Feed shows (not when hide() came first).
+-- goal = true: the goal card shows once the entrance is over (RiftOpened `goal`, #580).
 function RiftClientController.show(
 	tier: number,
 	name: string,
 	duration: number,
 	color1: Color3,
 	_color2: Color3?,
-	onEntered: (() -> ())?
+	onEntered: (() -> ())?,
+	goal: boolean?
 )
 	gen += 1
 	local myGen = gen
@@ -130,6 +263,9 @@ function RiftClientController.show(
 		end
 		DroneFeedController.show(tier, name)
 		startCountdown(color1)
+		if goal == true then
+			showGoal(myGen)
+		end
 		if onEntered then
 			onEntered()
 		end
@@ -150,8 +286,20 @@ function RiftClientController.hide()
 	RiftEntranceController.stop()
 	RiftCinematicController.stop()
 	DroneFeedController.hide()
+	hideGoal()
 	if gui then
 		gui.Enabled = false
+	end
+end
+
+-- rift catches so far (ExpeditionController counts the server-confirmed ones); 0 at every rift start
+function RiftClientController.setCaught(n: number)
+	if not gui then
+		build()
+	end
+	local label = caughtLabel
+	if label then
+		label.Text = "CAUGHT: " .. tostring(math.max(0, math.floor(n)))
 	end
 end
 

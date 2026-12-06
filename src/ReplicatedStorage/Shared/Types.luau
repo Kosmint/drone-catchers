@@ -49,7 +49,7 @@ export type PlayerData = {
 	-- day = UTC day the offers were rolled; offers per Config/Quests npc id; chains = steps finished
 	quests: { day: number, offers: { [string]: QuestOffer }, chains: { [string]: number } },
 	skins: { owned: { [string]: boolean }, equipped: { rocket: string, drone: string } },
-	rifts: { seen: { [string]: number }, best: string? },
+	rifts: { seen: { [string]: number }, best: string?, goalCards: number }, -- goalCards: #580
 	purchases: { processedReceiptIds: { [string]: number } }, -- server-only (DataService.clientView strips it)
 	-- Stage 12 contract (plan/01_ARCHITECTURE.md §4d): [Config/Monetization pass key] = os.time() the
 	-- server first confirmed the gamepass. Written only by MonetizationService, never removed (sticky:
@@ -98,7 +98,7 @@ local DEFAULT_PROFILE: PlayerData = {
 	achievements = {},
 	quests = { day = 0, offers = {}, chains = {} },
 	skins = { owned = { Default = true }, equipped = { rocket = "Default", drone = "Default" } },
-	rifts = { seen = {}, best = nil },
+	rifts = { seen = {}, best = nil, goalCards = 0 },
 	purchases = { processedReceiptIds = {} },
 	passes = {},
 	retention = {
