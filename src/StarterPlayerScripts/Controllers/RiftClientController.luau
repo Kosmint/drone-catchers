@@ -10,7 +10,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 
 local RiftSkyPalette = require(ReplicatedStorage.Shared.RiftSkyPalette)
 
@@ -27,8 +26,10 @@ local MAX_SCREEN_TIER = 5 -- R1-R5: screen effects; above: cinematics
 local gui: ScreenGui? = nil
 local timer: TextLabel? = nil
 local caughtLabel: TextLabel? = nil
-local goalCard: CanvasGroup? = nil
-local goalTween: Tween? = nil
+local goalCard: Frame? = nil
+local goalParts: { TextLabel } = {}
+local goalStrokes: { UIStroke } = {}
+local goalConn: RBXScriptConnection? = nil
 local endsAt = 0
 local counting: thread? = nil
 local gen = 0 -- bumped by every show() / hide(): a stale entrance callback does nothing
@@ -43,6 +44,7 @@ local GOAL_LINE_2 = "Rings cost a hit. Lose them all and you're out."
 local GOAL_FADE_IN = 0.25
 local GOAL_HOLD = 2.6
 local GOAL_FADE_OUT = 0.5
+local GOAL_BG = 0.3 -- card background transparency when fully shown
 local NAVY = Color3.fromRGB(10, 14, 36)
 local STROKE = Color3.fromRGB(30, 20, 40)
 
@@ -122,6 +124,8 @@ local function goalLine(
 	stroke.Color = NAVY
 	stroke.Parent = l
 	l.Parent = parent
+	table.insert(goalParts, l)
+	table.insert(goalStrokes, stroke)
 	return l
 end
 
@@ -154,16 +158,16 @@ local function build(): (ScreenGui, TextLabel)
 	row.Parent = g
 
 	-- the goal card (#580): under the hit pips (RiftHazardController, y 66-80), narrow enough to
-	-- leave the drone and most of the sky clear, and gone in about 3 s
-	local card = Instance.new("CanvasGroup")
+	-- leave the drone and most of the sky clear, and gone in about 3 s. A plain Frame faded part by
+	-- part: a CanvasGroup did not render in the phone simulator (#580 test)
+	local card = Instance.new("Frame")
 	card.Name = "GoalCard"
 	card.AnchorPoint = Vector2.new(0.5, 0)
 	card.Position = UDim2.new(0.5, 0, 0, 90)
 	card.Size = UDim2.new(0.86, 0, 0, 58)
 	card.BackgroundColor3 = NAVY
-	card.BackgroundTransparency = 0.3
+	card.BackgroundTransparency = 1
 	card.BorderSizePixel = 0
-	card.GroupTransparency = 1
 	card.Visible = false
 	local size = Instance.new("UISizeConstraint")
 	size.MaxSize = Vector2.new(560, 58)
@@ -180,14 +184,28 @@ local function build(): (ScreenGui, TextLabel)
 	return g, c
 end
 
-local function hideGoal()
-	if goalTween then
-		goalTween:Cancel()
-		goalTween = nil
+local function setGoalAlpha(a: number)
+	local card = goalCard
+	if not card then
+		return
 	end
+	card.BackgroundTransparency = 1 - (1 - GOAL_BG) * a
+	for _, l in goalParts do
+		l.TextTransparency = 1 - a
+	end
+	for _, st in goalStrokes do
+		st.Transparency = 1 - a
+	end
+end
+
+local function hideGoal()
+	if goalConn then
+		goalConn:Disconnect()
+		goalConn = nil
+	end
+	setGoalAlpha(0)
 	if goalCard then
 		goalCard.Visible = false
-		goalCard.GroupTransparency = 1
 	end
 end
 
@@ -199,22 +217,24 @@ local function showGoal(myGen: number)
 	end
 	hideGoal()
 	card.Visible = true
-	local fadeIn = TweenService:Create(card, TweenInfo.new(GOAL_FADE_IN), { GroupTransparency = 0 })
-	goalTween = fadeIn
-	fadeIn:Play()
-	task.delay(GOAL_FADE_IN + GOAL_HOLD, function()
-		if gen ~= myGen or goalTween ~= fadeIn then
+	setGoalAlpha(0)
+	local t0 = os.clock()
+	local total = GOAL_FADE_IN + GOAL_HOLD + GOAL_FADE_OUT
+	goalConn = RunService.Heartbeat:Connect(function()
+		if gen ~= myGen then
+			hideGoal()
 			return
 		end
-		local fadeOut = TweenService:Create(card, TweenInfo.new(GOAL_FADE_OUT), { GroupTransparency = 1 })
-		goalTween = fadeOut
-		fadeOut.Completed:Connect(function(state: Enum.PlaybackState)
-			if state == Enum.PlaybackState.Completed and goalTween == fadeOut then
-				card.Visible = false
-				goalTween = nil
-			end
-		end)
-		fadeOut:Play()
+		local t = os.clock() - t0
+		if t >= total then
+			hideGoal()
+		elseif t < GOAL_FADE_IN then
+			setGoalAlpha(t / GOAL_FADE_IN)
+		elseif t < GOAL_FADE_IN + GOAL_HOLD then
+			setGoalAlpha(1)
+		else
+			setGoalAlpha(1 - (t - GOAL_FADE_IN - GOAL_HOLD) / GOAL_FADE_OUT)
+		end
 	end)
 end
 
