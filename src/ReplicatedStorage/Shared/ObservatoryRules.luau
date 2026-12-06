@@ -86,7 +86,11 @@ function ObservatoryRules.rareHint(chapter: number, now: number, horizon: number
 		local luckBoost = def ~= nil and (def.luck or 1) > 1
 		for _, c in roster do
 			-- boosted = only spawns during this event, or its zone has better luck during it
-			if c.condition == o.id or (luckBoost and c.zone == o.zone and c.condition == nil) then
+			-- Secrets (#602) are never hinted: their conditions stay hidden
+			if
+				c.rarity ~= "Secret"
+				and (c.condition == o.id or (luckBoost and c.zone == o.zone and c.condition == nil))
+			then
 				local r = Rarities.byId[c.rarity]
 				local rank = if r then r.rank else 0
 				if rank > bestRank then

@@ -65,7 +65,9 @@ local function candidates(kind: string): { string }
 		-- the board is server-wide and the same for every player, so it stays on Chapter 1
 		-- (like the modifiers below); adding later chapters must not reshuffle it (#336)
 		for _, c in Creatures.upTo(1) do
-			if not c.condition then -- no sky-event-only creatures (they may not spawn this rotation)
+			-- no sky-event-only creatures (they may not spawn this rotation), no Secrets (#602: a 1 in
+			-- 2000 roll nobody can plan a sale around)
+			if not c.condition and c.rarity ~= "Secret" then
 				table.insert(out, c.id)
 			end
 		end

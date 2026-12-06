@@ -1,0 +1,604 @@
+--!strict
+-- Monetization (Stage 12 contract, plan/00_GAME_DESIGN.md §11 + §5d, plan/01_ARCHITECTURE.md §4d).
+-- The shop catalogue as data: every gamepass and developer product, what it does, and where that
+-- effect plugs into the systems that already exist. Data only; MonetizationService (server) grants,
+-- the shop UI only shows and prompts. Owned passes are recorded in data.passes[key] (Types, sticky,
+-- replicated), so the pure rules (EconomyRules, ExpansionRules, Stats, BoostRules) read pass effects
+-- from `data` on the server and the client alike.
+--
+-- PRICES ARE PROPOSALS. `priceProposal` is in Robux and is NOT decided: the humans confirm every
+-- price (plan/STAGES.md Stage 12, "prices confirmed with user"). `priceConfirmed = true` only where
+-- the humans already decided (§5d: special pet 99, "+1 Pet Slot" 199, "Pet Trail" 49). The real
+-- price lives in the Creator Dashboard; the shop shows the live price (MarketplaceService
+-- GetProductInfo) and uses priceProposal only as a fallback label.
+--
+-- ROBLOX IDS ARE 0 until Kosmint creates the passes / products in the Creator Dashboard; the lead
+-- then fills `id`. An entry with id 0 is never prompted and never granted. Pass ids and product ids
+-- are separate Roblox id spaces, so the lookups below are per kind.
+--
+-- Fields:
+--   key            stable string id (saved in data.passes for passes, logs, UI); never rename one
+--   kind           "pass" (one-time gamepass) | "product" (repeatable developer product)
+--   id             Roblox GamePassId / DeveloperProductId (0 = not created yet)
+--   effects        what the purchase does, as data (kinds in EFFECTS below)
+--   random         true = the buyer gets a RANDOM outcome for Robux (a paid random item). Hidden
+--                  and refused for players whose PolicyService ArePaidRandomItemsRestricted is true
+--                  (or unknown: fail closed), and needs `showsOdds`. None of the current entries is
+--                  random: pets are direct sales (§5d option A), luck buys odds, not an item.
+--   showsOdds      the shop must show the odds it changes (§11 "odds always displayed")
+--   announce       the server announces the buyer (Server Luck only)
+--   onSale         false = not offered yet even with a real id (`waitsFor` says why)
+
+export type Kind = "pass" | "product"
+
+export type EffectKind =
+	"luck"
+	| "coins"
+	| "boostSlots"
+	| "storage"
+	| "cargo"
+	| "launchCooldown"
+	| "petSlots"
+	| "cosmetic"
+	| "autoCollect"
+	| "potion"
+	| "serverLuck"
+	| "coinPack"
+	| "recharge"
+	| "pet"
+	| "skin"
+
+export type Effect = {
+	kind: EffectKind,
+	amount: number?, -- fraction (0.5 = +50 %) or count, see EFFECTS[kind].unit
+	id: string?, -- potion id / skin id / creature id / cosmetic id
+	count: number?, -- potions given
+	mult: number?, -- serverLuck multiplier
+	seconds: number?, -- serverLuck duration per purchase
+	maxSeconds: number?, -- serverLuck stacking ceiling
+	incomeSeconds: number?, -- coinPack: this many seconds of the buyer's current online income...
+	minCoins: number?, -- ...but never fewer coins than this
+}
+
+export type Entry = {
+	key: string,
+	kind: Kind,
+	id: number,
+	name: string,
+	blurb: string,
+	priceProposal: number, -- Robux, PROPOSAL until the humans confirm
+	priceConfirmed: boolean,
+	effects: { Effect },
+	random: boolean,
+	showsOdds: boolean?,
+	announce: boolean?,
+	onSale: boolean,
+	waitsFor: string?, -- why onSale is false
+}
+
+-- Where each effect kind plugs in. `shared` names a pure function in ReplicatedStorage.Shared that
+-- the effect feeds (scripts/tests/Monetization.spec.luau checks it exists); `server` names the
+-- service that applies it. A pass or product only ever changes server-side numbers; the client
+-- shows them. `kinds` = which entry kinds may carry this effect.
+export type EffectDef = {
+	kinds: { [Kind]: boolean },
+	unit: "fraction" | "count" | "id" | "custom",
+	shared: string?,
+	server: string,
+	note: string,
+}
+
+local PASS: { [Kind]: boolean } = { pass = true }
+local PRODUCT: { [Kind]: boolean } = { product = true }
+
+local EFFECTS: { [EffectKind]: EffectDef } = {
+	luck = {
+		kinds = PASS,
+		unit = "fraction",
+		shared = "BoostRules.luck",
+		server = "ExpeditionService",
+		note = "paid-pass luck category: x(1 + sum of pass luck), multiplied onto BoostRules.luck, then Balance.luck.cap",
+	},
+	coins = {
+		kinds = PASS,
+		unit = "fraction",
+		shared = "EconomyRules.capBoost",
+		server = "EconomyService",
+		note = "income (online + offline) and sales x(1 + sum of pass coins), applied AFTER EconomyRules.capBoost",
+	},
+	boostSlots = {
+		kinds = PASS,
+		unit = "count",
+		shared = "ExpansionRules.slotsFor",
+		server = "CreatureService",
+		note = "added to the aquarium boost slots, still clamped to Config/Boosts.slots.max",
+	},
+	storage = {
+		kinds = PASS,
+		unit = "count",
+		shared = "EconomyRules.storageCap",
+		server = "EconomyService",
+		note = "added to the storage cap (plan/02_CONTENT.md Storage: +100)",
+	},
+	cargo = {
+		kinds = PASS,
+		unit = "count",
+		shared = "Stats.drone",
+		server = "ExpeditionService",
+		note = "added to the drone's cargo slots at launch (run.stats.cargo)",
+	},
+	launchCooldown = {
+		kinds = PASS,
+		unit = "fraction",
+		shared = "BoostRules.launchCooldown",
+		server = "ExpeditionService",
+		note = "launch cooldown x(1 - amount), on top of the boost-capped cooldown",
+	},
+	petSlots = {
+		kinds = PASS,
+		unit = "count",
+		shared = "BoostRules.companionSlots",
+		server = "CreatureService",
+		note = "the `extra` argument of BoostRules.companionSlots (max stays Config/Companions.slots.max)",
+	},
+	cosmetic = {
+		kinds = PASS,
+		unit = "id",
+		server = "MonetizationService",
+		note = "a look only (COSMETICS below); never a number in any formula",
+	},
+	autoCollect = {
+		kinds = PASS,
+		unit = "custom",
+		server = "none",
+		note = "NO system yet: income is already paid automatically. Humans decide what it does or drop it",
+	},
+	potion = {
+		kinds = PRODUCT,
+		unit = "id",
+		shared = "PotionRules.give",
+		server = "PotionService",
+		note = "adds `count` potions of Config/Potions `id` to data.potions.owned",
+	},
+	serverLuck = {
+		kinds = PRODUCT,
+		unit = "custom",
+		server = "MonetizationService",
+		note = "this server only: luck x mult for everyone for `seconds`, stacks duration up to maxSeconds",
+	},
+	coinPack = {
+		kinds = PRODUCT,
+		unit = "custom",
+		server = "EconomyService",
+		note = "max(minCoins, online income/s x incomeSeconds) coins, computed by the server; not 'coins earned'",
+	},
+	recharge = {
+		kinds = PRODUCT,
+		unit = "custom",
+		server = "ExpeditionService",
+		note = "PENDING human decision (proposal: refill the drone battery once during a flight)",
+	},
+	pet = {
+		kinds = PRODUCT,
+		unit = "id",
+		server = "CreatureService",
+		note = "one special pet (Config/Creatures id) into data.creatures with origin = 'robux' (§5d)",
+	},
+	skin = {
+		kinds = PRODUCT,
+		unit = "id",
+		shared = "SkinRules.grant",
+		server = "SkinService",
+		note = "a Robux skin (Config/Skins, source.kind = 'robux') into data.skins.owned",
+	},
+}
+
+-- Cosmetic ids a `cosmetic` effect may name (what the client draws).
+local COSMETICS: { [string]: string } = {
+	VipTag = "VIP tag above the player's name (others see it)",
+	VipTrail = "VIP trail behind the character at the base",
+	VipDecor = "VIP decoration on the player's plot",
+	PetTrail = "a sparkle trail behind the player's companions",
+}
+
+-- Player / ReplicatedStorage attributes the server sets and the client reads (no remotes needed).
+local ATTR = {
+	-- Player attribute Pass_<key> = true, for passes OTHER players must see (VIP tag / trail, Pet
+	-- Trail); the owner's own client reads data.passes
+	passPrefix = "Pass_",
+	randomRestricted = "PaidRandomRestricted", -- Player: true = hide paid random items (fail closed)
+	serverLuckMult = "ServerLuckMult", -- ReplicatedStorage: current Server Luck multiplier (1 = none)
+	serverLuckEndsAt = "ServerLuckEndsAt", -- ReplicatedStorage: os.time() it ends (0 = none)
+}
+
+local MIN = 60
+local HOUR = 3600
+
+local list: { Entry } = {
+	----------------------------------------------------------------------------------------------
+	-- Gamepasses (one-time), plan/00_GAME_DESIGN.md §11
+	----------------------------------------------------------------------------------------------
+	{
+		key = "LuckyDrone",
+		kind = "pass",
+		id = 0,
+		name = "Lucky Drone",
+		blurb = "+50% luck on every flight",
+		priceProposal = 149,
+		priceConfirmed = false,
+		effects = { { kind = "luck", amount = 0.5 } },
+		random = false,
+		showsOdds = true,
+		onSale = true,
+	},
+	{
+		key = "SuperLuckyDrone",
+		kind = "pass",
+		id = 0,
+		name = "Super Lucky Drone",
+		blurb = "+100% luck on every flight",
+		priceProposal = 349,
+		priceConfirmed = false,
+		effects = { { kind = "luck", amount = 1.0 } },
+		random = false,
+		showsOdds = true,
+		onSale = true,
+	},
+	{
+		key = "DoubleCoins",
+		kind = "pass",
+		id = 0,
+		name = "2x Coins",
+		blurb = "Double coins from income and sales",
+		priceProposal = 249,
+		priceConfirmed = false,
+		effects = { { kind = "coins", amount = 1.0 } },
+		random = false,
+		onSale = true,
+	},
+	{
+		key = "VIP",
+		kind = "pass",
+		id = 0,
+		name = "VIP",
+		blurb = "VIP tag, plot decoration, trail and +10% coins",
+		priceProposal = 199,
+		priceConfirmed = false,
+		effects = {
+			{ kind = "coins", amount = 0.1 },
+			{ kind = "cosmetic", id = "VipTag" },
+			{ kind = "cosmetic", id = "VipTrail" },
+			{ kind = "cosmetic", id = "VipDecor" },
+		},
+		random = false,
+		onSale = true,
+	},
+	{
+		key = "ExtraBoostSlots",
+		kind = "pass",
+		id = 0,
+		name = "Extra Boost Slots",
+		blurb = "+3 Galaxy Aquarium boost slots",
+		priceProposal = 249,
+		priceConfirmed = false,
+		effects = { { kind = "boostSlots", amount = 3 } },
+		random = false,
+		onSale = true,
+	},
+	{
+		key = "BiggerStorage",
+		kind = "pass",
+		id = 0,
+		name = "Bigger Storage",
+		blurb = "+100 storage space",
+		priceProposal = 99,
+		priceConfirmed = false,
+		effects = { { kind = "storage", amount = 100 } },
+		random = false,
+		onSale = true,
+	},
+	{
+		key = "AutoCollect",
+		kind = "pass",
+		id = 0,
+		name = "Auto-Collect",
+		blurb = "(to be decided)",
+		priceProposal = 99,
+		priceConfirmed = false,
+		effects = { { kind = "autoCollect" } },
+		random = false,
+		onSale = false,
+		waitsFor = "human decision: income is already collected automatically; define it or drop it",
+	},
+	{
+		key = "FastLaunch",
+		kind = "pass",
+		id = 0,
+		name = "Fast Launch",
+		blurb = "Launch cooldown -50%",
+		priceProposal = 99,
+		priceConfirmed = false,
+		effects = { { kind = "launchCooldown", amount = 0.5 } },
+		random = false,
+		onSale = true,
+	},
+	{
+		key = "BiggerCargo",
+		kind = "pass",
+		id = 0,
+		name = "Bigger Cargo",
+		blurb = "+3 cargo slots on your drone",
+		priceProposal = 149,
+		priceConfirmed = false,
+		effects = { { kind = "cargo", amount = 3 } },
+		random = false,
+		onSale = true,
+	},
+	-- companion pets, paid part (§5d; prices decided by the humans 2026-11-29)
+	{
+		key = "PetSlot",
+		kind = "pass",
+		id = 0,
+		name = "+1 Pet Slot",
+		blurb = "Bring one more companion along",
+		priceProposal = 199,
+		priceConfirmed = true,
+		effects = { { kind = "petSlots", amount = 1 } },
+		random = false,
+		onSale = true,
+	},
+	{
+		key = "PetTrail",
+		kind = "pass",
+		id = 0,
+		name = "Pet Trail",
+		blurb = "A sparkle trail behind your companions",
+		priceProposal = 49,
+		priceConfirmed = true,
+		effects = { { kind = "cosmetic", id = "PetTrail" } },
+		random = false,
+		onSale = true,
+	},
+
+	----------------------------------------------------------------------------------------------
+	-- Developer products (repeatable), plan/00_GAME_DESIGN.md §11 + §11b
+	----------------------------------------------------------------------------------------------
+	{
+		key = "PotionLuck1",
+		kind = "product",
+		id = 0,
+		name = "Luck Potion I",
+		blurb = "+100% luck for 60 min",
+		priceProposal = 29,
+		priceConfirmed = false,
+		effects = { { kind = "potion", id = "Luck1", count = 1 } },
+		random = false,
+		showsOdds = true,
+		onSale = true,
+	},
+	{
+		key = "PotionLuck2",
+		kind = "product",
+		id = 0,
+		name = "Luck Potion II",
+		blurb = "+1000% luck for 10 min",
+		priceProposal = 79,
+		priceConfirmed = false,
+		effects = { { kind = "potion", id = "Luck2", count = 1 } },
+		random = false,
+		showsOdds = true,
+		onSale = true,
+	},
+	{
+		key = "PotionModifier",
+		kind = "product",
+		id = 0,
+		name = "Modifier Potion",
+		blurb = "x2 modifier chance for 30 min",
+		priceProposal = 29,
+		priceConfirmed = false,
+		effects = { { kind = "potion", id = "Modifier", count = 1 } },
+		random = false,
+		showsOdds = true,
+		onSale = true,
+	},
+	{
+		key = "PotionSpeed",
+		kind = "product",
+		id = 0,
+		name = "Speed Potion",
+		blurb = "+30% drone speed for 30 min",
+		priceProposal = 19,
+		priceConfirmed = false,
+		effects = { { kind = "potion", id = "Speed", count = 1 } },
+		random = false,
+		onSale = true,
+	},
+	{
+		key = "PotionEvolution",
+		kind = "product",
+		id = 0,
+		name = "Evolution Potion",
+		blurb = "Speed up an evolution or fusion",
+		priceProposal = 29,
+		priceConfirmed = false,
+		effects = { { kind = "potion", id = "Evolution", count = 1 } },
+		random = false,
+		onSale = false,
+		waitsFor = "Config/Potions Evolution is available = false (no use path yet)",
+	},
+	{
+		key = "PotionResearch",
+		kind = "product",
+		id = 0,
+		name = "Research Potion",
+		blurb = "Halve the remaining research time",
+		priceProposal = 29,
+		priceConfirmed = false,
+		effects = { { kind = "potion", id = "Research", count = 1 } },
+		random = false,
+		onSale = false,
+		waitsFor = "Config/Potions Research is available = false (no use path yet)",
+	},
+	{
+		key = "ServerLuck",
+		kind = "product",
+		id = 0,
+		name = "Server Luck",
+		blurb = "x2 luck for everyone in this server for 15 min",
+		priceProposal = 99,
+		priceConfirmed = false,
+		effects = { { kind = "serverLuck", mult = 2, seconds = 15 * MIN, maxSeconds = 2 * HOUR } },
+		random = false,
+		showsOdds = true,
+		announce = true,
+		onSale = true,
+	},
+	-- Coin Packs, progress-scaled (§11): bigger packs are a little better value, never a lot
+	{
+		key = "CoinPackSmall",
+		kind = "product",
+		id = 0,
+		name = "Coin Pack",
+		blurb = "1 hour of your income",
+		priceProposal = 39,
+		priceConfirmed = false,
+		effects = { { kind = "coinPack", incomeSeconds = 1 * HOUR, minCoins = 1_000 } },
+		random = false,
+		onSale = true,
+	},
+	{
+		key = "CoinPackMedium",
+		kind = "product",
+		id = 0,
+		name = "Coin Crate",
+		blurb = "3 hours of your income",
+		priceProposal = 99,
+		priceConfirmed = false,
+		effects = { { kind = "coinPack", incomeSeconds = 3 * HOUR, minCoins = 3_000 } },
+		random = false,
+		onSale = true,
+	},
+	{
+		key = "CoinPackLarge",
+		kind = "product",
+		id = 0,
+		name = "Coin Vault",
+		blurb = "10 hours of your income",
+		priceProposal = 299,
+		priceConfirmed = false,
+		effects = { { kind = "coinPack", incomeSeconds = 10 * HOUR, minCoins = 10_000 } },
+		random = false,
+		onSale = true,
+	},
+	{
+		key = "InstantRecharge",
+		kind = "product",
+		id = 0,
+		name = "Instant Recharge",
+		blurb = "(to be decided)",
+		priceProposal = 25,
+		priceConfirmed = false,
+		effects = { { kind = "recharge", amount = 1 } },
+		random = false,
+		onSale = false,
+		waitsFor = "human decision: what it recharges (proposal: drone battery once per flight)",
+	},
+	-- special pets (§5d option A: you see the exact pet and buy that pet; no loot boxes). The creature
+	-- ids are working names: the humans pick the real names, then Config/Creatures gets the entries.
+	{
+		key = "Pet1",
+		kind = "product",
+		id = 0,
+		name = "Special Pet 1",
+		blurb = "A sky cub companion (+5% bonus)",
+		priceProposal = 99,
+		priceConfirmed = true,
+		effects = { { kind = "pet", id = "SpecialPet1" } },
+		random = false,
+		onSale = false,
+		waitsFor = "pet name + model, then a Config/Creatures entry",
+	},
+	{
+		key = "Pet2",
+		kind = "product",
+		id = 0,
+		name = "Special Pet 2",
+		blurb = "A sky cub companion (+5% bonus)",
+		priceProposal = 99,
+		priceConfirmed = true,
+		effects = { { kind = "pet", id = "SpecialPet2" } },
+		random = false,
+		onSale = false,
+		waitsFor = "pet name + model, then a Config/Creatures entry",
+	},
+	{
+		key = "Pet3",
+		kind = "product",
+		id = 0,
+		name = "Special Pet 3",
+		blurb = "A space cub companion (+5% bonus)",
+		priceProposal = 99,
+		priceConfirmed = true,
+		effects = { { kind = "pet", id = "SpecialPet3" } },
+		random = false,
+		onSale = false,
+		waitsFor = "pet name + model, then a Config/Creatures entry",
+	},
+	-- premium skins hook: one product per Robux skin in Config/Skins (spec checks the pairing)
+	{
+		key = "SkinCometChaser",
+		kind = "product",
+		id = 0,
+		name = "Comet Chaser Rocket",
+		blurb = "Rocket skin: blue comet flame and trail",
+		priceProposal = 99,
+		priceConfirmed = false,
+		effects = { { kind = "skin", id = "CometChaser" } },
+		random = false,
+		onSale = false,
+		waitsFor = "skin art (SkinService visuals)",
+	},
+	{
+		key = "SkinStarlight",
+		kind = "product",
+		id = 0,
+		name = "Starlight Drone",
+		blurb = "Drone skin: starry beam and capture sparkle",
+		priceProposal = 99,
+		priceConfirmed = false,
+		effects = { { kind = "skin", id = "Starlight" } },
+		random = false,
+		onSale = false,
+		waitsFor = "skin art (SkinService visuals)",
+	},
+}
+
+local byKey: { [string]: Entry } = {}
+local passById: { [number]: Entry } = {}
+local productById: { [number]: Entry } = {}
+for _, e in list do
+	byKey[e.key] = e
+	if e.id ~= 0 then
+		if e.kind == "pass" then
+			passById[e.id] = e
+		else
+			productById[e.id] = e
+		end
+	end
+end
+
+return {
+	list = list,
+	byKey = byKey,
+	passById = passById, -- Roblox GamePassId -> entry (only entries with a real id)
+	productById = productById, -- Roblox DeveloperProductId -> entry (only entries with a real id)
+	EFFECTS = EFFECTS,
+	COSMETICS = COSMETICS,
+	ATTR = ATTR,
+	-- ProcessReceipt journal (data.purchases.processedReceiptIds): an entry is pruned only when it is
+	-- older than this AND the journal holds more than receiptsKeepMin entries.
+	receiptsKeepDays = 90,
+	receiptsKeepMin = 200,
+	maxPriceProposal = 499, -- "no absurd passes" (§11): the spec refuses a proposal above this
+}

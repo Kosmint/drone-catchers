@@ -158,6 +158,121 @@ SoundService
 - Creatures roam using lightweight boid-style wandering (client-side visuals; ownership/income are server data).
 - Instance budget: cap visible creatures (e.g. 40), LOD distant ones, pool models.
 
+## 4d. Monetization, skins, retention extras (Stage 12 contract, decided by the lead 2026-12-06)
+Load `roblox-dev:roblox-security` and `roblox-dev:roblox-datastores` before writing any of this.
+Plan text: `plan/00_GAME_DESIGN.md` §11 (monetization), §11b (potions), §5b (skins), §5d (companion pets), §12 (codes, group, leaderboards).
+
+- **Data:**
+  - `Config/Monetization`: every gamepass and developer product. Each has a stable `key`, `kind` (pass / product), Roblox `id` (0 until Kosmint creates it), `priceProposal`, `priceConfirmed`, `effects`, `random`, `showsOdds`, `announce`, `onSale` and `waitsFor`.
+    - `EFFECTS` says where each effect kind plugs in. `COSMETICS` lists the looks a pass gives. `ATTR` names the attributes the server sets.
+    - **Prices are proposals.** Only the three §5d prices are confirmed. The humans decide the rest (`insan-karari`).
+    - The shop shows the live price from `MarketplaceService:GetProductInfo`; `priceProposal` is only a fallback label.
+  - `Config/Skins` (rocket / drone skins, effect slots, presets, sources) and `Shared/SkinRules` (pure ownership, equip, buy and grant checks).
+  - Profile: `passes = { [passKey] = os.time() }` is new (Types, replicated). The rest is already in `Types.DEFAULT_PROFILE`: `purchases.processedReceiptIds` (server-only), `skins`, `retention.redeemedCodes`, `retention.groupRewardClaimed`.
+  - **No schema version bump.** Every addition is a new field with a default, and `Types.reconcile` fills it on load, as in Stage 10 (#463). A bump to v2 (a `MIGRATIONS[1]` step in DataService) is only needed if a field changes shape, for example `skins.owned` split per kind. This contract changes no shape.
+- **MonetizationService (server, new):** the only code that grants anything paid.
+  - **Gamepass ownership:**
+    - On `DataService.Loaded`, for every pass with `id ~= 0`, call `UserOwnsGamePassAsync(userId, id)` in a pcall. On a failure, retry 3 times with backoff (2, 4, 8 s).
+    - On server-side `PromptGamePassPurchaseFinished(player, passId, wasPurchased)` with `wasPurchased == true`, the pass counts as owned at once. That event fires on the server from the engine, so it can be trusted there. Never trust the client's copy of it.
+    - Confirmed ownership is written once to `data.passes[key] = os.time()`, then `DataService.changed(player, "passes")`.
+    - **Sticky:** a pass is never removed from `data.passes`. A check that fails or says "not owned" changes nothing. So an API outage can never shrink storage, which would make `EconomyService.enforceStorage` auto-sell creatures. A refunded pass stays (accepted).
+    - For passes other players must see (VIP, Pet Trail), the server also sets the Player attribute `Pass_<key> = true`.
+  - **ProcessReceipt (idempotent):**
+    - It is set once, in `MonetizationService.init`; no other script sets it.
+    - For each receipt (`PlayerId`, `ProductId`, `PurchaseId`, `CurrencySpent`):
+      1. Find the product with `Monetization.productById[ProductId]`. Unknown → `NotProcessedYet` + warn. Never `PurchaseGranted` for a product we don't know, so fixing the config later still grants it.
+      2. Find the player with `Players:GetPlayerByUserId`. Not in this server → `NotProcessedYet` (Roblox retries when they join).
+      3. Get the profile with `DataService.waitFor(player, 30)`. Nil (still loading, or left) → `NotProcessedYet`.
+      4. Take a per-player lock keyed by UserId: one receipt at a time per player (Roblox may call the callback concurrently). Release it on every path, inside the pcall. After the lock is taken, fetch `DataService.get(player)` again: nil (the player left while waiting) → `NotProcessedYet`. This matters for server state like Server Luck, which must never apply live and then again on the retry.
+      5. If `purchases.processedReceiptIds[PurchaseId]` is already there → call `DataService.saveNow(player)`. `true` → `PurchaseGranted`, `false` → `NotProcessedYet`. This covers a grant whose save failed earlier.
+      6. Check that the grant can be applied (pet / skin / potion exists, etc.). If not → `NotProcessedYet`, and nothing is recorded.
+      7. **Grant, then record, with no yield in between:** apply the effect in memory, then set `processedReceiptIds[PurchaseId] = os.time()`. The session lock (DataService) makes this in-memory profile the only live copy.
+      8. Call `DataService.saveNow(player)`. `PurchaseGranted` only when it returns `true`; anything else → `NotProcessedYet`. If the lock was stolen, our save never landed, so the other server grants it once from its own copy.
+      9. Any error in steps 1-8 (pcall around all of it) → `NotProcessedYet`.
+    - **Never grant from client data:** what is granted comes only from `Config/Monetization` via the receipt's `ProductId`. No remote ever grants or changes anything paid.
+    - **Journal pruning:** on load, drop journal entries older than `Monetization.receiptsKeepDays` (90), and only while more than `receiptsKeepMin` (200) remain.
+  - **Grants per effect kind** (all in memory, then the saveNow above):
+    - `potion`: `PotionRules.give`.
+    - `coinPack`: `max(minCoins, base income/s × incomeSeconds)`. The base income/s is computed by the server: the online income of the placed creatures with the aquarium/research boosts after `EconomyRules.capBoost`, **without** `coinMult` (2x Coins, VIP), timed potions or events. So a pass owner or a freshly drunk Coin potion can't double a pack. A pure function in MonetizationRules covers this, with a spec. Bought coins are paid through a `DataService.addCoins` variant that does **not** count as coins earned: no `stats.coinsEarned`, no `coinsEarned` event, so nothing on the Richest board or coin achievements.
+    - `pet`: a new creature `{ id = creatureId, stage = 1, origin = "robux", ... }` in `data.creatures` under a fresh GUID (CreatureService). It is granted even when storage is full.
+    - `skin`: `SkinRules.grant(data.skins, id, "robux")`.
+    - `serverLuck`: see below.
+    - `recharge`: waits for the human decision (`onSale = false`).
+  - **Server Luck:**
+    - It is server state, not profile data: `{ mult, endsAt }` in MonetizationService.
+    - Another purchase adds `seconds` to the time left, at most `maxSeconds` (2 h) ahead of now. The server can't refuse after payment, so it clamps and logs. To keep anyone from paying for nothing, the shop disables Server Luck while `endsAt - now > maxSeconds - seconds` (it shows "Server Luck is full").
+    - The server sets the ReplicatedStorage attributes `ServerLuckMult` / `ServerLuckEndsAt` (late joiners read them) and fires `ServerLuckStarted({ name, mult, seconds, endsAt })` to everyone for the banner (`announce = true`).
+    - It ends with the server; the shop text says "this server". It counts at launch, like potions (snapshotted into `run.luck`).
+- **PolicyService:**
+  - On join, call `PolicyService:GetPolicyInfoForPlayerAsync(player)` in a pcall with 3 retries.
+  - **Paid random items:**
+    - The Player attribute `PaidRandomRestricted` = `ArePaidRandomItemsRestricted`, or `true` when the call failed (**fail closed**). Until the attribute exists (the call is still retrying), the client treats nil as restricted.
+    - Entries with `random = true` are hidden in the shop for a restricted player. Prompts come from the client, so a modified client could still buy one: the server then grants what was paid for (it can't refuse after payment) and logs it.
+    - The first catalogue has **no** random item: pets are direct sales (§5d option A), and luck passes and potions sell odds, not an item. They still show the odds they change (`showsOdds`).
+    - **Coin sinks must stay non-random.** Coins can be bought (Coin Packs), so any future coin purchase with a random outcome (an egg, a mystery box) becomes a paid random item: gate it, or don't build it (§5d option C).
+  - **Trading:** `IsPaidItemTradingAllowed` stays as in `TradeRules.policyAllows`. Robux items (`origin = "robux"`, Robux skins) are never offered in v1 (§12d).
+- **Where each effect plugs in.** A pass changes server-side numbers only; the client shows the same numbers through the same pure rules. A new pure `Shared/MonetizationRules` reads `data.passes` (only keys that are passes in Config, only number values):
+  - `owns(data, key)`, `passTotal(data, effectKind)` (sum of `amount`), `luckMult(data)` = 1 + passTotal(luck), `coinMult(data)` = 1 + passTotal(coins), `cosmetics(data)`.
+  - It requires only `Config/Monetization`, so the modules below can require it without a cycle.
+
+  | Effect | Hook (pure) | Applied by | Rule |
+  |---|---|---|---|
+  | luck | `BoostRules.luck(..., extraMult)` (new optional arg, default 1) | ExpeditionService launch, Luck Reactor display | `min(reactor × creatures × potion × luckMult(data) × serverLuck × group, Balance.luck.cap)`. The categories multiply (§10): Lucky + Super Lucky = ×2.5. `run.luck` feeds spawns, the Secret roll and rift odds |
+  | coins | after `EconomyRules.capBoost` | EconomyService (income online + offline, sales), Market preview | `× coinMult(data)` on top of the capped boost, like High Demand. 2x + VIP = ×2.1. Not on rewards, codes or coin packs |
+  | boostSlots | `ExpansionRules.slotsFor(data)` | CreatureService, aquarium UI | `+ passTotal`, still clamped to `Boosts.slots.max` (3 + 3 expansions + 3 = 9 ≤ 10) |
+  | storage | `EconomyRules.storageCap(data)` | EconomyService, StorageController | `+ passTotal` (+100) |
+  | cargo | `Stats.drone(data).cargo` | ExpeditionService (`run.stats.cargo`), HUD | `+ passTotal` (+3) |
+  | launchCooldown | `BoostRules.launchCooldown` | ExpeditionService | `× max(0.25, 1 − passTotal)`, after the boost cap (20 s → 10 s, 5 s with full boosts). The floor keeps the server's launch timing check meaningful; the spec also checks the launchCooldown passes add up to less than 1 |
+  | petSlots | `BoostRules.companionSlots(collection, extra)` | CreatureService, `EconomyRules.equippedOf` | `extra = passTotal`; max stays 3 |
+  | cosmetic | none (no number) | CompanionController, nametag, base decor | VIP tag / trail / decor, Pet Trail |
+
+- **Robux pets (§5d):**
+  - Three Config/Creatures entries with `pet = true` and a pseudo-zone that is not in Chapters. So they never spawn, never count in the Collection Book, collection % or Chapter 1 completion (the 2nd pet slot), and never show on Rarest Find.
+  - Their companion bonus is `Companions.robuxBonus` (+5 %, inside the boost caps).
+  - **Not sellable, not fusable, not evolvable, never auto-sold** (`EconomyService.enforceStorage` and auto-sell skip `origin = "robux"`), and not tradable (TradeRules already). Fusion with a paid input would be a paid random outcome; selling would turn Robux into coins.
+  - Buying a pet you already own gives a second copy. The shop shows "owned" so this only happens on purpose.
+- **SkinService (server, stub in this contract):**
+  - Ownership lives in `data.skins.owned`; `SkinRules.normalize` runs on load.
+  - `EquipSkin(kind, skinId)`: Guard the arguments, then `SkinRules.equip`, then `DataService.changed("skins")`. The Player attributes `SkinRocket` / `SkinDrone` let every client draw the look: the launch is seen by others, the flight is local.
+  - `BuySkin(skinId)`: `SkinRules.canBuy` → `DataService.addCoins(-cost)` → `SkinRules.grant(..., "coins")`, with no yield in between.
+  - Other sources go through `SkinService.grant(player, id, via)` → `SkinRules.grant`, which accepts a skin only from its own source kind:
+    - MonetizationService (`"robux"`);
+    - Rewards with a new `skin` reward key (`"achievement"`, Config/Achievements tiers);
+    - the `catch` ProgressEvent with `skyEvent` (`"event"`, `SkinRules.skinsFromEvent`).
+  - Cosmetics are drawn from `SkinRules.effectsFor(kind, id)`; a slot the skin leaves out uses Default.
+- **Codes (RetentionService, stub in this contract):**
+  - The code list is **server-only**, in a module under `ServerScriptService.Services` (e.g. `CodeList.luau`), never in ReplicatedStorage: clients could read unreleased codes there. Each entry: `{ code, reward (Rewards format), expires? (unix) }`.
+  - `RedeemCode(code)`:
+    1. `Guard.string(code, 20)`, then trim and uppercase, then only `A-Z0-9`. Empty after trimming, or anything else → `"bad"`.
+    2. Unknown → `"unknown"`; past `expires` → `"expired"`; already in `retention.redeemedCodes[CODE]` → `"used"`.
+    3. Mark `redeemedCodes[CODE] = os.time()`, then `Rewards.grant`, with no yield in between. A refused grant undoes the mark.
+  - Rate limit: Net (0.5/s), plus a server cooldown of 5 failed tries per minute per player (no brute force).
+- **Group reward:**
+  - +5 % luck while the player is in the game's group. The group id is a human decision (`Config/Social.group = { id = 0, luck = 0.05 }` until then).
+  - It is checked on join with `player:IsInGroup(id)` in a pcall (fails to "not a member"), and again on `CheckGroupReward()` (Net 0.2/s), then cached per session. It is not saved.
+  - It is the `group` factor in the luck formula above.
+  - `retention.groupRewardClaimed` is kept for an optional one-time join gift (human decision).
+- **Leaderboards (the last two, §12):** `LeaderboardRules.BOARDS` gains `MostRifts` and `CollectionPct`. LeaderboardService writes and reads them like the Stage 5 boards.
+  - Most Rifts: the sum of `data.rifts.seen` (QA-forced rifts never count there).
+  - Collection %: `floor(caught species / species the Collection Book counts × 10000)`, an integer in basis points, computed with CollectionRules. Pets never count.
+  - Two more board screens at the spawn plaza are Studio work (the lead).
+- **Shop (Shop Kiosk + HUD shop, ShopController):**
+  - The client prompts `PromptGamePassPurchase` / `PromptProductPurchase` itself, and never grants.
+  - It shows the live price, "Owned" for passes in `data.passes`, and the odds wherever luck is sold (`showsOdds`: base vs. boosted chance, from the same RiftRules / BoostRules numbers).
+  - It hides entries with `onSale = false` or `id = 0`, and hides `random` entries when `PaidRandomRestricted`.
+  - Honest copy: what it does, how long, "this server" for Server Luck. Free path untouched (§11).
+- **Never trusted from the client:** a purchase, pass ownership, what a product grants, the coin pack amount, Server Luck, skin ownership, which skins are buyable, code rewards and group membership. Remotes carry only ids, and the server re-checks every one.
+- **Gate tests (STAGES Stage 12):**
+  - Buy each product, then rejoin: granted once.
+  - Simulate a failed save (Studio: make `saveNow` return false once): `NotProcessedYet`, then on the retry `PurchaseGranted` with no second grant.
+  - A duplicate receipt (same `PurchaseId` twice): granted once.
+  - Leave during ProcessReceipt.
+  - Pass bought in game: works at once, and after a rejoin.
+  - Ownership API failure on join: no storage shrink, no auto-sell.
+  - Restricted account (`PaidRandomRestricted` forced in Studio): no random item visible.
+  - Free path complete without any purchase.
+  - Debug `reset` (`DataService.resetForDebug`) must keep `passes` and the receipt journal, or a retried receipt after a reset grants twice. If it can't, test receipts only before a reset.
+
 ## 5. Data schema (v1)
 ```lua
 PlayerData = {
@@ -175,7 +290,8 @@ PlayerData = {
   tutorial = { step = 0, done = false },
   luck = { reactorLevel = 0 },
   rifts = { seen = { [riftId] = count }, best = riftId },
-  purchases = { processedReceiptIds = {...} },  -- dedupe ProcessReceipt
+  purchases = { processedReceiptIds = { [purchaseId] = time } },  -- ProcessReceipt journal, server-only (§4d)
+  passes = { [passKey] = time },  -- gamepasses the server confirmed; sticky (§4d)
   retention = { loginStreak, lastLoginDay, missions = {...}, redeemedCodes = {...}, groupRewardClaimed },
   storage = { cap = 50 },
   lab = { evolutions = { { uid, targetStage, endsAt } }, fusions = { { inputs = {uids}, endsAt, resultSeed } } },

@@ -50,7 +50,11 @@ export type PlayerData = {
 	quests: { day: number, offers: { [string]: QuestOffer }, chains: { [string]: number } },
 	skins: { owned: { [string]: boolean }, equipped: { rocket: string, drone: string } },
 	rifts: { seen: { [string]: number }, best: string? },
-	purchases: { processedReceiptIds: { [string]: number } },
+	purchases: { processedReceiptIds: { [string]: number } }, -- server-only (DataService.clientView strips it)
+	-- Stage 12 contract (plan/01_ARCHITECTURE.md §4d): [Config/Monetization pass key] = os.time() the
+	-- server first confirmed the gamepass. Written only by MonetizationService, never removed (sticky:
+	-- a failed ownership check can't shrink storage or slots). Replicated, so pure rules read it on both sides.
+	passes: { [string]: number },
 	retention: {
 		loginStreak: number,
 		lastLoginDay: number, -- UTC day number (os.time() // 86400)
@@ -96,6 +100,7 @@ local DEFAULT_PROFILE: PlayerData = {
 	skins = { owned = { Default = true }, equipped = { rocket = "Default", drone = "Default" } },
 	rifts = { seen = {}, best = nil },
 	purchases = { processedReceiptIds = {} },
+	passes = {},
 	retention = {
 		loginStreak = 0,
 		lastLoginDay = 0,
