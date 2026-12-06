@@ -10,6 +10,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
 
 local RiftSkyPalette = require(ReplicatedStorage.Shared.RiftSkyPalette)
 
@@ -202,12 +203,30 @@ local function layoutGoal()
 	-- narrow: short enough (66 px) to end above the drone on a 375 px tall phone
 	card.Size = UDim2.fromOffset(w, if narrow then 66 else 58)
 	local l1, l2 = goalParts[1], goalParts[2]
+	-- wide: one line each at a fitted size (TextScaled without wrapping came out at 10 px on PC);
+	-- narrow: two wrapped lines each, scaled
+	l1.TextScaled = narrow
+	l2.TextScaled = narrow
 	l1.TextWrapped = narrow
 	l2.TextWrapped = narrow
+	if not narrow then
+		l1.TextSize = fitOneLine(l1, 20, w - 14)
+		l2.TextSize = fitOneLine(l2, 15, w - 14)
+	end
 	l1.Position = UDim2.new(0.5, 0, 0, if narrow then 4 else 6)
 	l1.Size = UDim2.new(1, -14, 0, if narrow then 34 else 24)
 	l2.Position = UDim2.new(0.5, 0, 0, if narrow then 39 else 33)
 	l2.Size = UDim2.new(1, -14, 0, if narrow then 24 else 18)
+end
+
+-- the biggest text size up to `max` that keeps `l` on one line inside `width` px
+local function fitOneLine(l: TextLabel, max: number, width: number): number
+	for size = max, 10, -1 do
+		if TextService:GetTextSize(l.Text, size, l.Font, Vector2.new(10000, 1000)).X <= width then
+			return size
+		end
+	end
+	return 10
 end
 
 local function setGoalAlpha(a: number)
