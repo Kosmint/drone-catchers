@@ -163,7 +163,7 @@ local function build(): (ScreenGui, TextLabel)
 	local card = Instance.new("Frame")
 	card.Name = "GoalCard"
 	card.AnchorPoint = Vector2.new(0.5, 0)
-	card.Position = UDim2.new(0.5, 0, 0, 90)
+	card.Position = UDim2.new(0.5, 0, 0, 84)
 	card.Size = UDim2.new(0.86, 0, 0, 58)
 	card.BackgroundColor3 = NAVY
 	card.BackgroundTransparency = 1
@@ -199,14 +199,15 @@ local function layoutGoal()
 	end
 	local w = math.clamp(vpX - 2 * clear, 240, 560)
 	local narrow = w < 440
-	card.Size = UDim2.fromOffset(w, if narrow then 80 else 58)
+	-- narrow: short enough (66 px) to end above the drone on a 375 px tall phone
+	card.Size = UDim2.fromOffset(w, if narrow then 66 else 58)
 	local l1, l2 = goalParts[1], goalParts[2]
 	l1.TextWrapped = narrow
 	l2.TextWrapped = narrow
-	l1.Position = UDim2.new(0.5, 0, 0, 6)
-	l1.Size = UDim2.new(1, -16, 0, if narrow then 40 else 24)
-	l2.Position = UDim2.new(0.5, 0, 0, if narrow then 48 else 33)
-	l2.Size = UDim2.new(1, -16, 0, if narrow then 26 else 18)
+	l1.Position = UDim2.new(0.5, 0, 0, if narrow then 4 else 6)
+	l1.Size = UDim2.new(1, -14, 0, if narrow then 34 else 24)
+	l2.Position = UDim2.new(0.5, 0, 0, if narrow then 39 else 33)
+	l2.Size = UDim2.new(1, -14, 0, if narrow then 24 else 18)
 end
 
 local function setGoalAlpha(a: number)
