@@ -255,6 +255,7 @@ function RiftClientController.show(
 )
 	gen += 1
 	local myGen = gen
+	hideGoal() -- a show() without a hide() first must not leave an old card up (review)
 	endsAt = os.clock() + duration
 	startSky(tier, os.clock(), endsAt)
 	local function afterEntrance()
