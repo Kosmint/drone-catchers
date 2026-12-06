@@ -455,12 +455,13 @@ local function buildEject()
 	flash.BackgroundTransparency = 1
 	flash.BorderSizePixel = 0
 	flash.Parent = g
-	-- "The rift threw you out!" over "N caught" (#580): fits a 667 px wide phone (scaled text)
+	-- "The rift threw you out!" over "N caught" (#580): scaled text, 60 % wide so it stays clear of
+	-- the left HUD panels (they draw above this layer) on a 667 px wide phone
 	local label = Instance.new("TextLabel")
 	label.Name = "Text"
 	label.AnchorPoint = Vector2.new(0.5, 0.5)
 	label.Position = UDim2.fromScale(0.5, 0.4)
-	label.Size = UDim2.new(0.9, 0, 0, 52)
+	label.Size = UDim2.new(0.6, 0, 0, 52)
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.GothamBlack
 	label.Text = "The rift threw you out!"
