@@ -265,12 +265,9 @@ local ch1Score = LeaderboardRules.score("CollectionPct", { collection = ch1Col }
 check(ch1Score == math.floor(#ch1Counted * 10000 / #allCounted), "CollectionPct: full Chapter 1 book")
 
 if secretId then
-	check(
-		LeaderboardRules.score("CollectionPct", {
-			collection = { [secretId] = { caught = 1, maxStage = 1, firstCaughtAt = 50 } },
-		}) == 0,
-		"CollectionPct: Secret alone stays 0"
-	)
+	check(LeaderboardRules.score("CollectionPct", {
+		collection = { [secretId] = { caught = 1, maxStage = 1, firstCaughtAt = 50 } },
+	}) == 0, "CollectionPct: Secret alone stays 0")
 	local ch1WithSecret = table.clone(ch1Col)
 	ch1WithSecret[secretId] = { caught = 1, maxStage = 1, firstCaughtAt = 50 }
 	ch1WithSecret.RobuxPetExample = { caught = 1, maxStage = 1, firstCaughtAt = 50 }
