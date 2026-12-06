@@ -182,6 +182,16 @@ local function build(): (ScreenGui, TextLabel)
 	return g, c
 end
 
+-- the biggest text size up to `max` that keeps `l` on one line inside `width` px
+local function fitOneLine(l: TextLabel, max: number, width: number): number
+	for size = max, 10, -1 do
+		if TextService:GetTextSize(l.Text, size, l.Font, Vector2.new(10000, 1000)).X <= width then
+			return size
+		end
+	end
+	return 10
+end
+
 -- Width from the space between the left HUD panels (HUD.Flight.Status, the battery panel): on a
 -- 667 px phone that is about 270 px, so both lines wrap there (#580 phone test).
 local function layoutGoal()
@@ -217,16 +227,6 @@ local function layoutGoal()
 	l1.Size = UDim2.new(1, -14, 0, if narrow then 34 else 24)
 	l2.Position = UDim2.new(0.5, 0, 0, if narrow then 39 else 33)
 	l2.Size = UDim2.new(1, -14, 0, if narrow then 24 else 18)
-end
-
--- the biggest text size up to `max` that keeps `l` on one line inside `width` px
-local function fitOneLine(l: TextLabel, max: number, width: number): number
-	for size = max, 10, -1 do
-		if TextService:GetTextSize(l.Text, size, l.Font, Vector2.new(10000, 1000)).X <= width then
-			return size
-		end
-	end
-	return 10
 end
 
 local function setGoalAlpha(a: number)
