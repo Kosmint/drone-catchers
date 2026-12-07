@@ -6,7 +6,7 @@
 --                       prism light bars sweep across, colours cycle through the rainbow.
 --   * R7 Abyssal (5 s): darkness falls and pulses like a heartbeat, two giant eyes open, look
 --                       around and close again; "SOMETHING IS WATCHING".
---   * R8 Hollow (5 s):  colour drains away, the world turns into outlines (stacked white
+--   * R8 Hollow (5 s):  colour drains away, the world turns into outlines (stacked dark
 --                       frames), gravity reads 0.00 g, whispers drift past.
 --   * R9 Null (10 s):   full black ("did it crash?"), one heartbeat ring, the drone's light
 --                       breaks into shards and comes back together, creatures crawl in from the
@@ -32,6 +32,8 @@ local UiLayers = require(script.Parent.UiLayers)
 local RiftCinematicController = {}
 
 local WHITE = Color3.new(1, 1, 1)
+-- Hollow: mid grey wash so the frame never goes near-white (#627); text/outlines are INK
+local GREY = Color3.fromRGB(120, 120, 130)
 local BLACK = Color3.new(0, 0, 0)
 local INK = Color3.fromRGB(6, 8, 16)
 
@@ -323,7 +325,7 @@ end
 ----------------------------------------------------------------------------
 local function hollow(ctx: Ctx): { any }
 	local g, cc, rng = ctx.gui, ctx.cc, ctx.rng
-	local wash = frame(g, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 1 })
+	local wash = frame(g, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = GREY, BackgroundTransparency = 1 })
 	local outlines = {}
 	for i = 1, 5 do
 		local f = frame(g, {
@@ -333,8 +335,8 @@ local function hollow(ctx: Ctx): { any }
 			BackgroundTransparency = 1,
 		})
 		local s = Instance.new("UIStroke")
-		s.Color = WHITE
-		s.Thickness = 2
+		s.Color = INK
+		s.Thickness = 3
 		s.Transparency = 1
 		s.Parent = f
 		round(f, 18)
@@ -345,6 +347,7 @@ local function hollow(ctx: Ctx): { any }
 		Position = UDim2.fromScale(0.5, 0.16),
 		Size = UDim2.fromScale(0.4, 0.06),
 		Font = Enum.Font.Code,
+		TextColor3 = INK,
 		TextTransparency = 1,
 		MaxText = 26,
 	})
@@ -355,7 +358,7 @@ local function hollow(ctx: Ctx): { any }
 			Position = UDim2.fromScale(rng:NextNumber(0.2, 0.8), rng:NextNumber(0.3, 0.8)),
 			Size = UDim2.fromScale(0.3, 0.05),
 			Font = Enum.Font.GothamMedium,
-			TextColor3 = Color3.fromRGB(235, 235, 245),
+			TextColor3 = INK,
 			TextTransparency = 1,
 			MaxText = 22,
 		})
@@ -368,9 +371,9 @@ local function hollow(ctx: Ctx): { any }
 			update = function(a: number)
 				local e = smooth(a)
 				cc.Saturation = -1 * e
-				cc.Contrast = 0.55 * e
-				cc.Brightness = 0.12 * e
-				wash.BackgroundTransparency = lerp(1, 0.78, e)
+				cc.Contrast = 0.2 * e
+				cc.Brightness = -0.1 * e
+				wash.BackgroundTransparency = lerp(1, 0.85, e)
 			end,
 		},
 		{
@@ -388,7 +391,7 @@ local function hollow(ctx: Ctx): { any }
 			at = 0.8,
 			untilT = 4.4,
 			update = function(a: number)
-				gravity.TextTransparency = 1 - 0.9 * bump(a, 0.15)
+				gravity.TextTransparency = 1 - bump(a, 0.15)
 			end,
 		},
 		{
@@ -397,7 +400,7 @@ local function hollow(ctx: Ctx): { any }
 			update = function(a: number)
 				for _, w in whispers do
 					local t = math.clamp((a - w.delay) / 0.55, 0, 1)
-					w.l.TextTransparency = 1 - 0.7 * bump(t, 0.35)
+					w.l.TextTransparency = 1 - 0.95 * bump(t, 0.35)
 					w.l.Position = w.from + UDim2.fromScale(0.04 * t, -0.05 * t)
 				end
 			end,
@@ -408,9 +411,9 @@ local function hollow(ctx: Ctx): { any }
 			update = function(a: number)
 				local e = 1 - smooth(a)
 				cc.Saturation = -1 * e
-				cc.Contrast = 0.55 * e
-				cc.Brightness = 0.12 * e
-				wash.BackgroundTransparency = lerp(0.78, 1, smooth(a))
+				cc.Contrast = 0.2 * e
+				cc.Brightness = -0.1 * e
+				wash.BackgroundTransparency = lerp(0.85, 1, smooth(a))
 			end,
 		},
 	}
