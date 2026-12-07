@@ -48,7 +48,13 @@ local function notifies(): number
 	return n
 end
 
-local player: any = { Name = "P", UserId = 1234, Parent = {} }
+local player: any = { Name = "P", UserId = 1234, Parent = {}, attrs = {} }
+function player:SetAttribute(k: string, v: any)
+	self.attrs[k] = v
+end
+function player:GetAttribute(k: string): any
+	return self.attrs[k]
+end
 local data: any = nil
 local changes: { string } = {}
 local loadedHandlers: { (any, any) -> () } = {}
@@ -566,6 +572,7 @@ do
 	check(res.ok == true and res.member == false and res.gift == false and #grants == 0, "non-member: no gift")
 	check(askedId == Social.group.id, "asks Roblox about the configured group")
 	check(RetentionService.groupLuck(player) == 1, "non-member: no group luck")
+	check(player:GetAttribute(Social.memberAttribute) == false, "non-member: GroupMember attribute false")
 	-- lookup error counts as not a member
 	failLookup = true
 	res = handlers.CheckGroupReward(player)
@@ -579,6 +586,7 @@ do
 	check(grants[1].source == "group", "gift source = group")
 	check(data.retention.groupRewardClaimed == true, "gift marked as claimed")
 	check(math.abs(RetentionService.groupLuck(player) - (1 + Social.group.luck)) < 1e-9, "member: +5 % luck")
+	check(player:GetAttribute(Social.memberAttribute) == true, "member: GroupMember attribute (launch luck reads it)")
 	res = handlers.CheckGroupReward(player)
 	check(res.ok == true and res.member == true and res.gift == false and #grants == 1, "gift only once")
 	-- a refused grant leaves the gift unclaimed (the join itself runs the check too)

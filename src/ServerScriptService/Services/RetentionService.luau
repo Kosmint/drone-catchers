@@ -234,6 +234,7 @@ local function checkGroup(player: Player): (boolean, boolean)
 		return false, false
 	end
 	inGroup[player] = isMember
+	player:SetAttribute(Social.memberAttribute, isMember and Social.group.id ~= 0)
 	local data: any = DataService.get(player)
 	if not isMember or not data or type(data.retention) ~= "table" or data.retention.groupRewardClaimed == true then
 		return isMember, false
