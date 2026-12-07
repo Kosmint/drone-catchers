@@ -89,6 +89,9 @@ BUDGETS = {  # rarity -> (Stage 1 triangles, with the stage extras)
     "Epic": (1800, 2400),
     "Legendary": (2500, 3200),
     "Mythic": (3000, 3800),
+    # the rarities between Mythic and Secret have no creature model yet; Secret (the two hidden
+    # finds, #593/#602) gets one step above Mythic
+    "Secret": (3200, 4000),
 }
 
 BASE_COLORS = {
@@ -500,6 +503,67 @@ def star_outline(cx, cz, r_out, r_in, points, phase=0.0):
         t = phase + pi * i / points
         out.append((cx + r * cos(t), cz + r * sin(t), C))
     return out
+
+
+def band_bmesh(points, frame, width, thick, closed=True, segs=6, rounds=1):
+    """A flat band along a path in a plane: a hollow frame (closed=True: a loop with no ends, e.g.
+    a see-through wing rim) or a vein (closed=False: rounded ends).
+
+    points = (u, v) in frame = (origin, e_u, e_v); width = in-plane width (one value, or a list of
+    keys spread evenly along the path, for a taper); thick = along e_u x e_v. rounds = Catmull-Rom
+    passes (closed paths wrap around).
+    """
+    origin, e_u, e_v = frame
+    e_n = e_u.cross(e_v).normalized()
+    pts = [Vector((p[0], p[1])) for p in points]
+    for _ in range(rounds):
+        n = len(pts)
+        dense = []
+        for i in range(n if closed else n - 1):
+            k1, k2 = pts[i], pts[(i + 1) % n]
+            if closed:
+                k0, k3 = pts[i - 1], pts[(i + 2) % n]
+            else:
+                k0 = pts[i - 1] if i > 0 else k1 * 2 - k2
+                k3 = pts[i + 2] if i + 2 < n else k2 * 2 - k1
+            dense.append(k1)
+            dense.append((k1 * 9 + k2 * 9 - k0 - k3) / 16)
+        if not closed:
+            dense.append(pts[-1])
+        pts = dense
+    n = len(pts)
+    if isinstance(width, (list, tuple)):
+        # spread the keys smoothly over the rounded path
+        ws = [float(np.interp(i / max(n - 1, 1), np.linspace(0, 1, len(width)), width)) for i in range(n)]
+    else:
+        ws = [width] * n
+    loops = []
+    for i, p in enumerate(pts):
+        if closed:
+            a, b = pts[i - 1], pts[(i + 1) % n]
+        else:
+            a, b = pts[max(i - 1, 0)], pts[min(i + 1, n - 1)]
+        t = (b - a).normalized()
+        m = Vector((-t.y, t.x))
+        ring = []
+        for j in range(segs):
+            ang = 2 * pi * j / segs
+            q = p + m * (cos(ang) * ws[i] / 2)
+            ring.append(origin + e_u * q.x + e_v * q.y + e_n * (sin(ang) * thick / 2))
+        loops.append(ring)
+    if not closed:
+        def pole(i, j):
+            d = (pts[i] - pts[j]).normalized() * ws[i] * 0.45 + pts[i]
+            return origin + e_u * d.x + e_v * d.y
+        return loft(loops, pole(0, 1), pole(n - 1, n - 2))
+    bm = bmesh.new()
+    rings = [[bm.verts.new(q) for q in ring] for ring in loops]
+    for i in range(n):
+        r0, r1 = rings[i], rings[(i + 1) % n]
+        for j in range(segs):
+            k = (j + 1) % segs
+            bm.faces.new((r0[j], r0[k], r1[k], r1[j]))
+    return bm
 
 
 def join_bmesh(parts):

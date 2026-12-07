@@ -214,7 +214,7 @@ local list: { Creature } = {
 	},
 	-- Secret creatures (Stage 11 #593/#602, Config/Secrets): never in a zone spawn table (Secret has
 	-- no Rarities.spawnWeights entry and SpawnGen skips the rarity); the server adds one to a run
-	-- only through the secret roll (Shared/SecretSpawns). Placeholder look (shared model).
+	-- only through the secret roll (Shared/SecretSpawns). Models: art/creatures-fable (#612).
 	{
 		id = "HushLantern",
 		color = rgb(200, 255, 235),
@@ -224,8 +224,9 @@ local list: { Creature } = {
 		behavior = "Drifter",
 		boost = { family = "Luck", stat = "luck", amount = 1.0 },
 		lore = "A paper-thin lantern that only lights up when the aurora sings.",
-		look = "Small floating paper lantern with a soft mint-white glow inside and two tiny fins; pale "
-			.. "aurora green so it reads against the dark Edge of Space sky. Placeholder until the real model.",
+		look = "Mint paper lantern lit from inside (glowing lower half) with teal ribs, caps and a ring handle, "
+			.. "violet flapping fins and a hanging tassel; reads against the dark Edge of Space sky. Stage 2 adds "
+			.. "an aurora ribbon and a bow, Stage 3 a flame in the handle and violet star lights on the paper.",
 	},
 	-- Chapter 2: Near Space (plan/02_CONTENT.md §3). Zone skies: Low Orbit = black sky over a big
 	-- blue Earth; Moon Approach = black sky, grey Moon and dust; Asteroid Belt = brown rocks with a
@@ -383,8 +384,10 @@ local list: { Creature } = {
 		behavior = "Drifter",
 		boost = { family = "Money", stat = "income", amount = 1.0 },
 		lore = "Its hollow wings fill with red light whenever the Blood Moon rises.",
-		look = "Moth with see-through hollow wing frames that glow deep red from inside; dark crimson body "
-			.. "against the grey Moon dust. Placeholder until the real model.",
+		look = "Dark crimson moth with hollow glowing red forewing frames (the sky shows through), static "
+			.. "swallowtail hindwings and a pale glowing crescent on its head; reads against the grey Moon. "
+			.. "Stage 2 adds a fluffy blush collar and a tail tuft, Stage 3 a blood-moon eclipse in the "
+			.. "crescent and glowing abdomen bands.",
 	}, -- Rift creatures (Stage 11 #505, plan/02_CONTENT.md "Rift creatures"): only inside their rift
 	-- (Config/Rifts `creatures`, Shared/RiftSpawns), never in a chapter zone. Placeholder look.
 	-- R1 Anomaly: glitchy flicker

@@ -2,6 +2,8 @@
 
 The 18 Chapter 1 and 11 Chapter 2 (#340) creatures as meshes, built headless in Blender 5.3. `DuskManta` was added
 last (2026-12-01), replacing the lead's part-built model; it is delivered as its own file.
+The two Secret creatures (`HushLantern`, Chapter 1; `RedHollowMoth`, Chapter 2) were added on
+2026-12-06; they are delivered as their own files too and are not in `all_creatures.fbx`.
 
 ## Files
 - `kit.py`: the shared style module. Body loft, fins, eyes, export, checks, renders. The FBX
@@ -92,6 +94,10 @@ The per-creature files `out/<Id>.fbx` have the plain names and no offset.
 - Parts that would hinge far from their root are static on purpose and are named without an
   idle prefix: curled or raised tails (`CurlTail`, `WhipTail`, `BalanceTail`), antennae that arc
   over the body (`FeelerR/L`), fins far behind `Root` (`RearFin`, `KeelFin`).
+- `RedHollowMoth`'s wings are hollow: each `Wing*` / `Hindwing*` part is one Neon frame loop with
+  its veins (`kit.band_bmesh`), so the sky shows through. The hindwings are static on purpose
+  (with the swallowtail that far behind `Root` the runner would hinge them in the air).
+- `HushLantern`'s lower half (`Belly`) is Neon: the lantern is lit from inside.
 - `NimbusWink` has one shut eye (`EyeWinkR`) and one open eye on purpose.
 - `PebbleSurfer` and `FrostDrifter` have `Root` above the lowest part (the pebble, the
   tentacles); the part table positions are relative to `Root` as always.
