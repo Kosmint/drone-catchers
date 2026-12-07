@@ -44,10 +44,13 @@ check(Style.trail("nope") == Style.trail("smoke"), "unknown trail style falls ba
 check(Style.capture("nope") == Style.capture("pop"), "unknown capture style falls back to pop")
 check(Style.accentKey("rocket", "none") == nil, "none: no accent")
 check(Style.accentKey("drone", "nope") == nil, "unknown sound style: no accent")
+local IN_USE = { LaunchIgnition = true, LaunchRumble = true, LaunchCountdown = true }
+local MULTI_CATCH = { CatchT0 = true, CatchT1 = true, CatchT2 = true, CatchT3 = true, CatchT4 = true, CatchT5 = true }
 for style, keys in Style.ACCENT_STYLES do
 	for _, key in { keys.rocket, keys.drone } do
 		local def = Audio.sfx[key]
 		check(def ~= nil and def.id ~= "", `accent {style} -> {key} is a real sound`)
+		check(not IN_USE[key] and not MULTI_CATCH[key], `accent {style} -> {key} is not a launch/catch key`)
 	end
 end
 

@@ -24,9 +24,9 @@ local CAPTURE: { [string]: CaptureLook } = {
 
 -- Sound accent: an existing sfx key played on top, pitched by the preset. "none" plays nothing.
 local ACCENT: { [string]: { rocket: string, drone: string } } = {
-	whoosh = { rocket = "LaunchIgnition", drone = "CatchT1" },
-	hum = { rocket = "LaunchCountdown", drone = "CatchT0" },
-	chime = { rocket = "CatchT2", drone = "CatchT2" },
+	whoosh = { rocket = "SkinAccentWhoosh", drone = "SkinAccentWhoosh" },
+	hum = { rocket = "SkinAccentHum", drone = "SkinAccentHum" },
+	chime = { rocket = "SkinAccentChime", drone = "SkinAccentChime" },
 }
 
 SkinFxStyle.ACCENT_VOLUME = 0.5

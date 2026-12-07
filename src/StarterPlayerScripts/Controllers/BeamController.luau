@@ -5,6 +5,7 @@
 -- Visuals (built once per run): rarity-tinted glow + core wedge, energy tether with
 -- flowing particles, progress tag, struggle kick and catch-snap flash.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
@@ -49,12 +50,12 @@ local colorCache: { [Color3]: ColorPalette } = {}
 -- per-frame path must not allocate). Locked-on beams keep the rarity colour.
 local idleBeamColor = BEAM_CYAN
 local function refreshSkinBeam()
-	local localPlayer = game:GetService("Players").LocalPlayer
+	local localPlayer = Players.LocalPlayer
 	local preset = SkinFx.presets(localPlayer, "drone").beam
 	idleBeamColor = if preset then preset.color else BEAM_CYAN
 end
 refreshSkinBeam()
-game:GetService("Players").LocalPlayer:GetAttributeChangedSignal("SkinDrone"):Connect(refreshSkinBeam)
+Players.LocalPlayer:GetAttributeChangedSignal("SkinDrone"):Connect(refreshSkinBeam)
 DataController.Changed:Connect(function(key: string)
 	if key == "skins" then
 		refreshSkinBeam()
@@ -395,7 +396,7 @@ local function buildVisuals(nozzle: Attachment?)
 	-- Skin Bay (#656): the drone skin's capture slot adds one extra emitter on the flash part, built
 	-- once per run and only Emit()ed per catch (the Default skin builds nothing)
 	popEmitter = nil
-	local cap = SkinFx.presets(game:GetService("Players").LocalPlayer, "drone").capture
+	local cap = SkinFx.presets(Players.LocalPlayer, "drone").capture
 	if cap and not SkinFx.isDefault("capture", cap) then
 		local look = SkinFxStyle.capture(cap.style)
 		local pe2 = Instance.new("ParticleEmitter")
