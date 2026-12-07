@@ -24,6 +24,7 @@
 -- blinks to white. Off-screen hazards get no marker: they can only hit a drone that is on them,
 -- and an arrow read as "go there" (playtest 2026-12-05).
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -58,6 +59,8 @@ local MIN_RING_PX = 3
 -- rings mean (#580 playtest: "I saw them but didn't know what they do")
 local HINT_COUNT = 2
 local HINT_TEXT = "Dodge the ring! (-1 hit)"
+local HINT_MARGIN = 12 -- px the hint keeps from the screen sides (#631)
+local HINT_TOP = 92 -- px: above this the hint would sit on the feed header / pips, so it goes under the ring
 local HINT_PX = 26 -- text size at a 1080 px tall screen
 
 type Slot = {
@@ -300,7 +303,23 @@ local function drawSlot(s: Slot, f: RiftHazardView.Frame, phase: string)
 	if s.hint.Visible then
 		-- just above the ring's outline (canvas fractions: the outline is ringSize * 1.1 across),
 		-- in through the pre-telegraph, solid through the warn, gone with the hit
-		s.hint.Position = UDim2.fromScale(0.5, 0.5 - ringSize * 0.55 - 0.04)
+		-- kept on screen (#631): a ring near a side slides its line inward, a ring near the top
+		-- puts it under the ring. Read from the canvas' own Position/Size (set this frame by
+		-- placeCanvas), not AbsolutePosition, which lags a frame.
+		local cx, cy = s.gui.Position.X.Offset, s.gui.Position.Y.Offset
+		local canvas = s.gui.Size.X.Offset
+		local vp = workspace.CurrentCamera.ViewportSize
+		local hw, hh = s.hint.AbsoluteSize.X, s.hint.AbsoluteSize.Y
+		local lo, hi = HINT_MARGIN + hw * 0.5, vp.X - HINT_MARGIN - hw * 0.5
+		local dx = (if lo <= hi then math.clamp(cx, lo, hi) else vp.X * 0.5) - cx
+		local above = cy + canvas * (-ringSize * 0.55 - 0.04)
+		if above - hh < HINT_TOP then
+			s.hint.AnchorPoint = Vector2.new(0.5, 0)
+			s.hint.Position = UDim2.new(0.5, dx, 0.5 + ringSize * 0.55 + 0.04, 0)
+		else
+			s.hint.AnchorPoint = Vector2.new(0.5, 1)
+			s.hint.Position = UDim2.new(0.5, dx, 0.5 - ringSize * 0.55 - 0.04, 0)
+		end
 		local a = if phase == "hit" then 0 elseif phase == "pre" then preP else 1
 		s.hint.TextTransparency = 1 - a
 		local hs = s.hint:FindFirstChildOfClass("UIStroke")
@@ -410,6 +429,8 @@ local function buildPips()
 		ls.Color = NAVY
 		ls.Parent = label
 		label.Parent = row
+		-- ScannerController keeps its off-screen blips off the pips (#631)
+		CollectionService:AddTag(row, "ScannerAvoid")
 		row.Parent = g
 		g.Parent = playerGui
 		pipGui = g

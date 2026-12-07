@@ -11,6 +11,7 @@
 -- Single RenderStepped connection while shown/fading; none while hidden. Cleaned via Shared/Util/Trove.
 -- Studio hook: ReplicatedStorage attribute `DebugDroneFeed` (1..9 -> show, 0/nil -> hide).
 
+local CollectionService = game:GetService("CollectionService")
 local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
@@ -565,6 +566,8 @@ local function buildSession(tier: number, name: string): Session?
 
 	-- 5) Header bar in the free top bar (above HUD.Status and clear of Roblox topbar buttons)
 	local header = makeFrame("Header", gui, 5)
+	-- ScannerController keeps its off-screen blips off the header (#631)
+	CollectionService:AddTag(header, "ScannerAvoid")
 	header.BackgroundColor3 = HEADER_BG
 	header.BackgroundTransparency = 1
 	header.ClipsDescendants = true

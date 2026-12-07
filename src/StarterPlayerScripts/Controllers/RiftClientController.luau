@@ -7,6 +7,7 @@
 -- fades the feed out. ExpeditionController calls show() on RiftOpened, setCaught() on every rift
 -- catch and hide() on RiftClosed / run end.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -90,10 +91,10 @@ local function rowLabel(name: string, order: number, parent: Instance): TextLabe
 	c.Font = Enum.Font.GothamBold
 	c.TextSize = 14
 	c.TextColor3 = Color3.new(1, 1, 1)
-	c.TextTransparency = 0.1
+	c.TextTransparency = 0
 	c.Text = ""
 	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 1.5
+	stroke.Thickness = 2 -- reads on pale rift clouds too (R7 phone, #631)
 	stroke.Color = STROKE
 	stroke.Parent = c
 	c.Parent = parent
@@ -159,6 +160,8 @@ local function build(): (ScreenGui, TextLabel)
 	local c = rowLabel("Timer", 1, row)
 	local caught = rowLabel("Caught", 2, row)
 	caught.Text = "CAUGHT: 0"
+	-- ScannerController keeps its off-screen blips off this row (#631)
+	CollectionService:AddTag(row, "ScannerAvoid")
 	row.Parent = g
 
 	-- the goal card (#580): under the hit pips (RiftHazardController, y 66-80), narrow enough to

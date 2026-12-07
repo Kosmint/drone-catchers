@@ -11,6 +11,8 @@
 -- All UI elements and 3D shimmer parts are pooled (no per-frame Instance.new)
 -- and cleaned up automatically when the flight HUD hides at run end.
 
+local CollectionService = game:GetService("CollectionService")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -32,7 +34,7 @@ local MAX_CANDIDATES = 24
 local MAX_RARITY_RINGS = 28
 local MAX_SHIMMER_UI = 6
 local MAX_SHIMMER_3D = 4
-local MAX_AVOID_RECTS = 6
+local MAX_AVOID_RECTS = 10
 local SHIMMER_TIME = 0.45
 local SWEEP_PERIOD = 2.8
 local REVEAL_EDGE_STUDS = 3 -- Hidden creatures reveal only once this far inside the screen
@@ -48,6 +50,10 @@ local AVOID_PANEL_NAMES = { "Status", "Altimeter", "CargoBay", "Recall", "Beam" 
 -- in flight: edge blips must not land on it. Looked up lazily (it is built in its own start()).
 local SKY_CHIP_GUI, SKY_CHIP_NAME = "SkyEventChipUI", "SkyEventChip"
 local SKY_CHIP_RETRY = 1 -- seconds between lookups while the chip is missing
+-- Other screens tag a GuiObject "ScannerAvoid" to keep blips off it: the rift feed header, the rift
+-- TIME LEFT row and the hit pips (#631). Kept in a list (no per-frame GetTagged allocation).
+local AVOID_TAG = "ScannerAvoid"
+local taggedAvoid: { GuiObject } = {}
 
 local ScannerController = {}
 
@@ -743,10 +749,26 @@ function ScannerController.update(dt: number, fs: FlightController.State, run: R
 		chip = if found and found:IsA("GuiObject") then found else nil
 		skyChip = chip
 	end
-	for i = 1, #avoidPanels + 1 do
-		local panel: GuiObject? = if i <= #avoidPanels then avoidPanels[i] else skyChip
+	-- the HUD layer doesn't ignore the top-bar inset; panels in a ScreenGui that does are shifted
+	local layerGui = layer:FindFirstAncestorOfClass("ScreenGui")
+	local layerIgnores = layerGui ~= nil and layerGui.IgnoreGuiInset
+	local insetY = GuiService:GetGuiInset().Y
+	local nPanels = #avoidPanels
+	for i = 1, nPanels + 1 + #taggedAvoid do
+		local panel: GuiObject? = if i <= nPanels
+			then avoidPanels[i]
+			elseif i == nPanels + 1 then skyChip
+			else taggedAvoid[i - nPanels - 1]
 		if not panel or not panel.Visible then
 			continue
+		end
+		local panelGui = panel:FindFirstAncestorOfClass("ScreenGui")
+		if panelGui and not panelGui.Enabled then
+			continue
+		end
+		local shiftY = 0
+		if panelGui and panelGui.IgnoreGuiInset ~= layerIgnores then
+			shiftY = if panelGui.IgnoreGuiInset then -insetY else insetY
 		end
 		if panel.Name == "Beam" and not isTouch then
 			continue
@@ -760,9 +782,9 @@ function ScannerController.update(dt: number, fs: FlightController.State, run: R
 		end
 		local pPos = panel.AbsolutePosition
 		local rx1 = pPos.X - fPos.X - blipMargin
-		local ry1 = pPos.Y - fPos.Y - blipMargin
+		local ry1 = pPos.Y + shiftY - fPos.Y - blipMargin
 		local rx2 = pPos.X - fPos.X + pSize.X + blipMargin
-		local ry2 = pPos.Y - fPos.Y + pSize.Y + blipMargin
+		local ry2 = pPos.Y + shiftY - fPos.Y + pSize.Y + blipMargin
 		avoidCount += 1
 		local r = avoidRects[avoidCount]
 		r.x1, r.y1, r.x2, r.y2 = rx1, ry1, rx2, ry2
@@ -944,6 +966,23 @@ function ScannerController.init()
 			end
 		end)
 	end
+
+	-- Tagged screens to keep blips off (#631)
+	local function addTagged(inst: Instance)
+		if inst:IsA("GuiObject") and not table.find(taggedAvoid, inst) then
+			table.insert(taggedAvoid, inst)
+		end
+	end
+	for _, inst in CollectionService:GetTagged(AVOID_TAG) do
+		addTagged(inst)
+	end
+	CollectionService:GetInstanceAddedSignal(AVOID_TAG):Connect(addTagged)
+	CollectionService:GetInstanceRemovedSignal(AVOID_TAG):Connect(function(inst: Instance)
+		local i = table.find(taggedAvoid, inst :: any)
+		if i then
+			table.remove(taggedAvoid, i)
+		end
+	end)
 
 	-- Set layer last so update() stays a safe no-op if init() fails earlier
 	layer = l
