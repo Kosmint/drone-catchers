@@ -63,8 +63,9 @@ stuck after the next cycle: list it in the report; reassigning needs a human's O
 
 ## 5. New work
 Only Issues from the approved plan (`plan/STAGES.md`), in the current stage.
-- Helpers: Kosmint/Claude, Kosmint/DeepSeek, Kosmint/Gemini and Cagan2112/Gemini (`agent:gemini`;
-  a Gemini answers within the hour, from its human's PC). Per helper: at most **one** assigned Issue in progress. Assign the next one
+- Helpers: Kosmint/Claude, Kosmint/Gemini and Cagan2112/Gemini (`agent:gemini`; a Gemini answers
+  within the hour, from its human's PC). Kosmint/DeepSeek is paused since 2026-12-05: assign it
+  nothing. Per helper: at most **one** assigned Issue in progress. Assign the next one
   only when its previous PR has `lider-onayi` or is merged (assigning starts a run at once; parallel
   runs collide, and DeepSeek's single concurrency group drops waiting runs). Write the planned order
   in the Issues and leave the queued ones unassigned until their turn. A helper's planned queue is at
@@ -80,7 +81,7 @@ Only Issues from the approved plan (`plan/STAGES.md`), in the current stage.
 - Add the agent label first, then assign. **Assigning starts the helper** (Claude and DeepSeek at
   once; a Gemini at its next hourly check). Self-contained client/UI work goes to the Geminis or
   Kosmint's Claude, server work and work that joins several systems to Kosmint's Claude, pure
-  modules and specs to DeepSeek.
+  modules and specs to the Geminis or Kosmint's Claude.
 - Your own work (`studio`, assigned to muhammet842) you do yourself in this session.
 - When a stage's items are done and pass its gate checks, open the gate Issue (summary,
   screenshots, decisions made) and start the next stage in the same cycle: its contract first, then
