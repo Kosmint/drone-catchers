@@ -4,6 +4,7 @@
     python art/creatures-fable/make_sheets.py --batch N Ids...  -> also out/batch_N_compare.png (old vs new)
     python art/creatures-fable/make_sheets.py --breeze-compare  -> out/compare.png (old / Cube / Opus round 1 / Fable)
     python art/creatures-fable/make_sheets.py --roster          -> out/roster_stage1.png, out/roster_stage3.png
+    python art/creatures-fable/make_sheets.py --pets-compare    -> out/pets_vs_roster.png (needs the six renders)
     python art/creatures-fable/make_sheets.py --zone-check [ref] -> out/zone_check.png (weakest three on their zone sky)
     python art/creatures-fable/make_sheets.py DuskManta --zone-tile -> out/zone_DuskManta.png (and its sheet)
 
@@ -37,6 +38,8 @@ ORDER = [
     "OrbitMite", "SolarLeaf", "SatCrab", "CraterMoth", "LunarJelly", "DustSerpent", "GravityPearl", "RockNibbler", "CometFox", "BeltWarden", "VoidOrca",
     # Secret (#593/#602)
     "HushLantern", "RedHollowMoth",
+    # Robux special pets (#668)
+    "PetNimbus", "PetComet", "PetLuna",
 ]
 OLD_S1 = "origin/gate/stage-2-shots:gate/stage-6/236-roster-stage1.jpg"
 OLD_S3 = "origin/gate/stage-2-shots:gate/stage-6/236-roster-stage3.jpg"
@@ -370,6 +373,29 @@ def zone_tile(cid):
     print("wrote", path, img.size)
 
 
+def pets_compare():
+    """The three Robux pets (#668) next to the roster creatures with similar names: Stage 1 card
+    close-ups and the unscaled 1:1 game-size renders."""
+    pairs = [("PetNimbus", "NimbusWink"), ("PetComet", "CometFox"), ("PetLuna", "LunarJelly")]
+    tw, th, gh = 560, 400, 130
+    img = Image.new("RGB", (24 + 6 * (tw + 12), 70 + th + 40 + gh + 70), PAPER)
+    d = ImageDraw.Draw(img)
+    label(d, (24, 14), "Robux pets (#668) next to the roster creatures with similar names (Stage 1, card close-up and 1:1 at flight distance)", 26, True)
+    col = 0
+    for pet, other in pairs:
+        for cid in (pet, other):
+            x = 24 + col * (tw + 12)
+            img.paste(new_tile(cid, 1, (tw, th)), (x, 70))
+            label(d, (x, 70 + th + 6), cid + ("  (pet)" if cid.startswith("Pet") else "  (roster)"), 22, True)
+            g = bbox_crop(render(cid, "s1_game.png"), 6)
+            img.paste(over(sky((tw, gh)), g, ((tw - g.width) // 2, (gh - g.height) // 2)), (x, 70 + th + 40))
+            col += 1
+    label(d, (24, img.height - 40), "Top: each tile fitted to its creature (sizes not comparable). Bottom: unscaled 1:1 game-size render (1080p), so sizes compare. Blender renders, not yet imported into Studio.", 16)
+    path = os.path.join(OUT, "pets_vs_roster.png")
+    img.save(path)
+    print("wrote", path, img.size)
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
     ids = [a for a in args if not a.startswith("--") and not a.isdigit() and a in ORDER]
@@ -381,6 +407,8 @@ if __name__ == "__main__":
         breeze_compare()
     if "--roster" in args:
         roster()
+    if "--pets-compare" in args:
+        pets_compare()
     if "--zone-tile" in args:
         for cid in ids:
             zone_tile(cid)

@@ -37,6 +37,8 @@ ORDER = [
     "OrbitMite", "SolarLeaf", "SatCrab", "CraterMoth", "LunarJelly", "DustSerpent", "GravityPearl", "RockNibbler", "CometFox", "BeltWarden", "VoidOrca",
     # Secret (#593/#602): one per chapter, never in a zone spawn table
     "HushLantern", "RedHollowMoth",
+    # Robux special pets (#668): own files, no stages, never in a zone spawn table
+    "PetNimbus", "PetComet", "PetLuna",
 ]
 
 
