@@ -10,6 +10,9 @@
 --  * Autosave (staggered), save on leave, save all on BindToClose.
 --  * Schema version + migrations + reconcile (fills new default fields).
 --  * A failed load NEVER falls back to a fresh profile; the player is kicked.
+--  * Trade journal recovery (#306, TradeStore.recover) runs on load BEFORE Loaded fires and before
+--    the profile is visible to DataService.get, so a player can't act on a half-applied trade. An
+--    incomplete recovery (journal unreadable, save failed) refuses the load like a failed load.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -23,6 +26,7 @@ local Net = require(Shared.Net)
 local Signal = require(Shared.Util.Signal)
 local Balance = require(Shared.Config.Balance)
 local PotionRules = require(Shared.PotionRules)
+local DataRetry = require(script.Parent.DataRetry)
 local StationRules = require(Shared.StationRules)
 local ProgressDataRules = require(Shared.ProgressDataRules)
 local ExpansionRules = require(Shared.ExpansionRules)
@@ -55,6 +59,7 @@ type Profile = {
 local DataService = {}
 DataService.Loaded = Signal.new() -- (player, data)
 DataService.Releasing = Signal.new() -- (player, data) fired just before the final save
+DataService.Changed = Signal.new() -- (player, key) fired by DataService.changed (#306 trade resets)
 
 local profiles: { [Player]: Profile } = {}
 local loading: { [Player]: boolean } = {} -- a load is in progress (never load a player twice)
@@ -67,23 +72,7 @@ local function keyFor(userId: number): string
 	return "u_" .. tostring(userId)
 end
 
-local function withRetry(attempts: number, label: string, fn: () -> any): (boolean, any)
-	local waitTime = 1
-	local lastErr: any = nil
-	for attempt = 1, attempts do
-		local ok, result = pcall(fn)
-		if ok then
-			return true, result
-		end
-		lastErr = result
-		warn(string.format("[DataService] %s attempt %d/%d failed: %s", label, attempt, attempts, tostring(result)))
-		if attempt < attempts then
-			task.wait(waitTime)
-			waitTime = math.min(waitTime * 2, 16)
-		end
-	end
-	return false, lastErr
-end
+local withRetry = DataRetry.withRetry
 
 local function migrate(data: any): any
 	if typeof(data.version) ~= "number" then
@@ -168,6 +157,61 @@ local function tryLoad(st: DataStore, serverId: string, key: string): (LoadResul
 	return "ok", loaded
 end
 
+local writeProfile: (DataStore, string, string, any, boolean, number) -> "ok" | "stolen" | "error"
+
+-- Clears our lock on the stored profile without writing `data` (a load that is refused or abandoned).
+local function releaseLock(st: DataStore, key: string)
+	withRetry(3, "release " .. key, function()
+		st:UpdateAsync(key, function(old: any)
+			if old and typeof(old.lock) == "table" and old.lock.job == SERVER_ID then
+				old.lock = nil
+				return old
+			end
+			return nil
+		end)
+		return nil
+	end)
+end
+
+-- Applies committed trades still pending for this user (TradeStore journal). Saves the profile itself
+-- (keeping our lock) when something changed. Returns false when recovery is incomplete (journal store
+-- unavailable, a pending list or entry unreadable, a failed save, or an error, including one while
+-- requiring the trade modules): the load must then be refused so nobody plays with an item a pending
+-- trade may still move. TradeStore is required here, inside the pcall, so a broken trade module can
+-- never stop DataService itself from loading or saving the players already in.
+local function recoverTrades(player: Player, st: DataStore, key: string, data: any): boolean
+	local ok, result = pcall(function(): boolean
+		local TradeStore = require(script.Parent.TradeStore) :: any
+		local journal = TradeStore.live()
+		if not journal then
+			warn(`[DataService] trade journal unavailable for {player.Name}; load refused`)
+			return false
+		end
+		local report = TradeStore.recover(journal, player.UserId, data, function(): boolean
+			return writeProfile(st, SERVER_ID, key, data, false, os.time()) == "ok"
+		end, os.time())
+		if report.applied + report.failed + report.kept + report.dropped > 0 or report.incomplete then
+			print(
+				string.format(
+					"[DataService] trade recovery for %s: %d applied, %d failed, %d kept, %d dropped%s",
+					player.Name,
+					report.applied,
+					report.failed,
+					report.kept,
+					report.dropped,
+					if report.incomplete then " (incomplete)" else ""
+				)
+			)
+		end
+		return not report.incomplete
+	end)
+	if not ok then
+		warn(`[DataService] trade recovery errored for {player.Name}: {result}`)
+		return false
+	end
+	return result
+end
+
 local function loadPlayer(player: Player)
 	if not store then
 		player:Kick("Saving is unavailable right now. Please rejoin in a moment.")
@@ -212,6 +256,19 @@ local function loadPlayer(player: Player)
 	end
 
 	data.lock = nil -- lock lives only in the stored copy
+	if not recoverTrades(player, store :: DataStore, key, data) then
+		-- treated like a failed load: the stored profile stays as recovery left it, pending ids retry
+		releaseLock(store :: DataStore, key)
+		if player.Parent then
+			player:Kick("Your data couldn't be loaded (Roblox servers may be busy). Please rejoin.")
+		end
+		return
+	end
+	if not player.Parent then
+		-- left during recovery: save what we have and release the lock
+		pcall(writeProfile, store :: DataStore, SERVER_ID, key, data, true, os.time())
+		return
+	end
 	-- random first offset staggers autosaves across players
 	profiles[player] = {
 		data = data,
@@ -246,7 +303,7 @@ end
 -- One UpdateAsync write of a profile (retries inside). "stolen" = another server holds the lock
 -- and nothing was written. Takes the store and server id so the Studio stress runner can use a
 -- separate store and fake servers (see DataService.Internal); live code passes its own.
-local function writeProfile(
+function writeProfile(
 	st: DataStore,
 	serverId: string,
 	key: string,
@@ -352,6 +409,7 @@ function DataService.changed(player: Player, key: string)
 		return
 	end
 	Net.fire(player, "DataChanged", key, (data :: any)[key])
+	DataService.Changed:Fire(player, key)
 end
 
 -- Convenience: set a top-level key and replicate it.

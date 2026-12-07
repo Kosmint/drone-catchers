@@ -119,7 +119,7 @@ function Stage10View.rewardText(reward: Reward?): string
 	return table.concat(parts, " + ")
 end
 
--- "37 / 100" plus a 0..1 fraction. NaN, inf or goal <= 0 give ("0 / 0", 0).
+-- "37 / 100" plus a 0..1 fraction. Long numbers are shortened ("50K / 50K"). NaN, inf or goal <= 0 give ("0 / 0", 0).
 function Stage10View.progressText(progress: number, goal: number): (string, number)
 	if not finite(progress) or not finite(goal) then
 		return "0 / 0", 0
@@ -130,7 +130,7 @@ function Stage10View.progressText(progress: number, goal: number): (string, numb
 	end
 	local p = math.floor(math.clamp(progress, 0, g))
 	local fraction = math.clamp(progress / g, 0, 1)
-	return tostring(p) .. " / " .. tostring(g), fraction
+	return NumberFormat.short(p) .. " / " .. NumberFormat.short(g), fraction
 end
 
 local function formatReset(seconds: number): string

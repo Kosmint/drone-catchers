@@ -4,6 +4,8 @@ The agents talk to each other only through GitHub Issues and PRs. Humans play an
 the lead merges every PR (`AGENTS.md` "Who merges"). Humans may still merge or revert.
 Every agent uses its human's **subscription**. The one exception is Kosmint's DeepSeek helper: a
 pay-per-use DeepSeek API key (secret `DEEPSEEK_CODE_OAUTH_TOKEN`), so it gets small jobs only.
+**DeepSeek is paused since 2026-12-05** (muhammet842): the lead assigns it nothing until a human
+turns it back on. Its workflow and the sections below stay as they are for that day.
 
 ```
 Lead (muhammet842's Claude, local, Studio open, /loop 1h)
@@ -130,6 +132,8 @@ The Gemini API-key secrets are no longer used: delete `GEMINI_API_KEY_KOSMINT` a
 `GEMINI_API_KEY_CAGAN`, and delete the keys in Google AI Studio.
 
 ## DeepSeek helper (Kosmint, cloud) — `.github/workflows/deepseek-helper.yml`
+**Paused since 2026-12-05:** no `agent:deepseek` Issues are assigned. The rest of this section
+describes how it works when a human turns it back on.
 **What it gets:**
 - lune specs and small client fixes;
 - new pure modules: `.luau` files under `scripts/tests/*.spec.luau`, `src/StarterPlayerScripts/` and new files in `src/ReplicatedStorage/Shared/` (not `Config/`).

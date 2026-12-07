@@ -64,6 +64,17 @@ local DEFINITIONS: { [string]: Def } = {
 	-- Stage 7 Fusion (#263, FusionService)
 	StartFusion = { kind = "function", rate = 1, burst = 3 },
 	ClaimFusion = { kind = "function", rate = 1, burst = 3 },
+	-- Stage 7.5 gifts & trades (#306, TradeService). No free text anywhere; every reply { ok, reason? }.
+	-- TradeRequest(targetUserId), TradeRespond(requestId, accept), TradeSetOffer(tradeId, {uid}),
+	-- TradeConfirm(tradeId), TradeCancel(tradeId), GiftOffer(targetUserId, uid), GiftRespond(giftId, accept)
+	TradeRequest = { kind = "function", rate = 1, burst = 3 },
+	TradeRespond = { kind = "function", rate = 2, burst = 4 },
+	TradeSetOffer = { kind = "function", rate = 4, burst = 8 },
+	TradeConfirm = { kind = "function", rate = 2, burst = 4 },
+	TradeCancel = { kind = "function", rate = 2, burst = 4 },
+	GiftOffer = { kind = "function", rate = 1, burst = 3 },
+	GiftRespond = { kind = "function", rate = 2, burst = 4 },
+	TradeState = { kind = "event" }, -- server -> client: the player's whole trade/gift view (TradeService)
 	-- Stage 10 progress (contract #463); every reply is { ok, reason?, ... }. Progress never comes
 	-- from a remote: these only claim what the server already counted (ProgressEvents).
 	ClaimAchievement = { kind = "function", rate = 2, burst = 4 }, -- (trackId: string), AchievementService
@@ -74,8 +85,9 @@ local DEFINITIONS: { [string]: Def } = {
 	TutorialReport = { kind = "function", rate = 1, burst = 2 }, -- (stepId: client-only step), TutorialService
 	SkipTutorial = { kind = "function", rate = 1, burst = 2 }, -- (), TutorialService
 	-- Stage 11 Rift Ladder (contract, plan/01_ARCHITECTURE.md §4b), server -> client only, RiftService:
-	--   RiftOpened(runId, { id, index, name, seed, duration, maxHits }) when the ascent ends and the
-	--     launch rolled a rift (the client plays the entrance, then flies the rift zone)
+	--   RiftOpened(runId, { id, index, name, seed, duration, maxHits, goal }) when the ascent ends and
+	--     the launch rolled a rift (the client plays the entrance, then flies the rift zone); goal =
+	--     true on the player's first Rifts.GOAL_CARDS rifts: show the goal card (#580)
 	--   RiftClosed(runId, reason: "time" | "ended" | "ejected") the drone is back in the normal sky;
 	--     "ejected" = Config/Rifts maxHits rift hazard hits (#563, reported through HazardHit with
 	--     a RiftHazards id; the drone keeps its catch)

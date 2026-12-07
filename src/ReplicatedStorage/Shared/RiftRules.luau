@@ -9,6 +9,7 @@
 --   announceLevel(index)               -> "none" | "server" | "global"
 --   ejected(hits, maxHits)             -> boolean
 --   duration(seconds)                  -> 60..120 (bad input -> 90)
+--   takeGoalCard(rifts, limit)         -> boolean  -- the goal card on a player's first `limit` rifts
 
 export type Tier = { id: string, odds: number }
 
@@ -102,6 +103,28 @@ function RiftRules.duration(seconds: number?): number
 		return DEFAULT_DURATION
 	end
 	return math.clamp(s, MIN_DURATION, MAX_DURATION)
+end
+
+-- The rift goal card (#580): "Rare rift creatures! ..." shows on a player's first `limit` rifts.
+-- `rifts` is the profile's data.rifts. When the card should show, counts it in rifts.goalCards and
+-- returns true; otherwise returns false. A junk count (nil, NaN, inf, negative, non-number) counts
+-- as 0 shown and is repaired; junk `rifts` or `limit` never errors and shows nothing.
+function RiftRules.takeGoalCard(rifts: any, limit: number?): boolean
+	if type(rifts) ~= "table" then
+		return false
+	end
+	local cap = finiteNumber(limit)
+	if not cap or cap < 1 then
+		return false
+	end
+	local n = finiteNumber(rifts.goalCards)
+	local shown = if n and n > 0 then math.floor(n) else 0
+	if shown >= math.floor(cap) then
+		rifts.goalCards = shown
+		return false
+	end
+	rifts.goalCards = shown + 1
+	return true
 end
 
 return RiftRules

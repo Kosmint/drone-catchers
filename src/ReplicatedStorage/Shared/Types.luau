@@ -49,7 +49,7 @@ export type PlayerData = {
 	-- day = UTC day the offers were rolled; offers per Config/Quests npc id; chains = steps finished
 	quests: { day: number, offers: { [string]: QuestOffer }, chains: { [string]: number } },
 	skins: { owned: { [string]: boolean }, equipped: { rocket: string, drone: string } },
-	rifts: { seen: { [string]: number }, best: string? },
+	rifts: { seen: { [string]: number }, best: string?, goalCards: number }, -- goalCards: #580
 	purchases: { processedReceiptIds: { [string]: number } }, -- server-only (DataService.clientView strips it)
 	-- Stage 12 contract (plan/01_ARCHITECTURE.md §4d): [Config/Monetization pass key] = os.time() the
 	-- server first confirmed the gamepass. Written only by MonetizationService, never removed (sticky:
@@ -71,6 +71,10 @@ export type PlayerData = {
 	titles: { owned: { [string]: boolean }, equipped: string }, -- Config/Achievements title ids; "" = none
 	settings: { musicVolume: number, sfxVolume: number, shake: boolean, launchAlerts: boolean },
 	social: { reactions: { [string]: number } },
+	-- Stage 7.5 gifts & trades (#306, TradeRules / TradeService)
+	trade: { giftsDay: number, giftsSent: number }, -- daily gift counter (UTC day number)
+	tradeRecords: { any }, -- last Trade.recordsKept { id, partner, gave, got, at }
+	appliedTrades: { [string]: number }, -- tradeId -> os.time() applied (idempotency guard)
 	lastOnline: number,
 }
 
@@ -98,7 +102,7 @@ local DEFAULT_PROFILE: PlayerData = {
 	achievements = {},
 	quests = { day = 0, offers = {}, chains = {} },
 	skins = { owned = { Default = true }, equipped = { rocket = "Default", drone = "Default" } },
-	rifts = { seen = {}, best = nil },
+	rifts = { seen = {}, best = nil, goalCards = 0 },
 	purchases = { processedReceiptIds = {} },
 	passes = {},
 	retention = {
@@ -113,6 +117,9 @@ local DEFAULT_PROFILE: PlayerData = {
 	titles = { owned = {}, equipped = "" },
 	settings = { musicVolume = 0.5, sfxVolume = 0.8, shake = true, launchAlerts = true },
 	social = { reactions = { Heart = 0, Star = 0, Clap = 0 } }, -- reactions received (#216)
+	trade = { giftsDay = 0, giftsSent = 0 },
+	tradeRecords = {},
+	appliedTrades = {},
 	lastOnline = 0,
 }
 
@@ -162,6 +169,60 @@ local function migrateResearch(data: any)
 		warn(`[Types.reconcile] repaired research.active: invalid value ({typeof(raw)})`)
 	end
 	research.active = out
+end
+
+local function finite(v: any): boolean
+	return typeof(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+local function stringList(v: any): boolean
+	if typeof(v) ~= "table" then
+		return false
+	end
+	for k, x in v do
+		if typeof(k) ~= "number" or typeof(x) ~= "string" then
+			return false
+		end
+	end
+	return true
+end
+
+-- Stage 7.5 trade fields (#306). Scalars (trade.giftsDay / giftsSent) are repaired by the generic
+-- pass; here the map / list entries: appliedTrades[id] must be a finite number, tradeRecords entries
+-- must be { id: string, partner: number, gave: {string}, got: {string}, at: number }. Junk is dropped.
+local function normalizeTrade(data: any)
+	local applied = data.appliedTrades
+	if typeof(applied) == "table" then
+		for id, at in applied do
+			if typeof(id) ~= "string" or not finite(at) then
+				warn(`[Types.reconcile] dropped appliedTrades.{tostring(id)}`)
+				applied[id] = nil
+			end
+		end
+	end
+	local records = data.tradeRecords
+	if typeof(records) == "table" then
+		local out = {}
+		local dropped = 0
+		for _, r in records do
+			if
+				typeof(r) == "table"
+				and typeof(r.id) == "string"
+				and finite(r.partner)
+				and finite(r.at)
+				and stringList(r.gave)
+				and stringList(r.got)
+			then
+				table.insert(out, r)
+			else
+				dropped += 1
+			end
+		end
+		if dropped > 0 or #out ~= #records then
+			warn(`[Types.reconcile] repaired tradeRecords: dropped {dropped} invalid entries`)
+			data.tradeRecords = out
+		end
+	end
 end
 
 -- Fill in keys that exist in `template` but are missing in `data` (recursively), and repair
@@ -217,6 +278,9 @@ local function reconcile(data: any, template: any, path: string?)
 			warn(`[Types.reconcile] repaired brewery.job: invalid value ({typeof(job)})`)
 			data.brewery.job = false
 		end
+	end
+	if path == nil then
+		normalizeTrade(data)
 	end
 	if path == nil and (typeof(data.essence) ~= "number" or data.essence ~= data.essence or data.essence < 0) then
 		warn("[Types.reconcile] repaired essence")

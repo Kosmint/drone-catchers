@@ -79,6 +79,7 @@ local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local CreatureService = require(script.Parent.CreatureService)
 local BaseService = require(script.Parent.BaseService)
+local TradeLocks = require(script.Parent.TradeLocks)
 local ProgressEvents = require(script.Parent.ProgressEvents)
 local RiftService = require(script.Parent.RiftService)
 
@@ -469,6 +470,9 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 	local data = DataService.get(player)
 	if not data then
 		return { ok = false, reason = "loading" }
+	end
+	if TradeLocks.isCommitting(player) then
+		return { ok = false, reason = TradeLocks.REASON }
 	end
 	if runs[player] then
 		-- a stale run (client lost it) is closed generously before a new one starts
