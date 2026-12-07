@@ -244,6 +244,41 @@ do
 	end
 end
 
+-- Stage 12 pass hooks
+do
+	local none: any = {}
+	local cdBase = Balance.launch.cooldownSeconds
+	check(near(BoostRules.luck(3, none), BoostRules.luck(3, none, nil, nil)), "luck: no extra = unchanged")
+	check(near(BoostRules.luck(3, none, nil, 1), BoostRules.luck(3, none)), "luck: extra 1 = unchanged")
+	check(near(BoostRules.luck(0, none, nil, 1.5), 1.5), "luck: extra 1.5 alone")
+	check(near(BoostRules.luck(0, none, 1.2, 1.5), 1.8), "luck: potion x pass multiply")
+	check(near(BoostRules.luck(0, none, nil, 100), Balance.luck.cap), "luck: extra clamped to the cap")
+	for _, bad in { 0 / 0, -3, 0.5, 0 } do
+		check(
+			near(BoostRules.luck(2, none, nil, bad), BoostRules.luck(2, none)),
+			"luck: junk extra ignored " .. tostring(bad)
+		)
+	end
+	check(near(BoostRules.launchCooldown(none), cdBase), "cooldown: no pass unchanged")
+	check(near(BoostRules.launchCooldown(none, 1), cdBase), "cooldown: pass mult 1 unchanged")
+	check(near(BoostRules.launchCooldown(none, 0.5), cdBase * 0.5), "cooldown: pass halves it")
+	local capBoosts: any = { launchCooldown = 0.5 }
+	check(
+		near(BoostRules.launchCooldown(capBoosts, 0.5), BoostRules.launchCooldown(capBoosts) * 0.5),
+		"cooldown: after the boost"
+	)
+	check(near(BoostRules.launchCooldown(none, 0 / 0), cdBase), "cooldown: NaN mult ignored")
+	check(near(BoostRules.launchCooldown(none, 3), cdBase), "cooldown: a pass never lengthens it")
+	check(near(BoostRules.launchCooldown(none, 0.25), cdBase * 0.25), "cooldown: floor mult 0.25")
+	-- companion slots
+	check(BoostRules.companionSlots({}, nil) == 1, "slots: no extra = start")
+	check(BoostRules.companionSlots({}, 1) == 2, "slots: +1")
+	check(BoostRules.companionSlots({}, 2) == 3, "slots: +2")
+	check(BoostRules.companionSlots({}, 50) == 3, "slots: max stays 3")
+	check(BoostRules.companionSlots({}, -4) == 1, "slots: negative ignored")
+	check(BoostRules.companionSlots({}, 0 / 0) == 1, "slots: NaN ignored")
+end
+
 if failures > 0 then
 	print(("BoostRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)

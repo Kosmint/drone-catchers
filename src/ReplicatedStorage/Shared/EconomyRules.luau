@@ -18,6 +18,7 @@ local Upgrades = require(Shared.Config.Upgrades)
 local Tech = require(Shared.Config.Tech)
 local BoostRules = require(Shared.BoostRules)
 local ExpansionRules = require(Shared.ExpansionRules)
+local MonetizationRules = require(Shared.MonetizationRules)
 local PotionRules = require(Shared.PotionRules)
 local ResearchRules = require(Shared.ResearchRules)
 local Stats = require(Shared.Stats)
@@ -145,6 +146,12 @@ function EconomyRules.capBoost(mult: number): number
 	return math.min(mult, Balance.economy.maxBoostMult)
 end
 
+-- Stage 12: the paid coin multiplier (2x Coins, VIP) goes on AFTER the cap, so it is never clipped.
+-- Used for online / offline income and sales; not for rewards, codes or coin packs.
+function EconomyRules.withCoinPass(rawMult: number, data: any): number
+	return EconomyRules.capBoost(rawMult) * MonetizationRules.coinMult(data)
+end
+
 -- Equipped companion uids that are still valid (same rule on server and client).
 function EconomyRules.equippedOf(data: any): { string }
 	local comp = data.companions
@@ -196,9 +203,14 @@ end
 
 -- Coins for selling one creature now. sellMult: aquarium x research x Coin potion (1 = none);
 -- capped here so every caller (server and client previews) agrees. High Demand comes on top.
-function EconomyRules.sellPrice(owned: Owned, board: { DemandEntry }, sellMult: number?): number
+-- coinPassMult (Stage 12, default 1): MonetizationRules.coinMult(data), applied after the cap.
+function EconomyRules.sellPrice(owned: Owned, board: { DemandEntry }, sellMult: number?, coinPassMult: number?): number
 	local value = Stats.creatureValue(owned.id, owned.modifiers, owned.size, owned.stage)
-	local mult = (1 + EconomyRules.demandBonus(owned, board)) * EconomyRules.capBoost(sellMult or 1)
+	local pass = coinPassMult or 1
+	if pass ~= pass or pass < 1 then
+		pass = 1
+	end
+	local mult = (1 + EconomyRules.demandBonus(owned, board)) * EconomyRules.capBoost(sellMult or 1) * pass
 	return math.max(0, math.floor(value * mult + 0.5))
 end
 
@@ -382,7 +394,8 @@ end
 ----------------------------------------------------------------------------
 function EconomyRules.storageCap(data: any): number
 	local level = EconomyRules.levelOf(data, "base", "storage")
-	return math.floor(Upgrades.base.storage.value(level)) + ExpansionRules.storageBonus(data)
+	local pass = math.floor(MonetizationRules.passTotal(data, "storage"))
+	return math.floor(Upgrades.base.storage.value(level)) + ExpansionRules.storageBonus(data) + pass
 end
 
 function EconomyRules.creatureCount(creatures: { [string]: any }): number
