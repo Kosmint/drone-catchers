@@ -111,7 +111,18 @@ do
 		check(isStr(c.id), "creatures: entry without id")
 		check(not seen[c.id], where .. " duplicate id")
 		seen[c.id] = true
-		check(Chapters.zoneById[c.zone] ~= nil, where .. " unknown zone " .. tostring(c.zone))
+		local riftId = (c :: any).rift
+		if riftId ~= nil then
+			-- rift creature (#505): no chapter zone; its rift exists, lists it and has its rarity
+			local Rifts = mock.require(Config.Rifts)
+			local rift = Rifts.byId[riftId]
+			check(rift ~= nil, where .. " unknown rift " .. tostring(riftId))
+			check(rift == nil or table.find(rift.creatures, c.id) ~= nil, where .. " missing in its rift's creatures")
+			check(rift == nil or rift.rarity == c.rarity, where .. " rarity must be its rift's rarity")
+			check(Chapters.zoneById[c.zone] == nil, where .. " a rift creature must not be in a chapter zone")
+		else
+			check(Chapters.zoneById[c.zone] ~= nil, where .. " unknown zone " .. tostring(c.zone))
+		end
 		check(Rarities.byId[c.rarity] ~= nil, where .. " unknown rarity " .. tostring(c.rarity))
 		check(KNOWN_BEHAVIORS[c.behavior] == true, where .. " unknown behavior " .. tostring(c.behavior))
 		check(isStr(c.name), where .. " needs a name")
@@ -138,7 +149,14 @@ end
 do
 	local Boosts = mock.require(Config.Boosts)
 	local ch2 = Creatures.inChapter(2)
-	check(#ch2 == 11, ("creatures: chapter 2 should have 11 creatures, has %d"):format(#ch2))
+	local ch2Secrets = 0 -- the chapter's Secret (#602) comes on top of the 11
+	for _, c in ch2 do
+		if c.rarity == "Secret" then
+			ch2Secrets += 1
+		end
+	end
+	check(#ch2 - ch2Secrets == 11, ("creatures: chapter 2 should have 11 creatures, has %d"):format(#ch2 - ch2Secrets))
+	check(ch2Secrets == 1, "creatures: chapter 2 should have 1 Secret")
 	local perZone: { [string]: number } = {}
 	for _, c in ch2 do
 		local where = "creatures: " .. c.id
@@ -163,7 +181,7 @@ do
 	-- creatures are listed chapter by chapter, so upTo(n) is a prefix of the list
 	local last = 1
 	for _, c in Creatures.list do
-		local ch = Chapters.zoneChapter[c.zone] or 1
+		local ch = Chapters.zoneChapter[c.zone] or (if (c :: any).rift then math.huge else 1)
 		check(ch >= last, "creatures: " .. c.id .. " is listed after a later chapter's creature")
 		last = ch
 	end

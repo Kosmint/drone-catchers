@@ -1,7 +1,7 @@
 --!strict
 -- Deterministic creature spawn plan for one expedition.
 -- Server and client both call
--- SpawnGen.build(seed, chapterId, maxAltitude, eventId?, luck?, zoneEvents?) and get identical
+-- SpawnGen.build(seed, chapterId, maxAltitude, eventId?, luck?, zoneEvents?, countMult?) and get identical
 -- lists (Random is deterministic for a given seed). luck (Stage 6 #208, the run's
 -- BoostRules.luck from the launch reply) multiplies the weight of Rare and rarer creatures
 -- (BoostRules.rarityWeights); nil or 1 = the plan without luck.
@@ -9,6 +9,9 @@
 -- eventId / luck in that zone only, e.g. { EdgeOfSpace = { eventId = "StarShower", luck = 1.8 } }.
 -- The server builds them at launch (SkyEventRules.zoneInputs) and sends them in the launch reply,
 -- so the client builds the same plan. Bad entries are ignored (never trusted for anything else).
+-- countMult (#428): the run's BoostRules.creaturesPerZoneMult from the server; it scales each zone's
+-- active count (rounded down, 1..1.3). The server validates catches against ITS OWN plan, so a
+-- client that passes a bigger value only desyncs itself.
 --
 -- Each reachable zone has a QUEUE of spawns. The first `active` entries are in the
 -- sky at deploy; every catch in a zone activates the next queued entry, so the
@@ -23,6 +26,7 @@
 -- spawn in the zone without a sky event fill packs.
 local Shared = script.Parent
 local Balance = require(Shared.Config.Balance)
+local Boosts = require(Shared.Config.Boosts)
 local Chapters = require(Shared.Config.Chapters)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
@@ -77,17 +81,28 @@ local function cleanLuck(luck: any): number
 	return math.min(luck, Balance.luck.cap)
 end
 
+-- Creatures-per-zone boost (#428): the server's BoostRules.creaturesPerZoneMult, never below 1 and
+-- never above 1 + the stat's cap; junk = 1.
+local function cleanCountMult(mult: any): number
+	if type(mult) ~= "number" or mult ~= mult or mult < 1 then
+		return 1
+	end
+	return math.min(mult, 1 + Boosts.stats.creaturesPerZone.cap)
+end
+
 function SpawnGen.build(
 	seed: number,
 	chapterId: number,
 	maxAltitude: number,
 	eventId: string?,
 	luck: number?,
-	zoneEvents: ZoneInputs?
+	zoneEvents: ZoneInputs?,
+	countMult: number?
 ): Plan
 	local rng = Random.new(seed)
 	local packRng: any = rng -- PackRules takes any NextNumber/NextInteger object (same Random)
 	local runLuck = cleanLuck(luck)
+	local countBoost = cleanCountMult(countMult)
 	local runWeights = BoostRules.rarityWeights(Rarities.spawnWeights, runLuck)
 	local inputs: any = if type(zoneEvents) == "table" then zoneEvents else nil
 	local cfg = Balance.spawns
@@ -128,7 +143,8 @@ function SpawnGen.build(
 		local zoneCreatures: { Creatures.Creature }? = Creatures.byZone[z.id]
 		if zoneCreatures then
 			for _, c in zoneCreatures do
-				if c.condition == nil or c.condition == zoneEvent then
+				-- Secrets (#602) never come from a zone table, only through the server's secret roll
+				if c.rarity ~= "Secret" and (c.condition == nil or c.condition == zoneEvent) then
 					local w = weights[c.rarity] or 0
 					if w > 0 then
 						table.insert(entries, { item = c, weight = w })
@@ -150,7 +166,8 @@ function SpawnGen.build(
 		local packCfg = Packs.perZone[z.id]
 		local packsHere = 0
 
-		local active = math.max(4, math.floor((hi - lo) / 100 * cfg.perHundredStuds + 0.5))
+		local baseActive = math.max(4, math.floor((hi - lo) / 100 * cfg.perHundredStuds + 0.5))
+		local active = math.max(baseActive, math.floor(baseActive * countBoost + 1e-9))
 		local zp: ZonePlan = { zone = z.id, from = lo, to = hi, active = active, queue = {} }
 		local total = active * cfg.queueFactor
 		while #zp.queue < total do

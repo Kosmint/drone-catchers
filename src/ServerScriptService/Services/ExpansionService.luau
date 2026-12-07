@@ -45,6 +45,7 @@ local StationRules = require(Shared.StationRules)
 local DataService = require(script.Parent.DataService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
 local BaseService = require(script.Parent.BaseService)
+local ProgressEvents = require(script.Parent.ProgressEvents)
 
 local ExpansionService = {}
 
@@ -219,6 +220,7 @@ local function onBuy(player: Player, id: unknown): BuyResult
 	if plot then
 		setOwned(player, plot, expansionId, true)
 	end
+	ProgressEvents.fire(player, "expansion", 1, { id = expansionId })
 	return { ok = true, id = expansionId }
 end
 

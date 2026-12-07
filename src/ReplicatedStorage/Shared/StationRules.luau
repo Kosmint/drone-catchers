@@ -6,7 +6,9 @@
 --     "edgeOfSpace" = best altitude reached the Edge of Space, i.e. Ch1 late)
 --   * stationFor(category, id): which station sells an upgrade (a station's `sells` list wins
 --     over the category's station, so the Luck Reactor sells luckReactor, Storage sells storage)
---   * foundModifiers(creatures): the modifiers on the player's owned creatures (Infuser glow)
+--   * foundModifiers(data): every modifier the player has found: the saved history
+--     (data.modifiersFound, #421) plus the modifiers on owned creatures (Infuser grid)
+--   * noteModifiers(data, mods) / backfillModifiers(data): add to that history (server; additive)
 --   * luck / modifier chance now and at the next level (BoostRules, same inputs as the server)
 
 local Shared = script.Parent
@@ -75,16 +77,58 @@ function StationRules.stationFor(category: string, id: string): string?
 	return sellerOf[category .. "." .. id] or categoryStation[category]
 end
 
--- Modifier ids found on owned creatures, in Config/Modifiers order (unknown ids ignored).
-function StationRules.foundModifiers(creatures: any): { string }
+-- Remember modifier ids in data.modifiersFound (#421), so the Infuser keeps them after the
+-- creature is sold. Additive only: nothing is ever removed. Unknown ids and junk are ignored.
+function StationRules.noteModifiers(data: any, mods: any)
+	if type(data) ~= "table" or type(mods) ~= "table" then
+		return
+	end
+	local found = data.modifiersFound
+	-- a map of id -> true; anything else (corrupt save, an array) starts over: nothing real is lost,
+	-- the backfill re-adds the owned creatures' modifiers
+	if type(found) ~= "table" or #found > 0 then
+		found = {}
+		data.modifiersFound = found
+	end
+	for _, m in mods do
+		if type(m) == "string" and Modifiers.byId[m] then
+			found[m] = true
+		end
+	end
+end
+
+-- Load-time migration (#421): every owned creature's modifiers go into the history. Idempotent.
+function StationRules.backfillModifiers(data: any)
+	if type(data) ~= "table" or type(data.creatures) ~= "table" then
+		return
+	end
+	for _, c in data.creatures do
+		if type(c) == "table" then
+			StationRules.noteModifiers(data, c.modifiers)
+		end
+	end
+end
+
+-- Every modifier the player has found, in Config/Modifiers order (unknown ids ignored): the saved
+-- history plus the modifiers on owned creatures (a catch shows before the next snapshot, too).
+function StationRules.foundModifiers(data: any): { string }
 	local found: { [string]: boolean } = {}
-	if type(creatures) == "table" then
-		for _, c in creatures do
-			local mods = type(c) == "table" and c.modifiers
-			if type(mods) == "table" then
-				for _, m in mods do
-					if type(m) == "string" then
-						found[m] = true
+	if type(data) == "table" then
+		if type(data.modifiersFound) == "table" then
+			for m, v in data.modifiersFound do
+				if v == true and type(m) == "string" then
+					found[m] = true
+				end
+			end
+		end
+		if type(data.creatures) == "table" then
+			for _, c in data.creatures do
+				local mods = type(c) == "table" and c.modifiers
+				if type(mods) == "table" then
+					for _, m in mods do
+						if type(m) == "string" then
+							found[m] = true
+						end
 					end
 				end
 			end

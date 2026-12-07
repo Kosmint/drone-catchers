@@ -112,14 +112,18 @@ local lines = BoostRules.describe({ income = 0.06, armor = 0.2, launchCooldown =
 check(#lines == 3, "three lines")
 check(table.find(lines, "+6% income") ~= nil and table.find(lines, "+2 hull") ~= nil, "describe more / hits")
 check(table.find(lines, "-3% launch cooldown") ~= nil, "describe less")
--- stats no system reads yet (Chapter 2, #336) say "(soon)"
+-- a stat no system reads (live = false) says "(soon)"; all Chapter 2 stats are live since #428
+for _, stat in { "sunlightRegen", "ascentSpeed", "researchTime", "creaturesPerZone" } do
+	check(Boosts.stats[stat].live ~= false, stat .. " is live")
+end
+Boosts.stats.ascentSpeed.live = false
+Boosts.stats.researchTime.live = false
 local soonLines = BoostRules.describe({ ascentSpeed = 0.05, researchTime = 0.1, income = 0.06 })
 check(table.find(soonLines, "+5% ascent speed (soon)") ~= nil, "unwired 'more' stat says (soon)")
 check(table.find(soonLines, "-10% research time (soon)") ~= nil, "unwired 'less' stat says (soon)")
 check(table.find(soonLines, "+6% income") ~= nil, "live stat has no (soon)")
-for _, stat in { "sunlightRegen", "ascentSpeed", "researchTime", "creaturesPerZone" } do
-	check(Boosts.stats[stat].live == false, stat .. " is marked live = false")
-end
+Boosts.stats.ascentSpeed.live = nil
+Boosts.stats.researchTime.live = nil
 
 -- companions (#229): bonus by rarity, family -> stat, slots, caps shared with the aquarium
 local Companions = mock.require(mock.Shared.Config.Companions)
@@ -214,6 +218,31 @@ check(BoostRules.companionSlots(almost) == 1, "one missing -> still 1 slot")
 check(BoostRules.companionSlots(full, 1) == 3, "gamepass -> 3 slots")
 check(BoostRules.companionSlots(full, 5) == Companions.slots.max, "never above max")
 check(BoostRules.companionSlots({}, 0 / 0) == 1, "NaN extra ignored")
+
+-- Chapter 2 stats (#428): cap reached, junk input and 0 = unchanged
+do
+	local nan = 0 / 0
+	local cases = {
+		{ "researchTimeMult", "researchTime", 1, -1 },
+		{ "ascentSpeedMult", "ascentSpeed", 1, 1 },
+		{ "sunlightDrainMult", "sunlightRegen", 1, -1 },
+		{ "creaturesPerZoneMult", "creaturesPerZone", 1, 1 },
+	}
+	for _, c in cases do
+		local fn, stat, base, sign = c[1], c[2], c[3], c[4]
+		local f = (BoostRules :: any)[fn]
+		local cap = Boosts.stats[stat].cap
+		check(Boosts.stats[stat].live ~= false, stat .. " is live")
+		check(f({}) == base, fn .. ": 0 = unchanged")
+		check(near(f({ [stat] = cap / 2 }), base + sign * cap / 2), fn .. ": half the cap")
+		check(near(f({ [stat] = cap }), base + sign * cap), fn .. ": cap reached")
+		check(near(f({ [stat] = cap * 10 }), base + sign * cap), fn .. ": never past the cap")
+		check(f({ [stat] = nan }) == base, fn .. ": NaN = unchanged")
+		check(f({ [stat] = -0.5 }) == base, fn .. ": negative = unchanged")
+		check(f({ [stat] = math.huge }) == base + sign * cap, fn .. ": inf = cap")
+		check(f({ [stat] = "x" :: any }) == base, fn .. ": junk type = unchanged")
+	end
+end
 
 if failures > 0 then
 	print(("BoostRules: %d failure(s), %d passed"):format(failures, passed))

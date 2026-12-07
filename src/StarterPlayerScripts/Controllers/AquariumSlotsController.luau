@@ -178,6 +178,14 @@ local cachedCandidates: { CandidateEntry } = {}
 local filteredCandidates: { CandidateEntry } = {}
 local vpPool: { PoolSlot } = {}
 
+-- Layout mode (#441): short screens (phone landscape) get a compact panel with bigger text,
+-- because the ScreenGui UIScale (0.65 floor) shrinks every label: 11 logical px is ~7 real px.
+local COMPACT_HEIGHT = 500 -- viewport height (real px) below which the compact layout is used
+local MIN_TEXT_PX = 10.5 -- smallest text height in real px in the compact layout
+local compact = false
+local minText = 0
+local builtCompact = false
+
 -- Interaction state
 local selectedFamily = "All"
 local busy = false
@@ -304,6 +312,31 @@ end
 
 local function bindUiScale(sg: ScreenGui, trove: any)
 	PanelLayout.bindScale(sg, trove)
+end
+
+local function viewportSize(): Vector2
+	local cam = workspace.CurrentCamera
+	return if cam then cam.ViewportSize else PanelLayout.DESIGN
+end
+
+local function wantsCompact(): boolean
+	return viewportSize().Y < COMPACT_HEIGHT
+end
+
+local function setLayoutMode()
+	compact = wantsCompact()
+	builtCompact = compact
+	minText = if compact then math.ceil(MIN_TEXT_PX / PanelLayout.scaleFor(viewportSize())) else 0
+end
+
+-- text size: the design size, raised to the readable minimum in the compact layout
+local function fs(size: number): number
+	return math.max(size, minText)
+end
+
+-- pick the regular or the compact value
+local function pick(regular: number, compactValue: number): number
+	return if compact then compactValue else regular
 end
 
 local function isAtBase(): boolean
@@ -586,7 +619,7 @@ local function createSlotCard(parent: ScrollingFrame, idx: number): SlotCardWidg
 	local card: Frame = make("Frame", {
 		Name = "Slot_" .. tostring(idx),
 		LayoutOrder = idx,
-		Size = UDim2.fromOffset(228, 128),
+		Size = if compact then UDim2.fromOffset(300, 96) else UDim2.fromOffset(228, 128),
 		BackgroundColor3 = C.inset,
 		BorderSizePixel = 0,
 		Visible = false,
@@ -609,8 +642,8 @@ local function createSlotCard(parent: ScrollingFrame, idx: number): SlotCardWidg
 		Parent = card,
 	}, {
 		make("UIPadding", {
-			PaddingTop = UDim.new(0, 8),
-			PaddingBottom = UDim.new(0, 6),
+			PaddingTop = UDim.new(0, pick(8, 6)),
+			PaddingBottom = UDim.new(0, pick(6, 4)),
 			PaddingLeft = UDim.new(0, 8),
 			PaddingRight = UDim.new(0, 8),
 		}),
@@ -620,7 +653,7 @@ local function createSlotCard(parent: ScrollingFrame, idx: number): SlotCardWidg
 		Name = "RarityBar",
 		BackgroundColor3 = C.cyan,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(0, -8),
+		Position = UDim2.fromOffset(0, pick(-8, -6)),
 		Size = UDim2.new(1, 0, 0, 3),
 		ZIndex = 6,
 		Parent = filledGroup,
@@ -629,7 +662,7 @@ local function createSlotCard(parent: ScrollingFrame, idx: number): SlotCardWidg
 	local vpHolder: Frame = make("Frame", {
 		Name = "ViewportHolder",
 		Position = UDim2.fromOffset(0, 2),
-		Size = UDim2.fromOffset(66, 66),
+		Size = if compact then UDim2.fromOffset(44, 44) else UDim2.fromOffset(66, 66),
 		BackgroundColor3 = C.panelBot,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
@@ -650,11 +683,11 @@ local function createSlotCard(parent: ScrollingFrame, idx: number): SlotCardWidg
 		Name = "Name",
 		Text = "",
 		Font = FONT_HEAVY,
-		TextSize = 14,
+		TextSize = fs(14),
 		TextColor3 = C.fg,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(74, 2),
-		Size = UDim2.new(1, -74, 0, 18),
+		Position = UDim2.fromOffset(pick(74, 52), 2),
+		Size = UDim2.new(1, -pick(74, 52), 0, pick(18, 22)),
 		ZIndex = 6,
 		Parent = filledGroup,
 	})
@@ -666,6 +699,7 @@ local function createSlotCard(parent: ScrollingFrame, idx: number): SlotCardWidg
 		TextSize = 11,
 		TextColor3 = C.muted,
 		TextTruncate = Enum.TextTruncate.AtEnd,
+		Visible = not compact, -- the rarity colour already shows on the card border
 		Position = UDim2.fromOffset(74, 20),
 		Size = UDim2.new(1, -74, 0, 14),
 		ZIndex = 6,
@@ -676,12 +710,12 @@ local function createSlotCard(parent: ScrollingFrame, idx: number): SlotCardWidg
 		Name = "Boost",
 		Text = "",
 		Font = FONT,
-		TextSize = 12,
+		TextSize = fs(12),
 		TextColor3 = C.cyan,
-		TextWrapped = true,
+		TextWrapped = not compact,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(74, 36),
-		Size = UDim2.new(1, -74, 0, 32),
+		Position = UDim2.fromOffset(pick(74, 52), pick(36, 24)),
+		Size = UDim2.new(1, -pick(74, 52), 0, pick(32, 20)),
 		ZIndex = 6,
 		Parent = filledGroup,
 	})
@@ -690,12 +724,12 @@ local function createSlotCard(parent: ScrollingFrame, idx: number): SlotCardWidg
 		Name = "RemoveButton",
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, 38),
+		Size = UDim2.new(1, 0, 0, pick(38, 34)),
 		BackgroundColor3 = C.danger,
 		BorderSizePixel = 0,
 		Font = FONT_HEAVY,
 		Text = "REMOVE",
-		TextSize = 13,
+		TextSize = fs(13),
 		TextColor3 = C.dangerText,
 		AutoButtonColor = true,
 		Active = true,
@@ -716,10 +750,10 @@ local function createSlotCard(parent: ScrollingFrame, idx: number): SlotCardWidg
 		Name = "Plus",
 		Text = "+ Empty slot",
 		Font = FONT_HEAVY,
-		TextSize = 16,
+		TextSize = fs(16),
 		TextColor3 = C.muted,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(8, 36),
+		Position = UDim2.fromOffset(8, pick(36, 12)),
 		Size = UDim2.new(1, -16, 0, 24),
 		ZIndex = 6,
 		Parent = emptyGroup,
@@ -728,12 +762,13 @@ local function createSlotCard(parent: ScrollingFrame, idx: number): SlotCardWidg
 		Name = "Sub",
 		Text = "Pick a creature below · earns x2",
 		Font = FONT_BODY,
-		TextSize = 11,
+		TextSize = fs(11),
 		TextColor3 = C.muted,
 		TextXAlignment = Enum.TextXAlignment.Center,
+		TextWrapped = compact,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(8, 64),
-		Size = UDim2.new(1, -16, 0, 18),
+		Position = UDim2.fromOffset(8, pick(64, 40)),
+		Size = UDim2.new(1, -16, 0, pick(18, 44)),
 		ZIndex = 6,
 		Parent = emptyGroup,
 	})
@@ -902,7 +937,7 @@ local function createTotalPills(container: Frame)
 			Name = "Total_" .. family,
 			LayoutOrder = idx,
 			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.fromOffset(0, 24),
+			Size = UDim2.fromOffset(0, pick(24, 26)),
 			BackgroundColor3 = C.panelBot,
 			BorderSizePixel = 0,
 			Visible = false,
@@ -919,7 +954,7 @@ local function createTotalPills(container: Frame)
 			Name = "Text",
 			Text = "",
 			Font = FONT,
-			TextSize = 12,
+			TextSize = fs(12),
 			TextColor3 = FAMILY_COLORS[family] or C.cyan,
 			AutomaticSize = Enum.AutomaticSize.X,
 			Size = UDim2.fromScale(0, 1),
@@ -1048,7 +1083,7 @@ local function createFilterChips(scroll: ScrollingFrame)
 			Text = "",
 			AutoButtonColor = false,
 			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.fromOffset(0, 44),
+			Size = UDim2.fromOffset(0, pick(44, 36)),
 			ZIndex = 5,
 			Parent = scroll,
 		})
@@ -1058,7 +1093,7 @@ local function createFilterChips(scroll: ScrollingFrame)
 			AnchorPoint = Vector2.new(0, 0.5),
 			Position = UDim2.fromScale(0, 0.5),
 			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.fromOffset(0, 34),
+			Size = UDim2.fromOffset(0, pick(34, 32)),
 			BackgroundColor3 = C.inset,
 			BorderSizePixel = 0,
 			ZIndex = 5,
@@ -1074,7 +1109,7 @@ local function createFilterChips(scroll: ScrollingFrame)
 			Name = "Text",
 			Text = key .. " (0)",
 			Font = FONT,
-			TextSize = 13,
+			TextSize = fs(13),
 			TextColor3 = C.fg,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			AutomaticSize = Enum.AutomaticSize.X,
@@ -1167,38 +1202,40 @@ local function createCandidateSlot(parent: Frame): CandidateCardSlot
 		Name = "Name",
 		Text = "",
 		Font = FONT_HEAVY,
-		TextSize = 16,
+		TextSize = fs(16),
 		TextColor3 = C.fg,
-		TextScaled = true, -- shrinks instead of an ellipsis
+		TextScaled = not compact, -- shrinks instead of an ellipsis; compact: fixed readable size
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		Position = UDim2.fromOffset(38, 6),
-		Size = UDim2.new(1, -130, 0, 22),
+		Size = UDim2.new(1, pick(-130, -104), 0, 22),
 		ZIndex = 6,
 		Parent = card,
-	}, { make("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 11 }) })
+	}, if compact then nil else { make("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 11 }) })
 
 	local subLabel = makeLabel({
 		Name = "Sub",
 		Text = "",
 		Font = FONT_BODY,
-		TextSize = 15,
+		TextSize = fs(15),
 		TextColor3 = C.muted,
-		TextScaled = true,
+		TextScaled = not compact,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		Position = UDim2.fromOffset(38, 28),
-		Size = UDim2.new(1, -130, 0, 20),
+		Size = UDim2.new(1, pick(-130, -104), 0, 20),
 		ZIndex = 6,
 		Parent = card,
-	}, { make("UITextSizeConstraint", { MaxTextSize = 15, MinTextSize = 11 }) })
+	}, if compact then nil else { make("UITextSizeConstraint", { MaxTextSize = 15, MinTextSize = 11 }) })
 
 	local boostLabel = makeLabel({
 		Name = "Boost",
 		Text = "",
 		Font = FONT,
-		TextSize = 16,
+		TextSize = fs(16),
 		TextColor3 = C.cyan,
 		TextWrapped = true,
 		TextYAlignment = Enum.TextYAlignment.Top,
-		Position = UDim2.fromOffset(12, 50),
-		Size = UDim2.new(1, -104, 0, 38),
+		Position = UDim2.fromOffset(12, pick(50, 48)),
+		Size = UDim2.new(1, -104, 0, pick(38, 40)),
 		ZIndex = 6,
 		Parent = card,
 	})
@@ -1207,11 +1244,11 @@ local function createCandidateSlot(parent: Frame): CandidateCardSlot
 		Name = "IncomeHint",
 		Text = "Earns x2 in a slot",
 		Font = FONT_BODY,
-		TextSize = 11,
+		TextSize = fs(11),
 		TextColor3 = C.amber,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(12, 90),
-		Size = UDim2.new(1, -104, 0, 14),
+		Position = UDim2.fromOffset(12, pick(90, 89)),
+		Size = UDim2.new(1, -104, 0, pick(14, 21)),
 		ZIndex = 6,
 		Parent = card,
 	})
@@ -1225,7 +1262,7 @@ local function createCandidateSlot(parent: Frame): CandidateCardSlot
 		BorderSizePixel = 0,
 		Font = FONT_HEAVY,
 		Text = "PLACE",
-		TextSize = 13,
+		TextSize = fs(13),
 		TextColor3 = C.cyanDark,
 		TextWrapped = true,
 		AutoButtonColor = true,
@@ -1282,7 +1319,7 @@ local function bindCandidateSlot(slot: CandidateCardSlot, entry: CandidateEntry,
 	local canPlace = not currentSlotsFull and not busy
 	slot.placeBtn.BackgroundColor3 = if canPlace then C.cyan else C.disabled
 	slot.placeBtn.Text = if currentSlotsFull then "Slots full" elseif busy then "..." else "PLACE"
-	slot.placeBtn.TextSize = if currentSlotsFull then 11 else 13
+	slot.placeBtn.TextSize = fs(if currentSlotsFull then 11 else 13)
 	slot.placeBtn.TextColor3 = if canPlace then C.cyanDark else C.muted
 	slot.placeBtn.AutoButtonColor = canPlace
 	slot.placeBtn.Active = canPlace
@@ -1373,6 +1410,7 @@ local function buildPanel(): ScreenGui
 	if panelTrove then
 		panelTrove:Destroy()
 	end
+	setLayoutMode()
 	local trove = Trove.new()
 	panelTrove = trove
 	table.clear(slotCardPool)
@@ -1431,10 +1469,10 @@ local function buildPanel(): ScreenGui
 		}),
 		stroke(C.cyan, 0.35, 1.8),
 		make("UIPadding", {
-			PaddingTop = UDim.new(0, 12),
-			PaddingBottom = UDim.new(0, 12),
-			PaddingLeft = UDim.new(0, 16),
-			PaddingRight = UDim.new(0, 16),
+			PaddingTop = UDim.new(0, pick(12, 6)),
+			PaddingBottom = UDim.new(0, pick(12, 6)),
+			PaddingLeft = UDim.new(0, pick(16, 12)),
+			PaddingRight = UDim.new(0, pick(16, 12)),
 		}),
 	})
 	PanelLayout.fit(panel, Vector2.new(460, 340), Vector2.new(780, 540)) -- always inside the safe area (phone test K3)
@@ -1442,17 +1480,31 @@ local function buildPanel(): ScreenGui
 	addCornerTicks(panel, C.cyan, 3)
 	panelScale = make("UIScale", { Scale = 1, Parent = panel })
 
+	-- Vertical layout (logical px). Regular: header 68, slots 136, totals 56, filters 44, status 18.
+	-- Compact (phone): everything tighter so the candidate grid keeps at least one 112 px row.
+	local headerH = pick(68, 52)
+	local slotsY = headerH + pick(4, 2)
+	local slotsH = pick(136, 104)
+	local totalsY = slotsY + slotsH + pick(4, 2)
+	local totalsH = pick(56, 34)
+	local filterY = totalsY + totalsH + pick(4, 2)
+	local filterH = pick(44, 36)
+	local statusY = filterY + filterH
+	local statusH = pick(18, 20)
+	local gridY = statusY + statusH + 2
+
 	-- Header (height 64; Close button is 64x64 -> 41.6px at 0.65, let's use 68x64 or 68x68)
 	local header: Frame = make("Frame", {
 		Name = "Header",
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 68),
+		Size = UDim2.new(1, 0, 0, headerH),
 		ZIndex = 3,
 		Parent = panel,
 	})
 	makeLabel({
 		Name = "Subtitle",
 		Text = "STATION // GALAXY AQUARIUM",
+		Visible = not compact, -- decorative; hidden on phone (no room at a readable size)
 		Font = FONT,
 		TextSize = 12,
 		TextColor3 = C.cyan,
@@ -1465,9 +1517,9 @@ local function buildPanel(): ScreenGui
 		Name = "Title",
 		Text = "BOOST SLOTS",
 		Font = FONT_HEAVY,
-		TextSize = 26,
+		TextSize = pick(26, 24),
 		TextColor3 = C.fg,
-		Position = UDim2.fromOffset(0, 22),
+		Position = UDim2.fromOffset(0, pick(22, 10)),
 		Size = UDim2.new(0.52, 0, 0, 32),
 		ZIndex = 4,
 		Parent = header,
@@ -1477,8 +1529,8 @@ local function buildPanel(): ScreenGui
 	local countPill: Frame = make("Frame", {
 		Name = "SlotCountPill",
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -80, 0.5, 0),
-		Size = UDim2.fromOffset(146, 38),
+		Position = UDim2.new(1, -pick(80, 60), 0.5, 0),
+		Size = UDim2.fromOffset(pick(146, 150), pick(38, 36)),
 		BackgroundColor3 = C.inset,
 		BorderSizePixel = 0,
 		ZIndex = 4,
@@ -1493,9 +1545,9 @@ local function buildPanel(): ScreenGui
 	end
 	slotCountLabel = makeLabel({
 		Name = "SlotCount",
-		Text = "0 / 2 SLOTS",
+		Text = ("0 / %d SLOTS"):format(Boosts.slots.start),
 		Font = FONT_HEAVY,
-		TextSize = 15,
+		TextSize = fs(15),
 		TextColor3 = C.cyan,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		Size = UDim2.fromScale(1, 1),
@@ -1508,7 +1560,7 @@ local function buildPanel(): ScreenGui
 		Name = "Close",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromOffset(68, 68),
+		Size = UDim2.fromOffset(headerH, headerH),
 		BackgroundColor3 = C.inset,
 		BorderSizePixel = 0,
 		Font = FONT_HEAVY,
@@ -1528,8 +1580,8 @@ local function buildPanel(): ScreenGui
 	-- Top section: Active Boost Slots (horizontal scroll, y = 72, height = 136)
 	local sScroll: ScrollingFrame = make("ScrollingFrame", {
 		Name = "SlotsStrip",
-		Position = UDim2.fromOffset(0, 72),
-		Size = UDim2.new(1, 0, 0, 136),
+		Position = UDim2.fromOffset(0, slotsY),
+		Size = UDim2.new(1, 0, 0, slotsH),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		CanvasSize = UDim2.fromScale(0, 0),
@@ -1552,8 +1604,8 @@ local function buildPanel(): ScreenGui
 	-- Middle section: Total Boosts summary bar (y = 212, height = 56)
 	local totalsCard: Frame = make("Frame", {
 		Name = "TotalsCard",
-		Position = UDim2.fromOffset(0, 212),
-		Size = UDim2.new(1, 0, 0, 56),
+		Position = UDim2.fromOffset(0, totalsY),
+		Size = UDim2.new(1, 0, 0, totalsH),
 		BackgroundColor3 = C.inset,
 		BorderSizePixel = 0,
 		ZIndex = 3,
@@ -1562,8 +1614,8 @@ local function buildPanel(): ScreenGui
 		corner(10),
 		stroke(C.cyan, 0.45, 1.2),
 		make("UIPadding", {
-			PaddingTop = UDim.new(0, 5),
-			PaddingBottom = UDim.new(0, 5),
+			PaddingTop = UDim.new(0, pick(5, 3)),
+			PaddingBottom = UDim.new(0, pick(5, 3)),
 			PaddingLeft = UDim.new(0, 12),
 			PaddingRight = UDim.new(0, 12),
 		}),
@@ -1572,16 +1624,18 @@ local function buildPanel(): ScreenGui
 		Name = "TotalsHeader",
 		Text = "TOTAL BOOSTS",
 		Font = FONT,
-		TextSize = 11,
+		TextSize = fs(11),
 		TextColor3 = C.muted,
+		TextYAlignment = if compact then Enum.TextYAlignment.Center else Enum.TextYAlignment.Top,
 		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.new(0.5, 0, 0, 14),
+		Size = if compact then UDim2.new(0, 140, 1, 0) else UDim2.new(0.5, 0, 0, 14),
 		ZIndex = 4,
 		Parent = totalsCard,
 	})
 	makeLabel({
 		Name = "DoubleIncomeBadge",
 		Text = "Placed creatures earn x2 income",
+		Visible = not compact, -- the empty slot card already says "earns x2"
 		Font = FONT,
 		TextSize = 11,
 		TextColor3 = C.amber,
@@ -1594,8 +1648,8 @@ local function buildPanel(): ScreenGui
 
 	local tScroll: ScrollingFrame = make("ScrollingFrame", {
 		Name = "TotalsScroll",
-		Position = UDim2.fromOffset(0, 18),
-		Size = UDim2.new(1, 0, 0, 28),
+		Position = if compact then UDim2.fromOffset(144, 0) else UDim2.fromOffset(0, 18),
+		Size = if compact then UDim2.new(1, -144, 1, 0) else UDim2.new(1, 0, 0, 28),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		CanvasSize = UDim2.fromScale(0, 0),
@@ -1627,10 +1681,11 @@ local function buildPanel(): ScreenGui
 		Name = "TotalsEmpty",
 		Text = "No active boosts yet — place a creature in a slot above!",
 		Font = FONT_BODY,
-		TextSize = 12,
+		TextSize = fs(12),
 		TextColor3 = C.muted,
-		Position = UDim2.fromOffset(0, 18),
-		Size = UDim2.new(1, 0, 0, 26),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = if compact then UDim2.fromOffset(144, 0) else UDim2.fromOffset(0, 18),
+		Size = if compact then UDim2.new(1, -144, 1, 0) else UDim2.new(1, 0, 0, 26),
 		Visible = false,
 		ZIndex = 5,
 		Parent = totalsCard,
@@ -1639,8 +1694,8 @@ local function buildPanel(): ScreenGui
 	-- Family Filter Chips (y = 272, height = 44)
 	local fScroll: ScrollingFrame = make("ScrollingFrame", {
 		Name = "FilterBar",
-		Position = UDim2.fromOffset(0, 272),
-		Size = UDim2.new(1, 0, 0, 44),
+		Position = UDim2.fromOffset(0, filterY),
+		Size = UDim2.new(1, 0, 0, filterH),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		CanvasSize = UDim2.fromScale(0, 0),
@@ -1665,11 +1720,11 @@ local function buildPanel(): ScreenGui
 		Name = "Status",
 		Text = "Sorted by boost strength",
 		Font = FONT_BODY,
-		TextSize = 12,
+		TextSize = fs(12),
 		TextColor3 = C.muted,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(0, 318),
-		Size = UDim2.new(1, 0, 0, 18),
+		Position = UDim2.fromOffset(0, statusY),
+		Size = UDim2.new(1, 0, 0, statusH),
 		ZIndex = 4,
 		Parent = panel,
 	})
@@ -1677,8 +1732,8 @@ local function buildPanel(): ScreenGui
 	-- Bottom section: Available Creatures Grid (y = 338 to bottom)
 	local gridWrap: Frame = make("Frame", {
 		Name = "GridContainer",
-		Position = UDim2.fromOffset(0, 338),
-		Size = UDim2.new(1, 0, 1, -338),
+		Position = UDim2.fromOffset(0, gridY),
+		Size = UDim2.new(1, 0, 1, -gridY),
 		BackgroundColor3 = C.panelBot,
 		BackgroundTransparency = 0.25,
 		BorderSizePixel = 0,
@@ -1688,8 +1743,8 @@ local function buildPanel(): ScreenGui
 		corner(10),
 		stroke(C.disabled, 0.35, 1.2),
 		make("UIPadding", {
-			PaddingTop = UDim.new(0, 8),
-			PaddingBottom = UDim.new(0, 8),
+			PaddingTop = UDim.new(0, pick(8, 4)),
+			PaddingBottom = UDim.new(0, pick(8, 4)),
 			PaddingLeft = UDim.new(0, 8),
 			PaddingRight = UDim.new(0, 8),
 		}),
@@ -1713,7 +1768,7 @@ local function buildPanel(): ScreenGui
 		rowHeight = 112,
 		rowGap = 8,
 		colGap = 8,
-		minCellWidth = 200,
+		minCellWidth = pick(200, 260), -- compact: 2 columns so Name and Sub fit uncut
 		minCols = 2,
 		maxCols = 3,
 		defaultCols = 3,
@@ -1731,7 +1786,7 @@ local function buildPanel(): ScreenGui
 		Name = "EmptyState",
 		Text = "",
 		Font = FONT_BODY,
-		TextSize = 14,
+		TextSize = fs(14),
 		TextColor3 = C.muted,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextWrapped = true,
@@ -1752,7 +1807,12 @@ function AquariumSlotsController.open()
 		return
 	end
 	local existing = panelGui
-	local sg: ScreenGui = if existing and existing.Parent then existing else buildPanel()
+	-- phone rotated / window resized since the build: the compact layout differs, so rebuild
+	local sg: ScreenGui = if existing
+			and existing.Parent
+			and builtCompact == wantsCompact()
+		then existing
+		else buildPanel()
 	panelGui = sg
 	if isOpen then
 		sg.Enabled = true

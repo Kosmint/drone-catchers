@@ -35,7 +35,8 @@
 -- Companions (#229): their bonus adds into the same totals under the same caps
 --   (CreatureService.totals / BoostRules.totalsWith). Auto-sell and storage overflow skip
 --   equipped companions. Overflow never picks a creature placed in the Aquarium (if only those are
---   over the cap nothing is sold); autoSell drops placed uids too (#422).
+--   over the cap nothing is sold); autoSell drops placed uids (#422) and
+--   trade-locked ones (#306) too.
 --
 -- Pure helpers (scripts/tests/EconomyService.spec.luau): EconomyService.accrue, .overflowPick.
 
@@ -58,7 +59,9 @@ local BreweryRules = require(Shared.BreweryRules)
 local DataService = require(script.Parent.DataService)
 local CreatureService = require(script.Parent.CreatureService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
+local TradeLocks = require(script.Parent.TradeLocks)
 local BaseService = require(script.Parent.BaseService)
+local ProgressEvents = require(script.Parent.ProgressEvents)
 
 local EconomyService = {}
 
@@ -171,7 +174,8 @@ end
 
 -- Removes the creatures and pays for them. Caller has validated the uids. Equipped companions
 -- are never sold (skipped here as a last guard; the remote rejects them first).
-local function sell(player: Player, data: any, uids: { string }): number
+-- Returns the coins paid and how many sold creatures got a High Demand bonus.
+local function sell(player: Player, data: any, uids: { string }): (number, number)
 	local board = EconomyService.board()
 	local leaving: { [string]: boolean } = {}
 	for _, uid in uids do
@@ -183,10 +187,14 @@ local function sell(player: Player, data: any, uids: { string }): number
 	local total = 0
 	local essence = 0 -- Potion Brewery currency: rarity only, so fancy creatures can't be farmed
 	local removed: { [string]: boolean } = {}
+	local demandCount = 0
 	for _, uid in uids do
 		local owned = data.creatures[uid]
 		if owned and not equipped[uid] then
 			total += EconomyRules.sellPrice(owned, board, sellMult)
+			if EconomyRules.demandBonus(owned, board) > 0 then
+				demandCount += 1
+			end
 			essence += BreweryRules.essenceForCreature(owned.id)
 			data.creatures[uid] = nil
 			removed[uid] = true
@@ -215,7 +223,7 @@ local function sell(player: Player, data: any, uids: { string }): number
 		data.essence = BreweryRules.essenceOf(data) + essence
 		DataService.changed(player, "essence")
 	end
-	return total
+	return total, demandCount
 end
 
 function EconomyService.autoSell(player: Player, uids: { string }): number
@@ -229,11 +237,12 @@ function EconomyService.autoSell(player: Player, uids: { string }): number
 	end
 	local filtered: { string } = {}
 	for _, uid in uids do
-		if not placed[uid] then
+		-- never a placed creature (#422) or one offered in an open trade / gift (#306)
+		if not placed[uid] and not TradeLocks.isLocked(player, uid) then
 			table.insert(filtered, uid)
 		end
 	end
-	return sell(player, data, filtered)
+	return (sell(player, data, filtered))
 end
 
 ----------------------------------------------------------------------------
@@ -270,6 +279,9 @@ function EconomyService.enforceStorage(player: Player): number
 	for uid, owned in data.creatures do
 		if equipped[uid] then
 			continue -- equipped companions are never auto-sold
+		end
+		if TradeLocks.isLocked(player, uid) then
+			continue -- offered in an open trade / gift (#306)
 		end
 		local caughtAt = (owned :: any).caughtAt
 		if evolvingSet[uid] then
@@ -423,13 +435,22 @@ local function onSellCreatures(player: Player, uids: unknown): SellResult
 		if equipped[uid] then
 			return { ok = false, reason = "equipped" }
 		end
+		if TradeLocks.isLocked(player, uid) then
+			return { ok = false, reason = TradeLocks.REASON }
+		end
 		if inHabitat[uid] then
 			return { ok = false, reason = "in_habitat" } -- aquarium creatures are protected like buddies
 		end
 		seen[uid] = true
 		table.insert(clean, uid)
 	end
-	local coins = sell(player, data, clean)
+	local coins, demandCount = sell(player, data, clean)
+	ProgressEvents.fire(
+		player,
+		"sell",
+		#clean,
+		{ count = #clean, highDemand = demandCount > 0, demandCount = demandCount, coins = coins }
+	)
 	return { ok = true, coins = coins, sold = #clean }
 end
 

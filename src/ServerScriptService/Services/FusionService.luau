@@ -26,10 +26,14 @@ local FusionRules = require(Shared.FusionRules)
 local Guard = require(Shared.Util.Guard)
 local Stats = require(Shared.Stats)
 local Types = require(Shared.Types)
+local Creatures = require(Shared.Config.Creatures)
+local StationRules = require(Shared.StationRules)
 
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
+local TradeLocks = require(script.Parent.TradeLocks)
+local ProgressEvents = require(script.Parent.ProgressEvents)
 
 local FusionService = {}
 
@@ -82,6 +86,9 @@ local function onStartFusion(player: Player, uids: unknown): Reply
 	local data = DataService.get(player)
 	if not data then
 		return { ok = false, reason = "no_data" }
+	end
+	if TradeLocks.anyLocked(player, clean) then
+		return { ok = false, reason = TradeLocks.REASON }
 	end
 	FusionRules.reconcile(data)
 	local now = os.time()
@@ -157,6 +164,7 @@ local function onClaimFusion(player: Player): Reply
 		modifiers = table.clone(result.modifiers),
 		size = result.size,
 	}
+	StationRules.noteModifiers(data, result.modifiers) -- the Infuser remembers it after a sale (#421)
 	local entry = data.collection[result.creatureId]
 	if typeof(entry) ~= "table" then
 		entry = { caught = 0, maxStage = 1, firstCaughtAt = now }
@@ -167,6 +175,9 @@ local function onClaimFusion(player: Player): Reply
 	DataService.changed(player, "creatures")
 	DataService.changed(player, "lab")
 	DataService.changed(player, "collection")
+	DataService.changed(player, "modifiersFound")
+	local species = Creatures.byId[result.creatureId]
+	ProgressEvents.fire(player, "fuse", 1, { rarity = species and species.rarity })
 	return {
 		ok = true,
 		uid = uid,

@@ -14,6 +14,7 @@ local Drone = require(Shared.Config.Drone)
 local ZoneLighting = require(Shared.Config.ZoneLighting)
 local Quality = require(Shared.Quality)
 local DataController = require(script.Parent.DataController)
+local PostFxController = require(script.Parent.PostFxController)
 local Signal = require(Shared.Util.Signal)
 local CatchEvents = require(script.Parent.CatchEvents)
 
@@ -37,6 +38,7 @@ export type State = {
 	battery: number, -- seconds left
 	batteryMax: number,
 	batteryOnCatch: number, -- fraction of batteryMax given back per confirmed catch (aquarium boost, #208)
+	sunlightDrain: number, -- battery drain multiplier in sunlit zones (server's BoostRules.sunlightDrainMult, #428)
 	beaming: boolean,
 	peak: number,
 	maxAltitude: number,
@@ -45,6 +47,7 @@ export type State = {
 	zoneId: string,
 	locked: boolean, -- no player control (deploy / return)
 	diving: boolean, -- on the way out (the exit dive): no battery drain, no player thrust
+	batteryPaused: boolean, -- inside a rift (#505): the battery doesn't drain (the server pauses it too)
 	reentry: boolean, -- the Recall / tow exit dive (#357): straight down, camera held
 	reentryT: number, -- seconds since the exit dive started
 	ceilingWarned: boolean,
@@ -67,6 +70,7 @@ local state: State = {
 	battery = 1,
 	batteryMax = 1,
 	batteryOnCatch = 0,
+	sunlightDrain = 1,
 	beaming = false,
 	peak = 0,
 	maxAltitude = 600,
@@ -75,6 +79,7 @@ local state: State = {
 	zoneId = "",
 	locked = false,
 	diving = false,
+	batteryPaused = false,
 	reentry = false,
 	reentryT = 0,
 	ceilingWarned = false,
@@ -578,10 +583,13 @@ function FlightController.begin(run: any)
 	state.battery = run.stats.battery
 	local back = tonumber(run.batteryOnCatch) or 0
 	state.batteryOnCatch = if back == back then math.clamp(back, 0, 1) else 0
+	local sun = tonumber(run.sunlightDrain) or 1
+	state.sunlightDrain = if sun == sun then math.clamp(sun, 0.5, 1) else 1
 	state.x, state.y = 0, F.deployAltitude
 	state.vx, state.vy = 0, F.deploySpeed
 	state.tilt, state.t, state.peak = 0, 0, state.y
 	state.beaming, state.locked, state.diving = false, false, false
+	state.batteryPaused = false
 	state.reentry, state.reentryT = false, 0
 	state.ceilingWarned, state.batteryFired = false, false
 	state.zoneId = ""
@@ -599,6 +607,8 @@ function FlightController.begin(run: any)
 	snapshot(atmosphere, ATMOS_PROPS)
 	snapshot(colorCorrection, CC_PROPS)
 	snapshot(sunRays, { "Intensity" })
+	-- GPU (#281): PostFxController turns shadows, sun rays and depth of field off while flying.
+	PostFxController.setFlying(true)
 	collectFx()
 	applyLighting(presetAt(state.chapter, state.y))
 	lightingTimer = 0
@@ -609,6 +619,7 @@ end
 
 function FlightController.finish()
 	state.active = false
+	state.batteryPaused = false
 	table.clear(pushes)
 	table.clear(drainMults)
 	state.pvx, state.pvy = 0, 0
@@ -630,6 +641,7 @@ function FlightController.finish()
 	table.clear(fxImages)
 	table.clear(skyLocks)
 	restoreLighting()
+	PostFxController.setFlying(false)
 end
 
 -- Push the drone with an acceleration (studs/s^2) for `seconds` of flight time (nil =
@@ -670,6 +682,12 @@ CatchEvents.Caught:Connect(function(info: CatchEvents.CatchInfo)
 		FlightController.addBattery(state.batteryOnCatch * state.batteryMax)
 	end
 end)
+
+-- Rift (#505): the battery bar holds still while the drone is inside a rift (RiftOpened ..
+-- RiftClosed); the server adds the same paused seconds to every battery deadline.
+function FlightController.setBatteryPaused(paused: boolean)
+	state.batteryPaused = paused
+end
 
 -- External battery drain multipliers (e.g. ColdHazard). Product of all active entries.
 function FlightController.setDrainMult(id: string, mult: number)
@@ -778,11 +796,14 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 	state.tilt += (targetTilt - state.tilt) * (1 - math.exp(-F.tiltSmoothing * dt))
 
 	-- battery (real time via batteryDt so low FPS / TimeScale don't drift vs server)
-	if not state.diving then
+	if not state.diving and not state.batteryPaused then
 		local drainDt = batteryDt or dt
 		local drainMult = if state.beaming then Balance.beam.batteryDrainMult else 1
 		for _, mult in drainMults do
 			drainMult *= mult
+		end
+		if state.sunlightDrain < 1 and Chapters.zoneAt(state.chapter, math.max(0, state.y)).sunlight then
+			drainMult *= state.sunlightDrain -- solar cells offset part of the drain (#428)
 		end
 		state.battery -= drainDt * drainMult
 		if state.battery <= 0 then

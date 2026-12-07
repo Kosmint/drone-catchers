@@ -32,12 +32,16 @@ local Guard = require(Shared.Util.Guard)
 local Evolution = require(Shared.Config.Evolution)
 local EvolutionRules = require(Shared.EvolutionRules)
 local Types = require(Shared.Types)
+local Creatures = require(Shared.Config.Creatures)
+local StationRules = require(Shared.StationRules)
 
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local CreatureService = require(script.Parent.CreatureService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
+local TradeLocks = require(script.Parent.TradeLocks)
 local BaseService = require(script.Parent.BaseService)
+local ProgressEvents = require(script.Parent.ProgressEvents)
 
 local EvolutionService = {}
 
@@ -103,6 +107,10 @@ local function onStartEvolution(player: Player, uid: unknown, duplicateUids: unk
 	end
 	if not BaseService.onOwnPlot(player) then
 		return { ok = false, reason = "not_on_plot" } -- #278: stations work at home only
+	end
+
+	if TradeLocks.isLocked(player, targetUid) or TradeLocks.anyLocked(player, cleanDups) then
+		return { ok = false, reason = TradeLocks.REASON }
 	end
 
 	EvolutionRules.reconcileLab(data)
@@ -183,6 +191,7 @@ local function onClaimEvolution(player: Player): ClaimResult
 	table.remove(data.lab.evolutions, 1)
 	owned.stage = toStage
 	owned.modifiers = table.clone(keepModifiers)
+	StationRules.noteModifiers(data, keepModifiers) -- the Infuser remembers it after a sale (#421)
 
 	-- Track highest evolved stage in the Collection Book
 	local entry = data.collection[owned.id]
@@ -196,12 +205,15 @@ local function onClaimEvolution(player: Player): ClaimResult
 	DataService.changed(player, "creatures")
 	DataService.changed(player, "lab")
 	DataService.changed(player, "collection")
+	DataService.changed(player, "modifiersFound")
 
 	-- If companions (#229) are present and this creature is equipped, refresh its replicated stage
 	local refreshCompanions = (CreatureService :: any).refreshCompanions
 	if type(refreshCompanions) == "function" then
 		refreshCompanions(player)
 	end
+	local species = Creatures.byId[owned.id]
+	ProgressEvents.fire(player, "evolve", 1, { rarity = species and species.rarity })
 
 	return {
 		ok = true,

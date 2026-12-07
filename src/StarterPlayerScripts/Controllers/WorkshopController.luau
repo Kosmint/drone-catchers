@@ -164,6 +164,8 @@ local statusLabel: TextLabel? = nil
 local viewportFrame: ViewportFrame? = nil
 
 local rows: { RowWidgets } = {}
+local TECH_CARD_H = 158
+local TECH_CARD_DONE_H = 64 -- every tech bought: title + subtitle only
 local techCard: TechCardWidgets? = nil
 local buyingTech = false
 local confirmOverlay: Frame? = nil
@@ -639,6 +641,7 @@ function refreshTechCard(data: any, unlocked: boolean, atBase: boolean)
 		card.coinsLine.Visible = false
 		card.resetLine.Visible = false
 		card.buyButton.Visible = false
+		card.frame.Size = UDim2.new(1, 0, 0, TECH_CARD_DONE_H)
 		card.stroke.Color = if owned then C.success else C.disabled
 		return
 	end
@@ -650,6 +653,7 @@ function refreshTechCard(data: any, unlocked: boolean, atBase: boolean)
 	card.subtitle.Text =
 		string.format("Opens Chapter %d  ·  %s", nextTech.chapter, if chapter then chapter.name else "?")
 	card.subtitle.TextColor3 = C.cyan
+	card.frame.Size = UDim2.new(1, 0, 0, TECH_CARD_H)
 	card.engineLine.Visible = true
 	card.collectionLine.Visible = true
 	card.coinsLine.Visible = true
@@ -1083,7 +1087,7 @@ function buildTechCard(list: ScrollingFrame, trove: any): TechCardWidgets
 	local frame: Frame = make("Frame", {
 		Name = "PropulsionTech",
 		LayoutOrder = 1000,
-		Size = UDim2.new(1, 0, 0, 158),
+		Size = UDim2.new(1, 0, 0, TECH_CARD_H),
 		BackgroundColor3 = Color3.fromRGB(26, 24, 40),
 		BorderSizePixel = 0,
 		ZIndex = 4,
@@ -1213,13 +1217,13 @@ local function buildTechConfirm(panel: Frame, trove: any)
 		Name = "ConfirmDialog",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, -8, 0, 270),
+		Size = UDim2.new(1, -8, 0, 340),
 		BackgroundColor3 = C.panel,
 		BorderSizePixel = 0,
 		ZIndex = 21,
 		Parent = overlay,
 	}, {
-		make("UISizeConstraint", { MaxSize = Vector2.new(500, 270) }),
+		make("UISizeConstraint", { MaxSize = Vector2.new(520, 340) }),
 		corner(12),
 		stroke(C.danger, 0.25, 2),
 		make("UIPadding", {
@@ -1244,13 +1248,13 @@ local function buildTechConfirm(panel: Frame, trove: any)
 		Name = "Body",
 		Text = "",
 		Font = FONT_BODY,
-		TextSize = 15,
+		TextSize = 20, -- phone panel scale ~0.6: 12 px+ on screen (#446)
 		TextColor3 = C.fg,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextYAlignment = Enum.TextYAlignment.Top,
 		TextWrapped = true,
 		Position = UDim2.fromOffset(0, 34),
-		Size = UDim2.new(1, 0, 0, 124),
+		Size = UDim2.new(1, 0, 0, 190),
 		ZIndex = 22,
 		Parent = dialog,
 	})
@@ -1730,18 +1734,18 @@ local function buildGui(): ScreenGui
 			TextColor3 = C.amber,
 			TextXAlignment = Enum.TextXAlignment.Right,
 			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -244, 0.5, 0),
-			Size = UDim2.fromOffset(140, 30),
+			Position = UDim2.new(1, -268, 0.5, 0),
+			Size = UDim2.fromOffset(120, 30),
 			ZIndex = 5,
 			Parent = rowFrame,
 		})
 
-		-- BUY button: 168x68 logical px -> 109x44.2 physical px at 0.65 UIScale
+		-- BUY button: 112x68 logical px -> 73x44.2 physical px at 0.65 UIScale
 		local buyBtn: TextButton = make("TextButton", {
 			Name = "Buy",
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.fromScale(1, 0.5),
-			Size = UDim2.fromOffset(168, 68),
+			Size = UDim2.fromOffset(112, 68),
 			BackgroundColor3 = C.cyan,
 			BorderSizePixel = 0,
 			Font = FONT_HEAVY,
@@ -1756,14 +1760,14 @@ local function buildGui(): ScreenGui
 			make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) }),
 		})
 
-		-- x10 / MAX bulk buttons (#400), stacked left of the BUY button
+		-- x10 / MAX bulk buttons (#400), side by side left of the BUY button (68 tall = 44 px at 0.65 UIScale)
 		local bulkButtons: { TextButton } = {}
 		for i, def in { { text = "x10" }, { text = "MAX" } } do
 			local b: TextButton = make("TextButton", {
 				Name = "Bulk_" .. def.text,
 				AnchorPoint = Vector2.new(1, 0.5),
-				Position = UDim2.new(1, -176, 0.5, if i == 1 then -18 else 18),
-				Size = UDim2.fromOffset(56, 32),
+				Position = UDim2.new(1, if i == 1 then -190 else -120, 0.5, 0),
+				Size = UDim2.fromOffset(64, 68),
 				BackgroundColor3 = C.cyan,
 				BorderSizePixel = 0,
 				Font = FONT_HEAVY,

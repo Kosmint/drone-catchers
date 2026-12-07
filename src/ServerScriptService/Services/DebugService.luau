@@ -10,6 +10,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Guard = require(ReplicatedStorage.Shared.Util.Guard)
 local DataService = require(script.Parent.DataService)
 local BaseService = require(script.Parent.BaseService)
+local ProgressEvents = require(script.Parent.ProgressEvents)
 
 local DebugService = {}
 
@@ -26,7 +27,7 @@ end
 -- commands that don't change progress: running them doesn't mark the profile as debug-touched
 -- (lbremove changes the boards, not the caller's profile)
 local READ_ONLY: { [string]: boolean } =
-	{ help = true, dump = true, habitat = true, save = true, setting = true, lbremove = true }
+	{ help = true, dump = true, habitat = true, save = true, setting = true, lbremove = true, announce = true }
 
 -- Each command: (player, arg) -> string result
 local commands: { [string]: (Player, any) -> string } = {}
@@ -80,6 +81,38 @@ commands.setting = function(player, arg)
 	data.settings.shake = value == "true"
 	DataService.changed(player, "settings")
 	return "settings.shake = " .. value
+end
+
+-- progress "<stat> <n> [key=value ...]": fire a ProgressEvents event as if the action happened
+-- (#463 QA). Values: true / false, numbers, else strings. e.g. progress "catch 3 rarity=Rare"
+commands.progress = function(player, arg)
+	local usage = "usage: progress <stat> <n> [key=value ...]"
+	if not Guard.string(arg, 200) then
+		return usage
+	end
+	local words = string.split(arg :: string, " ")
+	local stat, n = words[1], tonumber(words[2])
+	if not stat or not ProgressEvents.stats[stat] then
+		return usage .. " (unknown stat)"
+	end
+	if not Guard.int(n, 1, 1e9) then
+		return usage .. " (n must be a whole number >= 1)"
+	end
+	local info: { [string]: any } = {}
+	for i = 3, #words do
+		local key, value = string.match(words[i], "^([%w_]+)=(.+)$")
+		if key and value then
+			if value == "true" or value == "false" then
+				info[key] = value == "true"
+			else
+				info[key] = tonumber(value) or value
+			end
+		elseif words[i] ~= "" then
+			return usage .. " (bad pair: " .. words[i] .. ")"
+		end
+	end
+	ProgressEvents.fire(player, stat, n :: number, info)
+	return string.format("fired %s x%d", stat, n :: number)
 end
 
 commands.dump = function(player)

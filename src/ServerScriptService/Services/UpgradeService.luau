@@ -28,6 +28,7 @@ local StationRules = require(Shared.StationRules)
 local DataService = require(script.Parent.DataService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
 local BaseService = require(script.Parent.BaseService)
+local ProgressEvents = require(script.Parent.ProgressEvents)
 
 local UpgradeService = {}
 
@@ -96,6 +97,7 @@ local function onBuyUpgrade(player: Player, category: unknown, id: unknown, amou
 	if cat == "rocket" and upgradeId == "engine" then
 		BaseService.refreshEngine(player)
 	end
+	ProgressEvents.fire(player, "upgrade", bought, { kind = cat .. "." .. upgradeId, level = level })
 	return { ok = true, level = level, cost = spent, bought = bought, spent = spent }
 end
 

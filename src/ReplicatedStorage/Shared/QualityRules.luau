@@ -181,6 +181,29 @@ function QualityRules.allowNearClouds(tier: Tier): boolean
 	return tier ~= "low"
 end
 
+-- Bloom / SunRays / DepthOfField and the base's global shadows (#281). ColorCorrection stays on.
+function QualityRules.allowPostFx(tier: Tier): boolean
+	return tier ~= "low"
+end
+
+-- The value a post-fx flag (Bloom/SunRays/DoF Enabled, Lighting.GlobalShadows) should have:
+-- what the place authored, off on low, and off in flight when the flag is on the flight-off list.
+function QualityRules.postFxWanted(authored: boolean, tier: Tier, flying: boolean, flightOff: boolean): boolean
+	return authored and QualityRules.allowPostFx(tier) and not (flying and flightOff)
+end
+
+-- Low tier: world SurfaceGuis further than this from the camera are disabled (#281).
+QualityRules.LOW_GUI_RADIUS = 120
+
+function QualityRules.lowGuiOff(distance: number): boolean
+	return distance > QualityRules.LOW_GUI_RADIUS
+end
+
+-- Shop night lights (tag NightLight): on only when it is night and the tier is not low (#281).
+function QualityRules.nightLightOn(night: number, tier: Tier): boolean
+	return night > 0.02 and tier ~= "low"
+end
+
 function QualityRules.allowAmbientHighlights(tier: Tier): boolean
 	return tier ~= "low"
 end

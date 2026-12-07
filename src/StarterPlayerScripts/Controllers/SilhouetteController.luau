@@ -23,6 +23,7 @@ local TAN = math.tan(math.rad(F.fov / 2))
 local CAM_DIST = (F.viewHeight / 2) / TAN
 -- just behind the far mountains (CAM_DIST / 0.3) and in front of SkyController's Earth card (+5)
 local DEPTH = CAM_DIST / 0.3 + 3
+local FADE_SECONDS = 0.6 -- rift suppress fade duration (#582)
 
 local SilhouetteController = {}
 
@@ -33,6 +34,8 @@ local cards: { Card } = {}
 local plan: { SilhouettePlan.Giant } = {}
 local clock = 0
 local running = false
+local suppressed = false
+local visibility = 1 -- 1 = normal look, 0 = hidden while suppressed (#582)
 
 local function newCard(parent: Instance): Card
 	local p = Instance.new("Part")
@@ -97,6 +100,10 @@ local function dress(c: Card, g: SilhouettePlan.Giant)
 	end
 end
 
+function SilhouetteController.suppress(on: boolean)
+	suppressed = on
+end
+
 function SilhouetteController.begin(seed: number)
 	SilhouetteController.finish()
 	local f = ensurePool()
@@ -109,11 +116,15 @@ function SilhouetteController.begin(seed: number)
 	end
 	clock = 0
 	running = true
+	suppressed = false
+	visibility = 1
 	f.Parent = workspace:FindFirstChild("FlightSpace") or workspace
 end
 
 function SilhouetteController.finish()
 	running = false
+	suppressed = false
+	visibility = 1
 	hideAll()
 	table.clear(plan)
 	if folder then
@@ -126,6 +137,15 @@ function SilhouetteController.update(dt: number)
 		return
 	end
 	clock += dt
+	local target = if suppressed then 0 else 1
+	if visibility ~= target then
+		local step = math.max(0, dt) / FADE_SECONDS
+		if visibility < target then
+			visibility = math.min(target, visibility + step)
+		else
+			visibility = math.max(target, visibility - step)
+		end
+	end
 	local cam = workspace.CurrentCamera
 	local camCF = cam.CFrame
 	local vp = cam.ViewportSize
@@ -147,8 +167,9 @@ function SilhouetteController.update(dt: number)
 			continue
 		end
 		local x, y, w, h, a = SilhouettePlan.at(g, clock, wUnits, VIEW_UNITS)
-		if x == nil or a <= 0 then
+		if x == nil or a <= 0 or visibility <= 0 then
 			if c.gui.Enabled then
+				c.label.ImageTransparency = 1
 				c.gui.Enabled = false
 			end
 			continue
@@ -164,7 +185,7 @@ function SilhouetteController.update(dt: number)
 		end
 		c.part.CFrame = camCF * CFrame.new((sx - wUnits / 2) * unit, (VIEW_UNITS / 2 - y) * unit, -DEPTH)
 		c.label.ImageColor3 = tint
-		c.label.ImageTransparency = 1 - alpha * a
+		c.label.ImageTransparency = 1 - alpha * a * visibility
 	end
 end
 

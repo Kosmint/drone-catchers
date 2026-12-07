@@ -188,6 +188,45 @@ do
 	check(km(claimed) < sunset.kmFrom, "max-altitude claim without evidence stays in Low Sky")
 end
 
+-- eventFlownThrough (#463 hazardSurvived): flight window overlap + a zone the drone reached
+do
+	local zones = Chapters.get(1).zones
+	local low, sunset, edge = zones[1], zones[2], zones[3]
+	local function occ(id: string, zone: string, startsAt: number, endsAt: number): any
+		return { id = id, chapter = 1, zone = zone, startsAt = startsAt, endsAt = endsAt, window = 0 }
+	end
+	local ev = occ("Thunderstorm", sunset.id, 1000, 1300)
+	local lowEv = occ("StarShower", low.id, 1000, 1300)
+	local midSunset = (sunset.from + sunset.to) / 2
+	check(
+		RunBounds.eventFlownThrough({ ev }, zones, 1100, 1200, midSunset) == "Thunderstorm",
+		"event on during the flight, drone reached its zone"
+	)
+	check(
+		RunBounds.eventFlownThrough({ ev }, zones, 1100, 1200, sunset.from) == "Thunderstorm",
+		"evidence at the zone bottom counts"
+	)
+	check(RunBounds.eventFlownThrough({ ev }, zones, 1100, 1200, low.to - 1) == nil, "zone never reached: nothing")
+	check(RunBounds.eventFlownThrough({ ev }, zones, 1100, 1200, nil) == nil, "no evidence: only the bottom zone")
+	check(RunBounds.eventFlownThrough({ lowEv }, zones, 1100, 1200, nil) == "StarShower", "no evidence: bottom zone ok")
+	check(
+		RunBounds.eventFlownThrough({ ev }, zones, 1100, 1050, edge.from) == nil,
+		"recalled during the ascent (end before deploy): nothing"
+	)
+	check(RunBounds.eventFlownThrough({ ev }, zones, 1100, 1100, edge.from) == nil, "zero-length flight: nothing")
+	check(RunBounds.eventFlownThrough({ ev }, zones, 1300, 1400, edge.from) == nil, "event over before the deploy")
+	check(RunBounds.eventFlownThrough({ ev }, zones, 800, 1000, edge.from) == nil, "event starts after the run ends")
+	check(RunBounds.eventFlownThrough({ ev }, zones, 900, 1001, edge.from) == "Thunderstorm", "one second overlap")
+	local ghost = occ("X", "NoSuchZone", 0, 1e10)
+	check(RunBounds.eventFlownThrough({ ghost }, zones, 1100, 1200, 1e6) == nil, "unknown zone never counts")
+	check(
+		RunBounds.eventFlownThrough({ ghost, lowEv, ev }, zones, 1100, 1200, midSunset) == "StarShower",
+		"first matching occurrence wins"
+	)
+	check(RunBounds.eventFlownThrough({}, zones, 1100, 1200, midSunset) == nil, "no events: nothing")
+	check(RunBounds.eventFlownThrough({ ev }, {}, 1100, 1200, midSunset) == nil, "no zones: nothing")
+end
+
 if failures > 0 then
 	print(("%d test(s) failed"):format(failures))
 	process.exit(1)
