@@ -428,10 +428,17 @@ local clientEnv = {
 	Instance = { new = makeInstance },
 	Color3 = roblox.Color3,
 	Enum = roblox.Enum,
-	TweenInfo = roblox.TweenInfo,
+	TweenInfo = {
+		new = function(...: any)
+			return { ... }
+		end,
+	},
 	UDim = roblox.UDim,
 	UDim2 = roblox.UDim2,
-	Vector2 = roblox.Vector2,
+	Vector2 = {
+		new = roblox.Vector2.new,
+		zero = roblox.Vector2.new(0, 0),
+	},
 	ColorSequence = roblox.ColorSequence,
 	NumberSequence = roblox.NumberSequence,
 	NumberSequenceKeypoint = roblox.NumberSequenceKeypoint,
@@ -628,10 +635,7 @@ dataChanged:Fire("passes", currentData.passes)
 
 checkAllCardPrices("DoubleCoins")
 local doubleCommon = EconomyService.sellValue(serverPlayer, "uCommon") :: number
-check(
-	doubleCommon >= baseCommon * 2 - 1 and doubleCommon <= baseCommon * 2 + 1,
-	"DoubleCoins doubles server sellValue"
-)
+check(doubleCommon >= baseCommon * 2 - 1 and doubleCommon <= baseCommon * 2 + 1, "DoubleCoins doubles server sellValue")
 
 local doubleTotal = expectedBulkTotal(sellableUids)
 check(doubleTotal > baseTotal, "DoubleCoins raises bulk total")
