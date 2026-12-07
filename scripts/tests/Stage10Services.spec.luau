@@ -108,6 +108,11 @@ local stubNodes = {
 	DebugService = { _stub = { commands = debugCommands } },
 	ProgressEvents = { _stub = ProgressStub },
 	Rewards = { _stub = RewardsStub },
+	SkinService = { _stub = {
+		grant = function()
+			return true, false
+		end,
+	} },
 	EconomyService = { _stub = {
 		baseIncomePerSecond = function(_p: any): number
 			return 10
