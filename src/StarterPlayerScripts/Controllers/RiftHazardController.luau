@@ -304,8 +304,9 @@ local function drawSlot(s: Slot, f: RiftHazardView.Frame, phase: string)
 		-- just above the ring's outline (canvas fractions: the outline is ringSize * 1.1 across),
 		-- in through the pre-telegraph, solid through the warn, gone with the hit
 		-- kept on screen (#631): a ring near a side slides its line inward, a ring near the top
-		-- puts it under the ring. Read from the canvas' own Position/Size (set this frame by
-		-- placeCanvas), not AbsolutePosition, which lags a frame.
+		-- puts it under the ring. Read from the canvas' own Position/Size (placeCanvas runs after
+		-- drawSlot, so this is last frame's spot: a pixel or two off while the ring drifts, and the
+		-- hint is still transparent on a slot's first frames).
 		local cx, cy = s.gui.Position.X.Offset, s.gui.Position.Y.Offset
 		local canvas = s.gui.Size.X.Offset
 		local vp = workspace.CurrentCamera.ViewportSize
