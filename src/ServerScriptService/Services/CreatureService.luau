@@ -356,7 +356,7 @@ function CreatureService.init()
 	DataService.Loaded:Connect(onLoaded)
 	DataService.Changed:Connect(function(player: Player, key: string)
 		if key == "passes" then
-			replicate(player) -- a pass bought mid-session shows its trail at once
+			CreatureService.refreshCompanions(player) -- slots + trail follow a pass bought mid-session
 		end
 	end)
 	Players.PlayerAdded:Connect(watchPlayer)

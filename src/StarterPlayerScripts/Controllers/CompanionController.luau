@@ -485,12 +485,19 @@ local function syncRec(rec: Rec, value: string)
 	end
 end
 
+-- a teleport (mode switch or snap) must not draw a streak across the world
+local function clearTrail(pet: Pet)
+	pet.trail:Clear()
+	pet.sparkles:Clear()
+end
+
 local function setMode(pet: Pet, mode: string, target: Vector3)
 	if pet.mode == mode then
 		return
 	end
 	pet.mode = mode
 	pet.pos = target -- snap when switching between base and flight
+	clearTrail(pet)
 	local flight = mode == "flight"
 	local size = if flight then V.flightScale else V.scale
 	pet.model:ScaleTo(math.max(0.05, pet.unitScale * size))
@@ -510,6 +517,7 @@ local function placeAtBase(pet: Pet, index: number, root: BasePart, t: number, d
 	setMode(pet, "base", target)
 	if (pet.pos - target).Magnitude > TELEPORT_DIST then
 		pet.pos = target
+		clearTrail(pet)
 	end
 	local prev = pet.pos
 	pet.pos = Spring.dampVector(pet.pos, target, FOLLOW_K, dt)
@@ -538,6 +546,7 @@ local function placeInFlight(pet: Pet, index: number, drone: Vector3, t: number,
 	setMode(pet, "flight", target)
 	if (pet.pos - target).Magnitude > TELEPORT_DIST then
 		pet.pos = target
+		clearTrail(pet)
 	end
 	pet.pos = Spring.dampVector(pet.pos, target, FLIGHT_K, dt)
 	local wantYaw = if heading > 0 then YAW_RIGHT else YAW_LEFT -- faces the way the drone flies
