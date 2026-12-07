@@ -12,7 +12,6 @@
 -- and cleaned up automatically when the flight HUD hides at run end.
 
 local CollectionService = game:GetService("CollectionService")
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -749,10 +748,8 @@ function ScannerController.update(dt: number, fs: FlightController.State, run: R
 		chip = if found and found:IsA("GuiObject") then found else nil
 		skyChip = chip
 	end
-	-- the HUD layer doesn't ignore the top-bar inset; panels in a ScreenGui that does are shifted
-	local layerGui = layer:FindFirstAncestorOfClass("ScreenGui")
-	local layerIgnores = layerGui ~= nil and layerGui.IgnoreGuiInset
-	local insetY = GuiService:GetGuiInset().Y
+	-- AbsolutePosition is in the same space for every ScreenGui (IgnoreGuiInset or not), so tagged
+	-- panels from other screens compare directly
 	local nPanels = #avoidPanels
 	for i = 1, nPanels + 1 + #taggedAvoid do
 		local panel: GuiObject? = if i <= nPanels
@@ -766,10 +763,6 @@ function ScannerController.update(dt: number, fs: FlightController.State, run: R
 		if panelGui and not panelGui.Enabled then
 			continue
 		end
-		local shiftY = 0
-		if panelGui and panelGui.IgnoreGuiInset ~= layerIgnores then
-			shiftY = if panelGui.IgnoreGuiInset then -insetY else insetY
-		end
 		if panel.Name == "Beam" and not isTouch then
 			continue
 		end
@@ -782,9 +775,9 @@ function ScannerController.update(dt: number, fs: FlightController.State, run: R
 		end
 		local pPos = panel.AbsolutePosition
 		local rx1 = pPos.X - fPos.X - blipMargin
-		local ry1 = pPos.Y + shiftY - fPos.Y - blipMargin
+		local ry1 = pPos.Y - fPos.Y - blipMargin
 		local rx2 = pPos.X - fPos.X + pSize.X + blipMargin
-		local ry2 = pPos.Y + shiftY - fPos.Y + pSize.Y + blipMargin
+		local ry2 = pPos.Y - fPos.Y + pSize.Y + blipMargin
 		avoidCount += 1
 		local r = avoidRects[avoidCount]
 		r.x1, r.y1, r.x2, r.y2 = rx1, ry1, rx2, ry2
