@@ -214,4 +214,23 @@ function SkinRules.skinsFromAchievement(track: any, tier: any): { string }
 	return out
 end
 
+-- Achievement skins a player already earned: every skin whose track has claimed >= its tier in
+-- `achievements` ({ [trackId]: { claimed: number } }). Used to backfill on load.
+function SkinRules.skinsFromClaimed(achievements: any): { string }
+	local out: { string } = {}
+	if type(achievements) ~= "table" then
+		return out
+	end
+	for _, s in Skins.list do
+		local track, tier = s.source.track, s.source.tier
+		if s.source.kind == "achievement" and track and tier then
+			local entry = achievements[track]
+			if type(entry) == "table" and type(entry.claimed) == "number" and entry.claimed >= tier then
+				table.insert(out, s.id)
+			end
+		end
+	end
+	return out
+end
+
 return SkinRules

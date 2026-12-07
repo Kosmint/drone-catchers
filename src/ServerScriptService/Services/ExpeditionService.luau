@@ -84,6 +84,8 @@ local CreatureService = require(script.Parent.CreatureService)
 local BaseService = require(script.Parent.BaseService)
 local TradeLocks = require(script.Parent.TradeLocks)
 local ProgressEvents = require(script.Parent.ProgressEvents)
+local SkinService = require(script.Parent.SkinService)
+local SkinRules = require(Shared.SkinRules)
 local RiftService = require(script.Parent.RiftService)
 
 type CargoItem = { spawnId: number, creature: string, modifiers: { string }, size: string, value: number }
@@ -922,6 +924,14 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 		run.cargo,
 		{ spawnId = spawn.id, creature = spawn.creature, modifiers = modifiers, size = size, value = value }
 	)
+	-- the event on in this zone now: the launch snapshot, else the live timetable (long runs)
+	local catchSkyEvent = if riftId
+		then nil
+		else SkyEventRules.conditionAt(run.skyEvents, spawn.zone, os.time()) or SkyEventRules.conditionAt(
+			SkyEventRules.snapshot(run.chapter, os.time(), 0),
+			spawn.zone,
+			os.time()
+		)
 	ProgressEvents.fire(player, "catch", 1, {
 		creatureId = spawn.creature,
 		rarity = rarity.id,
@@ -931,15 +941,14 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 		zone = if riftId then nil else spawn.zone, -- a rift catch has no zone, it has riftId (#505)
 		chapter = run.chapter,
 		riftId = riftId,
-		-- the event on in this zone now: the launch snapshot, else the live timetable (long runs)
-		skyEvent = if riftId
-			then nil
-			else SkyEventRules.conditionAt(run.skyEvents, spawn.zone, os.time()) or SkyEventRules.conditionAt(
-				SkyEventRules.snapshot(run.chapter, os.time(), 0),
-				spawn.zone,
-				os.time()
-			),
+		skyEvent = catchSkyEvent,
 	})
+	-- event skins (Aurora Night etc.): only the server's own event info counts
+	if catchSkyEvent then
+		for _, skinId in SkinRules.skinsFromEvent(catchSkyEvent) do
+			SkinService.grant(player, skinId, "event")
+		end
+	end
 	-- battery back (#208): the allowance grows by the seconds the client adds to its bar
 	-- (FlightController.addBattery), capped at a full bar right now: allowance <= elapsed + max,
 	-- so a modified client can't bank bonus from catches made at full battery.

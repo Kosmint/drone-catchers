@@ -10,9 +10,10 @@
 -- has `priceConfirmed = true`. The real price lives in the Creator Dashboard; the shop shows the live
 -- price (MarketplaceService GetProductInfo) and uses the config number only as a fallback label.
 --
--- ROBLOX IDS ARE 0 until Kosmint creates the passes / products in the Creator Dashboard; the lead
--- then fills `id`. An entry with id 0 is never prompted and never granted. Pass ids and product ids
--- are separate Roblox id spaces, so the lookups below are per kind.
+-- ROBLOX IDS: created by Kosmint in the Creator Dashboard (#609, 2026-12-07) and pinned per key in
+-- scripts/tests/Monetization.spec.luau. An entry with id 0 is never prompted and never granted. Pass
+-- ids and product ids are separate Roblox id spaces, so the lookups below are per kind.
+-- Never enable free trials on these passes (a trial looks like a purchase; #647 review).
 --
 -- Fields:
 --   key            stable string id (saved in data.passes for passes, logs, UI); never rename one
@@ -222,7 +223,7 @@ local list: { Entry } = {
 	{
 		key = "LuckyDrone",
 		kind = "pass",
-		id = 0,
+		id = 2110014621,
 		name = "Lucky Drone",
 		blurb = "+50% luck on every flight",
 		priceProposal = 149,
@@ -236,7 +237,7 @@ local list: { Entry } = {
 	{
 		key = "SuperLuckyDrone",
 		kind = "pass",
-		id = 0,
+		id = 2108583924,
 		name = "Super Lucky Drone",
 		blurb = "+100% luck on every flight",
 		priceProposal = 349,
@@ -250,7 +251,7 @@ local list: { Entry } = {
 	{
 		key = "DoubleCoins",
 		kind = "pass",
-		id = 0,
+		id = 2109351014,
 		name = "2x Coins",
 		blurb = "Double coins from income and sales",
 		priceProposal = 249,
@@ -262,7 +263,7 @@ local list: { Entry } = {
 	{
 		key = "VIP",
 		kind = "pass",
-		id = 0,
+		id = 2107684123,
 		name = "VIP",
 		blurb = "VIP tag, plot decoration, trail and +10% coins",
 		priceProposal = 199,
@@ -279,7 +280,7 @@ local list: { Entry } = {
 	{
 		key = "ExtraBoostSlots",
 		kind = "pass",
-		id = 0,
+		id = 2110637945,
 		name = "Extra Boost Slots",
 		blurb = "+3 Galaxy Aquarium boost slots",
 		priceProposal = 249,
@@ -291,7 +292,7 @@ local list: { Entry } = {
 	{
 		key = "BiggerStorage",
 		kind = "pass",
-		id = 0,
+		id = 2109267031,
 		name = "Bigger Storage",
 		blurb = "+100 storage space",
 		priceProposal = 99,
@@ -305,7 +306,7 @@ local list: { Entry } = {
 	{
 		key = "FastLaunch",
 		kind = "pass",
-		id = 0,
+		id = 2110928115,
 		name = "Fast Launch",
 		blurb = "Launch cooldown -50%",
 		priceProposal = 99,
@@ -317,7 +318,7 @@ local list: { Entry } = {
 	{
 		key = "BiggerCargo",
 		kind = "pass",
-		id = 0,
+		id = 2107768249,
 		name = "Bigger Cargo",
 		blurb = "+3 cargo slots on your drone",
 		priceProposal = 149,
@@ -330,7 +331,7 @@ local list: { Entry } = {
 	{
 		key = "PetSlot",
 		kind = "pass",
-		id = 0,
+		id = 2111008056,
 		name = "+1 Pet Slot",
 		blurb = "Bring one more companion along",
 		priceProposal = 199,
@@ -342,7 +343,7 @@ local list: { Entry } = {
 	{
 		key = "PetTrail",
 		kind = "pass",
-		id = 0,
+		id = 2110160535,
 		name = "Pet Trail",
 		blurb = "A sparkle trail behind your companions",
 		priceProposal = 49,
@@ -358,7 +359,7 @@ local list: { Entry } = {
 	{
 		key = "PotionLuck1",
 		kind = "product",
-		id = 0,
+		id = 3741128494,
 		name = "Luck Potion I",
 		blurb = "+100% luck for 60 min",
 		priceProposal = 29,
@@ -372,7 +373,7 @@ local list: { Entry } = {
 	{
 		key = "PotionLuck2",
 		kind = "product",
-		id = 0,
+		id = 3741128529,
 		name = "Luck Potion II",
 		blurb = "+1000% luck for 10 min",
 		priceProposal = 79,
@@ -386,7 +387,7 @@ local list: { Entry } = {
 	{
 		key = "PotionModifier",
 		kind = "product",
-		id = 0,
+		id = 3741128580,
 		name = "Modifier Potion",
 		blurb = "x2 modifier chance for 30 min",
 		priceProposal = 29,
@@ -399,7 +400,7 @@ local list: { Entry } = {
 	{
 		key = "PotionSpeed",
 		kind = "product",
-		id = 0,
+		id = 3741128634,
 		name = "Speed Potion",
 		blurb = "+30% drone speed for 30 min",
 		priceProposal = 19,
@@ -411,7 +412,7 @@ local list: { Entry } = {
 	{
 		key = "PotionEvolution",
 		kind = "product",
-		id = 0,
+		id = 3741128780,
 		name = "Evolution Potion",
 		blurb = "Speed up an evolution or fusion",
 		priceProposal = 29,
@@ -424,7 +425,7 @@ local list: { Entry } = {
 	{
 		key = "PotionResearch",
 		kind = "product",
-		id = 0,
+		id = 3741128866,
 		name = "Research Potion",
 		blurb = "Halve the remaining research time",
 		priceProposal = 29,
@@ -437,7 +438,7 @@ local list: { Entry } = {
 	{
 		key = "ServerLuck",
 		kind = "product",
-		id = 0,
+		id = 3741128988,
 		name = "Server Luck",
 		blurb = "x2 luck for everyone in this server for 15 min",
 		priceProposal = 99,
@@ -453,7 +454,7 @@ local list: { Entry } = {
 	{
 		key = "CoinPackSmall",
 		kind = "product",
-		id = 0,
+		id = 3741129084,
 		name = "Coin Pack",
 		blurb = "1 hour of your income",
 		priceProposal = 39,
@@ -465,7 +466,7 @@ local list: { Entry } = {
 	{
 		key = "CoinPackMedium",
 		kind = "product",
-		id = 0,
+		id = 3741129167,
 		name = "Coin Crate",
 		blurb = "3 hours of your income",
 		priceProposal = 99,
@@ -477,7 +478,7 @@ local list: { Entry } = {
 	{
 		key = "CoinPackLarge",
 		kind = "product",
-		id = 0,
+		id = 3741129249,
 		name = "Coin Vault",
 		blurb = "10 hours of your income",
 		priceProposal = 299,
@@ -489,7 +490,7 @@ local list: { Entry } = {
 	{
 		key = "InstantRecharge",
 		kind = "product",
-		id = 0,
+		id = 3741129355,
 		name = "Instant Recharge",
 		blurb = "Refill your drone battery mid-flight",
 		priceProposal = 25,
@@ -509,7 +510,7 @@ local list: { Entry } = {
 	{
 		key = "Pet1",
 		kind = "product",
-		id = 0,
+		id = 3741129455,
 		name = "Nimbus",
 		blurb = "A sky cub companion (+5% bonus)",
 		priceProposal = 99,
@@ -522,7 +523,7 @@ local list: { Entry } = {
 	{
 		key = "Pet2",
 		kind = "product",
-		id = 0,
+		id = 3741129539,
 		name = "Comet",
 		blurb = "A sky cub companion (+5% bonus)",
 		priceProposal = 99,
@@ -535,7 +536,7 @@ local list: { Entry } = {
 	{
 		key = "Pet3",
 		kind = "product",
-		id = 0,
+		id = 3741129583,
 		name = "Luna",
 		blurb = "A space cub companion (+5% bonus)",
 		priceProposal = 99,
@@ -549,7 +550,7 @@ local list: { Entry } = {
 	{
 		key = "SkinCometChaser",
 		kind = "product",
-		id = 0,
+		id = 3741129694,
 		name = "Comet Chaser Rocket",
 		blurb = "Rocket skin: blue comet flame and trail",
 		priceProposal = 99,
@@ -562,7 +563,7 @@ local list: { Entry } = {
 	{
 		key = "SkinStarlight",
 		kind = "product",
-		id = 0,
+		id = 3741129807,
 		name = "Starlight Drone",
 		blurb = "Drone skin: starry beam and capture sparkle",
 		priceProposal = 99,
