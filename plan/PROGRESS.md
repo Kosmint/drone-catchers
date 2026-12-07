@@ -1,6 +1,6 @@
 # PROGRESS
 
-**Current stage:** Stage 11 — Luck & Rift Ladder (started 2026-12-04): everything merged (client hazards #580 on 2026-12-07); gate Issue #632 posted 2026-12-07 (every entrance R1-R9 recorded with `video_capture`, phone shots per tier); its two findings are merged (#629 R8 readable, #633 phone hint + scanner blips), so it closes with the humans' Null reaction. Stage 12 — Monetization, Skins, Retention: contract #608, `Shared/CodeRules` #615 and `Shared/MonetizationRules` #616 merged; work Issues #620–#625 are drafted (`taslak`, unassigned) and start after the Stage 11 gate; prices, names, codes and the group wait for the humans on #609. Stage 9 waits only for the Moon art (#448, upload by a human). Stage 7.5: TradeService #307 merged 2026-12-07 (two-player test by the humans, security re-review of the main merge). Stage 10 closed 2026-12-07 (gate #520). What still needs a real phone is on the single human list on #26.
+**Current stage:** Stage 12 — Monetization, Skins, Retention (started 2026-12-07): the humans' decisions are on #609 (prices as proposed, no Auto-Collect, Instant Recharge 25 R only on an empty battery, pets Nimbus / Comet / Luna, code LIFTOFF, luck items hidden for restricted accounts, 2x Coins above the boost cap); the group and the Roblox ids wait for Kosmint (#609). Assigned to Kosmint's Claude: #638 (Config/Monetization decisions), #620 (pass hooks), #621 (SkinService); drafts #622–#625, #634, #639 (MonetizationService) follow as its queue frees; #232 dupe tests + a fresh two-player trade test are planned in Stage 12 (both before release). Stage 11 closed 2026-12-07 (gate #632, polish draft #636 for Stage 14). Stage 9 closed 2026-12-07 (Moon art #448 merged, gate #637; the Earth part of #404 moved to Stage 14). Secret creature models live (#612). The Geminis are off until a human turns them back on. What still needs a real phone is on the single human list on #26.
 
 **Stage 3:** closed 2026-11-29 (gate #183). **Stage 4:** closed 2026-11-29 (gate #186). **Stage 5:** closed 2026-11-29 (gate #204). Since 2026-11-29 the lead may merge PRs that touch no human files (AGENTS.md "Who merges", PR #182).
 
@@ -162,7 +162,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - scene check: new checks g (path axis ≤ 0.1 stud, path reaches the entrance) and h (every path starts ≥ 0.3 stud inside the plaza), obstacles measured by their real shape. 0 errors.
   - Evolution and Fusion countdowns were checked in the code only; the live "open, wait, changed?" test needs a running job.
 
-## Stage 9 — Chapter 2: Near Space (started 2026-12-01)
+## Stage 9 — Chapter 2: Near Space (started 2026-12-01, closed 2026-12-07, gate #637)
 - [x] Contract #336: Chapter 2 data behind the chapter gate (PR #373, Ch1 golden fixtures from main).
 - [x] Orbital Booster unlock, Rocket T3, cinematic, chapter picker (#337 → PR #374). Follow-up #376: reset warning + confirm step, charge after install.
 - [x] #338 Chapter 2 sky: part 1 (2D, PR #375) merged; PC + phone screenshots posted on #338 (2026-12-02). Decision: Earth and Moon stay 2D (no 3D); the richer 2D Moon/Earth is #404 → PR #448, waiting for the image upload (directory approval or a manual upload, see #26). #338 closed 2026-12-04. The CH 2 tab is closed: it was the simulator's click offset, and the tab now has a 44 px pad (#417).
@@ -191,7 +191,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 - [x] 2026-12-04: #462 (plan Stage 9), #474 (balance simulation: with the current Config, Ch1 takes about 8 h 42 min to 10 h against the 45-75 min target; the suggested numbers are not applied, muhammet842 decides on #26, lead report 2026-12-04), #477 (Gemini paused) and #479 (Stage 10 contract) merged.
 - Draft Issues #336–#342: contract (Ch2 data behind the chapter gate), Orbital Booster + Rocket T3, Ch2 sky + 3D Earth/Moon, Ch2 hazards, Ch2 creatures, Ch2 events, space music + Drone T2. They start after the Stage 8 gate.
 
-## Stage 11 — Luck & Rift Ladder (started 2026-12-04)
+## Stage 11 — Luck & Rift Ladder (started 2026-12-04, closed 2026-12-07, gate #632)
 - [x] 2026-12-04: contract #502 and RiftRules #503 merged; the rest of 12-04 is in the Stage 9 list above (night to 12-05 morning).
 - [x] 2026-12-05, first half: #515 (Rift Odds in the Luck Reactor), #519 (Drone Feed overlay), #522 (entrance effects R1-R5), #525 (rift look in flight), #533 (RiftDebriefView), #534 (R2-R5 creatures), #538 (R6-R9 cinematics), #539 (RiftSkyPalette), #542 (rift section in the Mission Debrief), #543 (RiftEconomy spec), #545 (Collection Book RIFTS tab) merged. Also: #537 (#535 Market phone layout shows 2+ rows) and #527 (#526 Daily Rewards auto-open never gets in the way, Stage 10 follow-up).
 - [x] 2026-12-05, second half:
@@ -223,6 +223,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - Debug: `secret` / `secret 'clear'`.
   - Studio-tested: planned, seen in Edge of Space, caught (15B), duplicate and forged catches refused. The T9 card was not checked, because MCP can't hold the beam.
 - [x] 2026-12-07: #580 (#578) rift hazards on the client merged after muhammet842's R1 + R9 test and a sub-agent security review (no new remote). #563 closed.
+- [x] 2026-12-07: Stage 11 closed by muhammet842 (the Null entrance follows the designed order). Polish for Stage 14: #636 (recognisable drone pieces, giant on screen 2-3 s, title readable ≥2 s). Secret creature models merged (#612): the advisor imported the FBX through Open Cloud, the lead set up the templates and saw both in flight (place v596).
 - [x] 2026-12-07: gate tour (#530 closed) → gate Issue #632. Findings fixed: #629 (#627) R8 Hollow entrance text was white on white; #633 (#631) the ring hint stays on screen on phones and scanner blips keep off the rift rows (tag `ScannerAvoid`). Also #630 (#628) mission counts shortened ("50K / 50K").
 - [x] Also done on 2026-12-05: #590 (#586) rift catch celebrations T6-T10 (Kosmint's Gemini). #595 (#591) R6-R9 landmark art (Çağan's Gemini); the lead uploaded it and added the ids to `SkyArt.riftLandmarks`. #531: rift economy end-to-end test (lead, Studio).
 
@@ -336,12 +337,12 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 5 Base Core & Economy | ✅ | ✅ gate #204 |
 | 6 Creatures, Aquarium, Boosts, Modifiers | ✅ | gate #261 |
 | 7 Evolution/Fusion, Research, Potions, Persistence | ✅ | gate #303 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
-| 7.5 Gifts & Trading | ✅ TradeRules + TradeService (#307, merged 2026-12-07) | two-player test by the humans |
+| 7.5 Gifts & Trading | ✅ TradeRules + TradeService (#307, merged 2026-12-07) | dupe tests #232 + a fresh two-player test, planned in Stage 12 (before release) |
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
-| 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 done (-22 % Ch2 flight GPU). Gate Issue after #448 | — |
+| 9 Chapter 2 | ✅ closed 2026-12-07 (Moon art #448; Earth part of #404 → Stage 14) | gate #637 |
 | 10 Achievements, Quests, Tutorial, Balance | ✅ | gate #520 |
-| 11 Luck & Rift Ladder | 🔨 started 2026-12-04; see the Stage 11 section. Done: contract (#502), RiftRules (#503), RiftService R1-R9, creatures R2-R9, cinematics, entrance + Drone Feed, rift skies with R1-R5 landmarks, Collection Book RIFTS tab, debrief rift section, achievements, Rift Odds, server hazard checks, the eject debrief, silhouettes fade in rifts, full-screen T6-T10 catch card, Secret creatures in flight (#606). T6-T10 celebrations (#590), economy end-to-end test (#531), R6-R9 landmarks (#595), client hazards (#580). Gate #632 posted, findings merged (#629, #633) | waits for the humans' Null reaction on #632 |
-| 12 Monetization, Skins, Retention | 🔨 contract #608, CodeRules #615, MonetizationRules #616 merged; drafts #620–#625 and #634 start after the Stage 11 gate; decisions on #609 | — |
+| 11 Luck & Rift Ladder | 🔨 started 2026-12-04; see the Stage 11 section. Done: contract (#502), RiftRules (#503), RiftService R1-R9, creatures R2-R9, cinematics, entrance + Drone Feed, rift skies with R1-R5 landmarks, Collection Book RIFTS tab, debrief rift section, achievements, Rift Odds, server hazard checks, the eject debrief, silhouettes fade in rifts, full-screen T6-T10 catch card, Secret creatures in flight (#606). T6-T10 celebrations (#590), economy end-to-end test (#531), R6-R9 landmarks (#595), client hazards (#580). Gate #632, findings merged (#629, #633); closed 2026-12-07 | gate #632 (Null polish → #636, Stage 14) |
+| 12 Monetization, Skins, Retention | 🔨 started 2026-12-07; contract #608, CodeRules #615, MonetizationRules #616 merged; decisions on #609 (group + ids open); #638, #620, #621 assigned; drafts #622–#625, #634, #639; #232 + two-player trade test before release | — |
 | 13 Buffer | ⏳ | — |
 | 14 Polish & Release | ⏳ | — |
 
@@ -410,7 +411,7 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Quest NPC homes (#487): the Collector and the Engineer stand on ledges outside the Sky Garden / Lab Wing rim barrier, players talk to them across it; the way to the Collector past a bush and an EdgeStone is only about 2.5 studs wide; the Achievement Board sign is small from the spawn (about 75 studs).
 - Quest dialog (#490): the NPC portrait is a coloured circle with the NPC's initial, until NPC portrait art exists. Claim answers "Quests open soon!" until QuestService (#493) merges.
 - DAILY HUD button (#494): the calendar icon is built from frames and a star glyph, not uploaded art.
-- Secret creatures HushLantern and RedHollowMoth (#606) fly with the shared Placeholder model. The lead makes the real models (Blender).
+- ~~Secret creatures fly with the shared Placeholder model~~: real models HushLantern and RedHollowMoth (#612, 2026-12-07). Nits from review: the moth's Stage 2 collar reads a little like beads, its Stage 3 bands a little like hoops.
 - A Secret catch has no server-wide announce yet (#606): the only banner path is rift-only, so it should get the T9 celebration only (not seen in Studio yet). `02_CONTENT` says "T9 + server announce".
 - ~~Chapter 2 creatures spawn with the Placeholder model~~: replaced by the 11 Fable models (#387, 2026-12-02).
 - ~~`Config/Boosts` Ch2 boosts shown "(soon)"~~: live since #449 (2026-12-04).
@@ -428,7 +429,7 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
   - Chapter 2 ambience loops (Space Presence 1/2, Hollow Rumble 3) and zone calls (Metal Stress set), picked by title in #450.
 
   Sky event stings and loops (#284) will be added here too.
-- Chapter 2 Moon: richer 2D art in draft PR #448, waiting for a human to upload `art/out/ch2/moon_big.png` (the MCP `upload_image` is blocked). The Earth part of #404 waits on the same upload.
+- ~~Chapter 2 Moon~~: richer 2D art merged (#448, asset 139542223215973, 2026-12-07). The Earth part of #404 (city lights, atmosphere line, cloud swirls) is Stage 14 polish.
 - Achievement Board panel (#478): reward icons are letter chips (C/E/P/T) until icon art exists.
 - Rift creatures R2-R9 (#534, #554): all 20 use the shared placeholder rift model until their own models exist. R2-R5: StrobeRay, BlinkSprite, NoiseEel, SnowCrab, EchoManta, ReverbWisp, MirrorBat, HazeSerpent, OasisJelly. R6-R9: PrismStag, RefractionSerpent, ShardSwarm, AbyssAngler, HollowEye, DeepLeviathan, OutlineWraith, EmptyWhale, NullWanderer, NothingMoth, TheUnmade.
 - Rift landmarks (#566): R6-R9 have none yet (palette only).

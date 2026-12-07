@@ -154,8 +154,10 @@ for i, e in Monetization.list do
 		elseif fx.kind == "coinPack" then
 			check(isPos(fx.incomeSeconds), `{ftag}: incomeSeconds`)
 			check(isInt(fx.minCoins, 1, 1e9), `{ftag}: minCoins`)
-		elseif fx.kind == "autoCollect" or fx.kind == "recharge" then
-			check(not e.onSale, `{ftag}: undecided effect is not on sale`)
+		elseif fx.kind == "recharge" then
+			check(e.perRunMax == 1, `{ftag}: at most one recharge per flight`)
+			check(e.onlyWhenBatteryEmpty == true, `{ftag}: offered only when the battery is empty`)
+			check(e.autoPrompt == false, `{ftag}: the prompt is never opened automatically`)
 		end
 	end
 	if sellsLuck then
@@ -169,6 +171,8 @@ for i, e in Monetization.list do
 	end
 	check((e.announce == true) == isServerLuck, `{tag}: announce exactly on Server Luck`)
 end
+check(Monetization.byKey.AutoCollect == nil, "AutoCollect was removed (#609): the key is never reused")
+check(Monetization.EFFECTS.autoCollect == nil, "no autoCollect effect kind")
 check(randomCount == 0, "no paid random item in the first catalogue (pets are direct sales, §5d)")
 
 ----------------------------------------------------------------------------
@@ -181,7 +185,6 @@ local PASSES = {
 	"VIP",
 	"ExtraBoostSlots",
 	"BiggerStorage",
-	"AutoCollect",
 	"FastLaunch",
 	"BiggerCargo",
 	"PetSlot",
@@ -262,15 +265,37 @@ check(
 ----------------------------------------------------------------------------
 -- companion pets, paid part (§5d)
 ----------------------------------------------------------------------------
+for _, e in Monetization.list do
+	check(e.priceConfirmed, `{e.key}: price confirmed by the humans (#609)`)
+	local luck = false
+	for _, fx in e.effects do
+		local isLuckPotion = fx.kind == "potion" and (fx.id == "Luck1" or fx.id == "Luck2")
+		if fx.kind == "luck" or fx.kind == "serverLuck" or isLuckPotion then
+			luck = true
+		end
+	end
+	check(luck == (e.hideWhenRestricted == true), `{e.key}: hideWhenRestricted exactly on luck entries`)
+end
 check(#pets == 3, "exactly 3 special pets")
 local petIds: { [string]: boolean } = {}
 for _, e in pets do
 	check(e.priceProposal == 99 and e.priceConfirmed, `{e.key}: 99 Robux, decided by the humans`)
+	check(not e.onSale and e.waitsFor == "model, then a Config/Creatures entry", `{e.key}: waits for model + creature`)
 	check(e.random == false, `{e.key}: a direct sale, not random`)
 	local id = e.effects[1].id
 	check(not petIds[id], `{e.key}: its own pet ({id})`)
 	petIds[id] = true
 end
+check(
+	Monetization.byKey.Pet1.name == "Nimbus"
+		and Monetization.byKey.Pet2.name == "Comet"
+		and Monetization.byKey.Pet3.name == "Luna",
+	"special pets are named Nimbus, Comet, Luna"
+)
+check(
+	petIds.PetNimbus == true and petIds.PetComet == true and petIds.PetLuna == true,
+	"special pet creature ids are PetNimbus, PetComet, PetLuna"
+)
 check(#petSlotPasses == 1, "one +1 Pet Slot pass")
 local slotPass = petSlotPasses[1]
 if slotPass then
