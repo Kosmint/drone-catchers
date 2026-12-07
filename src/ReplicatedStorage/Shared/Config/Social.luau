@@ -28,4 +28,8 @@ Social.reactionCooldownSeconds = 3 -- per sender, any target, any reaction
 Social.sameTargetTypeSeconds = 600 -- each reaction type once per target per 10 min (per sender)
 Social.visitCooldownSeconds = 5 -- between VisitPlot / ReturnHome requests
 
+-- Group reward (Stage 12 #623, plan/01_ARCHITECTURE.md §4d): +luck while the player is in the game's
+-- Roblox group, and a one-time gift on joining. id 0 = off until Kosmint names the group (#609).
+Social.group = { id = 0, luck = 0.05, giftPotion = "Luck1" }
+
 return Social
