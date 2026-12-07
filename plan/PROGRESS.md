@@ -1,6 +1,6 @@
 # PROGRESS
 
-**Current stage:** Stage 9 — Chapter 2: Near Space (started 2026-12-01; all done except the Moon art #448, gate Issue after it), Stage 10 — Achievements, Quest NPCs, Tutorial, Balancing (started 2026-12-04: contract merged in #479, then #464–#473; order on #463), and Stage 7.5 — Gifts & Trading (TradeService #307 is approved and waits for the two-player Studio test; a human starts it). Gates #183, #186, #204, #261, #303 and #371 are closed; what still needs a real phone is on the single human list on #26.
+**Current stage:** Stage 11 — Luck & Rift Ladder (started 2026-12-04): everything merged (client hazards #580 on 2026-12-07); only the gate is left (#530 rift world tour, every entrance recorded with `video_capture`, gate Issue). Stage 12 — Monetization, Skins, Retention: contract #608, `Shared/CodeRules` #615 and `Shared/MonetizationRules` #616 merged; work Issues #620–#625 are drafted (`taslak`, unassigned) and start after the Stage 11 gate; prices, names, codes and the group wait for the humans on #609. Stage 9 waits only for the Moon art (#448, upload by a human). Stage 7.5: TradeService #307 passed the two-player test, being updated from main. Stage 10 closed 2026-12-07 (gate #520). What still needs a real phone is on the single human list on #26.
 
 **Stage 3:** closed 2026-11-29 (gate #183). **Stage 4:** closed 2026-11-29 (gate #186). **Stage 5:** closed 2026-11-29 (gate #204). Since 2026-11-29 the lead may merge PRs that touch no human files (AGENTS.md "Who merges", PR #182).
 
@@ -222,13 +222,8 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - A Secret has a "???" card in the book but doesn't count toward completion (lead decision): no companion-slot or Tech-unlock change for existing players.
   - Debug: `secret` / `secret 'clear'`.
   - Studio-tested: planned, seen in Edge of Space, caught (15B), duplicate and forged catches refused. The T9 card was not checked, because MCP can't hold the beam.
-- [ ] Open:
-  - #578 / PR #580: rift hazards on the client. The lead took over the fixes because Kosmint's Claude ran out of tokens.
-    - Done: rings readable (thick outline, dark backing, white blink, 1.5 s pre-telegraph), drawn after the camera update and over the HUD panels. The edge arrows are gone.
-    - Done: "Dodge the ring!" on the first two hazards of a rift, a HITS LEFT label, and a lost pip pops.
-    - Waiting for muhammet842's R1 + R9 look in the morning of 2026-12-06.
-  - #563: closes after #580 merges and the lead's end-to-end Studio test.
-  - #530: rift world in flight (lead). R1-R9 landmarks are live; it closes after the Stage 11 gate tour (PC + phone screenshots per tier).
+- [x] 2026-12-07: #580 (#578) rift hazards on the client merged after muhammet842's R1 + R9 test and a sub-agent security review (no new remote). #563 closed.
+- [ ] Open: #530 rift world in flight (lead); it closes after the Stage 11 gate tour (every entrance recorded with `video_capture`, PC + phone screenshots per tier).
 - [x] Also done on 2026-12-05: #590 (#586) rift catch celebrations T6-T10 (Kosmint's Gemini). #595 (#591) R6-R9 landmark art (Çağan's Gemini); the lead uploaded it and added the ids to `SkyArt.riftLandmarks`. #531: rift economy end-to-end test (lead, Studio).
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
@@ -345,8 +340,8 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
 | 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 done (-22 % Ch2 flight GPU). Gate Issue after #448 | — |
 | 10 Achievements, Quests, Tutorial, Balance | ✅ | gate #520 |
-| 11 Luck & Rift Ladder | 🔨 started 2026-12-04; see the Stage 11 section. Done: contract (#502), RiftRules (#503), RiftService R1-R9, creatures R2-R9, cinematics, entrance + Drone Feed, rift skies with R1-R5 landmarks, Collection Book RIFTS tab, debrief rift section, achievements, Rift Odds, server hazard checks, the eject debrief, silhouettes fade in rifts, full-screen T6-T10 catch card, Secret creatures in flight (#606). T6-T10 celebrations (#590), economy end-to-end test (#531), R6-R9 landmarks (#595). Open: client hazards (#580), then the gate | — |
-| 12 Monetization, Skins, Retention | ⏳ | — |
+| 11 Luck & Rift Ladder | 🔨 started 2026-12-04; see the Stage 11 section. Done: contract (#502), RiftRules (#503), RiftService R1-R9, creatures R2-R9, cinematics, entrance + Drone Feed, rift skies with R1-R5 landmarks, Collection Book RIFTS tab, debrief rift section, achievements, Rift Odds, server hazard checks, the eject debrief, silhouettes fade in rifts, full-screen T6-T10 catch card, Secret creatures in flight (#606). T6-T10 celebrations (#590), economy end-to-end test (#531), R6-R9 landmarks (#595), client hazards (#580). Open: the gate (#530 tour + entrance videos) | — |
+| 12 Monetization, Skins, Retention | 🔨 contract #608, CodeRules #615, MonetizationRules #616 merged; drafts #620–#625 start after the Stage 11 gate; decisions on #609 | — |
 | 13 Buffer | ⏳ | — |
 | 14 Polish & Release | ⏳ | — |
 
