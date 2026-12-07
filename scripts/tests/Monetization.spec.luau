@@ -410,6 +410,13 @@ do
 	check(anyId[Social.group.id] == nil, "group id is not a pass / product id")
 end
 
+-- one effect per product: ProcessReceipt applies effects in memory with no partial-grant undo (#647)
+for _, e in Monetization.list do
+	if e.kind == "product" then
+		check(#e.effects == 1, `{e.key}: exactly one effect (no partial grants)`)
+	end
+end
+
 print(`Monetization: {passed} passed, {failures} failed`)
 if failures > 0 then
 	process.exit(1)

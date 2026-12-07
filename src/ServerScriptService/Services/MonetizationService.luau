@@ -386,7 +386,7 @@ local function processLocked(
 	local after = applyEffects(player, data, entry)
 	journal[purchaseId] = os.time()
 	for _, fn in after do
-		local ok, err = pcall(fn)
+		local ok, err = pcall(fn :: () -> any)
 		if not ok then
 			log("announcement failed: " .. tostring(err))
 		end

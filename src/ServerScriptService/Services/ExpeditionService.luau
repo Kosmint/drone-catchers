@@ -1312,7 +1312,7 @@ end
 -- was not recalled, at most perRunMax times (MonetizationRules.rechargeAllowed; the "battery empty"
 -- offer rule is the client UI's, see rechargeAllowed). Refills one full bar from now and tells the
 -- client (BatteryRecharged). Returns true when applied; false + reason ("no_run", "recalled",
--- "limit") otherwise. Never called from a remote.
+-- "launching", "limit") otherwise. Never called from a remote.
 function ExpeditionService.applyRecharge(player: Player, entry: any): (boolean, string?)
 	local run = runs[player]
 	if not run then
@@ -1321,6 +1321,9 @@ function ExpeditionService.applyRecharge(player: Player, entry: any): (boolean, 
 	local now = os.clock()
 	if run.recallAt ~= nil then
 		return false, "recalled"
+	end
+	if launching(run, now) then
+		return false, "launching" -- still on the pad: nothing to refill yet (the buyer gets the fallback)
 	end
 	if not MonetizationRules.rechargeAllowed(entry, run.recharges) then
 		return false, "limit"
