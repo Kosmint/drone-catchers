@@ -270,6 +270,8 @@ do
 	check(near(BoostRules.launchCooldown(none, 0 / 0), cdBase), "cooldown: NaN mult ignored")
 	check(near(BoostRules.launchCooldown(none, 3), cdBase), "cooldown: a pass never lengthens it")
 	check(near(BoostRules.launchCooldown(none, 0.25), cdBase * 0.25), "cooldown: floor mult 0.25")
+	check(near(BoostRules.launchCooldown(none, 0), cdBase * 0.25), "cooldown: 0 mult floors at 0.25")
+	check(near(BoostRules.launchCooldown(none, 0.1), cdBase * 0.25), "cooldown: 0.1 mult floors at 0.25")
 	-- companion slots
 	check(BoostRules.companionSlots({}, nil) == 1, "slots: no extra = start")
 	check(BoostRules.companionSlots({}, 1) == 2, "slots: +1")

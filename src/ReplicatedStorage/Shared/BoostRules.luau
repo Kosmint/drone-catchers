@@ -178,8 +178,8 @@ end
 function BoostRules.launchCooldown(t: Totals, passMult: number?): number
 	local base = Balance.launch.cooldownSeconds * less(t, "launchCooldown")
 	local m = 1
-	if type(passMult) == "number" and passMult == passMult and passMult >= 0 then
-		m = math.min(passMult, 1)
+	if type(passMult) == "number" and passMult == passMult then
+		m = math.clamp(passMult, 0.25, 1) -- same floor as MonetizationRules.launchCooldownMult
 	end
 	return base * m
 end
