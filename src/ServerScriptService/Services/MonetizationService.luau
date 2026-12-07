@@ -463,12 +463,56 @@ if RunService:IsStudio() then
 	}
 end
 
+-- Studio-only QA commands (never registered on a live server): Studio refuses scripted clicks on the
+-- purchase prompt, so the gate tests drive the real ProcessReceipt / pass paths from here.
+--   receipt "<productKey> [purchaseId]"  -> ProcessReceipt with a fake receipt (same id = a retry)
+--   pass "<passKey>"                     -> record the pass as if GetPassOwnershipAsync said Owned
+--   failsaves <n>                         -> the next n receipt saves fail (NotProcessedYet path)
+local function registerStudioCommands()
+	if not RunService:IsStudio() then
+		return
+	end
+	local DebugService = require(script.Parent.DebugService) :: any
+	DebugService.commands.receipt = function(player: Player, arg: any): string
+		local key, purchaseId = string.match(tostring(arg or ""), "^(%w+)%s*(%S*)$")
+		local entry = key and Monetization.byKey[key]
+		if not entry or entry.kind ~= "product" or entry.id == 0 then
+			return 'usage: receipt "<productKey> [purchaseId]" (a product with a real id)'
+		end
+		local id = if purchaseId and purchaseId ~= "" then purchaseId else HttpService:GenerateGUID(false)
+		local decision = MonetizationService.processReceipt({
+			PlayerId = player.UserId,
+			ProductId = entry.id,
+			PurchaseId = id,
+			CurrencySpent = entry.priceProposal,
+		})
+		return `receipt {key} {id}: {decision.Name}`
+	end
+	DebugService.commands.pass = function(player: Player, arg: any): string
+		local entry = Monetization.byKey[tostring(arg or "")]
+		if not entry or entry.kind ~= "pass" then
+			return "usage: pass <passKey>"
+		end
+		grantPass(player, entry)
+		return `pass {entry.key} recorded (Studio QA)`
+	end
+	DebugService.commands.failsaves = function(_player: Player, arg: any): string
+		local n = tonumber(arg)
+		if not n or n < 0 or n ~= n then
+			return "usage: failsaves <n>"
+		end
+		failSaves = math.floor(n)
+		return `next {failSaves} receipt save(s) fail`
+	end
+end
+
 function MonetizationService.init()
 	-- the only place ProcessReceipt is set
 	MarketplaceService.ProcessReceipt = MonetizationService.processReceipt
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(onGamePassFinished)
 	DataService.Loaded:Connect(onLoaded)
 	publishServerLuck()
+	registerStudioCommands()
 
 	local function watch(player: Player)
 		task.spawn(checkPolicy, player)
