@@ -83,6 +83,14 @@ local CreatureStub = {
 	end,
 }
 
+-- nothing is in a trade in these tests (TradeLocks is bound by TradeService at runtime)
+local TradeLocksStub = {
+	REASON = "in_trade",
+	isLocked = function()
+		return false
+	end,
+}
+
 -- ProgressEvents (#463): records what the service fires
 local progress: { { player: any, stat: string, amount: number, info: any } } = {}
 local ProgressStub = {
@@ -92,6 +100,7 @@ local ProgressStub = {
 }
 
 local stubNodes = {
+	TradeLocks = { _stub = TradeLocksStub },
 	DataService = { _stub = DataStub },
 	ProgressEvents = { _stub = ProgressStub },
 	CreatureService = { _stub = CreatureStub },
