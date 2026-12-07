@@ -54,25 +54,10 @@ ShopCopy.TABS = {
 
 ShopCopy.FOOTER_NOTE = "Everything in Drone Catchers can be reached for free. Purchases are optional."
 
-local PASS_DESCRIPTIONS: { [string]: string } = {
-	LuckyDrone = "One-time pass: +50% luck on every flight.",
-	SuperLuckyDrone = "One-time pass: +100% luck on every flight.",
-	DoubleCoins = "One-time pass: x2 coins from habitat income and creature sales.",
-	VIP = "One-time pass: VIP tag, base trail, plot decor, and +10% coins.",
-	ExtraBoostSlots = "One-time pass: +3 Galaxy Aquarium boost slots.",
-	BiggerStorage = "One-time pass: +100 creature storage space.",
-	FastLaunch = "One-time pass: launch cooldown cut by 50%.",
-	BiggerCargo = "One-time pass: +3 cargo slots on every flight.",
-	PetSlot = "One-time pass: bring +1 extra companion pet along.",
-	PetTrail = "One-time pass: adds a sparkle trail behind your companions.",
-}
-
-local PRODUCT_DESCRIPTIONS: { [string]: string } = {
-	PotionLuck1 = "Adds 1 Luck Potion I (+100% luck for 60 min) to your potions.",
-	PotionLuck2 = "Adds 1 Luck Potion II (+1000% luck for 10 min) to your potions.",
-	PotionModifier = "Adds 1 Modifier Potion (x2 modifier chance for 30 min) to your potions.",
-	PotionSpeed = "Adds 1 Speed Potion (+30% drone speed for 30 min) to your potions.",
-	ServerLuck = "x2 luck for everyone in this server for 15 min (stacks up to 2h; ends when this server closes).",
+local COSMETIC_LABELS: { [string]: string } = {
+	VipTag = "VIP tag",
+	VipTrail = "base trail",
+	VipDecor = "plot decor",
 }
 
 local function finiteNumber(v: any): number?
@@ -126,6 +111,179 @@ local function formatHours(seconds: number): string
 		return if h == 1 then "1 hour" else `{h} hours`
 	end
 	return NumberFormat.duration(seconds)
+end
+
+local function formatMinutes(seconds: number): string
+	local s = math.max(0, math.floor(seconds + 0.5))
+	if s >= 60 and s <= 3600 and s % 60 == 0 then
+		return `{math.floor(s / 60)} min`
+	end
+	if s > 3600 and s % 3600 == 0 then
+		return `{math.floor(s / 3600)}h`
+	end
+	return NumberFormat.duration(s)
+end
+
+local function formatCeiling(seconds: number): string
+	local s = math.max(0, math.floor(seconds + 0.5))
+	if s >= 3600 and s % 3600 == 0 then
+		return `{math.floor(s / 3600)}h`
+	end
+	if s >= 60 and s % 60 == 0 then
+		return `{math.floor(s / 60)} min`
+	end
+	return NumberFormat.duration(s)
+end
+
+local function plural(count: number, one: string, many: string): string
+	return if count == 1 then one else many
+end
+
+local function joinList(items: { string }): string
+	local n = #items
+	if n == 0 then
+		return ""
+	elseif n == 1 then
+		return items[1]
+	elseif n == 2 then
+		return `{items[1]} and {items[2]}`
+	end
+	local head = table.concat(items, ", ", 1, n - 1)
+	return `{head}, and {items[n]}`
+end
+
+local function describePass(entry: any): string?
+	if type(entry.effects) ~= "table" or #entry.effects == 0 then
+		return nil
+	end
+
+	local cosmetics: { string } = {}
+	local hasPetTrail = false
+	for _, fx in entry.effects do
+		if type(fx) == "table" and fx.kind == "cosmetic" and type(fx.id) == "string" then
+			if fx.id == "PetTrail" then
+				hasPetTrail = true
+			else
+				local label = COSMETIC_LABELS[fx.id]
+				if label then
+					table.insert(cosmetics, label)
+				elseif type(Monetization.COSMETICS[fx.id]) == "string" then
+					table.insert(cosmetics, Monetization.COSMETICS[fx.id])
+				end
+			end
+		end
+	end
+
+	local coinsFx = findEffect(entry, "coins")
+	if #cosmetics > 0 then
+		local parts = table.clone(cosmetics)
+		if coinsFx ~= nil then
+			table.insert(parts, `+{formatPercent(nonNegNumber(coinsFx.amount))} coins`)
+		end
+		return `One-time pass: {joinList(parts)}.`
+	end
+
+	local luckFx = findEffect(entry, "luck")
+	if luckFx ~= nil then
+		return `One-time pass: +{formatPercent(nonNegNumber(luckFx.amount))} luck on every flight.`
+	end
+
+	if coinsFx ~= nil then
+		local mult = 1 + nonNegNumber(coinsFx.amount)
+		return `One-time pass: {formatMult(mult)} coins from habitat income and creature sales.`
+	end
+
+	local boostSlotsFx = findEffect(entry, "boostSlots")
+	if boostSlotsFx ~= nil then
+		local count = math.floor(nonNegNumber(boostSlotsFx.amount))
+		return `One-time pass: +{count} Galaxy Aquarium boost {plural(count, "slot", "slots")}.`
+	end
+
+	local storageFx = findEffect(entry, "storage")
+	if storageFx ~= nil then
+		local count = math.floor(nonNegNumber(storageFx.amount))
+		return `One-time pass: +{NumberFormat.commas(count)} creature storage space.`
+	end
+
+	local cooldownFx = findEffect(entry, "launchCooldown")
+	if cooldownFx ~= nil then
+		return `One-time pass: launch cooldown cut by {formatPercent(nonNegNumber(cooldownFx.amount))}.`
+	end
+
+	local cargoFx = findEffect(entry, "cargo")
+	if cargoFx ~= nil then
+		local count = math.floor(nonNegNumber(cargoFx.amount))
+		return `One-time pass: +{count} cargo {plural(count, "slot", "slots")} on every flight.`
+	end
+
+	local petSlotsFx = findEffect(entry, "petSlots")
+	if petSlotsFx ~= nil then
+		local count = math.floor(nonNegNumber(petSlotsFx.amount))
+		return `One-time pass: bring +{count} extra companion {plural(count, "pet", "pets")} along.`
+	end
+
+	if hasPetTrail then
+		return "One-time pass: adds a sparkle trail behind your companions."
+	end
+
+	return nil
+end
+
+local function formatPotionEffect(def: Potions.Def): string
+	local stat = def.stat
+	local mult = finiteNumber(def.mult) or 1
+	if stat == "luck" then
+		return `+{formatPercent(math.max(0, mult - 1))} luck`
+	elseif stat == "modifierChance" then
+		return `{formatMult(positiveMult(mult))} modifier chance`
+	elseif stat == "droneSpeed" then
+		return `+{formatPercent(math.max(0, mult - 1))} drone speed`
+	elseif stat == "battery" then
+		return `+{formatPercent(math.max(0, mult - 1))} battery`
+	elseif stat == "beamRange" then
+		return `+{formatPercent(math.max(0, mult - 1))} beam range`
+	elseif stat == "coin" then
+		return `{formatMult(positiveMult(mult))} coins`
+	end
+	return def.blurb
+end
+
+local function describePotionProduct(potionFx: { [string]: any }): string?
+	local id = potionFx.id
+	if type(id) ~= "string" then
+		return nil
+	end
+	local def = Potions.byId[id]
+	if not def then
+		return nil
+	end
+	local rawCount = finiteNumber(potionFx.count)
+	local count = if rawCount ~= nil and rawCount >= 1 then math.floor(rawCount) else 1
+	local effectText = formatPotionEffect(def)
+	local sec = finiteNumber(def.seconds)
+	local runs = finiteNumber(def.runs)
+	local detail = effectText
+	if sec ~= nil and sec > 0 then
+		detail = `{effectText} for {formatMinutes(sec)}`
+	elseif runs ~= nil and runs > 0 then
+		local runCount = math.floor(runs)
+		detail = `{effectText} for {runCount} {plural(runCount, "run", "runs")}`
+	end
+	local itemText = if count == 1 then `1 {def.name}` else `{count}x {def.name}`
+	return `Adds {itemText} ({detail}) to your potions.`
+end
+
+local function describeServerLuck(serverFx: { [string]: any }): string?
+	local mult = positiveMult(serverFx.mult)
+	local seconds = nonNegNumber(serverFx.seconds)
+	local maxSeconds = nonNegNumber(serverFx.maxSeconds)
+	if seconds <= 0 or maxSeconds <= 0 then
+		return nil
+	end
+	local dur = formatMinutes(seconds)
+	local ceiling = formatCeiling(maxSeconds)
+	local head = `{formatMult(mult)} luck for everyone in this server for {dur}`
+	return `{head} (stacks up to {ceiling}; ends when this server closes).`
 end
 
 -- Which shop tab an entry belongs to, or nil if it is never sold in the Shop UI
@@ -185,13 +343,14 @@ function ShopCopy.priceText(livePrice: number?, fallbackPrice: number?): string
 end
 
 -- Short, honest, kid-friendly description for one shop card.
+-- All numbers are derived from Config/Monetization and Config/Potions so descriptions stay truthful
+-- if config values change.
 function ShopCopy.description(entry: any, ctx: OddsContext?): string
 	if type(entry) ~= "table" then
 		return ""
 	end
-	local key = if type(entry.key) == "string" then entry.key else ""
 	if entry.kind == "pass" then
-		local copy = PASS_DESCRIPTIONS[key]
+		local copy = describePass(entry)
 		if copy then
 			return copy
 		end
@@ -204,9 +363,19 @@ function ShopCopy.description(entry: any, ctx: OddsContext?): string
 			local minCoins = NumberFormat.short(nonNegNumber(coinFx.minCoins))
 			return `Gives {NumberFormat.short(coins)} coins now ({hours} of your base income, min {minCoins}).`
 		end
-		local copy = PRODUCT_DESCRIPTIONS[key]
-		if copy then
-			return copy
+		local potionFx = findEffect(entry, "potion")
+		if potionFx ~= nil then
+			local copy = describePotionProduct(potionFx)
+			if copy then
+				return copy
+			end
+		end
+		local serverFx = findEffect(entry, "serverLuck")
+		if serverFx ~= nil then
+			local copy = describeServerLuck(serverFx)
+			if copy then
+				return copy
+			end
 		end
 	end
 	return if type(entry.blurb) == "string" then entry.blurb else ""

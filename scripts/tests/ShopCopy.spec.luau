@@ -10,12 +10,14 @@ local Shared = mock.Shared
 local Balance = mock.require(Shared.Config.Balance)
 local Monetization = mock.require(Shared.Config.Monetization)
 local Modifiers = mock.require(Shared.Config.Modifiers)
+local Potions = mock.require(Shared.Config.Potions)
 local Rifts = mock.require(Shared.Config.Rifts)
 local BoostRules = mock.require(Shared.BoostRules)
 local MonetizationRules = mock.require(Shared.MonetizationRules)
 local RiftOddsView = mock.require(Shared.RiftOddsView)
 local RiftRules = mock.require(Shared.RiftRules)
 local ShopCopy = mock.require(Shared.ShopCopy)
+local NumberFormat = mock.require(Shared.Util.NumberFormat)
 
 local failures, passed = 0, 0
 local function check(cond: boolean, msg: string)
@@ -127,12 +129,215 @@ end
 -- Descriptions & Coin Pack scaling
 ----------------------------------------------------------------------------
 do
+	local function formatPct(frac: number): string
+		local text = ("%.1f"):format(frac * 100):gsub("%.0$", "")
+		return text .. "%"
+	end
+
+	local function formatMult(m: number): string
+		return "x" .. (("%.2f"):format(m):gsub("0+$", ""):gsub("%.$", ""))
+	end
+
+	local function hasEffectKind(entry: any, kind: string): boolean
+		for _, fx in entry.effects do
+			if fx.kind == kind then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function checkContains(desc: string, want: string, key: string)
+		check(string.find(desc, want, 1, true) ~= nil, `{key} desc includes "{want}" (got "{desc}")`)
+	end
+
+	-- Every on-sale shop entry must have a non-empty description whose numbers match Configs
 	for _, entry in Monetization.list do
 		if ShopCopy.tabOf(entry) ~= nil and entry.onSale then
 			local desc = ShopCopy.description(entry)
 			check(type(desc) == "string" and #desc > 0, `description non-empty for {entry.key}`)
+
+			for _, fx in entry.effects do
+				if fx.kind == "luck" then
+					checkContains(desc, `+{formatPct(fx.amount)} luck`, entry.key)
+				elseif fx.kind == "coins" then
+					local want = if hasEffectKind(entry, "cosmetic")
+						then `+{formatPct(fx.amount)} coins`
+						else `{formatMult(1 + fx.amount)} coins`
+					checkContains(desc, want, entry.key)
+				elseif fx.kind == "boostSlots" or fx.kind == "cargo" or fx.kind == "petSlots" then
+					checkContains(desc, `+{fx.amount}`, entry.key)
+				elseif fx.kind == "storage" then
+					checkContains(desc, `+{NumberFormat.commas(fx.amount)}`, entry.key)
+				elseif fx.kind == "launchCooldown" then
+					checkContains(desc, formatPct(fx.amount), entry.key)
+				elseif fx.kind == "potion" then
+					local def = Potions.byId[fx.id]
+					check(def ~= nil, `{entry.key} potion {tostring(fx.id)} exists`)
+					if def then
+						checkContains(desc, def.name, entry.key)
+						checkContains(desc, tostring(fx.count), entry.key)
+						local statWant = if def.stat == "modifierChance" or def.stat == "coin"
+							then formatMult(def.mult)
+							else `+{formatPct(def.mult - 1)}`
+						checkContains(desc, statWant, entry.key)
+						if def.seconds then
+							checkContains(desc, `{math.floor(def.seconds / 60)} min`, entry.key)
+						end
+					end
+				elseif fx.kind == "serverLuck" then
+					checkContains(desc, `{formatMult(fx.mult)} luck`, entry.key)
+					checkContains(desc, `{math.floor(fx.seconds / 60)} min`, entry.key)
+					checkContains(desc, `up to {math.floor(fx.maxSeconds / 3600)}h`, entry.key)
+				elseif fx.kind == "coinPack" then
+					local h = math.floor(fx.incomeSeconds / 3600)
+					local hourWant = if h == 1 then "1 hour" else `{h} hours`
+					checkContains(desc, hourWant, entry.key)
+					checkContains(desc, `min {NumberFormat.short(fx.minCoins)}`, entry.key)
+				end
+			end
 		end
 	end
+
+	-- Exact copy regression checks for current Config values
+	local EXPECTED_COPY: { [string]: string } = {
+		LuckyDrone = "One-time pass: +50% luck on every flight.",
+		SuperLuckyDrone = "One-time pass: +100% luck on every flight.",
+		DoubleCoins = "One-time pass: x2 coins from habitat income and creature sales.",
+		VIP = "One-time pass: VIP tag, base trail, plot decor, and +10% coins.",
+		ExtraBoostSlots = "One-time pass: +3 Galaxy Aquarium boost slots.",
+		BiggerStorage = "One-time pass: +100 creature storage space.",
+		FastLaunch = "One-time pass: launch cooldown cut by 50%.",
+		BiggerCargo = "One-time pass: +3 cargo slots on every flight.",
+		PetSlot = "One-time pass: bring +1 extra companion pet along.",
+		PetTrail = "One-time pass: adds a sparkle trail behind your companions.",
+		PotionLuck1 = "Adds 1 Luck Potion I (+100% luck for 60 min) to your potions.",
+		PotionLuck2 = "Adds 1 Luck Potion II (+1000% luck for 10 min) to your potions.",
+		PotionModifier = "Adds 1 Modifier Potion (x2 modifier chance for 30 min) to your potions.",
+		PotionSpeed = "Adds 1 Speed Potion (+30% drone speed for 30 min) to your potions.",
+		ServerLuck = "x2 luck for everyone in this server for 15 min (stacks up to 2h; ends when this server closes).",
+	}
+	for key, want in EXPECTED_COPY do
+		local got = ShopCopy.description(Monetization.byKey[key])
+		check(got == want, `{key} exact description: got "{got}"`)
+	end
+
+	-- Dynamic derivation checks: changing Config numbers changes descriptions automatically
+	local function cloneWithEffects(key: string, effects: { any }): any
+		local copy = table.clone(Monetization.byKey[key])
+		copy.effects = effects
+		return copy
+	end
+
+	local function checkDesc(entry: any, want: string, label: string, ctx: any)
+		local got = ShopCopy.description(entry, ctx)
+		check(got == want, `{label}: got "{got}"`)
+	end
+
+	checkDesc(
+		cloneWithEffects("LuckyDrone", { { kind = "luck", amount = 0.75 } }),
+		"One-time pass: +75% luck on every flight.",
+		"LuckyDrone derives +75% from effects.amount",
+		nil
+	)
+	checkDesc(
+		cloneWithEffects("DoubleCoins", { { kind = "coins", amount = 2.0 } }),
+		"One-time pass: x3 coins from habitat income and creature sales.",
+		"DoubleCoins derives x3 from effects.amount",
+		nil
+	)
+	checkDesc(
+		cloneWithEffects("VIP", {
+			{ kind = "coins", amount = 0.25 },
+			{ kind = "cosmetic", id = "VipTag" },
+			{ kind = "cosmetic", id = "VipTrail" },
+			{ kind = "cosmetic", id = "VipDecor" },
+		}),
+		"One-time pass: VIP tag, base trail, plot decor, and +25% coins.",
+		"VIP derives +25% coins from effects.amount",
+		nil
+	)
+	checkDesc(
+		cloneWithEffects("ExtraBoostSlots", { { kind = "boostSlots", amount = 1 } }),
+		"One-time pass: +1 Galaxy Aquarium boost slot.",
+		"ExtraBoostSlots derives count + singular grammar",
+		nil
+	)
+	checkDesc(
+		cloneWithEffects("BiggerStorage", { { kind = "storage", amount = 1500 } }),
+		"One-time pass: +1,500 creature storage space.",
+		"BiggerStorage derives count with commas",
+		nil
+	)
+	checkDesc(
+		cloneWithEffects("FastLaunch", { { kind = "launchCooldown", amount = 0.25 } }),
+		"One-time pass: launch cooldown cut by 25%.",
+		"FastLaunch derives 25% from effects.amount",
+		nil
+	)
+	checkDesc(
+		cloneWithEffects("BiggerCargo", { { kind = "cargo", amount = 1 } }),
+		"One-time pass: +1 cargo slot on every flight.",
+		"BiggerCargo derives count + singular grammar",
+		nil
+	)
+	checkDesc(
+		cloneWithEffects("PetSlot", { { kind = "petSlots", amount = 2 } }),
+		"One-time pass: bring +2 extra companion pets along.",
+		"PetSlot derives count + plural grammar",
+		nil
+	)
+	checkDesc(
+		cloneWithEffects("PotionLuck1", { { kind = "potion", id = "Luck1", count = 3 } }),
+		"Adds 3x Luck Potion I (+100% luck for 60 min) to your potions.",
+		"Potion product derives multi-count from effects.count",
+		nil
+	)
+	checkDesc(
+		cloneWithEffects("PotionSpeed", { { kind = "potion", id = "Battery", count = 1 } }),
+		"Adds 1 Battery Potion (+50% battery for 5 runs) to your potions.",
+		"Run-based potion derives mult and runs from Config/Potions",
+		nil
+	)
+	checkDesc(
+		cloneWithEffects("PotionSpeed", { { kind = "potion", id = "Magnet", count = 1 } }),
+		"Adds 1 Magnet Potion (+40% beam range for 20 min) to your potions.",
+		"Magnet potion derives mult and duration from Config/Potions",
+		nil
+	)
+	checkDesc(
+		cloneWithEffects("PotionSpeed", { { kind = "potion", id = "Coin", count = 1 } }),
+		"Adds 1 Coin Potion (x2 coins for 30 min) to your potions.",
+		"Coin potion derives multiplier and duration from Config/Potions",
+		nil
+	)
+	checkDesc(
+		cloneWithEffects("ServerLuck", {
+			{ kind = "serverLuck", mult = 3, seconds = 20 * 60, maxSeconds = 3 * 3600 },
+		}),
+		"x3 luck for everyone in this server for 20 min (stacks up to 3h; ends when this server closes).",
+		"ServerLuck derives mult, seconds, and maxSeconds from effects",
+		nil
+	)
+
+	-- Dynamic Potion config change test using a temporary synthetic potion def
+	Potions.byId.__TestDynamic = {
+		id = "__TestDynamic",
+		name = "Test Luck Potion",
+		stat = "luck",
+		mult = 3.5,
+		seconds = 45 * 60,
+		available = true,
+		color = Potions.byId.Luck1.color,
+		blurb = "test",
+	}
+	local dynEntry = cloneWithEffects("PotionLuck1", { { kind = "potion", id = "__TestDynamic", count = 1 } })
+	local dynPotionDesc = ShopCopy.description(dynEntry)
+	Potions.byId.__TestDynamic = nil
+	check(
+		dynPotionDesc == "Adds 1 Test Luck Potion (+250% luck for 45 min) to your potions.",
+		`Potion description derives mult & duration dynamically from Config/Potions (got "{dynPotionDesc}")`
+	)
 
 	local serverLuckDesc = ShopCopy.description(Monetization.byKey.ServerLuck)
 	local hasThisServer = string.find(string.lower(serverLuckDesc), "this server", 1, true) ~= nil
@@ -145,6 +350,15 @@ do
 	local expected = MonetizationRules.coinPackCoins(Monetization.byKey.CoinPackSmall, 10)
 	check(expected == 36000, "sanity: 10/s * 3600 = 36000")
 	check(string.find(smallScaled, "36K coins", 1, true) ~= nil, "CoinPackSmall scales with baseIncomePerSec")
+
+	local customPackEntry =
+		cloneWithEffects("CoinPackSmall", { { kind = "coinPack", incomeSeconds = 5 * 3600, minCoins = 5000 } })
+	checkDesc(
+		customPackEntry,
+		"Gives 5K coins now (5 hours of your base income, min 5K).",
+		"CoinPack derives hours and minCoins from effects",
+		{ baseIncomePerSec = 0 }
+	)
 end
 
 ----------------------------------------------------------------------------
