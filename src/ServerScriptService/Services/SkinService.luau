@@ -2,8 +2,7 @@
 -- SkinService (Stage 12 contract, plan/01_ARCHITECTURE.md §4d): owned / equipped rocket and drone
 -- skins (Config/Skins, rules in Shared/SkinRules). COSMETIC ONLY: nothing here changes a number.
 --
--- Contract stubs: both remotes answer { ok = false, reason = "not_ready" } until the SkinService
--- helper Issue fills them in. Target behaviour (the helper implements it):
+-- Behaviour:
 --   EquipSkin(kind: "rocket"|"drone", skinId: string) -> { ok, reason? }
 --     Guard both arguments (Guard.oneOf kind, Guard.string(skinId, Skins.maxIdLength)), then
 --     SkinRules.equip(data.skins, kind, skinId); DataService.changed(player, "skins"); set the
@@ -23,18 +22,100 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
+local Guard = require(Shared.Util.Guard)
+local Skins = require(Shared.Config.Skins)
+local SkinRules = require(Shared.SkinRules)
+local DataService = require(script.Parent.DataService)
 
 local SkinService = {}
 
-type Reply = { ok: boolean, reason: string? }
+type Reply = { ok: boolean, reason: string?, cost: number? }
 
-local function notReady(_player: Player): Reply
-	return { ok = false, reason = "not_ready" }
+local KINDS = { rocket = true, drone = true }
+
+local function skinsOf(player: Player): SkinRules.SkinData?
+	local data = DataService.get(player)
+	if not data then
+		return nil
+	end
+	return data.skins
+end
+
+-- mirror the equipped ids onto the Player so every client draws the right look
+local function applyAttributes(player: Player, skins: SkinRules.SkinData)
+	player:SetAttribute("SkinRocket", skins.equipped.rocket)
+	player:SetAttribute("SkinDrone", skins.equipped.drone)
+end
+
+local function onEquip(player: Player, kind: unknown, skinId: unknown): Reply
+	if not Guard.oneOf(kind, KINDS) or not Guard.string(skinId, Skins.maxIdLength) then
+		return { ok = false, reason = "bad" }
+	end
+	local skins = skinsOf(player)
+	if not skins then
+		return { ok = false, reason = "no_data" }
+	end
+	local ok, reason = SkinRules.equip(skins, kind, skinId)
+	if not ok then
+		return { ok = false, reason = reason }
+	end
+	applyAttributes(player, skins)
+	DataService.changed(player, "skins")
+	return { ok = true }
+end
+
+local function onBuy(player: Player, skinId: unknown): Reply
+	if not Guard.string(skinId, Skins.maxIdLength) then
+		return { ok = false, reason = "bad" }
+	end
+	local data = DataService.get(player)
+	if not data then
+		return { ok = false, reason = "no_data" }
+	end
+	-- no yield from the check to the grant: a second BuySkin can't slip in between
+	local canBuy, reason, cost = SkinRules.canBuy(data, skinId)
+	if not canBuy or not cost then
+		return { ok = false, reason = reason or "bad", cost = cost }
+	end
+	if not DataService.addCoins(player, -cost) then
+		return { ok = false, reason = "coins", cost = cost }
+	end
+	local granted = SkinRules.grant(data.skins, skinId, "coins")
+	if not granted then
+		data.coins += cost -- cannot happen after canBuy; never keep coins for a skin we didn't give
+		DataService.changed(player, "coins")
+		return { ok = false, reason = "bad", cost = cost }
+	end
+	DataService.changed(player, "skins")
+	return { ok = true, cost = cost }
+end
+
+-- Other sources (MonetizationService "robux", Rewards "achievement", catch events "event").
+-- SkinRules.grant only accepts a skin from its own source kind. Returns ok, newlyOwned.
+function SkinService.grant(player: Player, skinId: string, via: string): (boolean, boolean)
+	local skins = skinsOf(player)
+	if not skins then
+		return false, false
+	end
+	local ok, note = SkinRules.grant(skins, skinId, via)
+	if not ok then
+		return false, false
+	end
+	local isNew = note ~= "owned"
+	if isNew then
+		DataService.changed(player, "skins")
+	end
+	return true, isNew
 end
 
 function SkinService.init()
-	Net.on("EquipSkin", notReady)
-	Net.on("BuySkin", notReady)
+	Net.on("EquipSkin", onEquip)
+	Net.on("BuySkin", onBuy)
+
+	DataService.Loaded:Connect(function(player: Player, data)
+		SkinRules.normalize(data.skins)
+		applyAttributes(player, data.skins)
+	end)
 end
 
 return SkinService
