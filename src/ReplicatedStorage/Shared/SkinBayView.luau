@@ -1,0 +1,170 @@
+--!strict
+-- SkinBayView (Stage 12 #622): pure card model for the Skin Bay panel. No instances.
+--   cards(data, kind)        -> { Card } in display order: Default first, then owned, then the rest
+--   Card.state               "equipped" | "owned" | "buy" | "locked" | "robux" | "soon"
+--   Card.action              what the button does: "none" | "equip" | "buy"
+--   Card.label / hint        button text and the small source line (readable, never an id)
+--   reasonText(reason)       readable message for every EquipSkin / BuySkin reply reason
+-- Robux skins stay "soon" (disabled COMING SOON) while their Config/Monetization product id is 0.
+
+local Shared = script.Parent
+local Skins = require(Shared.Config.Skins)
+local Monetization = require(Shared.Config.Monetization)
+local Achievements = require(Shared.Config.Achievements)
+local SkyEvents = require(Shared.Config.SkyEvents)
+local SkinRules = require(Shared.SkinRules)
+
+export type Card = {
+	id: string,
+	kind: string,
+	name: string,
+	blurb: string,
+	tint: Color3,
+	state: string,
+	action: string,
+	label: string,
+	hint: string,
+	enabled: boolean,
+	cost: number?,
+	equipped: boolean,
+	owned: boolean,
+}
+
+local SkinBayView = {}
+
+local REASONS: { [string]: string } = {
+	not_ready = "The Skin Bay isn't open yet. Try again soon!",
+	bad = "Something went wrong. Try again.",
+	no_data = "Still loading your data. Try again.",
+	unknown = "That skin isn't available.",
+	wrong_kind = "That skin doesn't fit here.",
+	not_owned = "You don't own that skin yet.",
+	not_for_coins = "That skin can't be bought with coins.",
+	owned = "You already own that skin.",
+	coins = "Not enough coins.",
+	busy = "One moment...",
+}
+
+function SkinBayView.reasonText(reason: any): string
+	if type(reason) == "string" and REASONS[reason] then
+		return REASONS[reason]
+	end
+	return "Try again."
+end
+
+local function sourceHint(skin: Skins.Skin): string
+	local s = skin.source
+	if s.kind == "default" then
+		return "Starter look"
+	elseif s.kind == "coins" then
+		return "Buy with coins"
+	elseif s.kind == "robux" then
+		return "Premium skin"
+	elseif s.kind == "event" then
+		local ev = if s.event then SkyEvents.byId[s.event] else nil
+		return "Catch something during " .. (if ev then ev.name else "a sky event")
+	elseif s.kind == "achievement" then
+		local track = if s.track then Achievements.byId[s.track] else nil
+		return "Achievement: " .. (if track then track.name else "a milestone")
+	end
+	return ""
+end
+
+function SkinBayView.robuxReady(skin: Skins.Skin): boolean
+	local key = skin.source.product
+	local entry = if key then Monetization.byKey[key] else nil
+	return entry ~= nil and type(entry.id) == "number" and entry.id > 0
+end
+
+local function robuxPrice(skin: Skins.Skin): number?
+	local key = skin.source.product
+	local entry = if key then Monetization.byKey[key] else nil
+	return if entry then entry.priceProposal else nil
+end
+
+function SkinBayView.card(data: any, skin: Skins.Skin): Card
+	local skins = if type(data) == "table" then data.skins else nil
+	local coins = if type(data) == "table" and type(data.coins) == "number" then data.coins else 0
+	local owned = SkinRules.isOwned(skins, skin.id)
+	local equippedId = if type(skins) == "table" and type(skins.equipped) == "table"
+		then skins.equipped[skin.kind]
+		else Skins.DEFAULT_ID
+	local equipped = owned and (equippedId or Skins.DEFAULT_ID) == skin.id
+	local c: Card = {
+		id = skin.id,
+		kind = skin.kind,
+		name = skin.name,
+		blurb = skin.blurb,
+		tint = skin.tint,
+		state = "locked",
+		action = "none",
+		label = "LOCKED",
+		hint = sourceHint(skin),
+		enabled = false,
+		cost = skin.source.cost,
+		equipped = equipped,
+		owned = owned,
+	}
+	if equipped then
+		c.state, c.label = "equipped", "EQUIPPED"
+	elseif owned then
+		c.state, c.action, c.label, c.enabled = "owned", "equip", "EQUIP", true
+	elseif skin.source.kind == "coins" then
+		local cost = skin.source.cost or 0
+		c.state, c.action, c.label = "buy", "buy", string.format("BUY  %d", cost)
+		c.enabled = coins >= cost
+		if not c.enabled then
+			c.hint = "Needs " .. tostring(cost) .. " coins"
+		end
+	elseif skin.source.kind == "robux" then
+		local price = robuxPrice(skin)
+		local priceText = if price then string.format("R$ %d  ", price) else ""
+		if SkinBayView.robuxReady(skin) then
+			-- MonetizationService (#647) adds the purchase prompt; until it does there is no buy button
+			c.state, c.label = "robux", priceText .. "PREMIUM"
+		else
+			c.state, c.label = "soon", priceText .. "COMING SOON"
+		end
+	end
+	return c
+end
+
+-- Default look of a kind as a card too (always owned)
+local function defaultSkin(kind: string): Skins.Skin
+	return {
+		id = Skins.DEFAULT_ID,
+		kind = kind :: any,
+		name = "Standard",
+		blurb = "The classic look",
+		source = { kind = "default" },
+		tint = Color3.fromRGB(200, 215, 235),
+		effects = {},
+	}
+end
+
+function SkinBayView.cards(data: any, kind: string): { Card }
+	local out: { Card } = { SkinBayView.card(data, defaultSkin(kind)) }
+	local rest: { Card } = {}
+	local list: { Skins.Skin } = (Skins.byKind :: any)[kind]
+	for _, skin in list do
+		table.insert(rest, SkinBayView.card(data, skin))
+	end
+	local rank: { [string]: number } = { equipped = 1, owned = 1, buy = 2, locked = 3, robux = 4, soon = 4 }
+	local index: { [string]: number } = {}
+	for i, c in rest do
+		index[c.id] = i
+	end
+	table.sort(rest, function(a, b)
+		local ra, rb = rank[a.state] or 9, rank[b.state] or 9
+		if ra ~= rb then
+			return ra < rb
+		end
+		return index[a.id] < index[b.id]
+	end)
+	for _, c in rest do
+		table.insert(out, c)
+	end
+	return out
+end
+
+return SkinBayView

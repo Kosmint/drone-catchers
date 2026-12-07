@@ -22,6 +22,7 @@ local CloudTransition = require(Controllers.CloudTransition)
 local FlightController = require(Controllers.FlightController)
 local PlotLocator = require(Controllers.PlotLocator)
 local SettingsController = require(Controllers.SettingsController)
+local SkinFx = require(Controllers.SkinFx)
 local UiLayers = require(script.Parent.UiLayers)
 
 local localPlayer = Players.LocalPlayer
@@ -560,7 +561,12 @@ end
 ----------------------------------------------------------------------------
 -- Cosmetic rocket launch FX
 ----------------------------------------------------------------------------
-local function attachExhaustAndContrail(m: Model, grade: string, look: GradeLook): (ParticleEmitter?, PointLight?)
+local function attachExhaustAndContrail(
+	m: Model,
+	grade: string,
+	look: GradeLook,
+	skin: { [string]: any }
+): (ParticleEmitter?, PointLight?)
 	local kp = NumberSequenceKeypoint.new
 
 	local exhausts: { Attachment } = {}
@@ -590,10 +596,17 @@ local function attachExhaustAndContrail(m: Model, grade: string, look: GradeLook
 	local main: Attachment = mainExhaust or exhausts[1]
 
 	local flameScale = look.flame
+	-- Skin Bay (#622): the owner's rocket skin (Player attribute SkinRocket); Default keeps the grade look
+	local skinFlame, skinTrail = skin.flame, skin.trail
+	local flameSkinned = not SkinFx.isDefault("flame", skinFlame)
+	local trailSkinned = not SkinFx.isDefault("trail", skinTrail)
 	for _, ex in exhausts do
 		local fire = Instance.new("ParticleEmitter")
 		fire.Name = "OtherLaunchFlame"
-		if grade == "Perfect" then
+		if flameSkinned then
+			fire.Color = ColorSequence.new(skinFlame.accent, skinFlame.color)
+			fire.LightEmission = 0.8
+		elseif grade == "Perfect" then
 			fire.Color = ColorSequence.new(GOLD_CORE, GOLD_TAIL)
 			fire.LightEmission = 0.5
 		else
@@ -615,7 +628,7 @@ local function attachExhaustAndContrail(m: Model, grade: string, look: GradeLook
 	local contrailSmoke = Instance.new("ParticleEmitter")
 	contrailSmoke.Name = "OtherLaunchContrail"
 	contrailSmoke.Texture = SMOKE_TEX
-	contrailSmoke.Color = ColorSequence.new(CONTRAIL_WHITE)
+	contrailSmoke.Color = ColorSequence.new(if trailSkinned then skinTrail.color else CONTRAIL_WHITE)
 	contrailSmoke.LightInfluence = 0.65
 	contrailSmoke.EmissionDirection = Enum.NormalId.Bottom
 	contrailSmoke.Speed = NumberRange.new(4, 8)
@@ -649,8 +662,9 @@ local function attachExhaustAndContrail(m: Model, grade: string, look: GradeLook
 	trail.MinLength = 0.6
 	trail.LightEmission = if grade == "Perfect" then 0.45 else 0.2
 	trail.LightInfluence = 0.6
-	trail.Color = if grade == "Perfect"
-		then ColorSequence.new(GOLD_CORE, CONTRAIL_WHITE)
+	trail.Color = if trailSkinned
+		then ColorSequence.new(skinTrail.color, skinTrail.accent)
+		elseif grade == "Perfect" then ColorSequence.new(GOLD_CORE, CONTRAIL_WHITE)
 		else ColorSequence.new(CONTRAIL_WHITE)
 	trail.Transparency = NumberSequence.new({ kp(0, 0.18), kp(0.45, 0.42), kp(1, 1) })
 	trail.WidthScale = NumberSequence.new({ kp(0, 1.0), kp(0.45, 2.0), kp(1, 3.4) })
@@ -660,7 +674,7 @@ local function attachExhaustAndContrail(m: Model, grade: string, look: GradeLook
 	if allowLights then
 		local baseLight = Instance.new("PointLight")
 		baseLight.Name = "OtherLaunchLight"
-		baseLight.Color = if grade == "Perfect" then C.gold else FLAME_COLOR
+		baseLight.Color = if flameSkinned then skinFlame.color elseif grade == "Perfect" then C.gold else FLAME_COLOR
 		baseLight.Range = 20
 		baseLight.Brightness = 1.6
 		baseLight.Shadows = false
@@ -851,7 +865,12 @@ local function playCosmeticLaunch(entry: WatchedPlot, grade: string, engineLevel
 	clone:PivotTo(startCF)
 
 	local look = GRADE_LOOK[grade] or GRADE_LOOK.Good
-	local coughEmitter, glowLight = attachExhaustAndContrail(clone, grade, look)
+	local coughEmitter, glowLight = attachExhaustAndContrail(
+		clone,
+		grade,
+		look,
+		SkinFx.presetsForUserId(plot:GetAttribute("OwnerUserId"), "rocket")
+	)
 
 	clone.Parent = folder
 	folder.Parent = workspace
