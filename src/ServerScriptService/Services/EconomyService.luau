@@ -190,7 +190,7 @@ local function sell(player: Player, data: any, uids: { string }): (number, numbe
 	local demandCount = 0
 	for _, uid in uids do
 		local owned = data.creatures[uid]
-		if owned and not equipped[uid] then
+		if owned and not equipped[uid] and owned.origin ~= "robux" then -- Robux pets are never sold (#634)
 			total += EconomyRules.sellPrice(owned, board, sellMult)
 			if EconomyRules.demandBonus(owned, board) > 0 then
 				demandCount += 1
@@ -238,7 +238,12 @@ function EconomyService.autoSell(player: Player, uids: { string }): number
 	local filtered: { string } = {}
 	for _, uid in uids do
 		-- never a placed creature (#422) or one offered in an open trade / gift (#306)
-		if not placed[uid] and not TradeLocks.isLocked(player, uid) then
+		local owned = data.creatures[uid]
+		if
+			not placed[uid]
+			and not TradeLocks.isLocked(player, uid)
+			and not (type(owned) == "table" and owned.origin == "robux")
+		then
 			table.insert(filtered, uid)
 		end
 	end
@@ -282,6 +287,9 @@ function EconomyService.enforceStorage(player: Player): number
 		end
 		if TradeLocks.isLocked(player, uid) then
 			continue -- offered in an open trade / gift (#306)
+		end
+		if (owned :: any).origin == "robux" then
+			continue -- Robux pets are never auto-sold (#634)
 		end
 		local caughtAt = (owned :: any).caughtAt
 		if evolvingSet[uid] then
@@ -434,6 +442,9 @@ local function onSellCreatures(player: Player, uids: unknown): SellResult
 		end
 		if equipped[uid] then
 			return { ok = false, reason = "equipped" }
+		end
+		if (data.creatures[uid] :: any).origin == "robux" then
+			return { ok = false, reason = "robux" } -- Robux pets are never sold (#634)
 		end
 		if TradeLocks.isLocked(player, uid) then
 			return { ok = false, reason = TradeLocks.REASON }

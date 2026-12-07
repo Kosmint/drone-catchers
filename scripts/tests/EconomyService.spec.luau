@@ -296,6 +296,41 @@ do
 	check(EconomyService.enforceStorage(player) == 0 and #fired == 0, "under the cap: nothing sold, no toast")
 end
 
+-- Robux pets are never sold, auto-sold or overflow-sold (#634)
+do
+	local player = { Parent = true }
+	local cheap = anyCreatureIds()
+	local data = {
+		coins = 0,
+		creatures = {},
+		habitat = { slots = 2, placed = {} },
+		upgrades = { storage = 0 },
+		lastOnline = 0,
+	}
+	profiles[player] = data
+	local cap = EconomyRules.storageCap(data)
+	data.creatures.pet = { id = cheap, stage = 1, caughtAt = 1, origin = "robux" }
+	for i = 1, cap + 1 do
+		data.creatures["c" .. i] = { id = cheap, stage = 1, caughtAt = i + 1, origin = "caught" }
+	end
+	local r = handlers.SellCreatures(player, { "pet" })
+	check(r.ok == false and r.reason == "robux" and data.creatures.pet ~= nil, "Market refuses a robux pet")
+	local mixed = handlers.SellCreatures(player, { "c1", "pet" })
+	check(mixed.ok == false and data.creatures.c1 ~= nil, "a sale with a robux pet is refused whole")
+	check(EconomyService.autoSell(player, { "pet" }) == 0 and data.creatures.pet ~= nil, "autoSell skips robux pet")
+	-- overflow: the pet is the oldest and cheapest tie-loser candidate, still never picked
+	EconomyService.enforceStorage(player)
+	check(data.creatures.pet ~= nil, "enforceStorage keeps the robux pet")
+	-- only robux pets over the cap: nothing sold
+	for i = 1, cap + 1 do
+		data.creatures["c" .. i] = nil
+	end
+	for i = 1, cap + 2 do
+		data.creatures["p" .. i] = { id = cheap, stage = 1, caughtAt = i, origin = "robux" }
+	end
+	check(EconomyService.enforceStorage(player) == 0, "enforceStorage sells nothing when only robux pets are over")
+end
+
 -- #430 fail safe: a Sky Garden owner whose kept storage is not worked out yet loses nothing
 do
 	local player = { Parent = true }

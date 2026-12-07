@@ -373,6 +373,9 @@ function FusionRules.validateStart(data: any, uids: { string }, _now: number, in
 		if (owned :: any).inCargo == true then
 			return { ok = false, reason = "in_cargo" }
 		end
+		if (owned :: any).origin == "robux" then
+			return { ok = false, reason = "robux" } -- Robux pets are never fused (#634)
+		end
 		if companions[uid] then
 			return { ok = false, reason = "companion_equipped" }
 		end

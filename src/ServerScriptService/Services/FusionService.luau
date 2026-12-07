@@ -163,6 +163,7 @@ local function onClaimFusion(player: Player): Reply
 		caughtAt = now,
 		modifiers = table.clone(result.modifiers),
 		size = result.size,
+		origin = "caught", -- a fusion result is never a Robux pet (#634)
 	}
 	StationRules.noteModifiers(data, result.modifiers) -- the Infuser remembers it after a sale (#421)
 	local entry = data.collection[result.creatureId]
