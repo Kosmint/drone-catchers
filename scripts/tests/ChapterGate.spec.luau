@@ -149,14 +149,14 @@ do
 	local ids1 = {}
 	local riftCount = 0 -- rift creatures (#505) have no chapter: upTo never lists them
 	for _, c in ch1.Creatures.list do
-		if c.rift == nil then
+		if c.rift == nil and not c.pet then
 			table.insert(ids1, c.id)
 		end
 	end
 	for _, c in full.Creatures.list do
-		if c.rift ~= nil then
+		if c.rift ~= nil or c.pet then
 			riftCount += 1
-			check(full.Creatures.chapterOf(c.id) == nil, c.id .. ": a rift creature has no chapter")
+			check(full.Creatures.chapterOf(c.id) == nil, c.id .. ": a rift creature / pet has no chapter")
 		end
 	end
 	check(deepEqual(ids, ids1), "upTo(1) = the Chapter 1 roster, same order")

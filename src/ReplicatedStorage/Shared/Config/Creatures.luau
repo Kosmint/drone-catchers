@@ -18,6 +18,7 @@ export type Creature = {
 	color: Color3, -- body tint (placeholder visuals, UI accents)
 	look: string?, -- notes for the Blender creature kit (art/creatures-fable): silhouette, colours vs. zone sky
 	rift: string?, -- Config/Rifts id: only spawns inside that rift (RiftSpawns), never in a chapter zone
+	pet: boolean?, -- Robux pet (Config/Monetization): bought, never spawns, not in any collection count
 	riftWeight: number?, -- pick weight inside its rift (default 1); < 1 = colossal: rare, at most one per rift (RiftSpawns)
 }
 
@@ -655,6 +656,45 @@ local list: { Creature } = {
 		resistMult = 2,
 		boost = { family = "Money", stat = "income", amount = 1.0 },
 		lore = "Everything it touches goes quiet. It is still being made, or unmade.",
+	},
+	-- Robux pets (Stage 12 #668, plan/01 §4d): zone "Pets" is in no chapter, so upTo/inChapter, SpawnGen,
+	-- the Collection Book and every chapter count skip them; rarity Special has no spawn weight.
+	-- boost.amount is for display only: the real number is Companions.robuxBonus.
+	{
+		id = "PetNimbus",
+		color = rgb(225, 238, 255),
+		name = "Nimbus",
+		zone = "Pets",
+		rarity = "Special",
+		behavior = "Drifter",
+		pet = true,
+		boost = { family = "Money", stat = "income", amount = 0.05 },
+		lore = "A pocket-sized storm cloud that purrs thunder and rains tiny coins.",
+		look = "Palm-sized soft white-blue storm cloud cub, tiny gold coin drops, sleepy eyes.",
+	},
+	{
+		id = "PetComet",
+		color = rgb(255, 200, 90),
+		name = "Comet",
+		zone = "Pets",
+		rarity = "Special",
+		behavior = "Drifter",
+		pet = true,
+		boost = { family = "Luck", stat = "luck", amount = 0.05 },
+		lore = "A cub-sized comet that leaves lucky sparkles wherever it zooms.",
+		look = "Round warm-gold cub with a short sparkling tail, star-shaped pupils.",
+	},
+	{
+		id = "PetLuna",
+		color = rgb(200, 185, 255),
+		name = "Luna",
+		zone = "Pets",
+		rarity = "Special",
+		behavior = "Drifter",
+		pet = true,
+		boost = { family = "Protection", stat = "batteryOnCatch", amount = 0.05 },
+		lore = "A sleepy moon cub that glows brighter every time you catch something.",
+		look = "Pale violet crescent-moon cub, half-closed eyes, soft glow.",
 	},
 }
 

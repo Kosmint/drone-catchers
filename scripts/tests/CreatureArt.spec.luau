@@ -41,7 +41,7 @@ end
 for _, c in Creatures.list do
 	-- rift creatures (#505) use the placeholder look until their art lands (plan/PROGRESS.md);
 	-- the Secrets (#602) have their models since #612
-	if c.condition ~= nil or c.rift ~= nil then
+	if c.condition ~= nil or c.rift ~= nil or c.pet then
 		continue
 	end
 	local pyPath = PY_DIR .. "/" .. c.id .. ".py"
