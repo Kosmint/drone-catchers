@@ -180,6 +180,38 @@ do
 	check(ok, "junk input never errors: " .. tostring(err))
 end
 
+-- preFrame (#580): the client-only pre-telegraph before the warn phase
+do
+	check(View.PRE_TIME > 0 and View.PRE_TIME <= 2, "PRE_TIME is a short lead-in")
+	local prev = math.huge
+	for i = 0, 10 do
+		local p = i / 10
+		local f = View.preFrame(p)
+		check(f.ringScale <= prev, "pre ring closes as progress rises (p=" .. p .. ")")
+		check(f.ringScale >= 2 and f.ringScale <= 2.6, "pre ring stays outside the warn ring (p=" .. p .. ")")
+		check(f.flash == 0 and f.pulse == 0, "pre has no flash and no blink (p=" .. p .. ")")
+		check(f.ringAlpha >= 0 and f.ringAlpha <= 0.35, "pre ring stays faint (p=" .. p .. ")")
+		prev = f.ringScale
+	end
+	-- it hands over to the warn phase without a jump
+	local last = View.preFrame(1)
+	local warn0 = View.frame(active("warn", 0))
+	check(math.abs(last.ringScale - warn0.ringScale) < 1e-9, "pre ends where warn starts (ring)")
+	check(math.abs(last.ringAlpha - warn0.ringAlpha) < 1e-9, "pre ends where warn starts (alpha)")
+	check(math.abs(last.fillAlpha - warn0.fillAlpha) < 1e-9, "pre ends where warn starts (fill)")
+	local ok, err = pcall(function()
+		for _, junk in { nan, inf, -inf, "0.5", {} } :: { any } do
+			local f = View.preFrame(junk)
+			check(f.ringScale == 1 and f.ringAlpha == 0 and f.fillAlpha == 0, "junk pre progress -> zero frame")
+		end
+		local fNil = View.preFrame(nil)
+		check(fNil.ringScale == 1 and fNil.ringAlpha == 0, "nil pre progress -> zero frame")
+		check(View.preFrame(7).ringScale == 2, "pre progress above 1 clamps")
+		check(View.preFrame(-7).ringScale == 2.6, "pre progress below 0 clamps")
+	end)
+	check(ok, "preFrame junk never errors: " .. tostring(err))
+end
+
 print(string.format("RiftHazardView: %d passed, %d failed", passed, failures))
 if failures > 0 then
 	process.exit(1)

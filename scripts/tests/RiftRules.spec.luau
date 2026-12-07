@@ -169,6 +169,34 @@ do
 	check(RiftRules.duration(-math.huge) == 90, "-infinite -> 90")
 end
 
+-- takeGoalCard (#580): the goal card on the first `limit` rifts, counted in rifts.goalCards
+do
+	local rifts: any = { seen = {} }
+	check(RiftRules.takeGoalCard(rifts, 2) == true, "goal card: 1st rift shows")
+	check(rifts.goalCards == 1, "goal card: counted 1")
+	check(RiftRules.takeGoalCard(rifts, 2) == true, "goal card: 2nd rift shows")
+	check(rifts.goalCards == 2, "goal card: counted 2")
+	check(RiftRules.takeGoalCard(rifts, 2) == false, "goal card: 3rd rift hidden")
+	check(rifts.goalCards == 2, "goal card: count stays at the limit")
+	for _, junk in { 0 / 0, math.huge, -math.huge, -3, "1", {} } :: { any } do
+		local r: any = { goalCards = junk }
+		check(RiftRules.takeGoalCard(r, 2) == true and r.goalCards == 1, "goal card: junk count -> 0 shown")
+	end
+	local frac: any = { goalCards = 1.7 }
+	check(RiftRules.takeGoalCard(frac, 2) == true and frac.goalCards == 2, "goal card: fraction floors")
+	local big: any = { goalCards = 99 }
+	check(RiftRules.takeGoalCard(big, 2) == false and big.goalCards == 99, "goal card: past the limit stays")
+	local ok, err = pcall(function()
+		check(RiftRules.takeGoalCard(nil, 2) == false, "goal card: nil rifts")
+		check(RiftRules.takeGoalCard("x" :: any, 2) == false, "goal card: string rifts")
+		for _, lim in { nil, 0, -1, 0 / 0, math.huge, "2" } :: { any } do
+			local r: any = {}
+			check(RiftRules.takeGoalCard(r, lim) == false and r.goalCards == nil, "goal card: junk limit shows nothing")
+		end
+	end)
+	check(ok, "goal card: junk never errors: " .. tostring(err))
+end
+
 if failures > 0 then
 	print(("RiftRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)

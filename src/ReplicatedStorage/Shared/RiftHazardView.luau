@@ -8,6 +8,8 @@
 --
 --   style(kind)    -> { color, accent, label }  (the five hazard kinds; junk -> a neutral fallback)
 --   frame(active)  -> { ringScale, ringAlpha, fillAlpha, flash, pulse }  (one Active entry)
+--   preFrame(p)    -> the same Frame shape for the client-only pre-telegraph: PRE_TIME seconds
+--                     before the warn phase, a faint ring that closes from 2.6x to 2x (#580)
 --
 -- Covered by scripts/tests/RiftHazardView.spec.luau (run with lune).
 
@@ -21,6 +23,10 @@ export type Frame = {
 }
 
 local RiftHazardView = {}
+
+-- Seconds of pre-telegraph before a hazard's warn phase (client only: the server's warn / hit timing
+-- is unchanged). With the 0.8-1.5 s warn the player sees each hazard coming for 2.3-3 s (#580).
+RiftHazardView.PRE_TIME = 1.5
 
 -- A neutral style for an unknown or junk kind: never nil, but no player-facing name.
 local FALLBACK: Style = {
@@ -123,6 +129,23 @@ function RiftHazardView.frame(active: any): Frame
 		ringAlpha = 1 - progress,
 		fillAlpha = 0.35 * (1 - progress),
 		flash = 1 - progress,
+		pulse = 0,
+	}
+end
+
+-- The pre-telegraph frame for 0..1 progress through PRE_TIME. The ring closes 2.6 -> 2 (where the
+-- warn phase starts), fades in to the warn phase's opening alpha and the fill stays faint; no flash,
+-- no blink. Junk progress (nil, NaN, inf, non-numbers) gives the all-zero frame with ringScale 1.
+function RiftHazardView.preFrame(progress: any): Frame
+	local p = progressOf(progress)
+	if p == nil then
+		return zeroFrame()
+	end
+	return {
+		ringScale = 2.6 - 0.6 * p,
+		ringAlpha = 0.35 * p,
+		fillAlpha = 0.05 * p,
+		flash = 0,
 		pulse = 0,
 	}
 end
