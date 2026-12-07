@@ -236,7 +236,9 @@ local function buildContext(data: any, ownsPass: boolean): ShopCopy.OddsContext
 	local rawEnds = ReplicatedStorage:GetAttribute(Monetization.ATTR.serverLuckEndsAt)
 	local endsAt = if type(rawEnds) == "number" then rawEnds else 0
 	local rawServerMult = ReplicatedStorage:GetAttribute(Monetization.ATTR.serverLuckMult)
-	local serverMult = if endsAt > now and type(rawServerMult) == "number" and rawServerMult >= 1
+	local serverMult = if endsAt > now
+			and type(rawServerMult) == "number"
+			and rawServerMult >= 1
 		then rawServerMult
 		else 1
 	local groupMult = if player:GetAttribute("GroupMember") == true then 1 + Social.group.luck else 1
@@ -395,9 +397,10 @@ local function buildCard(
 	if isServerLuckEntry(entry) then
 		local endsAt = ReplicatedStorage:GetAttribute(Monetization.ATTR.serverLuckEndsAt)
 		local mult = ReplicatedStorage:GetAttribute(Monetization.ATTR.serverLuckMult)
-		slStatus = ShopCopy.serverLuckStatus(entry, endsAt, ctx.now or serverNow(), mult)
-		serverLuckFullShown = slStatus.full
-		serverLuckActiveShown = slStatus.active
+		local st = ShopCopy.serverLuckStatus(entry, endsAt, ctx.now or serverNow(), mult)
+		slStatus = st
+		serverLuckFullShown = st.full
+		serverLuckActiveShown = st.active
 	end
 
 	local extraLine: string? = nil
