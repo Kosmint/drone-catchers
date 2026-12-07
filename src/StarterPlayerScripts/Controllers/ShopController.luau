@@ -1077,18 +1077,35 @@ end
 -- Shop Kiosk ProximityPrompt hook (Workspace.Base.ShopKiosk / player's plot)
 ----------------------------------------------------------------------------
 local function hookPrompt(prompt: ProximityPrompt)
-	if hookedPrompts[prompt] then
-		return
+	if not hookedPrompts[prompt] then
+		hookedPrompts[prompt] = true
+		prompt.Triggered:Connect(function()
+			if PlotLocator.owns(prompt) then
+				ShopController.open()
+			end
+		end)
+		prompt.Destroying:Once(function()
+			hookedPrompts[prompt] = nil
+		end)
 	end
-	hookedPrompts[prompt] = true
-	prompt.Triggered:Connect(function()
-		if PlotLocator.owns(prompt) then
-			ShopController.open()
+	local want = isAtBase() and PlotLocator.owns(prompt)
+	if prompt.Enabled ~= want then
+		prompt.Enabled = want
+	end
+end
+
+local function refreshPrompts()
+	local atBase = isAtBase()
+	for prompt in hookedPrompts do
+		if not prompt.Parent then
+			hookedPrompts[prompt] = nil
+		else
+			local want = atBase and PlotLocator.owns(prompt)
+			if prompt.Enabled ~= want then
+				prompt.Enabled = want
+			end
 		end
-	end)
-	prompt.Destroying:Once(function()
-		hookedPrompts[prompt] = nil
-	end)
+	end
 end
 
 local function isOwnShopPrompt(inst: Instance): boolean
@@ -1098,6 +1115,17 @@ local function isOwnShopPrompt(inst: Instance): boolean
 	local part = inst.Parent
 	local kiosk = if part and part.Name == PROMPT_PART_NAME then part.Parent else nil
 	return kiosk ~= nil and kiosk.Name == KIOSK_NAME and PlotLocator.owns(inst)
+end
+
+local function isOwnShopContainer(inst: Instance): boolean
+	if inst.Name == KIOSK_NAME then
+		return PlotLocator.owns(inst)
+	end
+	if inst.Name == PROMPT_PART_NAME then
+		local parent = inst.Parent
+		return parent ~= nil and parent.Name == KIOSK_NAME and PlotLocator.owns(inst)
+	end
+	return false
 end
 
 local function scanKiosk()
@@ -1121,12 +1149,19 @@ function ShopController.start()
 	ModalState.Changed:Connect(refreshMenuButton)
 	refreshMenuButton()
 
-	-- Hook ShopKiosk.Prompt.ShopPrompt now if present, and whenever it appears later
+	-- Hook ShopKiosk.Prompt.ShopPrompt now if present, and whenever it appears later.
+	-- The Studio prompt is saved with Enabled = false (v614), so hookPrompt enables it
+	-- on the player's own plot at the base.
 	scanKiosk()
-	PlotLocator.Changed:Connect(scanKiosk)
+	PlotLocator.Changed:Connect(function()
+		scanKiosk()
+		refreshPrompts()
+	end)
 	workspace.DescendantAdded:Connect(function(inst: Instance)
 		if isOwnShopPrompt(inst) then
 			hookPrompt(inst :: ProximityPrompt)
+		elseif isOwnShopContainer(inst) then
+			scanKiosk()
 		end
 	end)
 
@@ -1137,6 +1172,7 @@ function ShopController.start()
 			task.wait(0.25)
 			ticks += 1
 			refreshMenuButton()
+			refreshPrompts()
 			if isOpen and not isAtBase() then
 				close()
 			elseif isOpen and ticks % 4 == 0 then
