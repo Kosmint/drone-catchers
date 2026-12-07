@@ -249,6 +249,51 @@ end
 -- config sanity
 check(#Creatures.list > 0 and Market.slots >= 1 and Market.maxPerSale >= 1, "market config")
 
+-- Stage 12 pass hooks
+do
+	local plain: any = { upgrades = {}, base = { expansions = {} } }
+	local baseCap = EconomyRules.storageCap(plain)
+	plain.passes = {}
+	check(EconomyRules.storageCap(plain) == baseCap, "storage: no pass unchanged")
+	plain.passes = { BiggerStorage = 1 }
+	check(EconomyRules.storageCap(plain) == baseCap + 100, "storage: pass +100")
+	plain.passes = { BiggerStorage = 1, DoubleCoins = 1, LuckyDrone = 1 }
+	check(EconomyRules.storageCap(plain) == baseCap + 100, "storage: other passes add nothing")
+	plain.passes = { BiggerStorage = "x" }
+	check(EconomyRules.storageCap(plain) == baseCap, "storage: junk value ignored")
+
+	-- coins: after the cap
+	local cap = Balance.economy.maxBoostMult
+	check(EconomyRules.withCoinPass(2, { passes = {} }) == 2, "coins: no pass unchanged")
+	check(EconomyRules.withCoinPass(2, {}) == 2, "coins: no passes field unchanged")
+	check(EconomyRules.withCoinPass(2, { passes = { DoubleCoins = 1 } }) == 4, "coins: 2x pass doubles")
+	check(
+		EconomyRules.withCoinPass(100, { passes = { DoubleCoins = 1 } }) == cap * 2,
+		"coins: pass applies ABOVE the cap"
+	)
+	check(EconomyRules.withCoinPass(100, { passes = {} }) == cap, "coins: capped without pass")
+	check(math.abs(EconomyRules.withCoinPass(2, { passes = { VIP = 1 } }) - 2.2) < 1e-9, "coins: VIP alone +10%")
+	check(
+		math.abs(EconomyRules.withCoinPass(100, { passes = { DoubleCoins = 1, VIP = 1 } }) - cap * 2.1) < 1e-9,
+		"coins: Double + VIP combine additively"
+	)
+	check(EconomyRules.withCoinPass(0 / 0, { passes = { DoubleCoins = 1 } }) == 2, "coins: NaN raw -> 1 x pass")
+
+	-- sellPrice
+	local sold = { id = Creatures.list[1].id }
+	local noBoard = {}
+	local p1 = EconomyRules.sellPrice(sold, noBoard, 1)
+	check(EconomyRules.sellPrice(sold, noBoard, 1, nil) == p1, "sell: no pass arg unchanged")
+	check(EconomyRules.sellPrice(sold, noBoard, 1, 1) == p1, "sell: pass 1 unchanged")
+	local p2 = EconomyRules.sellPrice(sold, noBoard, 1, 2)
+	check(math.abs(p2 - p1 * 2) <= 1, "sell: 2x pass doubles")
+	local capped = EconomyRules.sellPrice(sold, noBoard, 100)
+	local cappedPass = EconomyRules.sellPrice(sold, noBoard, 100, 2)
+	check(math.abs(cappedPass - capped * 2) <= 1, "sell: pass above the cap")
+	check(EconomyRules.sellPrice(sold, noBoard, 1, 0 / 0) == p1, "sell: NaN pass ignored")
+	check(EconomyRules.sellPrice(sold, noBoard, 1, 0.1) == p1, "sell: a pass never lowers the price")
+end
+
 if failures > 0 then
 	print(("EconomyRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)
