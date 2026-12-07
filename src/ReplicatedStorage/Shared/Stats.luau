@@ -9,6 +9,7 @@ local Chapters = require(Shared.Config.Chapters)
 local Rarities = require(Shared.Config.Rarities)
 local Modifiers = require(Shared.Config.Modifiers)
 local Creatures = require(Shared.Config.Creatures)
+local MonetizationRules = require(Shared.MonetizationRules)
 
 export type DroneStats = {
 	battery: number, -- seconds of idle flight
@@ -35,6 +36,10 @@ function Stats.drone(data: any): DroneStats
 	local out: any = {}
 	for id, u in Upgrades.drone do
 		out[id] = u.value(levelOf(d, id, u.maxLevel))
+	end
+	-- owned passes add cargo slots (Stage 12)
+	if type(out.cargo) == "number" then
+		out.cargo += math.floor(MonetizationRules.passTotal(data, "cargo"))
 	end
 	return out :: DroneStats
 end

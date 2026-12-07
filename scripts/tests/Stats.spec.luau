@@ -147,6 +147,19 @@ do
 	end
 end
 
+-- Stage 12: BiggerCargo pass adds 3 cargo slots
+do
+	local base = Stats.drone({ drone = {} })
+	local owned = Stats.drone({ drone = {}, passes = { BiggerCargo = 1 } })
+	check(owned.cargo == base.cargo + 3, "cargo pass: +3")
+	check(owned.speed == base.speed and owned.battery == base.battery, "cargo pass: other stats unchanged")
+	check(Stats.drone({ drone = {}, passes = {} }).cargo == base.cargo, "no pass: cargo unchanged")
+	check(Stats.drone({ drone = {}, passes = { LuckyDrone = 1 } }).cargo == base.cargo, "other pass: cargo unchanged")
+	check(Stats.drone({ drone = {}, passes = { BiggerCargo = "x" } }).cargo == base.cargo, "junk pass value ignored")
+	check(Stats.drone({ drone = {}, passes = { BiggerCargo = true } }).cargo == base.cargo, "non-number pass ignored")
+	check(Stats.drone(nil).cargo == base.cargo, "nil data: unchanged")
+end
+
 if failures > 0 then
 	print(("%d test(s) failed"):format(failures))
 	process.exit(1)
