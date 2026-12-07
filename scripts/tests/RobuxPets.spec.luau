@@ -18,6 +18,9 @@ local CollectionRules = mock.require(mock.Shared.CollectionRules)
 local TradeRules = mock.require(mock.Shared.TradeRules)
 local FusionRules = mock.require(mock.Shared.FusionRules)
 local EvolutionRules = mock.require(mock.Shared.EvolutionRules)
+local SpawnGen = mock.require(mock.Shared.SpawnGen)
+local EventSpawns = mock.require(mock.Shared.EventSpawns)
+local Hazards = mock.require(mock.Shared.Config.Hazards)
 local LeaderboardRules = mock.require(mock.Shared.LeaderboardRules)
 
 local failures, passed = 0, 0
@@ -123,6 +126,43 @@ for _, p in PETS do
 	creatures[uid .. "dup"] = owned(p.id)
 	local e = EvolutionRules.validateStart(data, uid, { uid .. "dup" }, nil, false)
 	check(e.ok == false and e.reason == "robux", p.id .. " cannot be evolved (" .. tostring(e.reason) .. ")")
+end
+
+-- never in a spawn plan: every chapter (whole sky) and every sky event, fixed seeds
+check(FusionRules.outputRarity("Null") == nil, "Special is never a fusion output")
+for _, ch in Chapters.list do
+	local top = ch.zones[#ch.zones].to
+	for seed = 1, 5 do
+		local plan = SpawnGen.build(seed, ch.id, top, nil, nil, nil, nil)
+		local seen = 0
+		for _, sp in plan.byId do
+			seen += 1
+			local def = Creatures.byId[sp.creature]
+			check(def ~= nil and not def.pet, "chapter " .. ch.id .. " seed " .. seed .. ": no pet in the plan")
+		end
+		check(seen > 0, "chapter " .. ch.id .. " seed " .. seed .. " plan is not empty")
+		for _, h in Hazards.list do
+			local events: { any } = {}
+			for i = 1, 4 do
+				events[i] = {
+					id = i,
+					kind = h.id,
+					t0 = 20 * i,
+					t1 = 20 * i + 15,
+					warnAt = 20 * i - 3,
+					x = 0,
+					y = (h.bandFrom + h.bandTo) / 2,
+					dirX = 0,
+					dirY = 0,
+					damage = 1,
+				}
+			end
+			for _, es in EventSpawns.build(plan, events).list do
+				local def = Creatures.byId[es.spawn.creature]
+				check(def ~= nil and not def.pet, "event " .. h.id .. " seed " .. seed .. ": no pet event spawn")
+			end
+		end
+	end
 end
 
 if failures > 0 then

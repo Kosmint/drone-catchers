@@ -291,6 +291,9 @@ local function registerDebug()
 		if not id or not Creatures.byId[id] then
 			return "unknown creature"
 		end
+		if (Creatures.byId[id] :: any).pet then
+			return "robux pet: use `receipt Pet1..3`"
+		end
 		local n = math.clamp(tonumber(count) or 1, 1, 100)
 		local st = math.clamp(tonumber(stage) or 1, 1, #Boosts.stageMult)
 		local now = os.time()

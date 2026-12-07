@@ -657,7 +657,7 @@ local list: { Creature } = {
 		boost = { family = "Money", stat = "income", amount = 1.0 },
 		lore = "Everything it touches goes quiet. It is still being made, or unmade.",
 	},
-	-- Robux pets (Stage 12 #668, plan/01 §4d): zone "Pets" is in no chapter, so upTo/inChapter, SpawnGen,
+	-- Robux pets (Stage 12 #668, plan/01_ARCHITECTURE.md "Robux pets (§5d)"): zone "Pets" is in no chapter, so upTo/inChapter, SpawnGen,
 	-- the Collection Book and every chapter count skip them; rarity Special has no spawn weight.
 	-- boost.amount is for display only: the real number is Companions.robuxBonus.
 	{
