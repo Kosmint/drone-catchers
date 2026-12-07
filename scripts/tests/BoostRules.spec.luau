@@ -281,6 +281,24 @@ do
 	check(BoostRules.companionSlots({}, 0 / 0) == 1, "slots: NaN ignored")
 end
 
+-- companionSlotsOf: the PetSlot gamepass adds a slot (#681)
+do
+	local pet = { passes = { PetSlot = 1 } }
+	check(BoostRules.companionSlotsOf({ collection = {} }) == 1, "slotsOf: no pass = 1")
+	check(BoostRules.companionSlotsOf({ collection = {}, passes = pet.passes }) == 2, "slotsOf: pass -> 2")
+	check(BoostRules.companionSlotsOf({ collection = full, passes = pet.passes }) == 3, "slotsOf: book + pass -> 3")
+	check(BoostRules.companionSlotsOf({ collection = full }) == 2, "slotsOf: book only -> 2")
+	check(
+		BoostRules.companionSlotsOf({ collection = {}, passes = { PetSlot = "x" } }) == 1,
+		"slotsOf: string pass value doesn't count"
+	)
+	check(BoostRules.companionSlotsOf({}) == 1, "slotsOf: empty data = 1")
+	check(
+		BoostRules.companionSlotsOf({ collection = full, passes = { PetSlot = 1, Other = 1 } }) <= Companions.slots.max,
+		"slotsOf: never above max"
+	)
+end
+
 if failures > 0 then
 	print(("BoostRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)

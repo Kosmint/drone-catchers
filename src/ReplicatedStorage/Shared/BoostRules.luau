@@ -19,6 +19,7 @@ local Creatures = require(Shared.Config.Creatures)
 local Evolution = require(Shared.Config.Evolution)
 local Modifiers = require(Shared.Config.Modifiers)
 local Rarities = require(Shared.Config.Rarities)
+local MonetizationRules = require(Shared.MonetizationRules)
 
 export type Totals = { [string]: number } -- summed (capped) fraction per boost stat
 export type Owned = { id: string, stage: number?, origin: string? }
@@ -101,6 +102,12 @@ function BoostRules.companionSlots(collection: { [string]: any }?, extra: number
 		n += math.floor(e)
 	end
 	return math.clamp(n, 0, Companions.slots.max)
+end
+
+-- Same, for a player's data: collection + the "petSlots" gamepass effect (one rule for the server,
+-- the client picker and every boost total).
+function BoostRules.companionSlotsOf(data: any): number
+	return BoostRules.companionSlots(data.collection, MonetizationRules.passTotal(data, "petSlots"))
 end
 
 -- The bonus one creature gives as a companion: (stat, fraction) or nil.

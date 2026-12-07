@@ -67,7 +67,7 @@ end
 
 -- companion slots from the collection (saved so the client can show them)
 local function companionSlotsOf(data: any): number
-	return BoostRules.companionSlots(data.collection)
+	return BoostRules.companionSlotsOf(data)
 end
 
 -- data.companions, created if missing, the equipped list cleaned of uids that no longer exist and

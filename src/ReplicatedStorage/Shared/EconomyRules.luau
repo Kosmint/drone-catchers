@@ -156,7 +156,7 @@ end
 function EconomyRules.equippedOf(data: any): { string }
 	local comp = data.companions
 	local list = if typeof(comp) == "table" then comp.equipped else nil
-	return BoostRules.validCompanions(data.creatures, list, BoostRules.companionSlots(data.collection))
+	return BoostRules.validCompanions(data.creatures, list, BoostRules.companionSlotsOf(data))
 end
 
 -- Aquarium boosts + companion bonuses, capped per stat. `excluded`: uids being sold; they leave
@@ -177,7 +177,7 @@ function EconomyRules.boostTotals(data: any, excluded: { [string]: boolean }?): 
 		placed,
 		ExpansionRules.slotsFor(data),
 		EconomyRules.equippedOf(data),
-		BoostRules.companionSlots(data.collection)
+		BoostRules.companionSlotsOf(data)
 	)
 end
 

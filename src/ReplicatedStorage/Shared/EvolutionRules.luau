@@ -396,7 +396,7 @@ function EvolutionRules.boostTotalsExcluding(data: any, excludedUids: { string }
 			end
 		end
 	end
-	local compSlots = BoostRules.companionSlots(data.collection)
+	local compSlots = BoostRules.companionSlotsOf(data)
 	local comp = data.companions
 	local equipped = BoostRules.validCompanions(
 		data.creatures :: any,
