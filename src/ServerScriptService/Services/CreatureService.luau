@@ -14,7 +14,7 @@
 --   EquipCompanion(uid: string)   -> { ok, equipped?, reason? }   equipped = the new list of uids
 --   UnequipCompanion(uid: string) -> { ok, equipped?, reason? }
 --   Reasons: "bad", "no_data", "not_owned", "already", "full", "not_equipped".
---   Slots: BoostRules.companionSlots (1, +1 with the Chapter 1 book complete, max 3), saved in
+--   Slots: BoostRules.companionSlots (1, +1 with the Chapter 1 book complete, +1 with the PetSlot pass, max 3), saved in
 --   data.companions.slots. A creature may be placed in the aquarium AND be a companion (the same
 --   creature); EconomyService refuses to sell an equipped one. The bonus adds into the aquarium
 --   totals under the same caps (BoostRules.totalsWith): income live, runs snapshot at launch.
@@ -67,7 +67,7 @@ end
 
 -- companion slots from the collection (saved so the client can show them)
 local function companionSlotsOf(data: any): number
-	return BoostRules.companionSlots(data.collection)
+	return BoostRules.companionSlotsOf(data)
 end
 
 -- data.companions, created if missing, the equipped list cleaned of uids that no longer exist and

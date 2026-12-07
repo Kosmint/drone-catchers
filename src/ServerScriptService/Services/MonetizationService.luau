@@ -85,6 +85,19 @@ local function recordPass(player: Player, data: any, entry: Monetization.Entry)
 		DataService.changed(player, "passes")
 	end
 	player:SetAttribute(ATTR.passPrefix .. entry.key, true)
+	-- a pass can change the companion slots (PetSlot): re-clean and push at once (lazy require: no cycle)
+	local ok, err = pcall(function()
+		local creatureService = script.Parent:FindFirstChild("CreatureService")
+		if creatureService and creatureService:IsA("ModuleScript") then
+			local refresh = (require(creatureService) :: any).refreshCompanions
+			if type(refresh) == "function" then
+				refresh(player)
+			end
+		end
+	end)
+	if not ok then
+		warn("[MonetizationService] companion refresh failed:", err)
+	end
 end
 
 local function grantPass(player: Player, entry: Monetization.Entry)

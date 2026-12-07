@@ -110,7 +110,7 @@ local warned = false
 ----------------------------------------------------------------------------
 function CompanionController.slots(): number
 	local data = DataController.get()
-	return BoostRules.companionSlots(if data then data.collection else nil)
+	return if data then BoostRules.companionSlotsOf(data) else BoostRules.companionSlots(nil)
 end
 
 function CompanionController.equipped(): { string }
