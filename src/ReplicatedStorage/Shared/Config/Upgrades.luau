@@ -1,6 +1,8 @@
 --!strict
 -- Upgrade tables and cost formulas (plan/02_CONTENT.md §4).
 -- cost(level) = price to go FROM `level` TO `level + 1`.
+-- Growth 1.2 for the Engine and the 7 drone stats (balance decision 2026-12-04, #474 sim: Chapter 1
+-- in 45-75 min for an average player; was 1.4 / 1.35, which made Chapter 1 take 9-10 h).
 export type Upgrade = {
 	id: string,
 	name: string,
@@ -21,7 +23,7 @@ local drone: { [string]: Upgrade } = {
 		name = "Battery",
 		maxLevel = 25,
 		baseCost = 50,
-		growth = 1.35,
+		growth = 1.2,
 		value = function(l)
 			return 90 + (l - 1) * 6
 		end,
@@ -32,7 +34,7 @@ local drone: { [string]: Upgrade } = {
 		name = "Speed",
 		maxLevel = 25,
 		baseCost = 60,
-		growth = 1.35,
+		growth = 1.2,
 		value = function(l)
 			return 1 + (l - 1) * 0.025
 		end,
@@ -43,7 +45,7 @@ local drone: { [string]: Upgrade } = {
 		name = "Beam Strength",
 		maxLevel = 25,
 		baseCost = 80,
-		growth = 1.35,
+		growth = 1.2,
 		value = function(l)
 			return 1 + (l - 1) * 0.08
 		end,
@@ -54,7 +56,7 @@ local drone: { [string]: Upgrade } = {
 		name = "Beam Range",
 		maxLevel = 25,
 		baseCost = 70,
-		growth = 1.35,
+		growth = 1.2,
 		value = function(l)
 			return 23 + (l - 1) * 1.2
 		end,
@@ -65,7 +67,7 @@ local drone: { [string]: Upgrade } = {
 		name = "Cargo",
 		maxLevel = 25,
 		baseCost = 100,
-		growth = 1.35,
+		growth = 1.2,
 		value = function(l)
 			return 5 + (l - 1)
 		end,
@@ -76,7 +78,7 @@ local drone: { [string]: Upgrade } = {
 		name = "Scanner",
 		maxLevel = 25,
 		baseCost = 90,
-		growth = 1.35,
+		growth = 1.2,
 		value = function(l)
 			return 60 + (l - 1) * 6
 		end,
@@ -87,7 +89,7 @@ local drone: { [string]: Upgrade } = {
 		name = "Hull",
 		maxLevel = 25,
 		baseCost = 120,
-		growth = 1.35,
+		growth = 1.2,
 		value = function(l)
 			return 1 + math.floor((l - 1) / 3)
 		end,
@@ -101,7 +103,7 @@ local rocket: { [string]: Upgrade } = {
 		name = "Engine",
 		maxLevel = 30,
 		baseCost = 100,
-		growth = 1.4,
+		growth = 1.2,
 		value = function(l)
 			return l
 		end,

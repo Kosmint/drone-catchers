@@ -1,6 +1,6 @@
 # PROGRESS
 
-**Current stage:** Stage 9 — Chapter 2: Near Space (started 2026-12-01 after the Stage 8 gate #371; contract #336 first), and Stage 7.5 — Gifts & Trading (TradeService #307: two-player test on the evening of 2026-12-01). **Stage 8:** gate #371 (2026-12-01); the humans do the phone check. **Stage 7:** gate #303 (2026-11-30); the humans still do the phone check. **Stage 6:** gate #261 (2026-11-30). Fable's 17 creature models replaced `Assets.Creatures` on 2026-11-30 (old ones in `ServerStorage.CreaturesOld`). DeepSeek is a new helper (PR #309).
+**Current stage:** Stage 9 — Chapter 2: Near Space (started 2026-12-01; all done except the Moon art #448, gate Issue after it), Stage 10 — Achievements, Quest NPCs, Tutorial, Balancing (started 2026-12-04: contract merged in #479, then #464–#473; order on #463), and Stage 7.5 — Gifts & Trading (TradeService #307 is approved and waits for the two-player Studio test; a human starts it). Gates #183, #186, #204, #261, #303 and #371 are closed; what still needs a real phone is on the single human list on #26.
 
 **Stage 3:** closed 2026-11-29 (gate #183). **Stage 4:** closed 2026-11-29 (gate #186). **Stage 5:** closed 2026-11-29 (gate #204). Since 2026-11-29 the lead may merge PRs that touch no human files (AGENTS.md "Who merges", PR #182).
 
@@ -131,7 +131,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - **Standing rules** written for lead-loop (PR #316, merged).
 - [x] Hardening #278: plot check on station remotes, best altitude bounded by server evidence (PR #323, merged by muhammet842). The panel text for the new reason is merged (PR #325).
 - [x] Phone perf 1 #279 (PR #347, supersedes #301): low/mid/high quality tier, a shared Highlight budget kept under Roblox's 31, the phone stepper only after loading + 15 s and below 28 fps, other players' launches limited. Studio-tested. Phone check by the humans.
-- [ ] Phone perf 3 #281: Kosmint's Gemini.
+- [x] Phone perf 3 #281: done 2026-12-04 (Kosmint's Claude; see the 2026-12-04 line below).
 - [x] Playtest fixes, round 3 (muhammet842, 2026-12-01), each Studio-tested:
   - **Fusion panel:** an active-job view with the melting creatures, a progress bar and the result (PR #350).
   - **Zero-g astronaut float** in the aquarium for R15 and R6 (#352 → PR #355).
@@ -165,11 +165,11 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 ## Stage 9 — Chapter 2: Near Space (started 2026-12-01)
 - [x] Contract #336: Chapter 2 data behind the chapter gate (PR #373, Ch1 golden fixtures from main).
 - [x] Orbital Booster unlock, Rocket T3, cinematic, chapter picker (#337 → PR #374). Follow-up #376: reset warning + confirm step, charge after install.
-- [ ] #338 Chapter 2 sky: part 1 (2D, PR #375) merged; PC + phone screenshots posted on #338 (2026-12-02). Open: whether to build a 3D Earth/Moon (humans decide after the shots). The CH 2 tab is closed: it was the simulator's click offset, and the tab now has a 44 px pad (#417).
+- [x] #338 Chapter 2 sky: part 1 (2D, PR #375) merged; PC + phone screenshots posted on #338 (2026-12-02). Decision: Earth and Moon stay 2D (no 3D); the richer 2D Moon/Earth is #404 → PR #448, waiting for the image upload (directory approval or a manual upload, see #26). #338 closed 2026-12-04. The CH 2 tab is closed: it was the simulator's click offset, and the tab now has a 44 px pad (#417).
 - [x] Chapter 2 events: art + visuals (#341 → PR #380), Ch2 pack kinds + Nebula drift (#381 → PR #383).
 - [x] Chapter 2 hazards (#339 → PR #379).
 - [x] #340 Chapter 2 creatures: 11 Fable meshes (PR #387). Imported through Open Cloud by the lead (2026-12-02, Model assets on muhammet842's account) and set up in `Assets.Creatures`; place v384.
-- [ ] #342 space music + soundscape + Drone T2 (sound picks need the humans).
+- [x] #342 space music (PR #445), soundscape (PR #450), Drone T2 (PR #405). The humans still listen to the sound picks once. #342 closed 2026-12-04.
 - [x] Phone test 2026-12-03 (#412), 5 PRs merged: #413, #414, #415, #416 and #417.
   - New `scripts/studio-checks/ui-overlap.luau`: the UI counterpart of the scene check.
   - Matrix: 667x375, 844x390, 932x430, 1024x768, 1920x1080. 0 errors in every state.
@@ -182,7 +182,54 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - #455 (#421): `modifiersFound` remembers every modifier owned from now on (owned ones backfilled in `DataService.sanitize`, additive, no version bump).
   - #452 (#451): the sky-event horizon uses the boosted (sunlit) run length, so late events aren't cut; a new spec checks that sunlight is all-or-none per chapter. Other players' rockets still use the base ascent time.
   - #457: sparse panels found in the survey (Workshop tech card, Potions card height, Book grid).
+- [x] 2026-12-04 evening: #489 (#466 AchievementService + RetentionService, Kosmint's Claude; sensitive, security-reviewed), #490 (#471 quest NPC dialog), #492 (#491 retention/achievement hardening; sensitive, security-reviewed) and #494 (#470 Missions + Daily Reward panel, DAILY button in the HUD top row) merged. #493 (#467 QuestService) has changes requested (clock-skew re-roll, leak, chain reward shape, loop pcall).
+- [x] 2026-12-04 day: #434 (fusion setup cards), #442 (aquarium phone layout), #458, #459 merged. Old gates #183, #186, #204, #261, #303, #371 closed; their phone items are on the single human list on #26. Start boost slots stay 2 (the Stage 10 balance simulation compares 2 and 3). (Changed to 3 by the 2026-12-04 balance decision.)
+- [x] #281 phone perf 3 (Kosmint's Claude), closed 2026-12-04: flight lighting profile (#460, Ch1 flight GPU about -14 %), post FX off on low (#461, one owner: `PostFxController`), base low tier (#480: plot and night lights off on low, emitter rates, far SurfaceGuis) and sky cards (#484: off-screen cloud/Rock guis culled, gradient and stars only on real change). Ch2 Low Orbit flight GPU on this PC 5.02 → 3.92 ms (about -22 %, target was -40 %). The rest is not in the sky: all workspace SurfaceGuis together cost 0.36 ms, the HUD 0.58 ms, so the Earth card crop was dropped. Numbers on #281 and #484.
+- [x] 2026-12-04 night to 2026-12-05 morning: #507 (RiftService + ExpeditionService rift integration + RiftSpawns, R1 end to end, Kosmint's Claude; sensitive, security-reviewed), #508 (Timeline), #512 (RiftOddsView), #516 (RiftCollectionView; all three DeepSeek), #511 (rift announcements R3+ server / R6+ global, two review rounds; sensitive), #517 (#497 achievement tab dot, Çağan's Gemini) and #518 (Gemini helper: `.agy-body.txt` kept out of git; Kosmint's Gemini had skipped every round on a leftover one) merged. Stage 10 gate #520.
+- [x] 2026-12-04 evening: #496 (#473 first-run tutorial: 7 steps, hint card above the launch buttons, station arrows above the Signs (AlwaysOnTop billboards don't draw in this place), turn badge beside the card for an off-screen station, BEAM/RECALL glow; LAUNCH from anywhere finishes steps 1+2; sensitive, security-reviewed), #493 (#467 QuestService, Kosmint's Claude, after one review round; sensitive, security re-checked) and #498 (both Gemini helpers active again; rule files, sensitive) merged. Stage 10 is code-complete except #497 (Achievement tab dot, Çağan's Gemini); gate Issue next.
+- [x] 2026-12-04 afternoon: #478 (Achievement Board panel), #480 (base low tier), #483 (MissionRules, QuestRules, TutorialRules), #485 (DeepSeek copyback: its own new modules can be fixed; sensitive, security-reviewed), #486 (balance decision, sensitive), #484 (sky cards) and #487 (#472 quest NPC homes + board station + NPC idle) merged.
+- [x] 2026-12-04: #462 (plan Stage 9), #474 (balance simulation: with the current Config, Ch1 takes about 8 h 42 min to 10 h against the 45-75 min target; the suggested numbers are not applied, muhammet842 decides on #26, lead report 2026-12-04), #477 (Gemini paused) and #479 (Stage 10 contract) merged.
 - Draft Issues #336–#342: contract (Ch2 data behind the chapter gate), Orbital Booster + Rocket T3, Ch2 sky + 3D Earth/Moon, Ch2 hazards, Ch2 creatures, Ch2 events, space music + Drone T2. They start after the Stage 8 gate.
+
+## Stage 11 — Luck & Rift Ladder (started 2026-12-04)
+- [x] 2026-12-04: contract #502 and RiftRules #503 merged; the rest of 12-04 is in the Stage 9 list above (night to 12-05 morning).
+- [x] 2026-12-05, first half: #515 (Rift Odds in the Luck Reactor), #519 (Drone Feed overlay), #522 (entrance effects R1-R5), #525 (rift look in flight), #533 (RiftDebriefView), #534 (R2-R5 creatures), #538 (R6-R9 cinematics), #539 (RiftSkyPalette), #542 (rift section in the Mission Debrief), #543 (RiftEconomy spec), #545 (Collection Book RIFTS tab) merged. Also: #537 (#535 Market phone layout shows 2+ rows) and #527 (#526 Daily Rewards auto-open never gets in the way, Stage 10 follow-up).
+- [x] 2026-12-05, second half:
+  - #550 (rift achievement tracks) and #556 (their spec) merged. #551 adds `rift <n> natural`, a Studio-only debug command that opens a rift the real rolled way.
+  - #552: the pure RiftHazards schedule.
+  - #554 / #564: the R6-R9 creatures, with their boosts capped like the rest. A colossal creature is rare: at most one per rift, weight 0.2.
+  - #555 / #566 (#530 parts 1-2): rift skies.
+    - The gradient and clouds blend into the tier's palette.
+    - R1-R5 each have their own far landmark layer (`art/rift_sky.py`, `SkyArt.riftLandmarks`), 4 tiles, so screens up to 3.2:1 are covered.
+  - #557 / #558 / #559: the debrief's rift header.
+    - Recalling while the rift is still open now says "You left the rift".
+    - The rows pop in.
+  - #569 (#560): RiftHazardTimeline, the warn / hit phases per time and the server hit check. DeepSeek ran twice with no output, so the lead did it.
+  - #565 (#562): the Collection Book is readable on phones. The smallest text is 11 px on screen, tabs and Close are 44 px; PC is unchanged.
+  - #571 (#568): landmark config spec. #573 (#572): RiftHazardView, the telegraph look per hazard kind. #574 (#567): phone badges scale with the screen.
+  - #575 (#563 part 1): the server checks rift hazard hits.
+    - It counts each hazard once.
+    - At the tier's maxHits it closes the rift with "ejected", and the drone keeps its catch.
+    - There is no reach check inside a rift (decided, see `01_ARCHITECTURE` §4b).
+  - #579 (#577): RiftHitPips, the hits-left row. #581 (#576): the debrief says "Too many hits! The rift threw you out."; #581 was tested on PC and at 667x375.
+  - #585 (#582): the zone's giant silhouettes fade out (0.6 s) while a rift is open and come back after it.
+  - #588 (#587): full-screen Catch Card for T6-T10 (Çağan's Gemini). T7 soft backdrop, T8-T9 darker backdrop with light rays, T10 Null black backdrop with an inverted card. Tested on PC and at 667x375.
+  - #589 (#583): ColorContrast, WCAG contrast ratio and the best outline colour for a set of sky colours (DeepSeek), for the #580 ring fix.
+- [x] 2026-12-06 night: #606 (#602): Secret creatures spawn in flight. The lead built it because Kosmint's Claude was out of tokens.
+  - HushLantern (Ch1, Edge of Space) and RedHollowMoth (Ch2, Moon Approach).
+  - The server rolls once per run at launch: its own sky-event snapshot, server luck, server Random. `SecretSpawns.ROLL_GAP` = 90 s between a player's eligible rolls, so abort-and-relaunch can't reroll.
+  - A catch of id 150001 is accepted only when the server planned the secret for this run, and only once. A forged catch is refused (`gone`) and logged once.
+  - A Secret has a "???" card in the book but doesn't count toward completion (lead decision): no companion-slot or Tech-unlock change for existing players.
+  - Debug: `secret` / `secret 'clear'`.
+  - Studio-tested: planned, seen in Edge of Space, caught (15B), duplicate and forged catches refused. The T9 card was not checked, because MCP can't hold the beam.
+- [ ] Open:
+  - #578 / PR #580: rift hazards on the client. The lead took over the fixes because Kosmint's Claude ran out of tokens.
+    - Done: rings readable (thick outline, dark backing, white blink, 1.5 s pre-telegraph), drawn after the camera update and over the HUD panels. The edge arrows are gone.
+    - Done: "Dodge the ring!" on the first two hazards of a rift, a HITS LEFT label, and a lost pip pops.
+    - Waiting for muhammet842's R1 + R9 look in the morning of 2026-12-06.
+  - #563: closes after #580 merges and the lead's end-to-end Studio test.
+  - #530: rift world in flight (lead). R1-R9 landmarks are live; it closes after the Stage 11 gate tour (PC + phone screenshots per tier).
+- [x] Also done on 2026-12-05: #590 (#586) rift catch celebrations T6-T10 (Kosmint's Gemini). #595 (#591) R6-R9 landmark art (Çağan's Gemini); the lead uploaded it and added the ids to `SkyArt.riftLandmarks`. #531: rift economy end-to-end test (lead, Studio).
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
 User: scrap the painted sky, the 3D clouds and the whole Storm Layer; copy the approved Stage 0.5 browser demo style (flat low-poly 2D) into the game. Keep the drone + creature models. Zones = **Low Sky / Sunset Heights / Edge of Space** (no storm: "not realistic, clouds end in Low Sky"). Later chapters will be much longer (Low Sky ~300 km+).
@@ -296,15 +343,17 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 | 7 Evolution/Fusion, Research, Potions, Persistence | ✅ | gate #303 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
 | 7.5 Gifts & Trading | 🔨 TradeRules merged, TradeService in review (#307) | — |
 | 8 Packs, Sky Events, Observatory | ✅ | gate #371 (layout checked by the 2026-12-03 matrix; real-phone list on #26) |
-| 9 Chapter 2 | 🔨 started 2026-12-01; most of the 2026-12-04 night batch merged; open: #424/#434, #441/#442, #404/#448, #457 | — |
-| 10 Achievements, Quests, Tutorial, Balance | ⏳ | — |
-| 11 Luck & Rift Ladder | ⏳ | — |
+| 9 Chapter 2 | 🔨 started 2026-12-01; everything merged except the Moon art (#404/#448, upload pending); phone perf #281 done (-22 % Ch2 flight GPU). Gate Issue after #448 | — |
+| 10 Achievements, Quests, Tutorial, Balance | ✅ | gate #520 |
+| 11 Luck & Rift Ladder | 🔨 started 2026-12-04; see the Stage 11 section. Done: contract (#502), RiftRules (#503), RiftService R1-R9, creatures R2-R9, cinematics, entrance + Drone Feed, rift skies with R1-R5 landmarks, Collection Book RIFTS tab, debrief rift section, achievements, Rift Odds, server hazard checks, the eject debrief, silhouettes fade in rifts, full-screen T6-T10 catch card, Secret creatures in flight (#606). T6-T10 celebrations (#590), economy end-to-end test (#531), R6-R9 landmarks (#595). Open: client hazards (#580), then the gate | — |
 | 12 Monetization, Skins, Retention | ⏳ | — |
 | 13 Buffer | ⏳ | — |
 | 14 Polish & Release | ⏳ | — |
 
 ## Decisions log
-- 2026-12-02 (muhammet842): Orbital Booster price stays 2.5M for now. The real cost is about 6.8M, because the engine reset needs 4.32M to get back to Lv 30. Chapter 2 does not open to players before the reset warning and confirm step (#376). No new release until Chapter 2 content (#339–#342) and #376 are done; ask muhammet842 before any publish. Balance is revisited at the end of Stage 9.
+- 2026-12-04 (muhammet842): Gemini is not an active helper (#477). No `agent:gemini` Issues; UI work goes to Kosmint's Claude, pure modules to DeepSeek, and the lead takes work when a helper's queue is longer than 3. The lead merges every PR itself (AGENTS.md "Who merges"). Studio scripts are never patched by hand: Rojo (port 34873) or wait.
+- 2026-12-04 (lead, reversible): the Achievement Board station goes on the south rim west of the launch pad (the plaza is full; plan/03 §7 row with #472).
+- 2026-12-04 (muhammet842, balance decision from the #474 simulation): Engine and drone upgrade growth 1.4 / 1.35 → 1.2; Orbital Booster 2.5M → 250k; Chapter 2 Engine price multiplier x15 → x350 (Lv 1 = 35,000, Lv 1 → 30 = 34.4M); start boost slots 2 → 3 (saves below 3 are raised on load, nothing taken away, no data version bump). Simulated average player: Chapter 1 about 54–76 min, Chapter 2 about 2 h 30 – 2 h 47 min. This replaces the 2026-12-02 "Booster stays 2.5M" decision. Still true from it: no new release until Chapter 2 content and #376 are done; ask muhammet842 before any publish.
 - 2026-12-01 (muhammet842, #357): Recall = a 3–4 s exit (dive out of frame + launch clouds + back at the base); no steering, hazards end at Recall, heat follows the dive. Replaces the steered re-entry and #54 decision 5. `plan/STAGES.md` Stage 3 "Re-entry descent" line is for the humans to update.
 - 2026-11-30 (humans, #277/#287/#270): potion ceiling 2 h / 10 runs; overall ×4 cap on income/sell boosts with High Demand on top; no self-boost on sale; evolving creatures may stay in the aquarium / be a buddy; Fusion output ≥ 1.25× the real input value (modifier escalates first, then size; "too_valuable" disables Fuse); the Research Station stays on the East Terrace (research opens with the terrace, a hologram/board shows it before).
 - 2026-11-30 (lead, reversible): Meteor Shower stays a per-run hazard (not a sky event); Thunderstorm happens in Sunset Heights (no Storm Layer); pack roles drive behaviour, members picked by rarity band (fitting behaviour 4× preferred); the Brewery unlocks at Edge of Space; Lab Wing at az 180, Sky Garden at az −45; expansion prices 15k / 60k / 200k.
@@ -347,6 +396,9 @@ User showed two painted sunrise/sea-of-clouds references (style only — not cop
 - FIXED (2026-11-24, Stage 1 session): editor camera was left `Scriptable` by screen_capture → reset to `Fixed`. If it happens again, run `workspace.CurrentCamera.CameraType = Enum.CameraType.Fixed` in the command bar.
 - Place saved to Roblox version 9. Roblox save gave transient HTTP 500 once; retry later works.
 
+- 2026-12-05 (muhammet842): rift economy stays as designed: an R1 catch 30K, a Glitched one 3M (about a tenth of the Ch2 engine total of 34.4M), a placed R1 about 50 coins/s. Rare jackpot, not to be lowered.
+- 2026-12-05 (muhammet842): Çağan's PC is off: no new agent:gemini work for Cagan2112 until he says it is on; before giving a Gemini work, check it wrote "taking this" in the last 24 h.
+
 ## Approved movement numbers (from browser demo — starting point for Roblox port)
 Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Drone accel 1250 u/s², exponential drag k=2.6/s (`v *= exp(-2.6*dt)`), max speed 430 u/s, slight idle bob (sin 1.3 Hz).
@@ -360,6 +412,11 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 - Mood vignette: amber in Tension, pulsing red in Danger; rise fast (k=4), fall slow (k=1.2).
 
 ## Placeholders to replace (track greybox here)
+- Quest NPC homes (#487): the Collector and the Engineer stand on ledges outside the Sky Garden / Lab Wing rim barrier, players talk to them across it; the way to the Collector past a bush and an EdgeStone is only about 2.5 studs wide; the Achievement Board sign is small from the spawn (about 75 studs).
+- Quest dialog (#490): the NPC portrait is a coloured circle with the NPC's initial, until NPC portrait art exists. Claim answers "Quests open soon!" until QuestService (#493) merges.
+- DAILY HUD button (#494): the calendar icon is built from frames and a star glyph, not uploaded art.
+- Secret creatures HushLantern and RedHollowMoth (#606) fly with the shared Placeholder model. The lead makes the real models (Blender).
+- A Secret catch has no server-wide announce yet (#606): the only banner path is rift-only, so it should get the T9 celebration only (not seen in Studio yet). `02_CONTENT` says "T9 + server announce".
 - ~~Chapter 2 creatures spawn with the Placeholder model~~: replaced by the 11 Fable models (#387, 2026-12-02).
 - ~~`Config/Boosts` Ch2 boosts shown "(soon)"~~: live since #449 (2026-12-04).
 - Celebration sounds are empty slots (`Config/Celebrations`) → **Stage 3** audio.
@@ -377,6 +434,9 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 
   Sky event stings and loops (#284) will be added here too.
 - Chapter 2 Moon: richer 2D art in draft PR #448, waiting for a human to upload `art/out/ch2/moon_big.png` (the MCP `upload_image` is blocked). The Earth part of #404 waits on the same upload.
+- Achievement Board panel (#478): reward icons are letter chips (C/E/P/T) until icon art exists.
+- Rift creatures R2-R9 (#534, #554): all 20 use the shared placeholder rift model until their own models exist. R2-R5: StrobeRay, BlinkSprite, NoiseEel, SnowCrab, EchoManta, ReverbWisp, MirrorBat, HazeSerpent, OasisJelly. R6-R9: PrismStag, RefractionSerpent, ShardSwarm, AbyssAngler, HollowEye, DeepLeviathan, OutlineWraith, EmptyWhale, NullWanderer, NothingMoth, TheUnmade.
+- Rift landmarks (#566): R6-R9 have none yet (palette only).
 - Sky event visuals (#284) use first-pass sprites from `art/sky_events.py` (PR #308); they are tuned in flight once the code lands.
 
 ## Known issues

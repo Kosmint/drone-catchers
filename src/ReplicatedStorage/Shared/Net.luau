@@ -28,7 +28,7 @@ local DEFINITIONS: { [string]: Def } = {
 	RequestLaunch = { kind = "function", rate = 1, burst = 3 },
 	ReportCatch = { kind = "function", rate = 8, burst = 12 },
 	EndRun = { kind = "function", rate = 1, burst = 3 },
-	HazardHit = { kind = "function", rate = 4, burst = 6 }, -- Stage 3 contract #58
+	HazardHit = { kind = "function", rate = 4, burst = 6 }, -- Stage 3 contract #58; rift hazard ids too (#563)
 	PredatorHit = { kind = "function", rate = 2, burst = 3 }, -- Stage 3 sky predators #64
 	StartReturn = { kind = "function", rate = 1, burst = 3 }, -- Stage 3 re-entry descent #67
 	AscentDebrisHit = { kind = "function", rate = 4, burst = 6 }, -- Stage 4 ascent debris #155
@@ -75,6 +75,38 @@ local DEFINITIONS: { [string]: Def } = {
 	GiftOffer = { kind = "function", rate = 1, burst = 3 },
 	GiftRespond = { kind = "function", rate = 2, burst = 4 },
 	TradeState = { kind = "event" }, -- server -> client: the player's whole trade/gift view (TradeService)
+	-- Stage 10 progress (contract #463); every reply is { ok, reason?, ... }. Progress never comes
+	-- from a remote: these only claim what the server already counted (ProgressEvents).
+	ClaimAchievement = { kind = "function", rate = 2, burst = 4 }, -- (trackId: string), AchievementService
+	EquipTitle = { kind = "function", rate = 1, burst = 3 }, -- (titleId: string, owned), AchievementService
+	ClaimQuest = { kind = "function", rate = 1, burst = 3 }, -- (npcId: string, near the NPC), QuestService
+	ClaimMission = { kind = "function", rate = 2, burst = 4 }, -- (kind: "daily"|"weekly", index: 1..3), RetentionService
+	ClaimDailyReward = { kind = "function", rate = 1, burst = 2 }, -- (), once per UTC day, RetentionService
+	TutorialReport = { kind = "function", rate = 1, burst = 2 }, -- (stepId: client-only step), TutorialService
+	SkipTutorial = { kind = "function", rate = 1, burst = 2 }, -- (), TutorialService
+	-- Stage 11 Rift Ladder (contract, plan/01_ARCHITECTURE.md §4b), server -> client only, RiftService:
+	--   RiftOpened(runId, { id, index, name, seed, duration, maxHits, goal }) when the ascent ends and
+	--     the launch rolled a rift (the client plays the entrance, then flies the rift zone); goal =
+	--     true on the player's first Rifts.GOAL_CARDS rifts: show the goal card (#580)
+	--   RiftClosed(runId, reason: "time" | "ended" | "ejected") the drone is back in the normal sky;
+	--     "ejected" = Config/Rifts maxHits rift hazard hits (#563, reported through HazardHit with
+	--     a RiftHazards id; the drone keeps its catch)
+	RiftOpened = { kind = "event" },
+	RiftClosed = { kind = "event" },
+	-- Stage 11 announcements (#509), server -> client only, AnnounceService:
+	--   RiftAnnounce({ name: string, riftId: string, index: number, global: boolean }) someone opened
+	--     an R3+ rift in this server, or an R6+ rift in any server (global = true)
+	RiftAnnounce = { kind = "event" },
+	-- Stage 12 (contract, plan/01_ARCHITECTURE.md §4d); every reply is { ok, reason?, ... }.
+	-- Purchases need no remote: the client prompts MarketplaceService itself and only the server
+	-- grants (ProcessReceipt, gamepass ownership). Nothing here is ever a purchase.
+	EquipSkin = { kind = "function", rate = 2, burst = 4 }, -- (kind: "rocket"|"drone", skinId), SkinService
+	BuySkin = { kind = "function", rate = 1, burst = 3 }, -- (skinId: a Config/Skins coin skin), SkinService
+	RedeemCode = { kind = "function", rate = 0.5, burst = 3 }, -- (code: 1..20 chars A-Z 0-9), RetentionService
+	CheckGroupReward = { kind = "function", rate = 0.2, burst = 2 }, -- (), group re-check, RetentionService
+	-- server -> client only, MonetizationService: someone bought Server Luck in this server
+	--   ServerLuckStarted({ name: string, mult: number, seconds: number, endsAt: number })
+	ServerLuckStarted = { kind = "event" },
 }
 
 local FOLDER_NAME = "Remotes"

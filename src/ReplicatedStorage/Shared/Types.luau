@@ -22,6 +22,11 @@ export type EvolutionJob = {
 	keepModifiers: { string },
 }
 
+-- Stage 10 progress (contract #463). ProgressDataRules.normalize cleans these on load.
+export type AchievementEntry = { progress: number, claimed: number } -- claimed = highest tier index claimed
+export type QuestOffer = { questId: string, progress: number, claimed: boolean }
+export type MissionEntry = { id: string, progress: number, claimed: boolean }
+
 export type PlayerData = {
 	version: number,
 	coins: number,
@@ -40,13 +45,30 @@ export type PlayerData = {
 	lab: { evolutions: { EvolutionJob }, fusions: { any } },
 	brewery: { job: any }, -- false | { potionId, startedAt, endsAt } (os.time)
 	potions: { owned: { [string]: number }, active: { [string]: { endsAt: number?, runsLeft: number? } } },
-	achievements: { [string]: any },
-	quests: { [string]: any },
+	achievements: { [string]: AchievementEntry }, -- [Config/Achievements track id]
+	-- day = UTC day the offers were rolled; offers per Config/Quests npc id; chains = steps finished
+	quests: { day: number, offers: { [string]: QuestOffer }, chains: { [string]: number } },
 	skins: { owned: { [string]: boolean }, equipped: { rocket: string, drone: string } },
-	rifts: { seen: { [string]: number }, best: string? },
-	purchases: { processedReceiptIds: { [string]: number } },
-	retention: { [string]: any },
-	tutorial: { step: number, done: boolean },
+	rifts: { seen: { [string]: number }, best: string?, goalCards: number }, -- goalCards: #580
+	purchases: { processedReceiptIds: { [string]: number } }, -- server-only (DataService.clientView strips it)
+	-- Stage 12 contract (plan/01_ARCHITECTURE.md §4d): [Config/Monetization pass key] = os.time() the
+	-- server first confirmed the gamepass. Written only by MonetizationService, never removed (sticky:
+	-- a failed ownership check can't shrink storage or slots). Replicated, so pure rules read it on both sides.
+	passes: { [string]: number },
+	retention: {
+		loginStreak: number,
+		lastLoginDay: number, -- UTC day number (os.time() // 86400)
+		lastRewardDay: number, -- UTC day the daily login reward was last claimed
+		missions: {
+			daily: { day: number, list: { MissionEntry } },
+			weekly: { week: number, list: { MissionEntry } }, -- week = (day + 3) // 7 (Monday start)
+		},
+		redeemedCodes: { [string]: any },
+		groupRewardClaimed: boolean,
+	},
+	-- step = Config/Tutorial steps finished; started = TutorialService began it for a new player (#473)
+	tutorial: { step: number, done: boolean, skipped: boolean, started: boolean },
+	titles: { owned: { [string]: boolean }, equipped: string }, -- Config/Achievements title ids; "" = none
 	settings: { musicVolume: number, sfxVolume: number, shake: boolean, launchAlerts: boolean },
 	social: { reactions: { [string]: number } },
 	-- Stage 7.5 gifts & trades (#306, TradeRules / TradeService)
@@ -64,7 +86,7 @@ local DEFAULT_PROFILE: PlayerData = {
 	rocket = { engine = 1, fuel = 1, heatShield = 0, gravityShield = 0, tech = "Chemical" },
 	drone = { battery = 1, speed = 1, beamStrength = 1, beamRange = 1, cargo = 1, scanner = 1, armor = 1 },
 	creatures = {},
-	habitat = { slots = 2, placed = {} },
+	habitat = { slots = 3, placed = {} }, -- = Config/Boosts.slots.start
 	companions = { slots = 1, equipped = {} }, -- equipped creature uids (#229, Config/Companions)
 	collection = {},
 	modifiersFound = {},
@@ -78,12 +100,21 @@ local DEFAULT_PROFILE: PlayerData = {
 	brewery = { job = false },
 	potions = { owned = {}, active = {} },
 	achievements = {},
-	quests = {},
+	quests = { day = 0, offers = {}, chains = {} },
 	skins = { owned = { Default = true }, equipped = { rocket = "Default", drone = "Default" } },
-	rifts = { seen = {}, best = nil },
+	rifts = { seen = {}, best = nil, goalCards = 0 },
 	purchases = { processedReceiptIds = {} },
-	retention = { loginStreak = 0, lastLoginDay = 0, redeemedCodes = {}, groupRewardClaimed = false },
-	tutorial = { step = 0, done = false },
+	passes = {},
+	retention = {
+		loginStreak = 0,
+		lastLoginDay = 0,
+		lastRewardDay = 0,
+		missions = { daily = { day = 0, list = {} }, weekly = { week = 0, list = {} } },
+		redeemedCodes = {},
+		groupRewardClaimed = false,
+	},
+	tutorial = { step = 0, done = false, skipped = false, started = false },
+	titles = { owned = {}, equipped = "" },
 	settings = { musicVolume = 0.5, sfxVolume = 0.8, shake = true, launchAlerts = true },
 	social = { reactions = { Heart = 0, Star = 0, Clap = 0 } }, -- reactions received (#216)
 	trade = { giftsDay = 0, giftsSent = 0 },

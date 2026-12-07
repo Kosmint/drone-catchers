@@ -19,6 +19,11 @@ local Net = require(Shared.Net)
 local Balance = require(Shared.Config.Balance)
 local SpawnGen = require(Shared.SpawnGen)
 local Rocket = require(Shared.Config.Rocket)
+local Rifts = require(Shared.Config.Rifts)
+local Rarities = require(Shared.Config.Rarities)
+local RiftRules = require(Shared.RiftRules)
+local RiftSpawns = require(Shared.RiftSpawns)
+local SecretSpawns = require(Shared.SecretSpawns)
 
 local Controllers = script.Parent
 local InputController = require(Controllers.InputController)
@@ -38,10 +43,13 @@ local LaunchEvents = require(Controllers.LaunchEvents)
 local CloudTransition = require(Controllers.CloudTransition)
 local AscentDebris = require(Controllers.AscentDebris)
 local SilhouetteController = require(Controllers.SilhouetteController)
+local SkyEventChip = require(Controllers.SkyEventChip)
 local SkyEventFx = require(Controllers.SkyEventFx)
 local PlotLocator = require(Controllers.PlotLocator)
 local TechUnlockController = require(Controllers.TechUnlockController)
 local ModalState = require(Controllers.ModalState)
+local RiftClientController = require(Controllers.RiftClientController)
+local RiftHazardController = require(Controllers.RiftHazardController)
 
 local player = Players.LocalPlayer
 local ORIGIN = Balance.flight.origin
@@ -61,6 +69,15 @@ local cooldownUntil = 0
 local hudTimer = 0
 local lowBatteryWarned = false
 local forcedResults: any = nil
+-- rift (#505): RiftOpened can arrive just before this client's deploy; it waits here until then
+local pendingRift: { runId: number, info: any, at: number }? = nil
+local inRift = false
+-- the run's rift for the debrief (display only): tier + client-measured seconds inside
+local lastRiftTier: any = nil
+local lastRiftStart = 0
+local lastRiftSeconds = 0
+local lastRiftClosedBy: string? = nil -- RiftClosed reason ("time" | "ended"); nil = closed by the client only
+local riftCaught = 0 -- rift creatures caught (server-confirmed) in the current rift: CAUGHT: N (#580)
 
 -- Freeze the character at the base while the drone flies (WASD/Space drive the
 -- drone). Works with or without the default PlayerModule (this place has none).
@@ -140,6 +157,11 @@ local function stepFlight(rawDt: number)
 	BeamController.update(dt, phaseIs("flight") and InputController.beamHeld(), aim, fs, nozzle)
 
 	CameraController.updateFlight(dt, FlightController.cameraTarget())
+	-- rift hazards project onto the screen: only after the camera moved, since before that this
+	-- frame's CurrentCamera.CFrame can still be the engine's reset default (#580 playtest)
+	if inRift and phaseIs("flight") then
+		RiftHazardController.update(fs.x, fs.y)
+	end
 	FlightController.updateSky()
 	SkyController.update(dt)
 	SilhouetteController.update(dt)
@@ -226,6 +248,70 @@ local function runMinigame(params: { speed: number, timeout: number }): number?
 		c:Disconnect()
 	end
 	return pressAt
+end
+
+----------------------------------------------------------------------------
+-- rift (#505): the server opens / closes it (RiftOpened / RiftClosed); the client only shows it
+----------------------------------------------------------------------------
+-- Enter the rift for the current run. `at` = os.clock() when RiftOpened arrived.
+local function enterRift(info: any, at: number)
+	local tier = if typeof(info) == "table" and typeof(info.id) == "string" then Rifts.byId[info.id] else nil
+	local seed = if typeof(info) == "table" then tonumber(info.seed) else nil
+	if not tier or not seed or seed ~= seed then
+		return
+	end
+	local duration = RiftRules.duration(tonumber(info.duration) or tier.duration)
+	local spawns = RiftSpawns.build(seed, tier) -- the same list the server checks catches against
+	local fs = FlightController.state
+	inRift = true
+	lastRiftTier = tier
+	lastRiftStart = at
+	lastRiftSeconds = 0
+	lastRiftClosedBy = nil
+	riftCaught = 0
+	CreatureSimClient.beginRift(spawns, HazardClient.clock() - (os.clock() - at), duration, fs.x, fs.y)
+	FlightController.setBatteryPaused(true)
+	-- the same hazard list the server has; its clock starts when RiftOpened arrived (#578)
+	RiftHazardController.begin({
+		runId = run.runId,
+		seed = seed,
+		index = tier.index,
+		duration = duration,
+		maxHits = tier.maxHits,
+		at = at,
+		anchorX = fs.x,
+		anchorY = fs.y,
+	})
+	RiftClientController.setCaught(0)
+	local rarity = Rarities.byId[tier.rarity]
+	RiftClientController.show(
+		tier.index,
+		tier.name,
+		duration - (os.clock() - at),
+		if rarity then rarity.color else CYAN,
+		if rarity then rarity.color2 else nil,
+		RiftHazardController.entranceDone,
+		typeof(info) == "table" and info.goal == true -- the goal card, first rifts only (#580)
+	)
+	SkyEventFx.suppress(true) -- no sky event inside a rift
+	SilhouetteController.suppress(true)
+	SkyEventChip.suppress(true)
+end
+
+local function leaveRift()
+	pendingRift = nil
+	if not inRift then
+		return
+	end
+	inRift = false
+	lastRiftSeconds = math.max(0, os.clock() - lastRiftStart)
+	CreatureSimClient.endRift()
+	FlightController.setBatteryPaused(false)
+	RiftClientController.hide()
+	RiftHazardController.finish()
+	SkyEventFx.suppress(false)
+	SilhouetteController.suppress(false)
+	SkyEventChip.suppress(false)
 end
 
 -- forward declarations: defined below, needed by the launch error recovery
@@ -322,7 +408,7 @@ local function flyAfterReply(res: any)
 	SkyController.begin()
 	SilhouetteController.begin(res.seed) -- giant sky silhouettes (#162)
 	SkyEventFx.begin() -- Sky Event visuals (#284)
-	CreatureSimClient.begin(plan)
+	CreatureSimClient.begin(plan, SecretSpawns.fromReply(res.secret)) -- the server's Secret roll (#602)
 	BeamController.begin(res, FlightController.nozzleAttachment())
 	-- the world swap happens while CloudTransition covers the screen (end of the ascent); the
 	-- ascent camera (#154) carries its framing of the drone into the flight view
@@ -338,6 +424,11 @@ local function flyAfterReply(res: any)
 	InputController.setMode("flight")
 	HUDController.toast("Drone deployed", CYAN)
 	LaunchEvents.Deployed:Fire()
+	local pr = pendingRift
+	if pr and pr.runId == myRun.runId then
+		pendingRift = nil
+		enterRift(pr.info, pr.at)
+	end
 end
 
 -- Something threw after the launch reply (#396): get back to the base, never stay "launching".
@@ -434,6 +525,7 @@ end
 function finishFlight()
 	-- first: an error in a finish() below must never leave the player frozen without touch controls
 	setCharacterControls(true)
+	leaveRift()
 	if loopConn then
 		loopConn:Disconnect()
 	end
@@ -500,11 +592,13 @@ local function closeRun(reason: string, covered: boolean?)
 		end
 		HUDController.fade(0, 0.5)
 	end
+	local riftTier = lastRiftTier
+	lastRiftTier = nil -- one debrief per rift
 	HUDController.showResults(results, function()
 		phase = "base"
 		InputController.setMode("base")
 		refreshLaunchButton()
-	end)
+	end, if riftTier then { tier = riftTier, seconds = lastRiftSeconds, closedBy = lastRiftClosedBy } else nil)
 end
 
 function endRun(reason: string)
@@ -632,6 +726,19 @@ function ExpeditionController.init()
 		HUDController.toast("Rocket limit reached: upgrade the Engine to fly higher", PEACH)
 	end)
 	CatchEvents.Landed:Connect(onLanded)
+	-- CAUGHT: N in a rift (#580): server-confirmed catches of this rift's own creatures
+	CatchEvents.Caught:Connect(function(info: CatchEvents.CatchInfo, live: any)
+		if not inRift or info.isTest then
+			return
+		end
+		local spawn = if typeof(live) == "table" then live.spawn else nil
+		if typeof(spawn) ~= "table" or not RiftSpawns.isRiftId(spawn.id) then
+			return
+		end
+		riftCaught += 1
+		RiftClientController.setCaught(riftCaught)
+		RiftHazardController.setCaught(riftCaught)
+	end)
 	BeamController.CargoFull:Connect(function()
 		HUDController.toast(
 			if InputController.hasTouchControls() then "Cargo full: tap RECALL" else "Cargo full: press R to recall",
@@ -644,6 +751,27 @@ function ExpeditionController.init()
 	HazardEvents.HullChanged:Connect(function(hull: number)
 		if hull <= 0 and (phaseIs("flight") or phaseIs("returning")) then
 			task.spawn(explode)
+		end
+	end)
+	Net.on("RiftOpened", function(runId: unknown, info: unknown)
+		if not run or runId ~= run.runId or inRift then
+			return
+		end
+		if phaseIs("flight") then
+			enterRift(info, os.clock())
+		elseif phaseIs("launching") then
+			pendingRift = { runId = runId :: number, info = info, at = os.clock() }
+		end
+	end)
+	Net.on("RiftClosed", function(runId: unknown, reason: unknown)
+		if run and runId == run.runId then
+			if inRift and typeof(reason) == "string" then
+				lastRiftClosedBy = reason -- the debrief says "the rift closed" or "you left" from this
+				if reason == "ejected" then
+					RiftHazardController.eject()
+				end
+			end
+			leaveRift()
 		end
 	end)
 	Net.on("RunEnded", function(results)

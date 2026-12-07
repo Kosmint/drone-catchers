@@ -61,6 +61,17 @@ The 2D demo (https://claude.ai/artifact/L686j8cTiyJqbvFYGpZy5U) **movement and g
 - Hazards: lightning (telegraph flicker → bolt Beam + flash + thunder), debris trails, solar flare wave, gravity well distortion (rings), black hole lensing (sky warp via rotating layers + blur).
 - Evolution machine: energy charging, glass chamber glow, reveal burst.
 - **Rift entrances (escalating, all 2.5D):** screen effects for R1–R5 (glitch flicker → strobe/static → signal lost & reconnect → screen tears/echo → melting/inverted mirage), cinematics for R6–R9 (rainbow shatter + mirror drones → darkness pulse + giant eyes → outline world + whispers → Null: full black → drone disassembly/reassembly → creatures crawling from screen edges → colossal reveal → title). Inside rifts the **Drone Feed** overlay (scanlines, noise, timestamp, glitchy HUD) is always on. Built with ScreenGui overlays, post-processing, camera choreography and particles.
+- **Rift skies (#530):** inside a rift the 2.5D sky says "you are somewhere else".
+  - Done (part 1, #555): the gradient and the clouds blend into the tier's `RiftSkyPalette` over 2.5 s, and back over the last 2 s.
+  - Part 2: one far **rift landmark** layer per tier, flat low-poly like the approved demo, built by `art/rift_sky.py` (same helpers as `art/demo_sky.py`), uploaded, ids in `Config/SkyArt.riftLandmarks[index]`. It fades in with the rift weight. The zone's own landmarks (mountains, planet, moon, Earth, sky-event silhouettes) fade out at the same time; the clouds stay (tinted).
+  - R1 Anomaly: broken cubes floating at odd angles, green and magenta faces, a few with a missing face.
+  - R2 Flicker: thin zig-zag spires; their tips pulse slowly (fade, never a flash).
+  - R3 Static: tall slabs with grey "static" bands, slowly scrolling.
+  - R4 Echo: one mountain silhouette repeated three times, each copy offset and fainter.
+  - R5 Mirage: upside-down dunes and pyramids hanging from the top, with a wavy reflection.
+  - R6–R9 after R1–R5: R6 prism crystals, R7 giant distant eyes opening slowly, R8 outline-only mountains, R9 nothing (the white void is the point).
+  - Motion: the same slow parallax as the normal layers plus one gentle per-tier motion (bob, slow turn, scroll). Nothing flashes faster than 3 Hz.
+  - Check: PC and phone screenshots per tier, a short tour video, and "would a child find this cool?"
 - **Galaxy Aquarium:** dark-blue starry dome interior, soft nebula glow, floating rocks/plants, creatures gliding; it should be the most beautiful room on the base.
 - **Skins:** each skin = preset bundle (materials/colors + beam effect + trail + capture effect + flame/smoke color + sound accent).
 - Rarest-find **announcement banner** (server/global) with tier color and shimmer.
@@ -115,15 +126,16 @@ entrance (and its sign) toward the spawn, and a lit path runs straight from the 
               EvolutionLab        Aquarium        PotionBrewery
                (-47, 55)      (0, 50, dome r23)     (47, 55)
                        \     [Richest] [Rarest+High]   /
-                        \   (-12,27)    (12,27)      /
+                        \   (-12,27)    (12,27)      /  Merchant (40,30)
    LabWing      Storage  \         |                /  Market       EastTerrace
    bridge W ==  (-44, 17) ----------SPAWN(0,0)------- (44, 17)  == bridge E
-   (expansion)  Hangar   /        plaza r13       \    Workshop    (expansion,
-               (-44,-20)/              |           \   (44,-20)    Research Stn)
+   (expansion,  Hangar   /        plaza r13       \    Workshop    (expansion,
+   Engineer)   (-44,-20)/              |           \   (44,-20)    Research Stn)
                        /          LaunchPad          \
    Observatory   ModifierInfuser   (0,-36)    LuckReactor   SkyGarden
    island SW  ==   (-32,-64)    ramp eye (0,-25)  (38,-60)   == bridge SE
-   (free)                                                       (expansion)
+   (free,             Achievements                          (expansion,
+   Astronomer)         (-16,-75)                             Collector)
                                 S (-Z)
 ```
 
@@ -137,6 +149,11 @@ entrance (and its sign) toward the spawn, and a lit path runs straight from the 
 | ModifierInfuser / LuckReactor | (-32, -64) / (38, -60) | south corners. The Infuser path bends at (-22, -36) around the launch ring. The Reactor sits a little off-mirror so the launch gantry doesn't hide it from the ramp |
 | Observatory | island SW (-88, -89) | free island; its line of sight from the spawn and the ramp stays clear |
 | Research Station | East Terrace (expansion) | checked from its own path only (the land is bought) |
+| AchievementBoard | (-16, -75) | free-standing kiosk (sign "ACHIEVEMENTS", prompt tag `AchievementBoard`), faces the spawn; its short lit path branches off the Infuser path at (-20, -41). (-12, -66) was planned but failed: from the ramp the rocket body hides the sign's right end, and it sat 7.3 studs from the Infuser |
+| MerchantStall (quest NPC) | (40, 30) | the Merchant's cart beside the Market, turned to the spawn |
+| AstronomerNook (quest NPC) | (-89, -75) | on the Observatory island, beside its entrance, facing the Observatory path |
+| CollectorHome (quest NPC) | Sky Garden, (112, -96) | cottage on a new rock ledge outside the garden rim at -21°; the rim barrier stays, the Talk prompt sits on the garden side of it. Inside the expansion model: only there when the land is owned |
+| EngineerShed (quest NPC) | Lab Wing, (-125, -27) | open workshop on a new tech ledge outside the Lab Wing rim at -101° (between its two south EdgeStones); same barrier rule as the Collector. Inside the expansion model |
 
 **Leaderboards:** Richest at (-12, 27), and a two-screen tower (RarestFind with HighestAltitude on top) at (12, 27). Both flank the aquarium door and face the spawn; nothing stands behind them.
 

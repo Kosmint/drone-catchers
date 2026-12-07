@@ -11,6 +11,9 @@
 -- creatures), and Conditional (only during a sky event, Shared/EventSpawns: meteor riders
 -- pop in during a meteor shower by the hazard clock, surf on a glowing pebble with an ember
 -- trail and fly away when the shower ends).
+-- Secret (Stage 11 #602, Shared/SecretSpawns): the server's once-per-run roll arrives in the launch
+-- reply; on a hit the secret is in its zone from the deploy, like an active plan spawn, but in no
+-- zone queue (its catch refills nothing, the server does the same).
 -- Epic creatures blink away while being pulled (Shared/EpicBlink, Balance.epicBlink).
 -- Packs (Stage 8 #285, Config/Packs + Shared/PackRules): a pack member's ROLE replaces its own
 -- behaviour while the pack holds together: guards orbit the giant and chase a close drone,
@@ -34,6 +37,8 @@ local SkyArt = require(Shared.Config.SkyArt)
 local SpawnGen = require(Shared.SpawnGen)
 local SpawnWindow = require(Shared.SpawnWindow)
 local EventSpawns = require(Shared.EventSpawns)
+local RiftSpawns = require(Shared.RiftSpawns)
+local SecretSpawns = require(Shared.SecretSpawns)
 local EpicBlink = require(Shared.EpicBlink)
 local FleeMotion = require(Shared.FleeMotion)
 local PhaserRhythm = require(Shared.PhaserRhythm)
@@ -144,6 +149,7 @@ export type Live = {
 	ghostLeft: number, -- Studio DevHooks.ShowRider: seconds until the visual-only rider is removed (0 = real creature)
 	leaving: number, -- seconds left of the fly-away after the server refused it for good (0 = not leaving)
 	scale: number,
+	baseRadius: number, -- unscaled X/Y radius of the model (studs, for beam body-contact #604)
 	appliedScale: number, -- last scale written via Model:ScaleTo
 	appliedAlpha: number, -- last fade alpha written to model parts
 	appliedDisguise: boolean, -- true when model currently shows Mimic cloud disguise
@@ -178,6 +184,7 @@ type ModelMeta = {
 	highlight: Highlight?,
 	baseOutlineColor: Color3,
 	baseOutlineTrans: number,
+	baseRadius: number,
 }
 
 local live: { Live } = {}
@@ -203,6 +210,14 @@ local YAW_RIGHT = math.rad(-12) -- slight 3/4 turn toward the camera
 local YAW_LEFT = -math.pi + math.rad(12)
 local MAX_PITCH = math.rad(55)
 local HIDDEN = CFrame.new(0, -10000, 0)
+local CREATURE_Z_BEHIND = 5 -- studs behind the flight plane so the drone and beam always draw in front (#604)
+local BURROW_BANK_EXTRA_Z = 0.6 -- behind the creature so it peeks in front
+local TETHER_EXTRA_Z = 0.4 -- behind the creature so the bond doesn't clip through it
+local CAM_K_EPS = 0.01 -- only rescale models when perspective factor k changes by > 1 %
+local MAX_SCALE = 1.3 -- cap so rift creatures never dwarf or hide the drone (#604)
+local DEFAULT_BASE_RADIUS = 2.85 -- fallback half-size (~5.7 stud template) before a model is acquired
+local MIN_BASE_RADIUS = 1.5
+local MAX_BASE_RADIUS = 4.5
 local INTAKE_TIME = 0.45 -- seconds from confirmed catch to swallowed
 local FLASH_TIME = 0.22
 local LEAVE_TIME = 0.6 -- fly-away + shrink-out after a final server refusal
@@ -246,7 +261,6 @@ local BURROW_HIDE_Y = -1.0
 -- a little BEHIND the flight plane so it never covers the drone; the creature peeks in front of it
 local BURROW_BANK_TINT = Color3.fromRGB(255, 226, 212)
 local BURROW_BANK_WIDTH = 9 -- studs (readable on a phone)
-local BURROW_BANK_Z = -0.6 -- studs from the flight plane (negative = away from the camera)
 local BURROW_BANK_LIFT = 0.4 -- card centre above the burrow home
 local MAX_BURROW_BANKS = 12
 local CALL_SING_TIME = 1.0
@@ -327,6 +341,7 @@ type BurrowBank = {
 	img: ImageLabel,
 	artIndex: number, -- SkyArt.clouds index currently shown
 	alpha: number, -- ImageTransparency currently written
+	scaleK: number, -- perspective factor k last applied to part.Size
 	active: boolean,
 }
 local blinkFx: { BlinkFx } = {}
@@ -344,8 +359,57 @@ local ALERT_FX_TIME = 0.7
 local runSeed = 0
 local eventPlan: EventSpawns.Plan = { list = {}, byId = {} } -- this run's sky-event spawns
 local eventNext = 1 -- first eventPlan.list entry not activated yet (sorted by appearAt)
+-- rift (#505): its spawns as event-style entries on the run clock; the normal sky's creatures
+-- wait in `riftStash` (not drawn, not updated, not beamable) until the rift closes
+local riftPlan: { EventSpawns.EventSpawn } = {}
+local riftNext = 1
+local riftStash: { Live }? = nil
+local RIFT_BAND_PAD = 4 -- studs above / below the spawn band the rift creatures may wander
 local viewCamX, viewCamY = 0, 0 -- camera centre this frame (flight coords), set in update()
+local camPos = Vector3.new(ORIGIN.X, ORIGIN.Y, ORIGIN.Z + 98)
+local camDz = 98
+local camK = 1 -- exact (dz + CREATURE_Z_BEHIND) / dz for this frame
+local camScaleK = 1 -- stepped copy of camK (updated when k shifts by > CAM_K_EPS)
+local camValid = false
 local predatorMoodOn = false
+
+local function updateCameraPlane()
+	local cam = workspace.CurrentCamera
+	if not cam then
+		camValid = false
+		camK = 1
+		camScaleK = 1
+		return
+	end
+	local pos = cam.CFrame.Position
+	local dz = pos.Z - ORIGIN.Z
+	if dz > 1 then
+		camPos = pos
+		camDz = dz
+		camK = (dz + CREATURE_Z_BEHIND) / dz
+		if not camValid or math.abs(camK - camScaleK) / camScaleK > CAM_K_EPS then
+			camScaleK = camK
+		end
+		camValid = true
+	else
+		camValid = false
+		camK = 1
+		camScaleK = 1
+	end
+end
+
+-- Project flight-plane point (x, y) onto the camera ray behind ORIGIN.Z so perspective draws it
+-- at the exact same screen pixel as (x, y, ORIGIN.Z) while keeping it behind the drone (#604).
+local function behindPlane(x: number, y: number, extraZ: number?): Vector3
+	local off = if extraZ then CREATURE_Z_BEHIND + extraZ else CREATURE_Z_BEHIND
+	if not camValid then
+		return Vector3.new(ORIGIN.X + x, ORIGIN.Y + y, ORIGIN.Z - off)
+	end
+	local k = if extraZ then (camDz + off) / camDz else camK
+	local px = ORIGIN.X + x
+	local py = ORIGIN.Y + y
+	return Vector3.new(camPos.X + (px - camPos.X) * k, camPos.Y + (py - camPos.Y) * k, ORIGIN.Z - off)
+end
 
 ----------------------------------------------------------------------------
 -- models (pooled)
@@ -445,6 +509,9 @@ local function buildModel(def: Creatures.Creature, rarity: Rarities.Rarity, scal
 			pebble.Parent = m
 		end
 	end
+	local baseScale = math.max(1e-3, m:GetScale())
+	local baseExt = m:GetExtentsSize()
+	local baseRadius = math.clamp(math.max(baseExt.X, baseExt.Y) * 0.5 / baseScale, MIN_BASE_RADIUS, MAX_BASE_RADIUS)
 	m:ScaleTo(scale)
 	local root = m.PrimaryPart :: BasePart
 	if rarity.rank >= 2 then
@@ -485,6 +552,7 @@ local function buildModel(def: Creatures.Creature, rarity: Rarities.Rarity, scal
 		highlight = modelHl,
 		baseOutlineColor = if modelHl then modelHl.OutlineColor else Color3.new(0, 0, 0),
 		baseOutlineTrans = if modelHl then modelHl.OutlineTransparency else 0,
+		baseRadius = baseRadius,
 	}
 	return m
 end
@@ -585,9 +653,10 @@ end
 local function acquire(l: Live)
 	local pool = pools[l.def.id]
 	local pooled: Model? = if pool and #pool > 0 then table.remove(pool) else nil
-	local m: Model = if pooled then pooled else buildModel(l.def, l.rarity, l.scale)
-	if pooled and math.abs(pooled:GetScale() - l.scale) > 1e-3 then
-		pooled:ScaleTo(l.scale) -- a Guarded Giant core and a plain creature of the same kind share the pool
+	local initScale = l.scale * camScaleK
+	local m: Model = if pooled then pooled else buildModel(l.def, l.rarity, initScale)
+	if pooled and math.abs(pooled:GetScale() - initScale) > 1e-3 then
+		pooled:ScaleTo(initScale) -- a Guarded Giant core and a plain creature of the same kind share the pool
 	end
 	m.Parent = folder
 	CreatureIdleRunner.attach(m, l.spawn.id)
@@ -596,8 +665,11 @@ local function acquire(l: Live)
 	l.light = (m.PrimaryPart :: BasePart):FindFirstChild("RarityGlow") :: PointLight?
 	local pebble = m:FindFirstChild("Pebble")
 	local meta = modelMeta[m]
-	if meta and meta.highlight then
-		meta.highlight.Enabled = false -- enabled by the per-frame Highlight budget in update()
+	if meta then
+		l.baseRadius = meta.baseRadius
+		if meta.highlight then
+			meta.highlight.Enabled = false -- enabled by the per-frame Highlight budget in update()
+		end
 	end
 	l.embers = if pebble then pebble:FindFirstChild("Embers") :: ParticleEmitter? else nil
 	if l.embers then
@@ -608,7 +680,7 @@ local function acquire(l: Live)
 		l.emberLight.Enabled = Quality.allowOptionalLights()
 	end
 	l.emberBrightness = -1
-	l.appliedScale = l.scale
+	l.appliedScale = initScale
 	l.appliedAlpha = 1
 	l.appliedDisguise = false
 	l.appliedAggroGlow = 0
@@ -730,7 +802,7 @@ end
 -- spawning
 ----------------------------------------------------------------------------
 local function scaleFor(r: Rarities.Rarity): number
-	return 0.72 + (r.rank - 1) * 0.06 -- placeholder ~5.7 studs (≈ drone size); rarer = slightly bigger
+	return math.min(MAX_SCALE, 0.72 + (r.rank - 1) * 0.06) -- placeholder ~5.7 studs (≈ drone size); rarer = slightly bigger
 end
 
 local function sampleBurrow(hiddenDur: number, shownDur: number, t: number): (string, number)
@@ -984,6 +1056,7 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 		leaving = 0,
 		revealed = not (beh == "Hidden" and Balance.scanner.hideHidden),
 		scale = scaleFor(rarity),
+		baseRadius = DEFAULT_BASE_RADIUS,
 		appliedScale = 0,
 		appliedAlpha = 1,
 		appliedDisguise = false,
@@ -1007,7 +1080,7 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 	if role ~= "" then
 		joinPack(l)
 		if l.role == "giant" then
-			l.scale *= GIANT_SCALE -- reads as the big prize; the beam aims at the centre point either way
+			l.scale = math.min(MAX_SCALE, l.scale * GIANT_SCALE) -- reads as the big prize; capped like every creature
 		end
 	end
 	l.px, l.py = l.x, l.y
@@ -1064,7 +1137,7 @@ local function playBlinkFx(fx: BlinkFx?, x: number, y: number, color: Color3)
 	if not fx then
 		return
 	end
-	fx.part.CFrame = CFrame.new(ORIGIN.X + x, ORIGIN.Y + y, ORIGIN.Z)
+	fx.part.CFrame = CFrame.new(behindPlane(x, y))
 	fx.light.Color = color
 	fx.light.Brightness = 4
 	fx.light.Enabled = true
@@ -1157,7 +1230,7 @@ local function playAlertFx(x: number, y: number, accent: Color3?)
 	fx.x = x
 	fx.y = y
 	fx.left = ALERT_FX_TIME
-	fx.part.CFrame = CFrame.new(ORIGIN.X + x, ORIGIN.Y + y, ORIGIN.Z)
+	fx.part.CFrame = CFrame.new(behindPlane(x, y))
 	fx.bb.Size = UDim2.fromOffset(22, 22)
 	fx.bg.BackgroundTransparency = 0.12
 	fx.stroke.Color = accent or ALERT_GOLD_STROKE
@@ -1167,11 +1240,13 @@ local function playAlertFx(x: number, y: number, accent: Color3?)
 	fx.bb.Enabled = true
 end
 
-local function setBankArt(bank: BurrowBank, artIndex: number)
+local function setBankArt(bank: BurrowBank, artIndex: number, scaleK: number)
 	local art = SkyArt.clouds[artIndex]
 	bank.artIndex = artIndex
+	bank.scaleK = scaleK
 	bank.img.Image = art.image
-	bank.part.Size = Vector3.new(BURROW_BANK_WIDTH, BURROW_BANK_WIDTH * art.unitsH / art.unitsW, 0.05)
+	local w = BURROW_BANK_WIDTH * scaleK
+	bank.part.Size = Vector3.new(w, w * art.unitsH / art.unitsW, 0.05)
 	bank.gui.CanvasSize = Vector2.new(256, math.floor(256 * art.unitsH / art.unitsW))
 end
 
@@ -1206,21 +1281,27 @@ local function buildBurrowBank(parent: Instance, index: number): BurrowBank
 	)
 	img.Parent = g
 	p.Parent = parent
-	return { part = p, gui = g, img = img, artIndex = artIndex, alpha = 0, active = false }
+	return { part = p, gui = g, img = img, artIndex = artIndex, alpha = 0, scaleK = 1, active = false }
 end
 
 -- artIndex comes from the creature (stable shape even when banks are re-paired between frames);
 -- alpha fades the card out while its creature is pulled in or flies away
-local function placeBurrowBank(bank: BurrowBank, artIndex: number, alpha: number, wx: number, wy: number, wz: number)
+local function placeBurrowBank(bank: BurrowBank, artIndex: number, alpha: number, x: number, y: number)
 	bank.active = true
+	local k = if camValid then (camDz + CREATURE_Z_BEHIND + BURROW_BANK_EXTRA_Z) / camDz else 1
 	if bank.artIndex ~= artIndex then
-		setBankArt(bank, artIndex)
+		setBankArt(bank, artIndex, k)
+	elseif math.abs(k - bank.scaleK) / bank.scaleK > CAM_K_EPS then
+		local art = SkyArt.clouds[artIndex]
+		bank.scaleK = k
+		local w = BURROW_BANK_WIDTH * k
+		bank.part.Size = Vector3.new(w, w * art.unitsH / art.unitsW, 0.05)
 	end
 	if math.abs(bank.alpha - alpha) >= 0.02 or (alpha == 0 and bank.alpha ~= 0) then
 		bank.alpha = alpha
 		bank.img.ImageTransparency = alpha
 	end
-	bank.part.CFrame = CFrame.new(wx, wy + BURROW_BANK_LIFT, wz + BURROW_BANK_Z)
+	bank.part.CFrame = CFrame.new(behindPlane(x, y + BURROW_BANK_LIFT, BURROW_BANK_EXTRA_Z))
 end
 
 local function hideBurrowBank(bank: BurrowBank)
@@ -1269,8 +1350,10 @@ end
 ----------------------------------------------------------------------------
 -- API
 ----------------------------------------------------------------------------
-function CreatureSimClient.begin(plan: SpawnGen.Plan)
+-- `secret` = the launch reply's Secret (#602, SecretSpawns.fromReply), nil = none this run
+function CreatureSimClient.begin(plan: SpawnGen.Plan, secret: SecretSpawns.Secret?)
 	CreatureSimClient.finish()
+	updateCameraPlane()
 	runSeed = plan.seed
 	local f = Instance.new("Folder")
 	f.Name = "Creatures"
@@ -1336,6 +1419,11 @@ function CreatureSimClient.begin(plan: SpawnGen.Plan)
 			activateNext(zp.zone)
 		end
 	end
+	-- the Secret (#602): placed in its zone of this plan (nil when the route no longer reaches it)
+	local secretSpawn = SecretSpawns.place(secret, plan)
+	if secretSpawn then
+		activate(secretSpawn)
+	end
 end
 
 function CreatureSimClient.finish()
@@ -1354,6 +1442,7 @@ function CreatureSimClient.finish()
 	packClock = 0
 	eventPlan = { list = {}, byId = {} }
 	eventNext = 1
+	riftPlan, riftNext, riftStash = {}, 1, nil -- stashed models were released when the rift opened
 	if folder then
 		folder:Destroy()
 	end
@@ -1366,11 +1455,93 @@ function CreatureSimClient.finish()
 	table.clear(callRings)
 	table.clear(burrowBanks)
 	nextAlertFx = 1
+	camValid = false
+	camK = 1
+	camScaleK = 1
 	if predatorMoodOn then
 		predatorMoodOn = false
 		Mood.release("Predator")
 	end
 	-- keep pooled models (already parented to nil by release) across runs
+end
+
+-- Rift opened (#505, RiftOpened): the normal sky's creatures step aside (kept for later; ones
+-- being caught finish first) and the rift's spawns (Shared/RiftSpawns, same list as the server)
+-- come in around the drone's lane. `clock0` = the run clock (HazardClient.clock) at the open,
+-- `duration` = the rift's seconds, (anchorX, anchorY) = where the drone was.
+function CreatureSimClient.beginRift(
+	spawns: { RiftSpawns.RiftSpawn },
+	clock0: number,
+	duration: number,
+	anchorX: number,
+	anchorY: number
+)
+	CreatureSimClient.endRift()
+	local stash: { Live } = {}
+	local keep: { Live } = {}
+	for _, l in live do
+		if l.caught or l.pending or l.ghostLeft > 0 then
+			table.insert(keep, l)
+		else
+			l.beamed, l.progress = false, 0
+			release(l)
+			table.insert(stash, l)
+		end
+	end
+	table.clear(live)
+	for _, l in keep do
+		table.insert(live, l)
+	end
+	riftStash = stash
+	riftPlan = {}
+	riftNext = 1
+	local band = RiftSpawns.HALF_HEIGHT + RIFT_BAND_PAD
+	for _, rs in spawns do
+		local def = Creatures.byId[rs.creatureId]
+		if def then
+			table.insert(riftPlan, {
+				spawn = {
+					id = rs.id,
+					creature = rs.creatureId,
+					zone = def.zone,
+					index = 0, -- not in a zone queue
+					group = rs.id, -- never a swarm burst
+					slot = 1,
+					x = anchorX + rs.x,
+					y = anchorY + rs.y,
+					phase = rs.phase,
+				},
+				eventId = 0,
+				appearAt = clock0 + rs.appearAt,
+				leaveAt = clock0 + math.min(rs.appearAt + rs.lifetime, duration),
+				from = anchorY - band,
+				to = anchorY + band,
+			})
+		end
+	end
+end
+
+-- Rift closed (#505, RiftClosed): rift creatures not being caught leave, the normal sky's
+-- creatures come back where they were.
+function CreatureSimClient.endRift()
+	local stash = riftStash
+	if not stash then
+		return
+	end
+	for i = #live, 1, -1 do
+		local l = live[i]
+		if RiftSpawns.isRiftId(l.spawn.id) and not l.caught and not l.pending then
+			release(l)
+			live[i] = live[#live]
+			live[#live] = nil
+		end
+	end
+	for _, l in stash do
+		table.insert(live, l)
+	end
+	riftStash = nil
+	riftPlan = {}
+	riftNext = 1
 end
 
 local realList: { Live } = {}
@@ -1401,6 +1572,12 @@ function CreatureSimClient.isTargetable(l: Live): boolean
 		and l.leaving <= 0
 		and l.ghostLeft <= 0
 		and not l.packConcealed
+end
+
+-- Rendered X/Y radius of the creature in studs on the flight plane (for beam body-contact targeting, #604).
+function CreatureSimClient.radius(l: Live): number
+	local s = if l.appliedScale > 0 then l.appliedScale / camScaleK else l.scale
+	return l.baseRadius * s
 end
 
 -- Called by the beam after it adds progress. An Epic that crosses its next blink
@@ -1571,8 +1748,9 @@ function CreatureSimClient.confirmCatch(l: Live, info: CatchEvents.CatchInfo)
 	end
 	l.packChase, l.packFlee, l.packTimer = false, 0, 0
 	packCaught(l)
-	if l.leaveAt == nil then
-		activateNext(l.spawn.zone) -- sky-event spawns don't refill a zone queue (server does the same)
+	if l.leaveAt == nil and not SecretSpawns.isSecretId(l.spawn.id) then
+		-- sky-event spawns and the Secret (#602) don't refill a zone queue (server does the same)
+		activateNext(l.spawn.zone)
 	end
 end
 
@@ -1583,6 +1761,18 @@ end
 -- Anything else ("fast", "full", "early", no reply): let it go again, the beam can retry.
 function CreatureSimClient.rejectCatch(l: Live, reason: string?)
 	l.pending = false
+	local stash = riftStash
+	if reason == "rift" and stash and not RiftSpawns.isRiftId(l.spawn.id) then
+		-- a normal-sky catch that was in flight when the rift opened (#505): it waits outside too
+		local i = table.find(live, l)
+		if i then
+			l.progress, l.beamed = 0, false
+			release(l)
+			table.remove(live, i)
+			table.insert(stash, l)
+		end
+		return
+	end
 	if reason and FINAL_REJECT[reason] then
 		l.leaving = LEAVE_TIME
 		l.progress = 0
@@ -2444,6 +2634,7 @@ function CreatureSimClient.update(
 )
 	viewCamX, viewCamY = camX, camY
 	lastDroneX, lastDroneY = droneX, droneY
+	updateCameraPlane()
 	stepGroups(dt)
 	stepPacks(dt, droneX, droneY)
 	-- intake flash decay
@@ -2468,7 +2659,7 @@ function CreatureSimClient.update(
 			else
 				local u = 1 - fx.left / ALERT_FX_TIME
 				local rise = 2.4 * (1 - (1 - u) * (1 - u))
-				fx.part.CFrame = CFrame.new(ORIGIN.X + fx.x, ORIGIN.Y + fx.y + rise, ORIGIN.Z)
+				fx.part.CFrame = CFrame.new(behindPlane(fx.x, fx.y + rise))
 				local popScale = 1.2 - 0.2 * math.min(1, (u - 0.2) / 0.2)
 				if u < 0.2 then
 					popScale = 0.6 + 0.6 * (u / 0.2)
@@ -2484,7 +2675,18 @@ function CreatureSimClient.update(
 	end
 	-- Conditional (#142): sky-event spawns enter and leave by the hazard clock
 	local hazardClock = HazardClient.clock()
-	while eventNext <= #eventPlan.list and eventPlan.list[eventNext].appearAt <= hazardClock do
+	-- rift (#505): its creatures pop in by the run clock; sky-event spawns wait until it closes
+	while riftStash and riftNext <= #riftPlan and riftPlan[riftNext].appearAt <= hazardClock do
+		local es = riftPlan[riftNext]
+		riftNext += 1
+		if hazardClock < es.leaveAt then
+			local l = activate(es.spawn, es)
+			if math.abs(l.x - camX) < VIEW_X and math.abs(l.y - camY) < VIEW_Y then
+				playBlinkFx(blinkFx[3], l.x, l.y, l.rarity.color)
+			end
+		end
+	end
+	while not riftStash and eventNext <= #eventPlan.list and eventPlan.list[eventNext].appearAt <= hazardClock do
 		local es = eventPlan.list[eventNext]
 		eventNext += 1
 		if hazardClock < es.leaveAt then
@@ -2625,9 +2827,8 @@ function CreatureSimClient.update(
 					burrowBanks[bankUsed],
 					l.spawn.id % #SkyArt.clouds + 1,
 					bankAlpha,
-					ORIGIN.X + l.burrowHomeX + peekJiggle,
-					ORIGIN.Y + l.burrowHomeY + bankBob,
-					ORIGIN.Z
+					l.burrowHomeX + peekJiggle,
+					l.burrowHomeY + bankBob
 				)
 			end
 		end
@@ -2728,7 +2929,7 @@ function CreatureSimClient.update(
 					wobble = math.sin(l.ph * (30 + 25 * pr)) * (0.04 + 0.08 * pr) * pr + lean * 0.25 * pr
 				end
 			end
-			local cf = CFrame.new(ORIGIN.X + l.x, ORIGIN.Y + l.y + bob, ORIGIN.Z)
+			local cf = CFrame.new(behindPlane(l.x, l.y + bob))
 				* CAM_PITCH
 				* CFrame.Angles(0, l.yaw, 0)
 				* CFrame.Angles(roll + heavyRoll + stretchRoll, 0, l.pitch + wobble + stretchPitch)
@@ -2737,48 +2938,49 @@ function CreatureSimClient.update(
 			-- (parked far away) never draws a streak to its spot
 			local fl = l.flee
 			setFleeTrail(l, fl ~= nil and fl.t >= FleeMotion.WINDUP)
-			local targetScale = l.scale
+			local restScale = l.scale * camScaleK
+			local targetScale = restScale
 			local snapScale = false
 			if l.caught then
 				-- intake pulse (scale is restored on release)
-				targetScale = math.max(0.05, l.scale * shrink)
+				targetScale = math.max(0.05, restScale * shrink)
 			elseif l.leaving > 0 then
 				-- flying away: shrink out (eased), scale is restored on release
 				local k = l.leaving / LEAVE_TIME
-				targetScale = math.max(0.05, l.scale * k * (2 - k))
+				targetScale = math.max(0.05, restScale * k * (2 - k))
 			elseif l.vanish > 0 or l.appear < 1 then
 				-- blink: shrink out, then pop back in with a small overshoot
 				local a = l.appear
 				local b = if l.vanish > 0
 					then l.vanish / EB.vanishTime
 					else 1 - (1 - a) ^ 3 + 0.3 * math.sin(a * math.pi) * (1 - a)
-				targetScale = math.max(0.05, l.scale * b)
+				targetScale = math.max(0.05, restScale * b)
 			elseif l.phaserAlpha < 1 then
-				targetScale = math.max(0.05, l.scale * (0.85 + 0.15 * l.phaserAlpha))
+				targetScale = math.max(0.05, restScale * (0.85 + 0.15 * l.phaserAlpha))
 			elseif l.mimicState == "disguised" then
 				local wigScale = 1
 				if l.mimicWiggleLeft > 0 then
 					local wu = 1 - l.mimicWiggleLeft / MIMIC_WIGGLE_TIME
 					wigScale = 1 + 0.12 * math.sin(wu * math.pi * 2)
 				end
-				targetScale = math.max(0.05, l.scale * MIMIC_DISGUISE_SCALE * wigScale)
+				targetScale = math.max(0.05, restScale * MIMIC_DISGUISE_SCALE * wigScale)
 			elseif l.mimicState ~= "" and l.mimicRevealPop < 1 then
 				local pop = l.mimicRevealPop
 				local basePop = MIMIC_DISGUISE_SCALE + (1 - MIMIC_DISGUISE_SCALE) * pop
 				local kPop = basePop + 0.16 * math.sin(pop * math.pi)
-				targetScale = math.max(0.05, l.scale * kPop)
+				targetScale = math.max(0.05, restScale * kPop)
 			elseif l.aggroState == "telegraph" then
 				local tu = 1 - math.clamp(l.aggroTimer / AGGRO_TELEGRAPH_TIME, 0, 1)
-				targetScale = math.max(0.05, l.scale * (1 + 0.14 * math.sin(tu * math.pi)))
+				targetScale = math.max(0.05, restScale * (1 + 0.14 * math.sin(tu * math.pi)))
 			elseif l.burrowState == "peek" then
-				targetScale = math.max(0.05, l.scale * (0.82 + 0.18 * l.burrowPeekU))
+				targetScale = math.max(0.05, restScale * (0.82 + 0.18 * l.burrowPeekU))
 			elseif l.callSingLeft > 0 then
 				local su = 1 - l.callSingLeft / CALL_SING_TIME
-				targetScale = math.max(0.05, l.scale * (1 + 0.1 * math.sin(su * math.pi * 4)))
+				targetScale = math.max(0.05, restScale * (1 + 0.1 * math.sin(su * math.pi * 4)))
 			elseif l.fleeScale ~= 1 then
-				targetScale = math.max(0.05, l.scale * l.fleeScale) -- flee squash/stretch (#431)
+				targetScale = math.max(0.05, restScale * l.fleeScale) -- flee squash/stretch (#431)
 			else
-				snapScale = l.appliedScale ~= l.scale
+				snapScale = l.appliedScale ~= restScale
 			end
 			if snapScale or math.abs(targetScale - l.appliedScale) >= SCALE_EPS then
 				(l.model :: Model):ScaleTo(targetScale)
@@ -2945,8 +3147,10 @@ function CreatureSimClient.update(
 		else
 			continue
 		end
-		local pa = Vector3.new(ORIGIN.X + x1, ORIGIN.Y + y1, ORIGIN.Z - 0.4)
-		local pb = Vector3.new(ORIGIN.X + x2, ORIGIN.Y + y2, ORIGIN.Z - 0.4)
+		local pa = behindPlane(x1, y1, TETHER_EXTRA_Z)
+		local pb = if aIn and bIn
+			then behindPlane(x2, y2, TETHER_EXTRA_Z)
+			else Vector3.new(ORIGIN.X + x2, ORIGIN.Y + y2, ORIGIN.Z - TETHER_EXTRA_Z)
 		local len = (pb - pa).Magnitude
 		if len > 0.05 then
 			tetherUsed += 1

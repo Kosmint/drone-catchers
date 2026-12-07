@@ -6,6 +6,8 @@
 -- LeaderboardBoardsController (client) both use it.
 
 local Shared = script.Parent
+local CollectionRules = require(Shared.CollectionRules)
+local Chapters = require(Shared.Config.Chapters)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
 local NumberFormat = require(Shared.Util.NumberFormat)
@@ -49,6 +51,25 @@ LeaderboardRules.BOARDS = {
 		subtitle = "best catch",
 		accent = Color3.fromRGB(192, 139, 255),
 		icon = "✨",
+	},
+} :: { Board }
+
+-- Stage 12 (#611): prepared boards (plan/01_ARCHITECTURE.md §4d), not live yet.
+-- A later Issue moves them into BOARDS alongside the server + plaza screens.
+LeaderboardRules.NEXT_BOARDS = {
+	{
+		id = "MostRifts",
+		title = "MOST RIFTS",
+		subtitle = "rifts entered",
+		accent = Color3.fromRGB(255, 96, 176),
+		icon = "🌀",
+	},
+	{
+		id = "CollectionPct",
+		title = "COLLECTION",
+		subtitle = "book complete",
+		accent = Color3.fromRGB(102, 224, 152),
+		icon = "📖",
 	},
 } :: { Board }
 
@@ -111,6 +132,9 @@ local byId: { [string]: Board } = {}
 for _, b in LeaderboardRules.BOARDS do
 	byId[b.id] = b
 end
+for _, b in LeaderboardRules.NEXT_BOARDS do
+	byId[b.id] = b
+end
 
 function LeaderboardRules.board(id: string): Board?
 	return byId[id]
@@ -168,6 +192,32 @@ function LeaderboardRules.score(boardId: string, data: any): number
 		end
 		local timePart = math.clamp(TIME_BASE - math.floor(at), 0, RANK_SCALE - 1)
 		return rank * RANK_SCALE + timePart
+	elseif boardId == "MostRifts" then
+		local rifts = data.rifts
+		local seen = if typeof(rifts) == "table" then rifts.seen else nil
+		if typeof(seen) ~= "table" then
+			return 0
+		end
+		local sum = 0
+		for _, count in seen do
+			local n = finite(count)
+			if n > 0 then
+				sum += math.floor(n)
+			end
+		end
+		return sum
+	elseif boardId == "CollectionPct" then
+		local caught = 0
+		local total = 0
+		for _, ch in Chapters.list do
+			local sum = CollectionRules.chapterSummary(ch.id, data.collection)
+			caught += sum.caught
+			total += sum.total
+		end
+		if total <= 0 or caught <= 0 then
+			return 0
+		end
+		return math.clamp(math.floor(caught * 10000 / total), 0, 10000)
 	end
 	return 0
 end
@@ -182,6 +232,14 @@ function LeaderboardRules.display(boardId: string, score: number): string
 	elseif boardId == "RarestFind" then
 		local rarity = rarityOfScore(score)
 		return if rarity then rarity.name else "-"
+	elseif boardId == "MostRifts" then
+		return NumberFormat.commas(math.max(0, math.floor(score)))
+	elseif boardId == "CollectionPct" then
+		local bp = math.clamp(math.floor(score), 0, 10000)
+		if bp >= 10000 then
+			return "100%"
+		end
+		return string.format("%.1f%%", math.floor(bp / 10) / 10)
 	end
 	return tostring(score)
 end

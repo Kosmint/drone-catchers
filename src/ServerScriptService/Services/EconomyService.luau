@@ -61,6 +61,7 @@ local CreatureService = require(script.Parent.CreatureService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
 local TradeLocks = require(script.Parent.TradeLocks)
 local BaseService = require(script.Parent.BaseService)
+local ProgressEvents = require(script.Parent.ProgressEvents)
 
 local EconomyService = {}
 
@@ -173,7 +174,8 @@ end
 
 -- Removes the creatures and pays for them. Caller has validated the uids. Equipped companions
 -- are never sold (skipped here as a last guard; the remote rejects them first).
-local function sell(player: Player, data: any, uids: { string }): number
+-- Returns the coins paid and how many sold creatures got a High Demand bonus.
+local function sell(player: Player, data: any, uids: { string }): (number, number)
 	local board = EconomyService.board()
 	local leaving: { [string]: boolean } = {}
 	for _, uid in uids do
@@ -185,10 +187,14 @@ local function sell(player: Player, data: any, uids: { string }): number
 	local total = 0
 	local essence = 0 -- Potion Brewery currency: rarity only, so fancy creatures can't be farmed
 	local removed: { [string]: boolean } = {}
+	local demandCount = 0
 	for _, uid in uids do
 		local owned = data.creatures[uid]
 		if owned and not equipped[uid] then
 			total += EconomyRules.sellPrice(owned, board, sellMult)
+			if EconomyRules.demandBonus(owned, board) > 0 then
+				demandCount += 1
+			end
 			essence += BreweryRules.essenceForCreature(owned.id)
 			data.creatures[uid] = nil
 			removed[uid] = true
@@ -217,7 +223,7 @@ local function sell(player: Player, data: any, uids: { string }): number
 		data.essence = BreweryRules.essenceOf(data) + essence
 		DataService.changed(player, "essence")
 	end
-	return total
+	return total, demandCount
 end
 
 function EconomyService.autoSell(player: Player, uids: { string }): number
@@ -236,7 +242,7 @@ function EconomyService.autoSell(player: Player, uids: { string }): number
 			table.insert(filtered, uid)
 		end
 	end
-	return sell(player, data, filtered)
+	return (sell(player, data, filtered))
 end
 
 ----------------------------------------------------------------------------
@@ -438,7 +444,13 @@ local function onSellCreatures(player: Player, uids: unknown): SellResult
 		seen[uid] = true
 		table.insert(clean, uid)
 	end
-	local coins = sell(player, data, clean)
+	local coins, demandCount = sell(player, data, clean)
+	ProgressEvents.fire(
+		player,
+		"sell",
+		#clean,
+		{ count = #clean, highDemand = demandCount > 0, demandCount = demandCount, coins = coins }
+	)
 	return { ok = true, coins = coins, sold = #clean }
 end
 

@@ -43,6 +43,31 @@ SkyArt.earth = {
 	scaleEnd = 0.72,
 }
 SkyArt.sunGlow = "rbxassetid://72749050278410"
+-- rift landmarks (#530 part 2, art/rift_sky.py -> art/out/rift): one far, horizontally tileable
+-- layer per rift tier (1024x400 px). anchor "bottom" sits on the bottom of the screen, "top" hangs
+-- from the top, just under the drone-feed header (topOffset units). heightFrac = card height as a
+-- share of the screen height; parallax = scroll factor; alpha = max opacity (a tier may override
+-- heightFrac and alpha).
+SkyArt.riftLandmarks = {
+	pxW = 1024,
+	pxH = 400,
+	heightFrac = 0.42,
+	parallax = 0.12,
+	topOffset = 40,
+	alpha = 0.7, -- at most: a far, hazy layer, so rift creatures in front of it stay readable
+	tiers = {
+		{ image = "rbxassetid://128302630736140", anchor = "bottom" }, -- 1 Anomaly: broken cubes
+		{ image = "rbxassetid://95543855677089", anchor = "bottom", pulse = true }, -- 2 Flicker: bolt spires
+		{ image = "rbxassetid://74642863425287", anchor = "bottom" }, -- 3 Static: banded slabs
+		{ image = "rbxassetid://135141106522894", anchor = "bottom", heightFrac = 0.62 }, -- 4 Echo: echoing range (low peaks: taller card so they clear the cargo bar)
+		{ image = "rbxassetid://132090857838684", anchor = "top", alpha = 0.9 }, -- 5 Mirage: hanging desert
+		{ image = "rbxassetid://80276663392691", anchor = "bottom" }, -- 6 Prism: crystal prisms, rainbow bands
+		{ image = "rbxassetid://135877045486816", anchor = "bottom" }, -- 7 Abyssal: dark trench, glowing points
+		{ image = "rbxassetid://127121391916040", anchor = "bottom" }, -- 8 Hollow: outline-only arches
+		{ image = "rbxassetid://95780959672164", anchor = "top", alpha = 0.9 }, -- 9 Null: a few white fragments with dark edges (read on the white-to-black sky)
+	},
+}
+
 -- far mountains (demo depth 0.3): 4 tiles of 1300 units from x = -2600, heights +380 .. -340 units
 SkyArt.mountains = {
 	images = {

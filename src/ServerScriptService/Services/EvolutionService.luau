@@ -32,6 +32,7 @@ local Guard = require(Shared.Util.Guard)
 local Evolution = require(Shared.Config.Evolution)
 local EvolutionRules = require(Shared.EvolutionRules)
 local Types = require(Shared.Types)
+local Creatures = require(Shared.Config.Creatures)
 local StationRules = require(Shared.StationRules)
 
 local DataService = require(script.Parent.DataService)
@@ -40,6 +41,7 @@ local CreatureService = require(script.Parent.CreatureService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
 local TradeLocks = require(script.Parent.TradeLocks)
 local BaseService = require(script.Parent.BaseService)
+local ProgressEvents = require(script.Parent.ProgressEvents)
 
 local EvolutionService = {}
 
@@ -210,6 +212,8 @@ local function onClaimEvolution(player: Player): ClaimResult
 	if type(refreshCompanions) == "function" then
 		refreshCompanions(player)
 	end
+	local species = Creatures.byId[owned.id]
+	ProgressEvents.fire(player, "evolve", 1, { rarity = species and species.rarity })
 
 	return {
 		ok = true,

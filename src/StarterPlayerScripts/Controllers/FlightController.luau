@@ -14,6 +14,7 @@ local Drone = require(Shared.Config.Drone)
 local ZoneLighting = require(Shared.Config.ZoneLighting)
 local Quality = require(Shared.Quality)
 local DataController = require(script.Parent.DataController)
+local PostFxController = require(script.Parent.PostFxController)
 local Signal = require(Shared.Util.Signal)
 local CatchEvents = require(script.Parent.CatchEvents)
 
@@ -46,6 +47,7 @@ export type State = {
 	zoneId: string,
 	locked: boolean, -- no player control (deploy / return)
 	diving: boolean, -- on the way out (the exit dive): no battery drain, no player thrust
+	batteryPaused: boolean, -- inside a rift (#505): the battery doesn't drain (the server pauses it too)
 	reentry: boolean, -- the Recall / tow exit dive (#357): straight down, camera held
 	reentryT: number, -- seconds since the exit dive started
 	ceilingWarned: boolean,
@@ -77,6 +79,7 @@ local state: State = {
 	zoneId = "",
 	locked = false,
 	diving = false,
+	batteryPaused = false,
 	reentry = false,
 	reentryT = 0,
 	ceilingWarned = false,
@@ -136,7 +139,7 @@ local sunRays: SunRaysEffect? = nil
 local savedLighting: { [Instance]: { [string]: any } } = {}
 local lightingTimer = 0
 
-local LIGHT_PROPS = { "ClockTime", "GeographicLatitude", "Brightness", "Ambient", "OutdoorAmbient", "GlobalShadows" }
+local LIGHT_PROPS = { "ClockTime", "GeographicLatitude", "Brightness", "Ambient", "OutdoorAmbient" }
 local ATMOS_PROPS = { "Density", "Offset", "Color", "Decay", "Glare", "Haze" }
 local CC_PROPS = { "Saturation", "Contrast", "Brightness", "TintColor" }
 
@@ -586,6 +589,7 @@ function FlightController.begin(run: any)
 	state.vx, state.vy = 0, F.deploySpeed
 	state.tilt, state.t, state.peak = 0, 0, state.y
 	state.beaming, state.locked, state.diving = false, false, false
+	state.batteryPaused = false
 	state.reentry, state.reentryT = false, 0
 	state.ceilingWarned, state.batteryFired = false, false
 	state.zoneId = ""
@@ -602,19 +606,9 @@ function FlightController.begin(run: any)
 	snapshot(Lighting, LIGHT_PROPS)
 	snapshot(atmosphere, ATMOS_PROPS)
 	snapshot(colorCorrection, CC_PROPS)
-	snapshot(sunRays, { "Intensity", "Enabled" })
-	-- GPU (#281): the flight sky is flat 2.5D art, so shadows, sun rays and depth of field add
-	-- nothing visible there but cost drawing time. restoreLighting() brings them back on landing.
-	Lighting.GlobalShadows = false
-	if sunRays then
-		sunRays.Enabled = false
-	end
-	for _, eff in Lighting:GetChildren() do
-		if eff:IsA("DepthOfFieldEffect") then
-			snapshot(eff, { "Enabled" })
-			eff.Enabled = false
-		end
-	end
+	snapshot(sunRays, { "Intensity" })
+	-- GPU (#281): PostFxController turns shadows, sun rays and depth of field off while flying.
+	PostFxController.setFlying(true)
 	collectFx()
 	applyLighting(presetAt(state.chapter, state.y))
 	lightingTimer = 0
@@ -625,6 +619,7 @@ end
 
 function FlightController.finish()
 	state.active = false
+	state.batteryPaused = false
 	table.clear(pushes)
 	table.clear(drainMults)
 	state.pvx, state.pvy = 0, 0
@@ -646,6 +641,7 @@ function FlightController.finish()
 	table.clear(fxImages)
 	table.clear(skyLocks)
 	restoreLighting()
+	PostFxController.setFlying(false)
 end
 
 -- Push the drone with an acceleration (studs/s^2) for `seconds` of flight time (nil =
@@ -686,6 +682,12 @@ CatchEvents.Caught:Connect(function(info: CatchEvents.CatchInfo)
 		FlightController.addBattery(state.batteryOnCatch * state.batteryMax)
 	end
 end)
+
+-- Rift (#505): the battery bar holds still while the drone is inside a rift (RiftOpened ..
+-- RiftClosed); the server adds the same paused seconds to every battery deadline.
+function FlightController.setBatteryPaused(paused: boolean)
+	state.batteryPaused = paused
+end
 
 -- External battery drain multipliers (e.g. ColdHazard). Product of all active entries.
 function FlightController.setDrainMult(id: string, mult: number)
@@ -794,7 +796,7 @@ function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 	state.tilt += (targetTilt - state.tilt) * (1 - math.exp(-F.tiltSmoothing * dt))
 
 	-- battery (real time via batteryDt so low FPS / TimeScale don't drift vs server)
-	if not state.diving then
+	if not state.diving and not state.batteryPaused then
 		local drainDt = batteryDt or dt
 		local drainMult = if state.beaming then Balance.beam.batteryDrainMult else 1
 		for _, mult in drainMults do

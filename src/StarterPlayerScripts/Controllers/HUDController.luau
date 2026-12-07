@@ -16,7 +16,9 @@ local Chapters = require(Shared.Config.Chapters)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
 local Modifiers = require(Shared.Config.Modifiers)
+local RiftDebriefView = require(Shared.RiftDebriefView)
 local NumberFormat = require(Shared.Util.NumberFormat)
+local Trove = require(Shared.Util.Trove)
 local StationRules = require(Shared.StationRules)
 local Stats = require(Shared.Stats)
 local BreweryConfig = require(Shared.Config.Brewery)
@@ -809,6 +811,33 @@ end
 ----------------------------------------------------------------------------
 -- Top-Center Warning Banner (Stage 3 hazards + info alerts)
 ----------------------------------------------------------------------------
+local MIN_BADGE_SCREEN_TEXT = 11
+local WARN_BADGE_BASE_TEXT = 16
+local WARN_BADGE_BASE_SIZE = 24
+local WARN_BADGE_BASE_RADIUS = 5
+
+local function applyWarnBadgeScale()
+	local badge = refs.warnBadge :: Frame?
+	local badgeLabel = refs.warnBadgeLabel :: TextLabel?
+	local badgeCorner = refs.warnBadgeCorner :: UICorner?
+	if not (badge and badgeLabel and badgeCorner) then
+		return
+	end
+	local sc = if hudScale and hudScale.Scale > 0 then hudScale.Scale else 1
+	local textSize = if sc < 1
+		then math.max(WARN_BADGE_BASE_TEXT, math.ceil(MIN_BADGE_SCREEN_TEXT / math.max(sc, 0.25)))
+		else WARN_BADGE_BASE_TEXT
+	badgeLabel.TextSize = textSize
+	local sz = if textSize > WARN_BADGE_BASE_TEXT
+		then math.max(WARN_BADGE_BASE_SIZE, textSize + 8)
+		else WARN_BADGE_BASE_SIZE
+	badge.Size = UDim2.fromOffset(sz, sz)
+	local radius = if sz > WARN_BADGE_BASE_SIZE
+		then math.ceil(sz * WARN_BADGE_BASE_RADIUS / WARN_BADGE_BASE_SIZE)
+		else WARN_BADGE_BASE_RADIUS
+	badgeCorner.CornerRadius = UDim.new(0, radius)
+end
+
 local function buildWarning()
 	warningFrame = make("CanvasGroup", {
 		Name = "Warning",
@@ -839,27 +868,31 @@ local function buildWarning()
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = warningFrame,
 	})
+	local badgeCorner: UICorner = make("UICorner", { CornerRadius = UDim.new(0, WARN_BADGE_BASE_RADIUS) })
 	local badge = make("Frame", {
 		Name = "Badge",
 		BackgroundColor3 = C.cyan,
 		BorderSizePixel = 0,
-		Size = UDim2.fromOffset(24, 24),
+		Size = UDim2.fromOffset(WARN_BADGE_BASE_SIZE, WARN_BADGE_BASE_SIZE),
 		LayoutOrder = 1,
 		Parent = warningFrame,
 	}, {
-		corner(5),
+		badgeCorner :: Instance,
 		aspect(1),
 	})
-	label({
+	local badgeLabel = label({
 		Text = "!",
 		Font = FONT_HEAVY,
-		TextSize = 16,
+		TextSize = WARN_BADGE_BASE_TEXT,
 		TextColor3 = C.cyanDark,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		Size = UDim2.fromScale(1, 1),
 		Parent = badge,
 	})
 	refs.warnBadge = badge
+	refs.warnBadgeLabel = badgeLabel
+	refs.warnBadgeCorner = badgeCorner
+	applyWarnBadgeScale()
 	refs.warnText = label({
 		Text = "",
 		Font = FONT_HEAVY,
@@ -1980,8 +2013,69 @@ local function refreshWallet()
 	(refs.owned :: TextLabel).Text = string.format("%d creatures caught", n)
 end
 
+local RIFT_LIFT_TO = Color3.fromRGB(190, 200, 220) -- near-black rarity colours are lifted towards this
+local RIFT_MIN_LUMA = 0.5 -- below this a rarity accent would vanish on the dark header bar
+local RIFT_HEADER_TIME = 0.20
+local RIFT_ROW_STEP = 0.12
+local RIFT_ROW_POP_TIME = 0.18
+local RIFT_HAUL_TIME = 0.80
+local RIFT_SHINE_TIME = 0.35
+local RIFT_TOTAL_MAX = 1.60
+local RIFT_HAUL_MAX_START = RIFT_TOTAL_MAX - RIFT_HAUL_TIME - RIFT_SHINE_TIME - 0.01 -- 0.44 s -> finishes <= 1.59 s
+local RIFT_HEADER_SLIDE = TweenInfo.new(RIFT_HEADER_TIME, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out)
+local RIFT_ROW_POP = TweenInfo.new(RIFT_ROW_POP_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local RIFT_SHINE_SWEEP = TweenInfo.new(RIFT_SHINE_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+local RIFT_SHIMMER_SPEED = 0.28 -- gentle rainbow cycles per second on Glitched / Null-touched accent bars
+local RIFT_SHIMMER_MODS: { [string]: boolean } = {
+	Glitched = true,
+	NullTouched = true,
+}
+
+local resultsTrove = Trove.new()
+
+local function hasRiftShimmerMod(modifiers: { string }?): boolean
+	if not modifiers then
+		return false
+	end
+	for _, m in modifiers do
+		if RIFT_SHIMMER_MODS[m] then
+			return true
+		end
+	end
+	return false
+end
+
+local function colorLuma(c: Color3): number
+	return 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B
+end
+
+-- keeps dark rift rarity colours (Abyssal navy, Null black, Hollow/Static dark end) visible on C.panel
+local function liftRiftColor(c: Color3): Color3
+	local l = colorLuma(c)
+	if l >= RIFT_MIN_LUMA then
+		return c
+	end
+	return c:Lerp(RIFT_LIFT_TO, (RIFT_MIN_LUMA - l) / (colorLuma(RIFT_LIFT_TO) - l))
+end
+
 -- results = server EndRun reply
-function HUDController.showResults(results: any, onContinue: () -> ())
+function HUDController.showResults(
+	results: any,
+	onContinue: () -> (),
+	rift: { tier: any, seconds: number, closedBy: string? }?
+)
+	resultsTrove:Clean()
+	local alive = true
+	resultsTrove:Add(function()
+		alive = false
+	end)
+	local function trackTween(tw: Tween): Tween
+		resultsTrove:Add(function()
+			tw:Cancel()
+			tw:Destroy()
+		end)
+		return tw
+	end
 	local list = refs.resList :: ScrollingFrame
 	for _, c in list:GetChildren() do
 		if not c:IsA("UIListLayout") then
@@ -2009,20 +2103,29 @@ function HUDController.showResults(results: any, onContinue: () -> ())
 			Font = FONT_BODY,
 			TextSize = 16,
 			TextColor3 = color,
+			TextWrapped = true,
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Size = UDim2.new(1, 0, 0, 26),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			Size = UDim2.new(1, -6, 0, 26),
 			LayoutOrder = nextOrder(),
 			ZIndex = 23,
 			Parent = list,
 		})
 	end
 
+	type RiftRowAnim = { row: Frame, scale: UIScale }
+	local riftRowAnims: { RiftRowAnim } = {}
+	local shimmerGrads: { UIGradient } = {}
+
 	-- One row per group of identical catches (creature + modifiers + size), rarest first.
 	-- greyed = lost in the explosion; savedId = the capsule's guaranteed save (#66).
-	local function addRows(items: { any }, greyed: boolean, savedId: number?)
+	local function addRows(items: { any }, greyed: boolean, savedId: number?, riftOnly: boolean?)
 		local groups: { [string]: any } = {}
 		local keys: { string } = {}
 		for _, item in items do
+			if riftOnly ~= nil and (Creatures.byId[item.creature].rift ~= nil) ~= riftOnly then
+				continue
+			end
 			local key = item.creature .. "|" .. table.concat(item.modifiers or {}, ",") .. "|" .. tostring(item.size)
 			if not groups[key] then
 				groups[key] = { item = item, n = 0, value = 0, saved = false }
@@ -2045,26 +2148,84 @@ function HUDController.showResults(results: any, onContinue: () -> ())
 			local g = groups[key]
 			local def = Creatures.byId[g.item.creature]
 			local rarity = Rarities.byId[def.rarity]
-			local row = make("Frame", {
-				BackgroundColor3 = C.inset,
-				BackgroundTransparency = if greyed then 0.6 else 0.3,
-				BorderSizePixel = 0,
-				Size = UDim2.new(1, -6, 0, 34),
-				LayoutOrder = nextOrder(),
-				ZIndex = 23,
-				Parent = list,
-			}, { corner(6) })
+			local isRiftRow = riftOnly == true and rift ~= nil
+			local row: Frame
+			if isRiftRow then
+				-- fixed-height slot so UIListLayout never jumps while rift rows pop in one by one
+				local rowSlot = make("Frame", {
+					Name = "RiftRowSlot",
+					BackgroundTransparency = 1,
+					Size = UDim2.new(1, -6, 0, 34),
+					LayoutOrder = nextOrder(),
+					ZIndex = 23,
+					Parent = list,
+				})
+				row = make("Frame", {
+					Name = "RiftRow",
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(0.5, 0.5),
+					Size = UDim2.fromScale(1, 1),
+					BackgroundColor3 = C.inset,
+					BackgroundTransparency = if greyed then 0.6 else 0.3,
+					BorderSizePixel = 0,
+					Visible = false,
+					ZIndex = 23,
+					Parent = rowSlot,
+				}, { corner(6) })
+				local rowScale: UIScale = make("UIScale", { Scale = 1.08, Parent = row })
+				table.insert(riftRowAnims, { row = row, scale = rowScale })
+			else
+				row = make("Frame", {
+					BackgroundColor3 = C.inset,
+					BackgroundTransparency = if greyed then 0.6 else 0.3,
+					BorderSizePixel = 0,
+					Size = UDim2.new(1, -6, 0, 34),
+					LayoutOrder = nextOrder(),
+					ZIndex = 23,
+					Parent = list,
+				}, { corner(6) })
+			end
 			if g.saved then
 				stroke(C.amber, 0.15, 2).Parent = row
 			end
-			make("Frame", {
-				BackgroundColor3 = if greyed then C.disabled else rarity.color,
+			local shimmer = rift ~= nil and not greyed and hasRiftShimmerMod(g.item.modifiers)
+			if isRiftRow and rift then
+				local rr = Rarities.byId[rift.tier.rarity]
+				local riftAccent: Frame = make("Frame", {
+					Name = "RiftAccent",
+					BackgroundColor3 = if shimmer then Color3.new(1, 1, 1) elseif rr then rr.color else C.cyan,
+					BorderSizePixel = 0,
+					Position = UDim2.fromOffset(0, 0),
+					Size = UDim2.new(0, 3, 1, 0),
+					ZIndex = 25,
+					Parent = row,
+				}, { corner(2) })
+				if shimmer then
+					local grad: UIGradient = make("UIGradient", {
+						Rotation = 90,
+						Parent = riftAccent,
+					})
+					table.insert(shimmerGrads, grad)
+				end
+			end
+			local rarityAccent: Frame = make("Frame", {
+				BackgroundColor3 = if greyed
+					then C.disabled
+					elseif shimmer and not isRiftRow then Color3.new(1, 1, 1)
+					else rarity.color,
 				BorderSizePixel = 0,
 				Position = UDim2.fromOffset(4, 5),
 				Size = UDim2.new(0, 3, 1, -10),
 				ZIndex = 24,
 				Parent = row,
 			}, { corner(2) })
+			if shimmer and not isRiftRow then
+				local grad: UIGradient = make("UIGradient", {
+					Rotation = 90,
+					Parent = rarityAccent,
+				})
+				table.insert(shimmerGrads, grad)
+			end
 			local tags = {}
 			for _, m in g.item.modifiers or {} do
 				local mod = Modifiers.byId[m]
@@ -2106,13 +2267,239 @@ function HUDController.showResults(results: any, onContinue: () -> ())
 	if exploded and #kept + #lost > 0 then
 		note(string.format("Recovered %d of %d creatures", #kept, #kept + #lost), C.fg)
 	end
-	if #kept == 0 then
+	if #kept == 0 and not rift then
 		note(
 			if exploded and #lost == 0 then "The capsule made it home safe" else "No creatures caught this run",
 			C.muted
 		)
 	end
-	addRows(kept, false, if exploded then tonumber(results.saved) else nil)
+	local savedId = if exploded then tonumber(results.saved) else nil
+	local view: RiftDebriefView.View? = nil
+	if rift then
+		local catches: { any } = {}
+		for _, item in kept do
+			local def = Creatures.byId[item.creature]
+			table.insert(catches, {
+				creatureId = item.creature,
+				name = def.name,
+				rarity = def.rarity,
+				value = item.value,
+			})
+		end
+		view = RiftDebriefView.build(catches, rift.tier, rift.seconds, function(id: any): boolean
+			local def = Creatures.byId[id]
+			return def ~= nil and def.rift ~= nil
+		end, rift.closedBy)
+	end
+	if view then
+		local rarity = Rarities.byId[(rift :: any).tier.rarity]
+		local c1 = liftRiftColor(if rarity then rarity.color else C.cyan)
+		local c2 = liftRiftColor(if rarity and rarity.color2 then rarity.color2 else c1)
+		local riftColors = ColorSequence.new(c1, c2)
+		-- inset box inside a transparent slot so the outer border stroke is never clipped by resList
+		local headerSlot = make("Frame", {
+			Name = "RiftHeaderSlot",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, -6, 0, 34),
+			LayoutOrder = nextOrder(),
+			ZIndex = 23,
+			Parent = list,
+		})
+		local box: Frame = make("Frame", {
+			Name = "RiftHeader",
+			BackgroundColor3 = C.panel,
+			BorderSizePixel = 0,
+			Position = UDim2.new(-0.6, 2, 0, 2),
+			Size = UDim2.new(1, -4, 1, -4),
+			ZIndex = 23,
+			Parent = headerSlot,
+		}, { corner(6) })
+		local border = stroke(Color3.new(1, 1, 1), 0.15, 1.8)
+		make("UIGradient", {
+			Rotation = 0,
+			Color = riftColors,
+			Parent = border,
+		})
+		border.Parent = box
+		make("Frame", {
+			Name = "Accent",
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(5, 5),
+			Size = UDim2.new(0, 4, 1, -10),
+			ZIndex = 24,
+			Parent = box,
+		}, {
+			corner(2),
+			make("UIGradient", {
+				Rotation = 90,
+				Color = riftColors,
+			}),
+		})
+		label({
+			Text = view.header,
+			Font = FONT_HEAVY,
+			TextSize = 16,
+			TextColor3 = C.fg,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Position = UDim2.fromOffset(14, 0),
+			Size = UDim2.new(1, -28, 1, 0),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = 24,
+			Parent = box,
+		})
+		trackTween(TweenService:Create(box, RIFT_HEADER_SLIDE, {
+			Position = UDim2.fromOffset(2, 2),
+		})):Play()
+
+		if view.empty then
+			note(view.emptyText or "", if view.ejected then C.amber else C.muted)
+		elseif view.ejectedText then
+			note(view.ejectedText, C.amber)
+		end
+		addRows(kept, false, savedId, true)
+
+		local rowCount = #riftRowAnims
+		local rowStep = RIFT_ROW_STEP
+		if rowCount > 1 then
+			rowStep = math.min(RIFT_ROW_STEP, (RIFT_TOTAL_MAX - RIFT_ROW_POP_TIME - RIFT_HEADER_TIME) / (rowCount - 1))
+		end
+		for i, entry in riftRowAnims do
+			local delayAt = RIFT_HEADER_TIME + (i - 1) * rowStep
+			resultsTrove:Add(task.delay(delayAt, function()
+				if not alive then
+					return
+				end
+				entry.row.Visible = true
+				entry.scale.Scale = 1.08
+				trackTween(TweenService:Create(entry.scale, RIFT_ROW_POP, { Scale = 1 })):Play()
+			end))
+		end
+
+		if not view.empty then
+			local haulFrame = make("Frame", {
+				Name = "RiftHaul",
+				BackgroundTransparency = 1,
+				ClipsDescendants = true,
+				Size = UDim2.new(1, -6, 0, 26),
+				LayoutOrder = nextOrder(),
+				ZIndex = 23,
+				Parent = list,
+			})
+			local haulLabel = label({
+				Name = "Label",
+				Text = "Rift haul: 0",
+				Font = FONT,
+				TextSize = 16,
+				TextColor3 = C.amber,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				Size = UDim2.fromScale(1, 1),
+				ZIndex = 23,
+				Parent = haulFrame,
+			})
+			-- soft shine overlay kept at 35% max opacity (<= 40% photosensitivity cap)
+			local shine: Frame = make("Frame", {
+				Name = "Shine",
+				BackgroundColor3 = Color3.fromRGB(255, 244, 200),
+				BackgroundTransparency = 0.65,
+				BorderSizePixel = 0,
+				Size = UDim2.fromScale(1, 1),
+				Visible = false,
+				Active = false,
+				ZIndex = 24,
+				Parent = haulFrame,
+			}, { corner(6) })
+			local shineGrad: UIGradient = make("UIGradient", {
+				Rotation = 20,
+				Offset = Vector2.new(-1.1, 0),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.32, 1),
+					NumberSequenceKeypoint.new(0.5, 0),
+					NumberSequenceKeypoint.new(0.68, 1),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Parent = shine,
+			})
+
+			local riftTotal: number = if typeof(view.riftTotal) == "number" then view.riftTotal else 0
+			local finalText: string = if typeof(view.riftTotalText) == "string"
+				then view.riftTotalText
+				else "Rift haul: " .. NumberFormat.short(riftTotal)
+			local haulDelay = math.min(RIFT_HEADER_TIME + rowCount * rowStep, RIFT_HAUL_MAX_START)
+
+			local function playShine()
+				if not alive then
+					return
+				end
+				shine.Visible = true
+				shineGrad.Offset = Vector2.new(-1.1, 0)
+				local tw = trackTween(TweenService:Create(shineGrad, RIFT_SHINE_SWEEP, {
+					Offset = Vector2.new(1.1, 0),
+				}))
+				resultsTrove:Connect(tw.Completed, function()
+					if alive then
+						shine.Visible = false
+					end
+				end)
+				tw:Play()
+			end
+
+			resultsTrove:Add(task.delay(haulDelay, function()
+				if not alive then
+					return
+				end
+				if riftTotal <= 0 then
+					haulLabel.Text = finalText
+					playShine()
+					return
+				end
+				local startAt = os.clock()
+				local countConn: RBXScriptConnection? = nil
+				countConn = resultsTrove:Connect(RunService.RenderStepped, function()
+					if not alive then
+						return
+					end
+					local alpha = math.clamp((os.clock() - startAt) / RIFT_HAUL_TIME, 0, 1)
+					if alpha >= 1 then
+						haulLabel.Text = finalText
+						if countConn then
+							countConn:Disconnect()
+							countConn = nil
+						end
+						playShine()
+					else
+						local eased = 1 - (1 - alpha) * (1 - alpha)
+						haulLabel.Text = "Rift haul: " .. NumberFormat.short(math.floor(riftTotal * eased))
+					end
+				end)
+			end))
+		end
+		addRows(kept, false, savedId, false)
+
+		if #shimmerGrads > 0 then
+			local shimmerStart = os.clock()
+			local function paintShimmer(t: number)
+				for idx, grad in shimmerGrads do
+					local h = (t * RIFT_SHIMMER_SPEED + (idx - 1) * 0.17) % 1
+					grad.Color = ColorSequence.new({
+						ColorSequenceKeypoint.new(0, Color3.fromHSV(h, 0.58, 0.96)),
+						ColorSequenceKeypoint.new(0.5, Color3.fromHSV((h + 0.18) % 1, 0.58, 0.96)),
+						ColorSequenceKeypoint.new(1, Color3.fromHSV((h + 0.36) % 1, 0.58, 0.96)),
+					})
+				end
+			end
+			paintShimmer(0)
+			resultsTrove:Connect(RunService.RenderStepped, function()
+				if not alive then
+					return
+				end
+				paintShimmer(os.clock() - shimmerStart)
+			end)
+		end
+	else
+		addRows(kept, false, savedId)
+	end
 	if #lost > 0 then
 		note("Lost in the explosion", C.muted)
 		addRows(lost, true, nil)
@@ -2137,15 +2524,17 @@ function HUDController.showResults(results: any, onContinue: () -> ())
 	local card = refs.resultsCard :: Frame
 	local s = card:FindFirstChildOfClass("UIScale") or make("UIScale", { Parent = card })
 	s.Scale = 0.78
-	TweenService:Create(s, POP, { Scale = 1 }):Play()
+	trackTween(TweenService:Create(s, POP, { Scale = 1 })):Play()
 
 	-- the debrief is a window: the left menu column and LAUNCH hide under it (one window at a time)
 	ModalState.cover("results")
-	local conn: RBXScriptConnection? = nil
-	conn = (refs.resContinue :: TextButton).Activated:Connect(function()
-		if conn then
-			conn:Disconnect()
+	local closed = false
+	resultsTrove:Connect((refs.resContinue :: TextButton).Activated, function()
+		if closed then
+			return
 		end
+		closed = true
+		resultsTrove:Clean()
 		resultsFrame.Visible = false
 		ModalState.uncover("results")
 		onContinue()
@@ -2206,6 +2595,7 @@ function HUDController.init()
 	-- above the bay's band today; it is watched in case the layout moves)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(queueCargoLayout)
 	uiScale:GetPropertyChangedSignal("Scale"):Connect(queueCargoLayout)
+	uiScale:GetPropertyChangedSignal("Scale"):Connect(applyWarnBadgeScale)
 	for _, key in { "statusPanel", "altPanel", "recall", "beam" } do
 		local o = refs[key] :: GuiObject?
 		if o then

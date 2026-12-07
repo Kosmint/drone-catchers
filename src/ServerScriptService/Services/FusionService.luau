@@ -26,12 +26,14 @@ local FusionRules = require(Shared.FusionRules)
 local Guard = require(Shared.Util.Guard)
 local Stats = require(Shared.Stats)
 local Types = require(Shared.Types)
+local Creatures = require(Shared.Config.Creatures)
 local StationRules = require(Shared.StationRules)
 
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
 local TradeLocks = require(script.Parent.TradeLocks)
+local ProgressEvents = require(script.Parent.ProgressEvents)
 
 local FusionService = {}
 
@@ -174,6 +176,8 @@ local function onClaimFusion(player: Player): Reply
 	DataService.changed(player, "lab")
 	DataService.changed(player, "collection")
 	DataService.changed(player, "modifiersFound")
+	local species = Creatures.byId[result.creatureId]
+	ProgressEvents.fire(player, "fuse", 1, { rarity = species and species.rarity })
 	return {
 		ok = true,
 		uid = uid,
