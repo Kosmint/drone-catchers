@@ -150,6 +150,8 @@ entrance (and its sign) toward the spawn, and a lit path runs straight from the 
 | Observatory | island SW (-88, -89) | free island; its line of sight from the spawn and the ramp stays clear |
 | Research Station | East Terrace (expansion) | checked from its own path only (the land is bought) |
 | AchievementBoard | (-16, -75) | free-standing kiosk (sign "ACHIEVEMENTS", prompt tag `AchievementBoard`), faces the spawn; its short lit path branches off the Infuser path at (-20, -41). (-12, -66) was planned but failed: from the ramp the rocket body hides the sign's right end, and it sat 7.3 studs from the Infuser |
+| SkinBay (Stage 12, #622) | (-60, -48) | free-standing kiosk, the AchievementBoard's sibling (sign "SKIN BAY", pink; display rocket on top; ProximityPrompt `SkinBayPrompt` on its `Prompt` part), west of the Hangar. Its path branches off the Infuser path at (-17.7, -35.3) and runs west between the Hangar and the Infuser. (-36, -43.5) was tried first and failed: its board hid the Observatory sign from the spawn and the ramp |
+| ShopKiosk (Stage 12, #625) | (60, -48) | the Skin Bay's mirror east of the Workshop (sign "SHOP", purple; gift box on top; ProximityPrompt `ShopPrompt` on its `Prompt` part). Its path branches off the LuckReactor path at (21.1, -33.4); one LuckReactor path-light pair moved 7 studs toward the spawn to clear it. (14, -72) was tried first and failed: the launch gantry hid it from the spawn and the ramp |
 | MerchantStall (quest NPC) | (40, 30) | the Merchant's cart beside the Market, turned to the spawn |
 | AstronomerNook (quest NPC) | (-89, -75) | on the Observatory island, beside its entrance, facing the Observatory path |
 | CollectorHome (quest NPC) | Sky Garden, (112, -96) | cottage on a new rock ledge outside the garden rim at -21°; the rim barrier stays, the Talk prompt sits on the garden side of it. Inside the expansion model: only there when the land is owned |
@@ -161,7 +163,7 @@ entrance (and its sign) toward the spawn, and a lit path runs straight from the 
 
 **Free and reserved space:**
 - Bridge mouths E, W, SW and SE at r ≈ 86 lead to the islands. Walking routes reach them through the ≥ 8-stud gaps between stations.
-- **The plaza is full.** A new station goes on a free island (like the Observatory) or on an expansion, and gets a row in this table first.
+- **The plaza is full** for buildings. A new building goes on a free island (like the Observatory) or on an expansion, and gets a row in this table first. Small free-standing kiosks (AchievementBoard, SkinBay, ShopKiosk: 8 × 3 footprint) fit in the gaps west of the Hangar and east of the Workshop and beside the launch; the scene check decides.
 
 **Rules (checked by `scripts/studio-checks/scene.luau`):**
 - every station's sign (centre and both ends) and doorway is visible at eye height from the spawn **and** from the ramp;
