@@ -235,6 +235,17 @@ local rocket = SkinRules.effectsFor("rocket", "Starlight")
 check(rocket.flame == Skins.PRESETS.flame.Default, "a drone skin never restyles the rocket")
 check(SkinRules.effectsFor("rocket", "CometChaser").flame == Skins.PRESETS.flame.Comet, "Comet flame")
 
+-- backfill from claimed achievements
+local none = SkinRules.skinsFromClaimed({ Catches = { claimed = 3 }, Rift_Null = { claimed = 0 } })
+check(#none == 0, "below tier: nothing")
+local got = SkinRules.skinsFromClaimed({ Catches = { claimed = 4 }, Rift_Null = { claimed = 1 } })
+local set: { [string]: boolean } = {}
+for _, id in got do
+	set[id] = true
+end
+check(set.GoldCollector == true and set.NullWalker == true, "claimed tiers give their skins")
+check(#SkinRules.skinsFromClaimed("junk") == 0, "junk input: nothing")
+
 print(`Skins: {passed} passed, {failures} failed`)
 if failures > 0 then
 	process.exit(1)

@@ -113,7 +113,17 @@ function SkinService.init()
 	Net.on("BuySkin", onBuy)
 
 	DataService.Loaded:Connect(function(player: Player, data)
-		SkinRules.normalize(data.skins)
+		local changed = SkinRules.normalize(data.skins)
+		-- backfill: achievement skins for tiers claimed before skins existed
+		for _, id in SkinRules.skinsFromClaimed(data.achievements) do
+			local ok, note = SkinRules.grant(data.skins, id, "achievement")
+			if ok and note ~= "owned" then
+				changed = true
+			end
+		end
+		if changed then
+			DataService.changed(player, "skins")
+		end
 		applyAttributes(player, data.skins)
 	end)
 end
