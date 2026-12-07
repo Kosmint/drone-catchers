@@ -173,8 +173,15 @@ function BoostRules.offlineCapSeconds(t: Totals): number
 	return Balance.economy.offlineCapSeconds * more(t, "offlineCap")
 end
 
-function BoostRules.launchCooldown(t: Totals): number
-	return Balance.launch.cooldownSeconds * less(t, "launchCooldown")
+-- Boost-capped cooldown first, then `passMult` (MonetizationRules.launchCooldownMult(data), Stage 12;
+-- 1 = no pass). A junk passMult counts as 1.
+function BoostRules.launchCooldown(t: Totals, passMult: number?): number
+	local base = Balance.launch.cooldownSeconds * less(t, "launchCooldown")
+	local m = 1
+	if type(passMult) == "number" and passMult == passMult then
+		m = math.clamp(passMult, 0.25, 1) -- same floor as MonetizationRules.launchCooldownMult
+	end
+	return base * m
 end
 
 function BoostRules.evolveTimeMult(t: Totals): number
@@ -234,13 +241,18 @@ end
 
 -- Total luck multiplier: (1 + reactor levels x 5 %) x creature luck x luck potion, capped
 -- (Balance.luck.cap). potionMult = PotionRules.effects().luck (strongest potion, never stacked).
-function BoostRules.luck(reactorLevel: number, t: Totals, potionMult: number?): number
+-- extraMult (Stage 12, default 1): pass / Server Luck multiplier, multiplied in before the cap.
+function BoostRules.luck(reactorLevel: number, t: Totals, potionMult: number?, extraMult: number?): number
 	local lvl = math.max(0, math.floor(reactorLevel))
 	local p = potionMult or 1
 	if p ~= p or p < 1 then
 		p = 1
 	end
-	local m = (1 + lvl * Boosts.luckPerReactorLevel) * more(t, "luck") * p
+	local x = extraMult or 1
+	if x ~= x or x < 1 then
+		x = 1 -- a bad multiplier never lowers luck
+	end
+	local m = (1 + lvl * Boosts.luckPerReactorLevel) * more(t, "luck") * p * x
 	return math.min(m, Balance.luck.cap)
 end
 

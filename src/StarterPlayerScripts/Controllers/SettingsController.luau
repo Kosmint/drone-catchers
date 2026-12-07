@@ -40,6 +40,14 @@ local C = {
 local FONT = Enum.Font.GothamBold
 local FONT_HEAVY = Enum.Font.GothamBlack
 
+local CODE_MESSAGES: { [any]: string } = {
+	bad = "That doesn't look like a code.",
+	unknown = "Code not found.",
+	expired = "That code has expired.",
+	used = "You already used this code.",
+	slow_down = "Too many tries. Wait a minute.",
+}
+
 local POP = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local TOGGLE_TWEEN = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local DEBOUNCE_SECONDS = 0.25
@@ -448,7 +456,7 @@ local function buildSliderRow(parent: Instance, key: SliderKey, title: string, y
 		Name = key .. "Row",
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(24, yOffset),
-		Size = UDim2.new(1, -48, 0, 86),
+		Size = UDim2.new(1, -48, 0, 72),
 		ZIndex = 12,
 		Parent = parent,
 	})
@@ -482,8 +490,8 @@ local function buildSliderRow(parent: Instance, key: SliderKey, title: string, y
 		BorderSizePixel = 0,
 		Text = "",
 		AutoButtonColor = false,
-		Position = UDim2.fromOffset(0, 18),
-		Size = UDim2.new(1, 0, 0, 68),
+		Position = UDim2.fromOffset(0, 16),
+		Size = UDim2.new(1, 0, 0, 56),
 		ZIndex = 13,
 		Parent = row,
 	})
@@ -558,7 +566,7 @@ local function buildToggleRow(
 		Name = rowName,
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(24, yOffset),
-		Size = UDim2.new(1, -48, 0, 68),
+		Size = UDim2.new(1, -48, 0, 52),
 		ZIndex = 12,
 		Parent = parent,
 	})
@@ -573,7 +581,7 @@ local function buildToggleRow(
 		Parent = row,
 	})
 
-	-- Hit button is 68px tall (>= 44px on phone at 0.65 scale)
+	-- Hit button is 52px tall (pill 40px inside); card must fit 546 logical px on phone
 	local hit: TextButton = make("TextButton", {
 		Name = buttonName,
 		BackgroundTransparency = 1,
@@ -582,7 +590,7 @@ local function buildToggleRow(
 		AutoButtonColor = false,
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.fromScale(1, 0.5),
-		Size = UDim2.fromOffset(120, 68),
+		Size = UDim2.fromOffset(120, 52),
 		ZIndex = 13,
 		Parent = row,
 	})
@@ -727,7 +735,7 @@ local function buildGui()
 		Name = "Card",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(420, 476),
+		Size = UDim2.fromOffset(420, 484),
 		BackgroundColor3 = C.panel,
 		BackgroundTransparency = 0.06,
 		BorderSizePixel = 0,
@@ -779,11 +787,11 @@ local function buildGui()
 	})
 
 	-- Sliders
-	buildSliderRow(card, "musicVolume", "Music", 78)
-	buildSliderRow(card, "sfxVolume", "Effects", 164)
+	buildSliderRow(card, "musicVolume", "Music", 76)
+	buildSliderRow(card, "sfxVolume", "Effects", 148)
 
 	-- Screen Shake toggle row
-	shakeToggle = buildToggleRow(card, "ShakeRow", "ShakeToggle", "Screen Shake", 252, function()
+	shakeToggle = buildToggleRow(card, "ShakeRow", "ShakeToggle", "Screen Shake", 224, function()
 		local nextVal = not localValues.shake
 		localValues.shake = nextVal
 		renderToggle(shakeToggle, nextVal, true)
@@ -791,11 +799,84 @@ local function buildGui()
 	end)
 
 	-- Launch Alerts toggle row (persisted in profile settings, #215)
-	launchAlertsToggle = buildToggleRow(card, "LaunchAlertsRow", "LaunchAlertsToggle", "Launch Alerts", 320, function()
+	launchAlertsToggle = buildToggleRow(card, "LaunchAlertsRow", "LaunchAlertsToggle", "Launch Alerts", 278, function()
 		local nextVal = not localValues.launchAlerts
 		localValues.launchAlerts = nextVal
 		renderToggle(launchAlertsToggle, nextVal, true)
 		queueSetting("launchAlerts", nextVal, true)
+	end)
+
+	-- Codes box: type a code, the server answers (RedeemCode); nothing is granted client-side
+	local codeBox: TextBox = make("TextBox", {
+		Name = "CodeBox",
+		Text = "",
+		PlaceholderText = "ENTER CODE",
+		PlaceholderColor3 = C.muted,
+		TextColor3 = C.fg,
+		Font = FONT,
+		TextSize = 18,
+		ClearTextOnFocus = false,
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(24, 336),
+		Size = UDim2.new(1, -168, 0, 44),
+		ZIndex = 12,
+		Parent = card,
+	}, { corner(8), stroke(C.cyan, 0.7, 1) })
+	local redeemBtn: TextButton = make("TextButton", {
+		Name = "Redeem",
+		Text = "REDEEM",
+		Font = FONT_HEAVY,
+		TextSize = 16,
+		TextColor3 = C.cyanDark,
+		BackgroundColor3 = C.cyan,
+		AutoButtonColor = true,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -24, 0, 336),
+		Size = UDim2.fromOffset(112, 44),
+		ZIndex = 12,
+		Parent = card,
+	}, { corner(8) })
+	local codeMsg: TextLabel = makeLabel({
+		Name = "CodeMessage",
+		Text = "",
+		Font = FONT,
+		TextSize = 14,
+		TextColor3 = C.muted,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(24, 384),
+		Size = UDim2.new(1, -48, 0, 18),
+		ZIndex = 12,
+		Parent = card,
+	})
+	local redeeming = false
+	local function redeem()
+		local code = codeBox.Text
+		if redeeming or code == "" then
+			return
+		end
+		redeeming = true
+		codeMsg.TextColor3 = C.muted
+		codeMsg.Text = "Checking..."
+		local ok, res = pcall(Net.invoke, "RedeemCode", code)
+		redeeming = false
+		local reply: any = if ok and type(res) == "table" then res else nil
+		if reply and reply.ok == true then
+			codeMsg.TextColor3 = Color3.fromRGB(102, 212, 156)
+			codeMsg.Text = "Code redeemed! Reward added."
+			codeBox.Text = ""
+			return
+		end
+		local reason = if reply then reply.reason else nil
+		codeMsg.TextColor3 = Color3.fromRGB(255, 120, 120)
+		codeMsg.Text = CODE_MESSAGES[reason] or "Something went wrong. Try again."
+	end
+	guiTrove:Connect(redeemBtn.Activated, redeem)
+	guiTrove:Connect(codeBox.FocusLost, function(enterPressed: boolean)
+		if enterPressed then
+			redeem()
+		end
 	end)
 
 	-- Close button (>= 44px even at 0.65 mobile UIScale -> 68px logical)
@@ -809,7 +890,7 @@ local function buildGui()
 		AutoButtonColor = true,
 		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -14),
+		Position = UDim2.new(0.5, 0, 1, -10),
 		Size = UDim2.fromOffset(204, 68),
 		ZIndex = 12,
 		Parent = card,

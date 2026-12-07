@@ -17,6 +17,7 @@
 local Shared = script.Parent
 local Boosts = require(Shared.Config.Boosts)
 local Expansions = require(Shared.Config.Expansions)
+local MonetizationRules = require(Shared.MonetizationRules)
 
 local ExpansionRules = {}
 
@@ -130,12 +131,13 @@ function ExpansionRules.researchSlots(data: any): number
 end
 
 -- Boost slots the player has: the stored base (habitat.slots, default Boosts.slots.start) plus the
--- expansion bonus, clamped to 0..Boosts.slots.max.
+-- expansion bonus + owned passes (Stage 12 boostSlots), clamped to 0..Boosts.slots.max.
 function ExpansionRules.slotsFor(data: any): number
 	local habitat = if type(data) == "table" and type(data.habitat) == "table" then data.habitat else {}
 	local s = habitat.slots
 	local base = if type(s) == "number" and s == s then math.floor(s) else Boosts.slots.start
-	return math.clamp(base + ExpansionRules.slotBonus(data), 0, Boosts.slots.max)
+	local pass = math.floor(MonetizationRules.passTotal(data, "boostSlots"))
+	return math.clamp(base + ExpansionRules.slotBonus(data) + pass, 0, Boosts.slots.max)
 end
 
 -- Saves from before the start went 2 -> 3 (balance decision 2026-12-04) get the new start. Only ever

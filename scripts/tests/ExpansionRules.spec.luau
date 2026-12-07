@@ -184,6 +184,27 @@ do
 	check(ExpansionRules.raiseBaseSlots(strSlots) == true and strSlots.habitat.slots == 3, "string slots -> start")
 end
 
+-- Stage 12: boostSlots pass (ExtraBoostSlots +3), still clamped to Boosts.slots.max
+do
+	local plain = data({}, 0, 3)
+	check(ExpansionRules.slotsFor(plain) == 3, "no pass: unchanged")
+	plain.passes = {}
+	check(ExpansionRules.slotsFor(plain) == 3, "empty passes: unchanged")
+	plain.passes = { ExtraBoostSlots = 1 }
+	check(ExpansionRules.slotsFor(plain) == 6, "pass alone: 3 + 3")
+	plain.passes = { LuckyDrone = 1, BiggerStorage = 1 }
+	check(ExpansionRules.slotsFor(plain) == 3, "other passes: unchanged")
+	plain.passes = { ExtraBoostSlots = "x" }
+	check(ExpansionRules.slotsFor(plain) == 3, "junk value: unchanged")
+	local withDeed = data({ Expansions.order[1] }, 0, 3)
+	local deedOnly = ExpansionRules.slotsFor(withDeed)
+	withDeed.passes = { ExtraBoostSlots = 1 }
+	check(ExpansionRules.slotsFor(withDeed) == math.min(Boosts.slots.max, deedOnly + 3), "pass + deed combine")
+	local big = data(Expansions.order, 0, 10)
+	big.passes = { ExtraBoostSlots = 1 }
+	check(ExpansionRules.slotsFor(big) == Boosts.slots.max, "clamped to the max")
+end
+
 print(("ExpansionRules: %d passed, %d failed"):format(passed, failures))
 if failures > 0 then
 	process.exit(1)

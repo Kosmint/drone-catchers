@@ -1,5 +1,5 @@
 --!strict
--- LeaderboardRules (Stage 5 social, #217): the three spawn leaderboards (plan/00_GAME_DESIGN.md §5c).
+-- LeaderboardRules (Stage 5 social, #217): the spawn leaderboards (Stage 12 #624 added MostRifts and CollectionPct) (plan/00_GAME_DESIGN.md §5c).
 -- Pure: board list, the integer score each board stores in its OrderedDataStore, how a score is
 -- shown, and when a player's score may be written. No instances; covered by
 -- scripts/tests/LeaderboardRules.spec.luau. LeaderboardService (server) and
@@ -52,11 +52,6 @@ LeaderboardRules.BOARDS = {
 		accent = Color3.fromRGB(192, 139, 255),
 		icon = "✨",
 	},
-} :: { Board }
-
--- Stage 12 (#611): prepared boards (plan/01_ARCHITECTURE.md §4d), not live yet.
--- A later Issue moves them into BOARDS alongside the server + plaza screens.
-LeaderboardRules.NEXT_BOARDS = {
 	{
 		id = "MostRifts",
 		title = "MOST RIFTS",
@@ -130,9 +125,6 @@ end
 
 local byId: { [string]: Board } = {}
 for _, b in LeaderboardRules.BOARDS do
-	byId[b.id] = b
-end
-for _, b in LeaderboardRules.NEXT_BOARDS do
 	byId[b.id] = b
 end
 
