@@ -165,7 +165,7 @@ Plan text: `plan/00_GAME_DESIGN.md` §11 (monetization), §11b (potions), §5b (
 - **Data:**
   - `Config/Monetization`: every gamepass and developer product. Each has a stable `key`, `kind` (pass / product), Roblox `id` (0 until Kosmint creates it), `priceProposal`, `priceConfirmed`, `effects`, `random`, `showsOdds`, `announce`, `onSale` and `waitsFor`.
     - `EFFECTS` says where each effect kind plugs in. `COSMETICS` lists the looks a pass gives. `ATTR` names the attributes the server sets.
-    - **Prices are proposals.** Only the three §5d prices are confirmed. The humans decide the rest (`insan-karari`).
+    - **Prices are confirmed** (the humans, 2026-12-07, #609; list in `00_GAME_DESIGN` §11). Auto-Collect is dropped. A visibility flag `hideWhenRestricted` marks the luck items (#638).
     - The shop shows the live price from `MarketplaceService:GetProductInfo`; `priceProposal` is only a fallback label.
   - `Config/Skins` (rocket / drone skins, effect slots, presets, sources) and `Shared/SkinRules` (pure ownership, equip, buy and grant checks).
   - Profile: `passes = { [passKey] = os.time() }` is new (Types, replicated). The rest is already in `Types.DEFAULT_PROFILE`: `purchases.processedReceiptIds` (server-only), `skins`, `retention.redeemedCodes`, `retention.groupRewardClaimed`.
@@ -197,7 +197,7 @@ Plan text: `plan/00_GAME_DESIGN.md` §11 (monetization), §11b (potions), §5b (
     - `pet`: a new creature `{ id = creatureId, stage = 1, origin = "robux", ... }` in `data.creatures` under a fresh GUID (CreatureService). It is granted even when storage is full.
     - `skin`: `SkinRules.grant(data.skins, id, "robux")`.
     - `serverLuck`: see below.
-    - `recharge`: waits for the human decision (`onSale = false`).
+    - `recharge` (Instant Recharge, decided 2026-12-07): refills the current run's battery on the server. Offered only when the run's battery is empty, next to the free Emergency Tow, at most once per run (`MonetizationRules.rechargeOffer`); the client never opens the prompt by itself (#639).
   - **Server Luck:**
     - It is server state, not profile data: `{ mult, endsAt }` in MonetizationService.
     - Another purchase adds `seconds` to the time left, at most `maxSeconds` (2 h) ahead of now. The server can't refuse after payment, so it clamps and logs. To keep anyone from paying for nothing, the shop disables Server Luck while `endsAt - now > maxSeconds - seconds` (it shows "Server Luck is full").
@@ -207,7 +207,7 @@ Plan text: `plan/00_GAME_DESIGN.md` §11 (monetization), §11b (potions), §5b (
   - On join, call `PolicyService:GetPolicyInfoForPlayerAsync(player)` in a pcall with 3 retries.
   - **Paid random items:**
     - The Player attribute `PaidRandomRestricted` = `ArePaidRandomItemsRestricted`, or `true` when the call failed (**fail closed**). Until the attribute exists (the call is still retrying), the client treats nil as restricted.
-    - Entries with `random = true` are hidden in the shop for a restricted player. Prompts come from the client, so a modified client could still buy one: the server then grants what was paid for (it can't refuse after payment) and logs it.
+    - Entries with `random = true` **or `hideWhenRestricted = true`** (every luck item: luck passes, luck potions, Server Luck; human decision 2026-12-07) are hidden in the shop for a restricted player (`MonetizationRules.visibleFor`). Prompts come from the client, so a modified client could still buy one: the server then grants what was paid for (it can't refuse after payment) and logs it.
     - The first catalogue has **no** random item: pets are direct sales (§5d option A), and luck passes and potions sell odds, not an item. They still show the odds they change (`showsOdds`).
     - **Coin sinks must stay non-random.** Coins can be bought (Coin Packs), so any future coin purchase with a random outcome (an egg, a mystery box) becomes a paid random item: gate it, or don't build it (§5d option C).
   - **Trading:** `IsPaidItemTradingAllowed` stays as in `TradeRules.policyAllows`. Robux items (`origin = "robux"`, Robux skins) are never offered in v1 (§12d).
@@ -247,11 +247,12 @@ Plan text: `plan/00_GAME_DESIGN.md` §11 (monetization), §11b (potions), §5b (
     2. Unknown → `"unknown"`; past `expires` → `"expired"`; already in `retention.redeemedCodes[CODE]` → `"used"`.
     3. Mark `redeemedCodes[CODE] = os.time()`, then `Rewards.grant`, with no yield in between. A refused grant undoes the mark.
   - Rate limit: Net (0.5/s), plus a server cooldown of 5 failed tries per minute per player (no brute force).
+  - First code (decided 2026-12-07): `LIFTOFF` → 1 Luck Potion I + coins = 30 min of the player's base income (coinPack formula, incomeSeconds 1800), at least 500.
 - **Group reward:**
   - +5 % luck while the player is in the game's group. The group id is a human decision (`Config/Social.group = { id = 0, luck = 0.05 }` until then).
   - It is checked on join with `player:IsInGroup(id)` in a pcall (fails to "not a member"), and again on `CheckGroupReward()` (Net 0.2/s), then cached per session. It is not saved.
   - It is the `group` factor in the luck formula above.
-  - `retention.groupRewardClaimed` is kept for an optional one-time join gift (human decision).
+  - One-time join gift: 1 Luck Potion I, recorded in `retention.groupRewardClaimed` (decided 2026-12-07). The group id comes from Kosmint (#609).
 - **Leaderboards (the last two, §12):** `LeaderboardRules.BOARDS` gains `MostRifts` and `CollectionPct`. LeaderboardService writes and reads them like the Stage 5 boards.
   - Most Rifts: the sum of `data.rifts.seen` (QA-forced rifts never count there).
   - Collection %: `floor(caught species / species the Collection Book counts × 10000)`, an integer in basis points, computed with CollectionRules. Pets never count.
@@ -259,7 +260,7 @@ Plan text: `plan/00_GAME_DESIGN.md` §11 (monetization), §11b (potions), §5b (
 - **Shop (Shop Kiosk + HUD shop, ShopController):**
   - The client prompts `PromptGamePassPurchase` / `PromptProductPurchase` itself, and never grants.
   - It shows the live price, "Owned" for passes in `data.passes`, and the odds wherever luck is sold (`showsOdds`: base vs. boosted chance, from the same RiftRules / BoostRules numbers).
-  - It hides entries with `onSale = false` or `id = 0`, and hides `random` entries when `PaidRandomRestricted`.
+  - It hides entries with `onSale = false` or `id = 0`, and hides `random` / `hideWhenRestricted` entries when `PaidRandomRestricted` (one function: `MonetizationRules.visibleFor`).
   - Honest copy: what it does, how long, "this server" for Server Luck. Free path untouched (§11).
 - **Never trusted from the client:** a purchase, pass ownership, what a product grants, the coin pack amount, Server Luck, skin ownership, which skins are buyable, code rewards and group membership. Remotes carry only ids, and the server re-checks every one.
 - **Gate tests (STAGES Stage 12):**
@@ -269,7 +270,7 @@ Plan text: `plan/00_GAME_DESIGN.md` §11 (monetization), §11b (potions), §5b (
   - Leave during ProcessReceipt.
   - Pass bought in game: works at once, and after a rejoin.
   - Ownership API failure on join: no storage shrink, no auto-sell.
-  - Restricted account (`PaidRandomRestricted` forced in Studio): no random item visible.
+  - Restricted account (`PaidRandomRestricted` forced in Studio): no random item and no luck item visible.
   - Free path complete without any purchase.
   - Debug `reset` (`DataService.resetForDebug`) must keep `passes` and the receipt journal, or a retried receipt after a reset grants twice. If it can't, test receipts only before a reset.
 
