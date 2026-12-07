@@ -11,6 +11,9 @@
 --   cosmetics(data)                       -> { [string]: boolean }
 --   coinPackCoins(entry, baseIncomePerSec)-> number  (floor(max(minCoins, baseIncomePerSec * incomeSeconds)))
 --   serverLuckFull(entry, endsAt, now)    -> boolean (endsAt - now > maxSeconds - seconds)
+--   serverLuckMult(mult, endsAt, now)     -> number  (mult while endsAt > now, else 1)
+--   extendServerLuck(entry, endsAt, now)  -> (newEndsAt, clamped)
+--   pruneJournal(journal, now, keepDays, keepMin) -> dropped count
 --   rechargeOffer(entry, batteryFraction, rechargesThisRun) -> boolean (Instant Recharge offer rule)
 --   visibleFor(entry, paidRandomRestricted, studioLayout?)  -> boolean (shop / service visibility)
 
@@ -206,6 +209,72 @@ function MonetizationRules.visibleFor(entry: any, paidRandomRestricted: boolean?
 		return false
 	end
 	return true
+end
+
+-- Server Luck multiplier at `now` from the published attributes: `mult` while `endsAt > now`, else 1.
+-- Junk (nil, NaN, below 1) counts as 1, so a bad attribute never lowers or inflates luck.
+function MonetizationRules.serverLuckMult(mult: any, endsAt: any, now: any): number
+	local m = finiteNumber(mult)
+	local ends = finiteNumber(endsAt)
+	local current = finiteNumber(now)
+	if m == nil or ends == nil or current == nil or m < 1 or ends <= current then
+		return 1
+	end
+	return m
+end
+
+-- New Server Luck end time after one purchase: max(endsAt, now) + seconds, never more than
+-- maxSeconds past now (the server can't refuse after payment, so it clamps). Returns
+-- (newEndsAt, clamped). Bad arguments -> (endsAt or 0, false) so nothing extends.
+function MonetizationRules.extendServerLuck(entry: any, endsAt: any, now: any): (number, boolean)
+	local current = finiteNumber(now)
+	local ends = finiteNumber(endsAt) or 0
+	local fx = findEffect(entry, "serverLuck")
+	local seconds = if fx then finiteNumber(fx.seconds) else nil
+	local maxSeconds = if fx then finiteNumber(fx.maxSeconds) else nil
+	if current == nil or seconds == nil or maxSeconds == nil or seconds <= 0 or maxSeconds <= 0 then
+		return ends, false
+	end
+	local want = math.max(ends, current) + seconds
+	local limit = current + maxSeconds
+	if want > limit then
+		return limit, true
+	end
+	return want, false
+end
+
+-- Receipt journal pruning (plan §4d): drop entries older than `keepDays`, but only while more than
+-- `keepMin` entries remain (the oldest go first). Mutates `journal`, returns how many were dropped.
+-- Entries whose value is not a finite number are treated as the oldest.
+function MonetizationRules.pruneJournal(journal: any, now: any, keepDays: any, keepMin: any): number
+	local current = finiteNumber(now)
+	local days = finiteNumber(keepDays)
+	local minKeep = finiteNumber(keepMin)
+	if type(journal) ~= "table" or current == nil or days == nil or minKeep == nil then
+		return 0
+	end
+	local cutoff = current - days * 86400
+	local old: { { id: any, at: number } } = {}
+	local total = 0
+	for id, at in journal do
+		total += 1
+		local t = finiteNumber(at)
+		if t == nil or t < cutoff then
+			table.insert(old, { id = id, at = t or -math.huge })
+		end
+	end
+	table.sort(old, function(a, b)
+		return a.at < b.at
+	end)
+	local dropped = 0
+	for _, e in old do
+		if total - dropped <= minKeep then
+			break
+		end
+		journal[e.id] = nil
+		dropped += 1
+	end
+	return dropped
 end
 
 return MonetizationRules

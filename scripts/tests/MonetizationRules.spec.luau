@@ -391,6 +391,56 @@ do
 	check(vis(luck, false, true), "real Lucky Drone shown when allowed (studioLayout)")
 end
 
+----------------------------------------------------------------------------
+-- serverLuckMult / extendServerLuck / pruneJournal (#639)
+----------------------------------------------------------------------------
+do
+	check(MonetizationRules.serverLuckMult(2, 200, 100) == 2, "serverLuckMult: active")
+	check(MonetizationRules.serverLuckMult(2, 100, 100) == 1, "serverLuckMult: ended")
+	check(MonetizationRules.serverLuckMult(nil, 200, 100) == 1, "serverLuckMult: nil mult")
+	check(MonetizationRules.serverLuckMult(0.5, 200, 100) == 1, "serverLuckMult: below 1 ignored")
+	check(MonetizationRules.serverLuckMult(0 / 0, 200, 100) == 1, "serverLuckMult: NaN")
+	check(MonetizationRules.serverLuckMult(2, "x", 100) == 1, "serverLuckMult: junk endsAt")
+
+	local entry: any = {
+		kind = "product",
+		effects = { { kind = "serverLuck", mult = 2, seconds = 900, maxSeconds = 7200 } },
+	}
+	local ends, clamped = MonetizationRules.extendServerLuck(entry, 0, 1000)
+	check(ends == 1900 and not clamped, "extend: fresh starts from now")
+	ends, clamped = MonetizationRules.extendServerLuck(entry, 1500, 1000)
+	check(ends == 2400 and not clamped, "extend: adds to the time left")
+	ends, clamped = MonetizationRules.extendServerLuck(entry, 1000 + 7000, 1000)
+	check(ends == 1000 + 7200 and clamped, "extend: clamped at maxSeconds ahead")
+	ends, clamped = MonetizationRules.extendServerLuck({ kind = "product", effects = {} }, 5, 1000)
+	check(ends == 5 and not clamped, "extend: no serverLuck effect changes nothing")
+	ends = MonetizationRules.extendServerLuck(entry, 0, nil)
+	check(ends == 0, "extend: bad now changes nothing")
+
+	local day = 86400
+	local now = 1_000_000_000
+	local j: { [string]: number } = {}
+	for i = 1, 5 do
+		j["old" .. i] = now - 100 * day - i -- 100 days old
+	end
+	for i = 1, 3 do
+		j["new" .. i] = now - day
+	end
+	check(MonetizationRules.pruneJournal(j, now, 90, 200) == 0, "prune: nothing while at or below keepMin")
+	check(MonetizationRules.pruneJournal(j, now, 90, 4) == 4, "prune: stops at keepMin")
+	local left = 0
+	for _ in j do
+		left += 1
+	end
+	check(left == 4, "prune: keepMin entries remain")
+	check(j.new1 ~= nil and j.new2 ~= nil and j.new3 ~= nil, "prune: recent entries are kept")
+	check(j.old1 ~= nil, "prune: the newest old entry is the one kept")
+	local j2: { [string]: any } = { a = now - 100 * day, b = "junk", c = now }
+	check(MonetizationRules.pruneJournal(j2, now, 90, 1) == 2, "prune: junk counts as oldest")
+	check(j2.c ~= nil, "prune: recent kept next to junk")
+	check(MonetizationRules.pruneJournal(nil, now, 90, 1) == 0, "prune: nil journal")
+end
+
 print(`MonetizationRules: {passed} passed, {failures} failed`)
 if failures > 0 then
 	process.exit(1)
