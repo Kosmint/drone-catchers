@@ -88,13 +88,19 @@ type DebounceState = {
 	seq: number,
 }
 
+local CARD_W = 420
+local CARD_H = 510
+local CARD_MARGIN = PanelLayout.MARGIN
+
 local guiTrove: any = nil
 local lifecycleTrove: any = nil
 
+local settingsGui: ScreenGui? = nil
 local gearBtn: TextButton? = nil
 local gearIcon: Frame? = nil
 local overlayFrame: Frame? = nil
 local cardScale: UIScale? = nil
+local cardPopTween: Tween? = nil
 local sliders: { [string]: SliderWidgets } = {}
 local shakeToggle: ToggleWidgets? = nil
 local launchAlertsToggle: ToggleWidgets? = nil
@@ -543,6 +549,30 @@ end
 ----------------------------------------------------------------------------
 -- Open / Close panel
 ----------------------------------------------------------------------------
+local function targetCardScale(): number
+	local gui = settingsGui
+	if not gui then
+		return 1
+	end
+	local room = PanelLayout.logicalSize(gui) - Vector2.new(2 * CARD_MARGIN, 2 * CARD_MARGIN)
+	if room.X <= 0 or room.Y <= 0 then
+		return 1
+	end
+	return math.clamp(math.min(1, room.X / CARD_W, room.Y / CARD_H), 0.4, 1)
+end
+
+local function applyCardScale()
+	local cs = cardScale
+	if not cs then
+		return
+	end
+	if cardPopTween then
+		cardPopTween:Cancel()
+		cardPopTween = nil
+	end
+	cs.Scale = targetCardScale()
+end
+
 local function setPanelOpen(open: boolean)
 	if open and FlightController.state.active then
 		open = false
@@ -558,6 +588,10 @@ local function setPanelOpen(open: boolean)
 		ModalState.uncover("settings")
 	end
 	if not open then
+		if cardPopTween then
+			cardPopTween:Cancel()
+			cardPopTween = nil
+		end
 		if activeSlider then
 			flushSlider(activeSlider.key)
 			activeSlider = nil
@@ -571,8 +605,15 @@ local function setPanelOpen(open: boolean)
 	overlay.Visible = true
 	local cs = cardScale
 	if cs then
-		cs.Scale = 0.86
-		TweenService:Create(cs, POP, { Scale = 1 }):Play()
+		if cardPopTween then
+			cardPopTween:Cancel()
+			cardPopTween = nil
+		end
+		local target = targetCardScale()
+		cs.Scale = target * 0.86
+		local tween = TweenService:Create(cs, POP, { Scale = target })
+		cardPopTween = tween
+		tween:Play()
 	end
 end
 
@@ -596,7 +637,7 @@ local function buildSliderRow(parent: Instance, key: SliderKey, title: string, y
 		Name = key .. "Row",
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(24, yOffset),
-		Size = UDim2.new(1, -48, 0, 60),
+		Size = UDim2.new(1, -48, 0, 68),
 		ZIndex = 12,
 		Parent = parent,
 	})
@@ -623,14 +664,15 @@ local function buildSliderRow(parent: Instance, key: SliderKey, title: string, y
 		Parent = row,
 	})
 
+	-- Tall transparent hit target (>= 52 logical px so phone touches stay comfortable)
 	local hitArea: TextButton = make("TextButton", {
 		Name = "SliderHit",
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		Text = "",
 		AutoButtonColor = false,
-		Position = UDim2.fromOffset(0, 14),
-		Size = UDim2.new(1, 0, 0, 46),
+		Position = UDim2.fromOffset(0, 12),
+		Size = UDim2.new(1, 0, 0, 56),
 		ZIndex = 13,
 		Parent = row,
 	})
@@ -664,7 +706,7 @@ local function buildSliderRow(parent: Instance, key: SliderKey, title: string, y
 		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.7, 0.5),
-		Size = UDim2.fromOffset(24, 24),
+		Size = UDim2.fromOffset(26, 26),
 		ZIndex = 6,
 		Parent = track,
 	}, {
@@ -705,7 +747,7 @@ local function buildToggleRow(
 		Name = rowName,
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(24, yOffset),
-		Size = UDim2.new(1, -48, 0, 46),
+		Size = UDim2.new(1, -48, 0, 52),
 		ZIndex = 12,
 		Parent = parent,
 	})
@@ -720,7 +762,7 @@ local function buildToggleRow(
 		Parent = row,
 	})
 
-	-- Hit button is 46px tall (pill 38px inside); card stays 484 logical px to fit 667x375 phone
+	-- Hit button is 52 logical px tall (pill 40 px inside) for big enough touch targets
 	local hit: TextButton = make("TextButton", {
 		Name = buttonName,
 		BackgroundTransparency = 1,
@@ -729,7 +771,7 @@ local function buildToggleRow(
 		AutoButtonColor = false,
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.fromScale(1, 0.5),
-		Size = UDim2.fromOffset(120, 46),
+		Size = UDim2.fromOffset(120, 52),
 		ZIndex = 13,
 		Parent = row,
 	})
@@ -739,7 +781,7 @@ local function buildToggleRow(
 		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(112, 38),
+		Size = UDim2.fromOffset(112, 40),
 		ZIndex = 13,
 		Parent = hit,
 	}, { roundCorner() })
@@ -752,7 +794,7 @@ local function buildToggleRow(
 		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.new(1, -20, 0.5, 0),
-		Size = UDim2.fromOffset(28, 28),
+		Size = UDim2.fromOffset(30, 30),
 		ZIndex = 15,
 		Parent = pill,
 	}, { roundCorner() })
@@ -786,7 +828,12 @@ local function buildGui()
 	if guiTrove then
 		guiTrove:Clean()
 	end
+	if cardPopTween then
+		cardPopTween:Cancel()
+		cardPopTween = nil
+	end
 	guiTrove = Trove.new()
+	settingsGui = nil
 	sliders = {}
 	shakeToggle = nil
 	launchAlertsToggle = nil
@@ -809,9 +856,10 @@ local function buildGui()
 		DisplayOrder = UiLayers.HudMenus,
 	})
 	guiTrove:Add(gui)
+	settingsGui = gui
 
 	-- the panel scale rule + safe area (PanelLayout, phone test K3)
-	PanelLayout.bindScale(gui, guiTrove)
+	local panelScale = PanelLayout.bindScale(gui, guiTrove)
 
 	-- Round gear button (top-left, >= 44 px at 0.65 mobile UIScale -> 70 px logical)
 	local gear: TextButton = make("TextButton", {
@@ -876,12 +924,12 @@ local function buildGui()
 		setPanelOpen(false)
 	end)
 
-	-- Mission Control settings card
+	-- Mission Control settings card (scales down inside the safe area on short screens)
 	local card: Frame = make("Frame", {
 		Name = "Card",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(420, 484),
+		Size = UDim2.fromOffset(CARD_W, CARD_H),
 		BackgroundColor3 = C.panel,
 		BackgroundTransparency = 0.06,
 		BorderSizePixel = 0,
@@ -899,6 +947,8 @@ local function buildGui()
 	addTopSheen(card, C.cyan, 12)
 	addCornerTicks(card, C.cyan, 12)
 	cardScale = make("UIScale", { Scale = 1, Parent = card })
+	guiTrove:Connect(gui:GetPropertyChangedSignal("AbsoluteSize"), applyCardScale)
+	guiTrove:Connect(panelScale:GetPropertyChangedSignal("Scale"), applyCardScale)
 
 	makeLabel({
 		Text = "AUDIO & DISPLAY",
@@ -906,7 +956,7 @@ local function buildGui()
 		TextSize = 13,
 		TextColor3 = C.cyan,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(0, 10),
+		Position = UDim2.fromOffset(0, 8),
 		Size = UDim2.new(1, 0, 0, 14),
 		ZIndex = 12,
 		Parent = card,
@@ -917,7 +967,7 @@ local function buildGui()
 		TextSize = 24,
 		TextColor3 = C.fg,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(0, 24),
+		Position = UDim2.fromOffset(0, 22),
 		Size = UDim2.new(1, 0, 0, 26),
 		ZIndex = 12,
 		Parent = card,
@@ -926,18 +976,18 @@ local function buildGui()
 		BackgroundColor3 = C.cyan,
 		BackgroundTransparency = 0.78,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(24, 54),
+		Position = UDim2.fromOffset(24, 50),
 		Size = UDim2.new(1, -48, 0, 1),
 		ZIndex = 12,
 		Parent = card,
 	})
 
 	-- Sliders
-	buildSliderRow(card, "musicVolume", "Music", 58)
-	buildSliderRow(card, "sfxVolume", "Effects", 118)
+	buildSliderRow(card, "musicVolume", "Music", 54)
+	buildSliderRow(card, "sfxVolume", "Effects", 124)
 
 	-- Screen Shake toggle row
-	shakeToggle = buildToggleRow(card, "ShakeRow", "ShakeToggle", "Screen Shake", 180, function()
+	shakeToggle = buildToggleRow(card, "ShakeRow", "ShakeToggle", "Screen Shake", 194, function()
 		local nextVal = not localValues.shake
 		localValues.shake = nextVal
 		renderToggle(shakeToggle, nextVal, true)
@@ -945,7 +995,7 @@ local function buildGui()
 	end)
 
 	-- Launch Alerts toggle row (persisted in profile settings, #215)
-	launchAlertsToggle = buildToggleRow(card, "LaunchAlertsRow", "LaunchAlertsToggle", "Launch Alerts", 228, function()
+	launchAlertsToggle = buildToggleRow(card, "LaunchAlertsRow", "LaunchAlertsToggle", "Launch Alerts", 248, function()
 		local nextVal = not localValues.launchAlerts
 		localValues.launchAlerts = nextVal
 		renderToggle(launchAlertsToggle, nextVal, true)
@@ -964,7 +1014,7 @@ local function buildGui()
 		ClearTextOnFocus = false,
 		BackgroundColor3 = C.inset,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(24, 280),
+		Position = UDim2.fromOffset(24, 306),
 		Size = UDim2.new(1, -168, 0, 42),
 		ZIndex = 12,
 		Parent = card,
@@ -979,7 +1029,7 @@ local function buildGui()
 		AutoButtonColor = true,
 		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -24, 0, 280),
+		Position = UDim2.new(1, -24, 0, 306),
 		Size = UDim2.fromOffset(112, 42),
 		ZIndex = 12,
 		Parent = card,
@@ -991,7 +1041,7 @@ local function buildGui()
 		TextSize = 13,
 		TextColor3 = C.muted,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(24, 324),
+		Position = UDim2.fromOffset(24, 350),
 		Size = UDim2.new(1, -48, 0, 16),
 		ZIndex = 12,
 		Parent = card,
@@ -1019,6 +1069,7 @@ local function buildGui()
 		codeMsg.Text = CODE_MESSAGES[reason] or "Something went wrong. Try again."
 	end
 	guiTrove:Connect(redeemBtn.Activated, redeem)
+	PanelLayout.padHit(redeemBtn, redeem, 52)
 	guiTrove:Connect(codeBox.FocusLost, function(enterPressed: boolean)
 		if enterPressed then
 			redeem()
@@ -1030,7 +1081,7 @@ local function buildGui()
 		Name = "GroupRow",
 		BackgroundColor3 = C.inset,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(24, 342),
+		Position = UDim2.fromOffset(24, 368),
 		Size = UDim2.new(1, -48, 0, 58),
 		ZIndex = 12,
 		Parent = card,
@@ -1083,6 +1134,8 @@ local function buildGui()
 	groupStatus = gStatus
 	joinGroupBtn = gBtn
 	guiTrove:Connect(gBtn.Activated, onJoinGroupActivated)
+	-- Invisible >= 56 logical px hit area so the compact 42 px JOIN button stays easy to tap
+	PanelLayout.padHit(gBtn, onJoinGroupActivated, 56)
 	guiTrove:Connect(player:GetAttributeChangedSignal("GroupMember"), function()
 		if player:GetAttribute("GroupMember") ~= true then
 			groupConfirmedMember = false
@@ -1145,6 +1198,7 @@ local function buildGui()
 	end)
 
 	gui.Parent = player:WaitForChild("PlayerGui")
+	applyCardScale()
 	syncFromProfile(true)
 	renderGroupRow()
 
