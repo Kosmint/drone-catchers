@@ -115,8 +115,8 @@ Audio.sfx = {
 	-- a Sky Event starts while you fly in its zone (SkyEventFx, #284); reuses the sparkle burst
 	SkyEventStart = { id = "rbxassetid://9126072452", volume = 0.5, maxDuration = 1.6, fadeOut = 0.4 }, -- Synth Sparkle Bell Burst 8, 1.6 s
 	-- Skin Bay sound accents (#656): own keys (reused clips) so SfxLimiter never mixes them with the launch or catch sounds
-	SkinAccentWhoosh = { id = "rbxassetid://9119379409", volume = 0.5, maxDuration = 1.2, fadeOut = 0.4 }, -- Solar Whoosh Short 2
-	SkinAccentHum = { id = "rbxassetid://9125742262", volume = 0.4, maxDuration = 1.2, fadeOut = 0.4 }, -- Plasma Trails Airy Whooshing
+	SkinAccentWhoosh = { id = "rbxassetid://9119380378", volume = 0.5, maxDuration = 1.2, fadeOut = 0.4 }, -- Solar Whoosh Short 3
+	SkinAccentHum = { id = "rbxassetid://9119392328", volume = 0.4, maxDuration = 1.2, fadeOut = 0.4 }, -- Space Presence 1 (airy, hollow, soft), cut at 1.2 s
 	SkinAccentChime = { id = "rbxassetid://9126072453", volume = 0.5, maxDuration = 1, fadeOut = 0.3 }, -- Synth Sparkle Bell Burst 7
 	-- UI
 	Click = { id = "rbxassetid://88442833509532", volume = 0.5, maxDuration = 0.3, fadeOut = 0.05 }, -- ui-simple-button-click, 0.03 s
