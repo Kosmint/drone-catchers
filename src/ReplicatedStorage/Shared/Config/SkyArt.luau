@@ -102,7 +102,7 @@ SkyArt.ch2 = {
 		{ a = 4200, top = Color3.fromRGB(10, 8, 20), bot = Color3.fromRGB(46, 30, 40) },
 		{ a = 6000, top = Color3.fromRGB(8, 6, 16), bot = Color3.fromRGB(40, 26, 34) },
 	},
-	moon = { image = "rbxassetid://127239789447897", pxW = 1000, pxH = 1000, radiusPx = 470.0 },
+	moon = { image = "rbxassetid://139542223215973", pxW = 1000, pxH = 1000, radiusPx = 470.0 },
 	station = { image = "rbxassetid://124849816735178", pxW = 1024, pxH = 512 },
 	satellites = {
 		{ image = "rbxassetid://127164416946532", pxW = 512, pxH = 256 },
