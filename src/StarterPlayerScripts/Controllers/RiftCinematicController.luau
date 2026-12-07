@@ -8,7 +8,7 @@
 --                       around and close again; "SOMETHING IS WATCHING".
 --   * R8 Hollow (5 s):  colour drains away, the world turns into outlines (stacked dark
 --                       frames), gravity reads 0.00 g, whispers drift past.
---   * R9 Null (10 s):   full black ("did it crash?"), one heartbeat ring, the drone's light
+--   * R9 Null (~12.4 s): full black ("did it crash?"), one heartbeat ring, the drone's light
 --                       breaks into shards and comes back together, creatures crawl in from the
 --                       edges, a colossal shape rises and opens its eyes, then slowly
 --                       "YOU HAVE ENTERED THE NULL".
@@ -424,6 +424,24 @@ end
 ----------------------------------------------------------------------------
 local function null(ctx: Ctx): { any }
 	local g, cc, rng = ctx.gui, ctx.cc, ctx.rng
+	-- ALL timings (seconds) in one table: the next tweak is one edit here. The cinematic ends at
+	-- fadeOut[2]; RiftClientController waits on onDone, so nothing else assumes a length.
+	local T = {
+		ring = { 2.2, 3.0 }, -- heartbeat ring
+		appear = { 2.8, 3.4 }, -- the drone appears whole (readable as a drone)
+		shatter = { 3.9, 4.9 }, -- it breaks into its parts, flying outward
+		rebuild = { 5.0, 6.0 }, -- the parts snap together into the Null form
+		nullFade = { 7.0, 7.6 }, -- the Null form fades as the creatures arrive
+		crawl = { 5.4, 8.0 },
+		giantRise = { 6.4, 8.0 },
+		giantEyes = { 8.0, 8.6 },
+		title = { 7.8, 9.4 }, -- typed out; fully readable at title[2]
+		titleHold = 2.2, -- fully readable time before anything fades (>= 2 s)
+		fadeLen = 0.8,
+	}
+	local fadeOut = { T.title[2] + T.titleHold, T.title[2] + T.titleHold + T.fadeLen }
+	-- the giant is fully on screen from giantRise[2] until fadeOut[1] (about 3.6 s)
+	local GIANT_Y0, GIANT_Y1 = 1.05, 0.38
 	local black = frame(g, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = BLACK, BackgroundTransparency = 0 })
 	local ring = frame(g, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -440,22 +458,90 @@ local function null(ctx: Ctx): { any }
 	local aspect = Instance.new("UIAspectRatioConstraint")
 	aspect.Parent = ring
 
-	-- the drone's light, in pieces
+	-- the drone, in recognisable pieces: body, four arms, four rotors (the drone's own colours, an ink
+	-- outline). Positions are in screen-width units from the centre; y is scaled by the screen's ~16:9.
+	local function at(v: Vector2): UDim2
+		return UDim2.fromScale(0.5 + v.X, 0.5 + v.Y * 1.78)
+	end
+	local BODY_COL, ARM_COL, ROTOR_COL = Color3.fromRGB(120, 200, 255), Color3.fromRGB(200, 215, 235), WHITE
+	local NULL_COL = Color3.fromRGB(215, 205, 255)
 	local pieces = {}
-	for i = 1, 10 do
-		local p = frame(g, {
+	local function addPiece(
+		pos: Vector2,
+		size: Vector2,
+		rot: number,
+		col: Color3,
+		circle: boolean,
+		nullPos: Vector2,
+		nullRot: number,
+		nullSize: Vector2
+	)
+		local f = frame(g, {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromScale(0.035, 0.06),
-			BackgroundColor3 = WHITE,
+			Position = at(pos),
+			Size = UDim2.fromScale(size.X, size.Y),
+			BackgroundColor3 = col,
 			BackgroundTransparency = 1,
-			Rotation = rng:NextNumber(0, 90),
+			Rotation = rot,
+			ZIndex = 3,
 		})
-		local ang = (i / 10) * math.pi * 2 + rng:NextNumber(-0.2, 0.2)
-		table.insert(
-			pieces,
-			{ f = p, dir = Vector2.new(math.cos(ang), math.sin(ang)), dist = rng:NextNumber(0.12, 0.3) }
-		)
+		round(f, if circle then nil else 4)
+		local st = Instance.new("UIStroke")
+		st.Color = INK
+		st.Thickness = 2
+		st.Transparency = 1
+		st.Parent = f
+		local ang = rng:NextNumber(0, math.pi * 2)
+		table.insert(pieces, {
+			f = f,
+			stroke = st,
+			col = col,
+			pos = pos,
+			rot = rot,
+			size = size,
+			nullPos = nullPos,
+			nullRot = nullRot,
+			nullSize = nullSize,
+			dir = Vector2.new(math.cos(ang), math.sin(ang)),
+			dist = rng:NextNumber(0.08, 0.2),
+			spin = rng:NextNumber(120, 300) * (if rng:NextInteger(0, 1) == 0 then 1 else -1),
+		})
+	end
+	addPiece(
+		Vector2.new(0, 0),
+		Vector2.new(0.05, 0.05 * 1.78),
+		0,
+		BODY_COL,
+		false,
+		Vector2.new(0, 0),
+		45,
+		Vector2.new(0.04, 0.04 * 1.78)
+	)
+	for _, sx in { -1, 1 } do
+		for _, sy in { -1, 1 } do
+			-- arm: a diagonal bar from the body to a rotor; in the Null form it becomes a spike
+			addPiece(
+				Vector2.new(sx * 0.03, sy * 0.03),
+				Vector2.new(0.06, 0.012 * 1.78),
+				if sx == sy then 45 else -45,
+				ARM_COL,
+				false,
+				Vector2.new(sx * 0.06, sy * 0.06),
+				if sx == sy then 135 else 45,
+				Vector2.new(0.09, 0.01 * 1.78)
+			)
+			-- rotor: a ring-like disc; in the Null form a small diamond at the corners
+			addPiece(
+				Vector2.new(sx * 0.058, sy * 0.058),
+				Vector2.new(0.04, 0.04 * 1.78),
+				0,
+				ROTOR_COL,
+				true,
+				Vector2.new(sx * 0.12, sy * 0.12),
+				45,
+				Vector2.new(0.03, 0.03 * 1.78)
+			)
+		end
 	end
 
 	-- creatures crawling in from the edges: dark shapes with two pale eyes
@@ -497,8 +583,8 @@ local function null(ctx: Ctx): { any }
 	-- the colossal one rising from below
 	local giant = frame(g, {
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 1.05),
-		Size = UDim2.fromScale(1.3, 1.1),
+		Position = UDim2.fromScale(0.5, GIANT_Y0),
+		Size = UDim2.fromScale(0.8, 0.62), -- pulled back: the whole creature fits on screen
 		BackgroundColor3 = Color3.fromRGB(10, 10, 12),
 	})
 	round(giant)
@@ -541,39 +627,64 @@ local function null(ctx: Ctx): { any }
 			end,
 		},
 		{
-			at = 2.2,
-			untilT = 3.0,
+			at = T.ring[1],
+			untilT = T.ring[2],
 			update = function(a: number)
 				ring.Size = UDim2.fromScale(lerp(0.02, 0.5, smooth(a)), lerp(0.02, 0.5, smooth(a)))
 				ringStroke.Transparency = lerp(0.1, 1, a)
 			end,
 		},
 		{
-			at = 2.8,
-			untilT = 4.6,
+			at = T.appear[1],
+			untilT = T.appear[2],
 			update = function(a: number)
+				local t = 1 - smooth(a)
 				for _, p in pieces do
-					local e = smooth(a)
-					p.f.BackgroundTransparency = lerp(0.05, 0.35, e)
-					p.f.Position = UDim2.fromScale(0.5 + p.dir.X * p.dist * e, 0.5 + p.dir.Y * p.dist * e)
-					p.f.Rotation += 2
+					p.f.BackgroundTransparency = t
+					p.stroke.Transparency = t
 				end
 			end,
 		},
 		{
-			at = 4.6,
-			untilT = 5.6,
+			at = T.shatter[1],
+			untilT = T.shatter[2],
 			update = function(a: number)
+				local e = smooth(a)
 				for _, p in pieces do
-					local e = 1 - smooth(a)
-					p.f.Position = UDim2.fromScale(0.5 + p.dir.X * p.dist * e, 0.5 + p.dir.Y * p.dist * e)
-					p.f.BackgroundTransparency = if a >= 1 then 1 else 0.35 * e
+					p.f.Position = at(p.pos + p.dir * p.dist * e)
+					p.f.Rotation = p.rot + p.spin * e
 				end
 			end,
 		},
 		{
-			at = 5.0,
-			untilT = 7.6,
+			at = T.rebuild[1],
+			untilT = T.rebuild[2],
+			update = function(a: number)
+				local e = smooth(a)
+				for _, p in pieces do
+					-- from the scattered spot to the Null form; colour turns pale violet
+					local scattered = p.pos + p.dir * p.dist
+					p.f.Position = at(scattered:Lerp(p.nullPos, e))
+					p.f.Rotation = lerp(p.rot + p.spin, p.nullRot, e)
+					p.f.Size = UDim2.fromScale(lerp(p.size.X, p.nullSize.X, e), lerp(p.size.Y, p.nullSize.Y, e))
+					p.f.BackgroundColor3 = p.col:Lerp(NULL_COL, e)
+				end
+			end,
+		},
+		{
+			at = T.nullFade[1],
+			untilT = T.nullFade[2],
+			update = function(a: number)
+				local t = smooth(a)
+				for _, p in pieces do
+					p.f.BackgroundTransparency = t
+					p.stroke.Transparency = t
+				end
+			end,
+		},
+		{
+			at = T.crawl[1],
+			untilT = T.crawl[2],
 			update = function(a: number)
 				black.BackgroundTransparency = lerp(0, 0.35, smooth(a))
 				for _, c in crawlers do
@@ -584,15 +695,15 @@ local function null(ctx: Ctx): { any }
 			end,
 		},
 		{
-			at = 6.4,
-			untilT = 8.4,
+			at = T.giantRise[1],
+			untilT = T.giantRise[2],
 			update = function(a: number)
-				giant.Position = UDim2.fromScale(0.5, lerp(1.05, 0.55, smooth(a)))
+				giant.Position = UDim2.fromScale(0.5, lerp(GIANT_Y0, GIANT_Y1, smooth(a)))
 			end,
 		},
 		{
-			at = 7.9,
-			untilT = 8.5,
+			at = T.giantEyes[1],
+			untilT = T.giantEyes[2],
 			update = function(a: number)
 				for _, e in giantEyes do
 					e.Size = UDim2.fromScale(0.05, 0.05 * smooth(a))
@@ -600,15 +711,15 @@ local function null(ctx: Ctx): { any }
 			end,
 		},
 		{
-			at = 7.6,
-			untilT = 9.3,
+			at = T.title[1],
+			untilT = T.title[2],
 			update = function(a: number)
 				title.MaxVisibleGraphemes = math.floor(total * smooth(a) + 0.5)
 			end,
 		},
 		{
-			at = 9.3,
-			untilT = 10.0,
+			at = fadeOut[1],
+			untilT = fadeOut[2],
 			update = function(a: number)
 				local e = smooth(a)
 				black.BackgroundTransparency = lerp(0.35, 1, e)
