@@ -40,6 +40,14 @@ local C = {
 local FONT = Enum.Font.GothamBold
 local FONT_HEAVY = Enum.Font.GothamBlack
 
+local CODE_MESSAGES: { [any]: string } = {
+	bad = "That doesn't look like a code.",
+	unknown = "Code not found.",
+	expired = "That code has expired.",
+	used = "You already used this code.",
+	slow_down = "Too many tries. Wait a minute.",
+}
+
 local POP = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local TOGGLE_TWEEN = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local DEBOUNCE_SECONDS = 0.25
@@ -727,7 +735,7 @@ local function buildGui()
 		Name = "Card",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(420, 476),
+		Size = UDim2.fromOffset(420, 560),
 		BackgroundColor3 = C.panel,
 		BackgroundTransparency = 0.06,
 		BorderSizePixel = 0,
@@ -796,6 +804,79 @@ local function buildGui()
 		localValues.launchAlerts = nextVal
 		renderToggle(launchAlertsToggle, nextVal, true)
 		queueSetting("launchAlerts", nextVal, true)
+	end)
+
+	-- Codes box: type a code, the server answers (RedeemCode); nothing is granted client-side
+	local codeBox: TextBox = make("TextBox", {
+		Name = "CodeBox",
+		Text = "",
+		PlaceholderText = "ENTER CODE",
+		PlaceholderColor3 = C.muted,
+		TextColor3 = C.fg,
+		Font = FONT,
+		TextSize = 18,
+		ClearTextOnFocus = false,
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(24, 400),
+		Size = UDim2.new(1, -168, 0, 44),
+		ZIndex = 12,
+		Parent = card,
+	}, { corner(8), stroke(C.cyan, 0.7, 1) })
+	local redeemBtn: TextButton = make("TextButton", {
+		Name = "Redeem",
+		Text = "REDEEM",
+		Font = FONT_HEAVY,
+		TextSize = 16,
+		TextColor3 = C.cyanDark,
+		BackgroundColor3 = C.cyan,
+		AutoButtonColor = true,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -24, 0, 400),
+		Size = UDim2.fromOffset(112, 44),
+		ZIndex = 12,
+		Parent = card,
+	}, { corner(8) })
+	local codeMsg: TextLabel = makeLabel({
+		Name = "CodeMessage",
+		Text = "",
+		Font = FONT,
+		TextSize = 14,
+		TextColor3 = C.muted,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(24, 450),
+		Size = UDim2.new(1, -48, 0, 18),
+		ZIndex = 12,
+		Parent = card,
+	})
+	local redeeming = false
+	local function redeem()
+		local code = codeBox.Text
+		if redeeming or code == "" then
+			return
+		end
+		redeeming = true
+		codeMsg.TextColor3 = C.muted
+		codeMsg.Text = "Checking..."
+		local ok, res = pcall(Net.invoke, "RedeemCode", code)
+		redeeming = false
+		local reply: any = if ok and type(res) == "table" then res else nil
+		if reply and reply.ok == true then
+			codeMsg.TextColor3 = Color3.fromRGB(102, 212, 156)
+			codeMsg.Text = "Code redeemed! Reward added."
+			codeBox.Text = ""
+			return
+		end
+		local reason = if reply then reply.reason else nil
+		codeMsg.TextColor3 = Color3.fromRGB(255, 120, 120)
+		codeMsg.Text = CODE_MESSAGES[reason] or "Something went wrong. Try again."
+	end
+	guiTrove:Connect(redeemBtn.Activated, redeem)
+	guiTrove:Connect(codeBox.FocusLost, function(enterPressed: boolean)
+		if enterPressed then
+			redeem()
+		end
 	end)
 
 	-- Close button (>= 44px even at 0.65 mobile UIScale -> 68px logical)
