@@ -43,6 +43,9 @@ CompanionController.Changed = Signal.new() -- equipped list or slots changed (UI
 
 local V = Companions.view
 local ATTRIBUTE = "Companions"
+local TRAIL_ATTRIBUTE = "PetTrail" -- set by the server while the owner has the Pet Trail pass
+local TRAIL_LIFETIME = 0.35
+local TRAIL_COLOR = Color3.fromRGB(255, 232, 170) -- soft white-gold
 local FOLDER_NAME = "Companions"
 local HIDDEN = CFrame.new(0, -10000, 0)
 local POOL_MAX = 4 -- spare models kept per creature id + stage
@@ -91,10 +94,13 @@ type Pet = {
 	baseOutlineOn: boolean,
 	light: PointLight?,
 	badge: BillboardGui, -- ★ above it, flight only
+	trail: Trail,
+	sparkles: ParticleEmitter, -- a few tiny sparkles; off on the low tier
 }
 
 type Rec = {
 	sig: string, -- attribute value the pets were built for
+	trail: boolean, -- the owner has the Pet Trail pass (character attribute)
 	pets: { Pet },
 }
 
@@ -331,6 +337,48 @@ local function acquire(entry: Entry): Pet?
 	star.Parent = badge
 	badge.Parent = m
 
+	local a0 = Instance.new("Attachment")
+	a0.Name = "TrailTop"
+	a0.Position = Vector3.new(0, 0.35, 0)
+	a0.Parent = primary
+	local a1 = Instance.new("Attachment")
+	a1.Name = "TrailBottom"
+	a1.Position = Vector3.new(0, -0.35, 0)
+	a1.Parent = primary
+	local trail = Instance.new("Trail")
+	trail.Name = "PetTrail"
+	trail.Attachment0 = a0
+	trail.Attachment1 = a1
+	trail.Lifetime = TRAIL_LIFETIME
+	trail.MinLength = 0.1
+	trail.LightEmission = 0.6
+	trail.LightInfluence = 0
+	trail.FaceCamera = true
+	trail.Color = ColorSequence.new(TRAIL_COLOR, def.color:Lerp(Color3.new(1, 1, 1), 0.4))
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	trail.Enabled = false
+	trail.Parent = primary
+	local sparkles = Instance.new("ParticleEmitter")
+	sparkles.Name = "PetTrailSparkles"
+	sparkles.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	sparkles.Color = ColorSequence.new(TRAIL_COLOR)
+	sparkles.LightEmission = 0.6
+	sparkles.LightInfluence = 0
+	sparkles.Size = NumberSequence.new(0.25, 0)
+	sparkles.Lifetime = NumberRange.new(0.3, 0.5)
+	sparkles.Speed = NumberRange.new(0.2, 0.6)
+	sparkles.SpreadAngle = Vector2.new(180, 180)
+	sparkles.Rate = 0
+	sparkles.Enabled = false
+	sparkles.Parent = primary
+
 	m:PivotTo(HIDDEN)
 	m.Parent = ensureFolder()
 	return {
@@ -347,6 +395,8 @@ local function acquire(entry: Entry): Pet?
 		baseOutlineOn = baseOutlineOn,
 		light = light,
 		badge = badge,
+		trail = trail,
+		sparkles = sparkles,
 	}
 end
 
@@ -364,6 +414,9 @@ local function release(pet: Pet)
 	pet.model.Parent = nil
 	pet.mode = ""
 	pet.badge.Enabled = false
+	pet.trail.Enabled = false
+	pet.trail:Clear()
+	pet.sparkles.Enabled = false
 	pet.outline.OutlineColor = pet.baseOutline
 	pet.outline.Enabled = false
 	table.insert(pool, pet)
@@ -375,6 +428,27 @@ local function clearRec(rec: Rec)
 	end
 	table.clear(rec.pets)
 	rec.sig = ""
+	rec.trail = false
+end
+
+-- Pet Trail pass: a short soft trail (+ a few sparkles above the low tier) on every companion
+local function applyTrail(rec: Rec, on: boolean)
+	local sparkle = on and not Quality.isLow()
+	for _, pet in rec.pets do
+		if pet.trail.Enabled ~= on then
+			if on then
+				pet.trail:Clear() -- no streak from the hidden pool position
+			end
+			pet.trail.Enabled = on
+		end
+		local rate = if sparkle then Quality.particleRate(6) else 0
+		if pet.sparkles.Enabled ~= sparkle then
+			pet.sparkles.Enabled = sparkle
+		end
+		if pet.sparkles.Rate ~= rate then
+			pet.sparkles.Rate = rate
+		end
+	end
 end
 
 -- "<id>:<stage>" entries (a bare "<id>" = stage 1); unknown ids skipped, stage clamped to 1..3
@@ -507,7 +581,7 @@ local function step(dt: number)
 	for _, p in Players:GetPlayers() do
 		local rec = records[p]
 		if not rec then
-			rec = { sig = "", pets = {} }
+			rec = { sig = "", trail = false, pets = {} }
 			records[p] = rec
 		end
 		local char = p.Character
@@ -529,6 +603,11 @@ local function step(dt: number)
 			continue
 		end
 		syncRec(rec, value :: string)
+		local wantTrail = char ~= nil and char:GetAttribute(TRAIL_ATTRIBUTE) == true
+		if rec.trail ~= wantTrail then
+			rec.trail = wantTrail
+			applyTrail(rec, wantTrail)
+		end
 		if p == player and flying then
 			local drone = FlightController.dronePosition()
 			for i, pet in rec.pets do
@@ -727,6 +806,7 @@ function CompanionController.init()
 		local allowLights = Quality.allowOptionalLights()
 		local allowHl = Quality.allowAmbientHighlights()
 		for _, rec in records do
+			rec.trail = false -- re-applied next frame (the sparkles follow the tier)
 			for _, pet in rec.pets do
 				if pet.light and pet.light.Enabled ~= allowLights then
 					pet.light.Enabled = allowLights

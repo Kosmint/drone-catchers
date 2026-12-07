@@ -20,7 +20,8 @@
 --   totals under the same caps (BoostRules.totalsWith): income live, runs snapshot at launch.
 --   Replication: character attribute "Companions" = comma-separated "<creatureId>:<stage>"
 --   (e.g. "DuskManta:1,CloudPuff:3"), so every client renders everyone's companions with their
---   stage look (CreatureLook) without a remote.
+--   stage look (CreatureLook) without a remote. Character attribute "PetTrail" = true while the
+--   player owns the Pet Trail pass (#682); the client draws the trail.
 --
 -- API: CreatureService.totals(player) -> BoostRules.Totals   (aquarium + companions right now)
 --      CreatureService.equipped(player) -> { string }          equipped uids (cleaned)
@@ -41,6 +42,7 @@ local Companions = require(Shared.Config.Companions)
 local ExpansionRules = require(Shared.ExpansionRules)
 local Creatures = require(Shared.Config.Creatures)
 local CreatureLook = require(Shared.CreatureLook)
+local MonetizationRules = require(Shared.MonetizationRules)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local TradeLocks = require(script.Parent.TradeLocks)
@@ -52,6 +54,7 @@ type Result = { ok: boolean, placed: { string }?, reason: string? }
 type CompanionResult = { ok: boolean, equipped: { string }?, reason: string? }
 
 local ATTRIBUTE = "Companions"
+local TRAIL_ATTRIBUTE = "PetTrail" -- true on the character while the player owns the Pet Trail pass
 
 local function slotsOf(data: any): number
 	return ExpansionRules.slotsFor(data) -- habitat.slots + base expansion bonus (#270)
@@ -112,6 +115,11 @@ local function replicate(player: Player)
 	local value = table.concat(ids, ",")
 	if character:GetAttribute(ATTRIBUTE) ~= value then
 		character:SetAttribute(ATTRIBUTE, value)
+	end
+	-- Pet Trail pass (cosmetic, #682): the server decides, every client draws it
+	local trail: boolean? = if MonetizationRules.owns(data, "PetTrail") then true else nil
+	if character:GetAttribute(TRAIL_ATTRIBUTE) ~= trail then
+		character:SetAttribute(TRAIL_ATTRIBUTE, trail)
 	end
 end
 
@@ -346,6 +354,11 @@ function CreatureService.init()
 	Net.on("EquipCompanion", onEquip)
 	Net.on("UnequipCompanion", onUnequip)
 	DataService.Loaded:Connect(onLoaded)
+	DataService.Changed:Connect(function(player: Player, key: string)
+		if key == "passes" then
+			replicate(player) -- a pass bought mid-session shows its trail at once
+		end
+	end)
 	Players.PlayerAdded:Connect(watchPlayer)
 	for _, player in Players:GetPlayers() do
 		watchPlayer(player)
