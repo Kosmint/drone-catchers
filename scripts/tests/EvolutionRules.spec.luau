@@ -200,6 +200,17 @@ do
 	check(not resEvo.ok and resEvo.reason == "duplicate_evolved", "stage-2 duplicate refused")
 	data.creatures.d2.stage = 1
 
+	-- Robux pets are not evolvable and never sacrificed (#634)
+	data.creatures.target.origin = "robux"
+	local resRTarget = EvolutionRules.validateStart(data, "target", { "d1", "d2", "d3" }, nil, false)
+	check(not resRTarget.ok and resRTarget.reason == "robux", "robux target refused")
+	data.creatures.target.origin = nil
+	data.creatures.d2.origin = "robux"
+	local resRDup = EvolutionRules.validateStart(data, "target", { "d1", "d2", "d3" }, nil, false)
+	check(not resRDup.ok and resRDup.reason == "robux", "robux duplicate refused")
+	data.creatures.d2.origin = "caught"
+	check(EvolutionRules.validateStart(data, "target", { "d1", "d2", "d3" }, nil, false).ok, "origin caught still ok")
+
 	-- Stage 2 -> 3 needs 5 duplicates
 	data.creatures.target.stage = 2
 	data.creatures.d5 = { id = "CloudPuff", stage = 1, caughtAt = 7, modifiers = {}, size = "Normal" }
