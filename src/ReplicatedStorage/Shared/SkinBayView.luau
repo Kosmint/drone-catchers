@@ -5,7 +5,8 @@
 --   Card.action              what the button does: "none" | "equip" | "buy"
 --   Card.label / hint        button text and the small source line (readable, never an id)
 --   reasonText(reason)       readable message for every EquipSkin / BuySkin reply reason
--- Robux skins stay "soon" (disabled COMING SOON) while their Config/Monetization product id is 0.
+-- Robux skins stay "soon" (disabled COMING SOON) while their Config/Monetization product is off sale
+-- (`onSale ~= true`) or has id 0.
 
 local Shared = script.Parent
 local Skins = require(Shared.Config.Skins)
@@ -73,7 +74,7 @@ end
 function SkinBayView.robuxReady(skin: Skins.Skin): boolean
 	local key = skin.source.product
 	local entry = if key then Monetization.byKey[key] else nil
-	return entry ~= nil and type(entry.id) == "number" and entry.id > 0
+	return entry ~= nil and entry.onSale == true and type(entry.id) == "number" and entry.id > 0
 end
 
 local function robuxPrice(skin: Skins.Skin): number?
