@@ -76,6 +76,9 @@ add("Prismatic", "Prismatic", rgb(255, 120, 120), rgb(120, 255, 200), 10, 5e6, 8
 add("Abyssal", "Abyssal", rgb(10, 20, 50), rgb(60, 220, 255), 12, 5e7, 9, nil, "Abyssal")
 add("Hollow", "Hollow", rgb(240, 240, 245), rgb(20, 20, 25), 13, 3e8, 9, nil, "Hollow")
 add("Null", "Null", rgb(0, 0, 0), rgb(255, 255, 255), 15, 2e9, 10, nil, "Null")
+-- Robux pets (Stage 12, Config/Creatures `pet = true`): bought, never caught, so no spawn weight,
+-- no leaderboard number and no Fusion/Market use. Last in the list on purpose (existing ranks stay).
+add("Special", "Special", rgb(255, 214, 190), rgb(255, 236, 170), 1, 1, 4, nil)
 
 -- spawn weights for normal flight (rarities above Legendary come from chapter configs)
 local SPAWN_WEIGHTS: { [string]: number } = {

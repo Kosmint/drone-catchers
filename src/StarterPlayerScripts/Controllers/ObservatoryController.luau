@@ -1123,7 +1123,7 @@ local function rarestSpecies(): { Creatures.Creature }
 	local collection = if data and typeof(data.collection) == "table" then data.collection else nil
 	local found: { { creature: Creatures.Creature, rank: number, first: number } } = {}
 	for _, c in Creatures.list do
-		local entry = CollectionRules.entryOf(collection, c.id)
+		local entry = if c.pet then nil else CollectionRules.entryOf(collection, c.id)
 		if entry then
 			local r = Rarities.byId[c.rarity]
 			table.insert(found, { creature = c, rank = if r then r.rank else 0, first = entry.firstCaughtAt })

@@ -107,6 +107,9 @@ local DEFINITIONS: { [string]: Def } = {
 	-- server -> client only, MonetizationService: someone bought Server Luck in this server
 	--   ServerLuckStarted({ name: string, mult: number, seconds: number, endsAt: number })
 	ServerLuckStarted = { kind = "event" },
+	-- server -> client only, ExpeditionService.applyRecharge: a paid Instant Recharge refilled the bar
+	--   BatteryRecharged({ runId: number, battery: number }) -- battery = the full bar (seconds)
+	BatteryRecharged = { kind = "event" },
 }
 
 local FOLDER_NAME = "Remotes"

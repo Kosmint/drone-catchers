@@ -120,6 +120,8 @@ do
 			check(rift == nil or table.find(rift.creatures, c.id) ~= nil, where .. " missing in its rift's creatures")
 			check(rift == nil or rift.rarity == c.rarity, where .. " rarity must be its rift's rarity")
 			check(Chapters.zoneById[c.zone] == nil, where .. " a rift creature must not be in a chapter zone")
+		elseif (c :: any).pet then
+			check(Chapters.zoneById[c.zone] == nil, where .. " a Robux pet must not be in a chapter zone")
 		else
 			check(Chapters.zoneById[c.zone] ~= nil, where .. " unknown zone " .. tostring(c.zone))
 		end
@@ -181,7 +183,7 @@ do
 	-- creatures are listed chapter by chapter, so upTo(n) is a prefix of the list
 	local last = 1
 	for _, c in Creatures.list do
-		local ch = Chapters.zoneChapter[c.zone] or (if (c :: any).rift then math.huge else 1)
+		local ch = Chapters.zoneChapter[c.zone] or (if (c :: any).rift or (c :: any).pet then math.huge else 1)
 		check(ch >= last, "creatures: " .. c.id .. " is listed after a later chapter's creature")
 		last = ch
 	end

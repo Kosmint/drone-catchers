@@ -26,6 +26,8 @@
 --                      before the apply (cancelled) and after it (stands); one side's apply
 --                      throwing (only the applied side is finished); a throwing push or
 --                      commit (`committing` always clears, TradeCommitRun).
+--                      Dupe cases (#669): a second trade of an already-traded uid, a gift into a full
+--                      receiver (kept expansion storage counted), a stage-3 creature with modifiers.
 --                      PASS: every creature exists exactly once, nothing invented, stored = memory,
 --                      finished journal entries removed, pending lists empty, incomplete
 --                      recoveries refuse the load. (~15 s: two cases wait out DataRetry backoff.)
@@ -1193,6 +1195,72 @@ local function trade(ctx: Ctx)
 		"trade",
 		not okErr and whyErr == "failed" and finished16[1] == false and not act16.committing,
 		"throwing commit: failed, committing cleared, activity closed"
+	)
+
+	-- 17. dupe scenarios (#669) through the real store: the same uid offered in a second trade, a
+	-- full receiver (cap includes the kept expansion storage) and a stage-3 creature with modifiers
+	local d1, d2, d3 = tradeSide(ctx, 40), tradeSide(ctx, 41), tradeSide(ctx, 42)
+	local rare = { id = "StressWisp", stage = 3, caughtAt = 7, modifiers = { "Shiny", "Golden" }, size = "Giant" }
+	d1.holder.data.creatures[d1.uid] = Types.deepCopy(rare)
+	local rareBefore = Types.deepCopy(rare)
+	local idD1 = newTradeId(ctx)
+	local okD1 = TradeStore.commit(ctx.store, commitArgs(ctx, idD1, d1, d2))
+	check(log, "trade", okD1 and swapped(d1, d2), "dupe 1: first trade of the uid commits")
+	check(
+		log,
+		"trade",
+		deepEqual(d2.holder.data.creatures[d1.uid], rareBefore),
+		"dupe 6: stage-3 creature arrives with stage, size and modifiers unchanged"
+	)
+	local idD2 = newTradeId(ctx)
+	local d3Before = Types.deepCopy(d3.holder.data)
+	local okD2, whyD2 = TradeStore.commit(ctx.store, {
+		tradeId = idD2,
+		a = partyOf(ctx, d1),
+		b = partyOf(ctx, d3),
+		giveA = { d1.uid }, -- d1 no longer owns it
+		giveB = { d3.uid },
+		gift = false,
+		now = os.time(),
+	})
+	check(
+		log,
+		"trade",
+		not okD2
+			and whyD2 == "unknown_creature"
+			and owners(d1.uid, d1, d3) == 0
+			and deepEqual(d3.holder.data, d3Before)
+			and journalFinished(ctx, idD2),
+		"dupe 1: a second trade of the same uid is refused (unknown_creature), nothing written, nothing duplicated"
+	)
+	-- receiver at exactly full storage (kept Sky Garden storage included)
+	local full, giver = tradeSide(ctx, 43), tradeSide(ctx, 44)
+	full.holder.data.base.expansions = { SkyGarden = true }
+	full.holder.data.base.skyGardenStorageKept = 5
+	local cap = EconomyRules.storageCap(full.holder.data)
+	for n = 1, cap - 1 do
+		full.holder.data.creatures["stress-fill-" .. n] = fakeCreature()
+	end
+	local fullBefore, giverBefore = Types.deepCopy(full.holder.data), Types.deepCopy(giver.holder.data)
+	local idF = newTradeId(ctx)
+	local okFullGift, whyFullGift = TradeStore.commit(ctx.store, {
+		tradeId = idF,
+		a = partyOf(ctx, giver),
+		b = partyOf(ctx, full),
+		giveA = { giver.uid },
+		giveB = {},
+		gift = true,
+		now = os.time(),
+	})
+	check(
+		log,
+		"trade",
+		not okFullGift
+			and whyFullGift == "storage_full"
+			and deepEqual(full.holder.data, fullBefore)
+			and deepEqual(giver.holder.data, giverBefore)
+			and journalFinished(ctx, idF),
+		"dupe 5: gift to a full receiver refused (storage_full), both sides unchanged"
 	)
 end
 

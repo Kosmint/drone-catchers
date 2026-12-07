@@ -3,6 +3,7 @@
 -- for musicVolume, sfxVolume, shake and launchAlerts (Stage 3 #139, Stage 5 #215).
 -- Owns its own ScreenGui; never edits HUDController or AudioController.
 
+local GroupService = game:GetService("GroupService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -10,6 +11,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Shared
+local Social = require(Shared.Config.Social)
 local PanelClose = require(Shared.Util.PanelClose)
 local Net = require(Shared.Net)
 local Trove = require(Shared.Util.Trove)
@@ -51,6 +53,13 @@ local CODE_MESSAGES: { [any]: string } = {
 local POP = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local TOGGLE_TWEEN = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local DEBOUNCE_SECONDS = 0.25
+local GROUP_RETRY_SECONDS = 15
+local GROUP_JOIN_TEXT = "Join the Droners group: +5 % luck and a free Luck Potion"
+local GROUP_MEMBER_TEXT = "Droners member: +5 % luck"
+local GROUP_LAG_TEXT = "Joined! Your gift arrives soon"
+local GROUP_PENDING_TEXT = "Join request pending."
+local GROUP_NONE_TEXT = "Not joined yet."
+local GROUP_GREEN = Color3.fromRGB(102, 212, 156)
 
 type SettingKey = "musicVolume" | "sfxVolume" | "shake" | "launchAlerts"
 type SliderKey = "musicVolume" | "sfxVolume"
@@ -89,11 +98,20 @@ local cardScale: UIScale? = nil
 local sliders: { [string]: SliderWidgets } = {}
 local shakeToggle: ToggleWidgets? = nil
 local launchAlertsToggle: ToggleWidgets? = nil
+local groupRow: Frame? = nil
+local groupText: TextLabel? = nil
+local groupStatus: TextLabel? = nil
+local joinGroupBtn: TextButton? = nil
 
 local panelOpen = false
 local wasInFlight: boolean? = nil
 local activeSlider: SliderWidgets? = nil
 local activeInput: InputObject? = nil
+local groupConfirmedMember = false
+local groupBusy = false
+local groupStatusText = ""
+local groupStatusColor: Color3 = C.muted
+local groupRetryTimer: thread? = nil
 
 local localValues: ProfileSettings = {
 	musicVolume = 0.5,
@@ -401,6 +419,127 @@ local function flushSlider(key: SliderKey)
 	end
 end
 
+local function cancelGroupRetry()
+	if groupRetryTimer then
+		pcall(task.cancel, groupRetryTimer)
+		groupRetryTimer = nil
+	end
+end
+
+local function isGroupMember(): boolean
+	return player:GetAttribute("GroupMember") == true or groupConfirmedMember
+end
+
+local function renderGroupRow()
+	local row = groupRow
+	local label = groupText
+	local status = groupStatus
+	local btn = joinGroupBtn
+	if not (row and label and status and btn) then
+		return
+	end
+	if Social.group.id == 0 then
+		row.Visible = false
+		return
+	end
+	row.Visible = true
+	if isGroupMember() then
+		btn.Visible = false
+		status.Visible = false
+		label.Position = UDim2.fromOffset(12, 4)
+		label.Size = UDim2.new(1, -24, 1, -8)
+		label.Text = GROUP_MEMBER_TEXT
+		label.TextColor3 = GROUP_GREEN
+		label.TextXAlignment = Enum.TextXAlignment.Center
+		return
+	end
+
+	btn.Visible = true
+	btn.Active = not groupBusy
+	btn.AutoButtonColor = not groupBusy
+	btn.BackgroundColor3 = if groupBusy then C.disabled else C.cyan
+	btn.TextColor3 = if groupBusy then C.muted else C.cyanDark
+	btn.Text = if groupBusy then "..." else "JOIN"
+
+	label.Text = GROUP_JOIN_TEXT
+	label.TextColor3 = C.fg
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	if groupStatusText ~= "" then
+		label.Position = UDim2.fromOffset(10, 4)
+		label.Size = UDim2.new(1, -116, 0, 32)
+		status.Text = groupStatusText
+		status.TextColor3 = groupStatusColor
+		status.Visible = true
+	else
+		label.Position = UDim2.fromOffset(10, 4)
+		label.Size = UDim2.new(1, -116, 1, -8)
+		status.Visible = false
+	end
+end
+
+local function checkGroupOnServer(allowRetry: boolean)
+	local ok, res = pcall(Net.invoke, "CheckGroupReward")
+	local reply: any = if ok and type(res) == "table" then res else nil
+	if reply and reply.ok == true and reply.member == true then
+		groupConfirmedMember = true
+		groupStatusText = ""
+		cancelGroupRetry()
+		renderGroupRow()
+		return
+	end
+	-- Server's membership cache can lag right after joining: show a reassuring line and retry once.
+	groupStatusText = GROUP_LAG_TEXT
+	groupStatusColor = C.cyan
+	renderGroupRow()
+	if allowRetry then
+		cancelGroupRetry()
+		groupRetryTimer = task.delay(GROUP_RETRY_SECONDS, function()
+			groupRetryTimer = nil
+			if not isGroupMember() then
+				checkGroupOnServer(false)
+			end
+		end)
+	end
+end
+
+local function onJoinGroupActivated()
+	if groupBusy or isGroupMember() or Social.group.id == 0 then
+		return
+	end
+	groupBusy = true
+	groupStatusText = ""
+	renderGroupRow()
+
+	local ok, status = pcall(function()
+		return GroupService:PromptJoinAsync(Social.group.id)
+	end)
+	if not ok then
+		groupBusy = false
+		renderGroupRow()
+		return
+	end
+
+	if status == Enum.GroupMembershipStatus.Joined or status == Enum.GroupMembershipStatus.AlreadyMember then
+		groupStatusText = "Checking..."
+		groupStatusColor = C.muted
+		renderGroupRow()
+		checkGroupOnServer(true)
+		groupBusy = false
+		renderGroupRow()
+		return
+	end
+
+	if status == Enum.GroupMembershipStatus.JoinRequestPending then
+		groupStatusText = GROUP_PENDING_TEXT
+		groupStatusColor = C.muted
+	elseif status == Enum.GroupMembershipStatus.None then
+		groupStatusText = GROUP_NONE_TEXT
+		groupStatusColor = C.muted
+	end
+	groupBusy = false
+	renderGroupRow()
+end
+
 ----------------------------------------------------------------------------
 -- Open / Close panel
 ----------------------------------------------------------------------------
@@ -428,6 +567,7 @@ local function setPanelOpen(open: boolean)
 		return
 	end
 	syncFromProfile(true)
+	renderGroupRow()
 	overlay.Visible = true
 	local cs = cardScale
 	if cs then
@@ -456,7 +596,7 @@ local function buildSliderRow(parent: Instance, key: SliderKey, title: string, y
 		Name = key .. "Row",
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(24, yOffset),
-		Size = UDim2.new(1, -48, 0, 72),
+		Size = UDim2.new(1, -48, 0, 60),
 		ZIndex = 12,
 		Parent = parent,
 	})
@@ -466,7 +606,7 @@ local function buildSliderRow(parent: Instance, key: SliderKey, title: string, y
 		TextSize = 18,
 		TextColor3 = C.fg,
 		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.new(0.7, 0, 0, 22),
+		Size = UDim2.new(0.7, 0, 0, 20),
 		ZIndex = 12,
 		Parent = row,
 	})
@@ -478,20 +618,19 @@ local function buildSliderRow(parent: Instance, key: SliderKey, title: string, y
 		TextColor3 = C.cyan,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		Position = UDim2.fromScale(0.7, 0),
-		Size = UDim2.new(0.3, 0, 0, 22),
+		Size = UDim2.new(0.3, 0, 0, 20),
 		ZIndex = 12,
 		Parent = row,
 	})
 
-	-- Tall transparent hit target (>= 44 px even at 0.65 mobile UIScale)
 	local hitArea: TextButton = make("TextButton", {
 		Name = "SliderHit",
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		Text = "",
 		AutoButtonColor = false,
-		Position = UDim2.fromOffset(0, 16),
-		Size = UDim2.new(1, 0, 0, 56),
+		Position = UDim2.fromOffset(0, 14),
+		Size = UDim2.new(1, 0, 0, 46),
 		ZIndex = 13,
 		Parent = row,
 	})
@@ -525,7 +664,7 @@ local function buildSliderRow(parent: Instance, key: SliderKey, title: string, y
 		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.7, 0.5),
-		Size = UDim2.fromOffset(26, 26),
+		Size = UDim2.fromOffset(24, 24),
 		ZIndex = 6,
 		Parent = track,
 	}, {
@@ -566,7 +705,7 @@ local function buildToggleRow(
 		Name = rowName,
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(24, yOffset),
-		Size = UDim2.new(1, -48, 0, 52),
+		Size = UDim2.new(1, -48, 0, 46),
 		ZIndex = 12,
 		Parent = parent,
 	})
@@ -581,7 +720,7 @@ local function buildToggleRow(
 		Parent = row,
 	})
 
-	-- Hit button is 52px tall (pill 40px inside); card must fit 546 logical px on phone
+	-- Hit button is 46px tall (pill 38px inside); card stays 484 logical px to fit 667x375 phone
 	local hit: TextButton = make("TextButton", {
 		Name = buttonName,
 		BackgroundTransparency = 1,
@@ -590,7 +729,7 @@ local function buildToggleRow(
 		AutoButtonColor = false,
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.fromScale(1, 0.5),
-		Size = UDim2.fromOffset(120, 52),
+		Size = UDim2.fromOffset(120, 46),
 		ZIndex = 13,
 		Parent = row,
 	})
@@ -600,7 +739,7 @@ local function buildToggleRow(
 		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(112, 40),
+		Size = UDim2.fromOffset(112, 38),
 		ZIndex = 13,
 		Parent = hit,
 	}, { roundCorner() })
@@ -613,7 +752,7 @@ local function buildToggleRow(
 		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.new(1, -20, 0.5, 0),
-		Size = UDim2.fromOffset(30, 30),
+		Size = UDim2.fromOffset(28, 28),
 		ZIndex = 15,
 		Parent = pill,
 	}, { roundCorner() })
@@ -651,8 +790,15 @@ local function buildGui()
 	sliders = {}
 	shakeToggle = nil
 	launchAlertsToggle = nil
+	groupRow = nil
+	groupText = nil
+	groupStatus = nil
+	joinGroupBtn = nil
 	activeSlider = nil
 	activeInput = nil
+	groupBusy = false
+	cancelGroupRetry()
+	guiTrove:Add(cancelGroupRetry)
 
 	local gui: ScreenGui = make("ScreenGui", {
 		Name = "Settings",
@@ -757,11 +903,11 @@ local function buildGui()
 	makeLabel({
 		Text = "AUDIO & DISPLAY",
 		Font = FONT,
-		TextSize = 14,
+		TextSize = 13,
 		TextColor3 = C.cyan,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(0, 14),
-		Size = UDim2.new(1, 0, 0, 16),
+		Position = UDim2.fromOffset(0, 10),
+		Size = UDim2.new(1, 0, 0, 14),
 		ZIndex = 12,
 		Parent = card,
 	})
@@ -771,8 +917,8 @@ local function buildGui()
 		TextSize = 24,
 		TextColor3 = C.fg,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(0, 32),
-		Size = UDim2.new(1, 0, 0, 28),
+		Position = UDim2.fromOffset(0, 24),
+		Size = UDim2.new(1, 0, 0, 26),
 		ZIndex = 12,
 		Parent = card,
 	})
@@ -780,18 +926,18 @@ local function buildGui()
 		BackgroundColor3 = C.cyan,
 		BackgroundTransparency = 0.78,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(24, 68),
+		Position = UDim2.fromOffset(24, 54),
 		Size = UDim2.new(1, -48, 0, 1),
 		ZIndex = 12,
 		Parent = card,
 	})
 
 	-- Sliders
-	buildSliderRow(card, "musicVolume", "Music", 76)
-	buildSliderRow(card, "sfxVolume", "Effects", 148)
+	buildSliderRow(card, "musicVolume", "Music", 58)
+	buildSliderRow(card, "sfxVolume", "Effects", 118)
 
 	-- Screen Shake toggle row
-	shakeToggle = buildToggleRow(card, "ShakeRow", "ShakeToggle", "Screen Shake", 224, function()
+	shakeToggle = buildToggleRow(card, "ShakeRow", "ShakeToggle", "Screen Shake", 180, function()
 		local nextVal = not localValues.shake
 		localValues.shake = nextVal
 		renderToggle(shakeToggle, nextVal, true)
@@ -799,7 +945,7 @@ local function buildGui()
 	end)
 
 	-- Launch Alerts toggle row (persisted in profile settings, #215)
-	launchAlertsToggle = buildToggleRow(card, "LaunchAlertsRow", "LaunchAlertsToggle", "Launch Alerts", 278, function()
+	launchAlertsToggle = buildToggleRow(card, "LaunchAlertsRow", "LaunchAlertsToggle", "Launch Alerts", 228, function()
 		local nextVal = not localValues.launchAlerts
 		localValues.launchAlerts = nextVal
 		renderToggle(launchAlertsToggle, nextVal, true)
@@ -818,8 +964,8 @@ local function buildGui()
 		ClearTextOnFocus = false,
 		BackgroundColor3 = C.inset,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(24, 336),
-		Size = UDim2.new(1, -168, 0, 44),
+		Position = UDim2.fromOffset(24, 280),
+		Size = UDim2.new(1, -168, 0, 42),
 		ZIndex = 12,
 		Parent = card,
 	}, { corner(8), stroke(C.cyan, 0.7, 1) })
@@ -833,8 +979,8 @@ local function buildGui()
 		AutoButtonColor = true,
 		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -24, 0, 336),
-		Size = UDim2.fromOffset(112, 44),
+		Position = UDim2.new(1, -24, 0, 280),
+		Size = UDim2.fromOffset(112, 42),
 		ZIndex = 12,
 		Parent = card,
 	}, { corner(8) })
@@ -842,11 +988,11 @@ local function buildGui()
 		Name = "CodeMessage",
 		Text = "",
 		Font = FONT,
-		TextSize = 14,
+		TextSize = 13,
 		TextColor3 = C.muted,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(24, 384),
-		Size = UDim2.new(1, -48, 0, 18),
+		Position = UDim2.fromOffset(24, 324),
+		Size = UDim2.new(1, -48, 0, 16),
 		ZIndex = 12,
 		Parent = card,
 	})
@@ -863,7 +1009,7 @@ local function buildGui()
 		redeeming = false
 		local reply: any = if ok and type(res) == "table" then res else nil
 		if reply and reply.ok == true then
-			codeMsg.TextColor3 = Color3.fromRGB(102, 212, 156)
+			codeMsg.TextColor3 = GROUP_GREEN
 			codeMsg.Text = "Code redeemed! Reward added."
 			codeBox.Text = ""
 			return
@@ -879,6 +1025,74 @@ local function buildGui()
 		end
 	end)
 
+	-- Droners group reward row (Stage 12 #653): prompt join + server CheckGroupReward
+	local gRow: Frame = make("Frame", {
+		Name = "GroupRow",
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(24, 342),
+		Size = UDim2.new(1, -48, 0, 58),
+		ZIndex = 12,
+		Parent = card,
+	}, { corner(8), stroke(C.cyan, 0.72, 1) })
+	local gText = makeLabel({
+		Name = "GroupText",
+		Text = GROUP_JOIN_TEXT,
+		Font = FONT,
+		TextSize = 13,
+		TextColor3 = C.fg,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		Position = UDim2.fromOffset(10, 4),
+		Size = UDim2.new(1, -116, 1, -8),
+		ZIndex = 13,
+		Parent = gRow,
+	})
+	local gStatus = makeLabel({
+		Name = "GroupStatus",
+		Text = "",
+		Font = FONT,
+		TextSize = 12,
+		TextColor3 = C.muted,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		Position = UDim2.fromOffset(10, 38),
+		Size = UDim2.new(1, -116, 0, 16),
+		Visible = false,
+		ZIndex = 13,
+		Parent = gRow,
+	})
+	local gBtn: TextButton = make("TextButton", {
+		Name = "JoinGroup",
+		Text = "JOIN",
+		Font = FONT_HEAVY,
+		TextSize = 15,
+		TextColor3 = C.cyanDark,
+		BackgroundColor3 = C.cyan,
+		AutoButtonColor = true,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -8, 0.5, 0),
+		Size = UDim2.fromOffset(96, 42),
+		ZIndex = 13,
+		Parent = gRow,
+	}, { corner(8) })
+	groupRow = gRow
+	groupText = gText
+	groupStatus = gStatus
+	joinGroupBtn = gBtn
+	guiTrove:Connect(gBtn.Activated, onJoinGroupActivated)
+	guiTrove:Connect(player:GetAttributeChangedSignal("GroupMember"), function()
+		if player:GetAttribute("GroupMember") ~= true then
+			groupConfirmedMember = false
+		else
+			groupStatusText = ""
+			cancelGroupRetry()
+		end
+		renderGroupRow()
+	end)
+
 	-- Close button (>= 44px even at 0.65 mobile UIScale -> 68px logical)
 	local closeBtn: TextButton = make("TextButton", {
 		Name = "Close",
@@ -890,7 +1104,7 @@ local function buildGui()
 		AutoButtonColor = true,
 		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -10),
+		Position = UDim2.new(0.5, 0, 1, -8),
 		Size = UDim2.fromOffset(204, 68),
 		ZIndex = 12,
 		Parent = card,
@@ -932,6 +1146,7 @@ local function buildGui()
 
 	gui.Parent = player:WaitForChild("PlayerGui")
 	syncFromProfile(true)
+	renderGroupRow()
 
 	-- Match current flight state immediately
 	local inFlight = FlightController.state.active

@@ -443,13 +443,33 @@ function DataService.addCoins(player: Player, amount: number): boolean
 	return true
 end
 
--- Debug/QA only: replace the profile with a fresh default (keeps the lock owner).
+-- Coins BOUGHT with Robux (Coin Packs, #639): added like addCoins but never counted as earned: no
+-- stats.coinsEarned, no coinsEarned event, so nothing on the Richest board or coin achievements.
+function DataService.addPurchasedCoins(player: Player, amount: number): boolean
+	local data = DataService.get(player)
+	if not data or amount ~= amount or amount <= 0 or amount == math.huge then
+		return false
+	end
+	data.coins += math.floor(amount)
+	DataService.changed(player, "coins")
+	return true
+end
+
+-- Debug/QA only: replace the profile with a fresh default (keeps the lock owner). Keeps `passes` and
+-- the receipt journal: a receipt retried after a reset must not grant twice (plan §4d).
 function DataService.resetForDebug(player: Player)
 	local profile = profiles[player]
 	if not profile then
 		return
 	end
+	local oldPasses, oldPurchases = profile.data.passes, profile.data.purchases
 	profile.data = Types.deepCopy(Types.DEFAULT_PROFILE)
+	if type(oldPasses) == "table" then
+		profile.data.passes = oldPasses
+	end
+	if type(oldPurchases) == "table" then
+		profile.data.purchases = oldPurchases
+	end
 	Net.fire(player, "DataSnapshot", clientView(profile.data))
 end
 

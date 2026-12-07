@@ -14,6 +14,8 @@ local Balance = require(Shared.Config.Balance)
 local Signal = require(Shared.Util.Signal)
 local CreatureSimClient = require(script.Parent.CreatureSimClient)
 local CatchEvents = require(script.Parent.CatchEvents)
+local DataController = require(script.Parent.DataController)
+local SkinFx = require(script.Parent.SkinFx)
 
 local B = Balance.beam
 local ORIGIN = Balance.flight.origin
@@ -41,6 +43,23 @@ type ColorPalette = {
 
 -- Reusable sequence / range caches (bounded by rarity count and quantized steps; zero per-frame allocs once warm).
 local colorCache: { [Color3]: ColorPalette } = {}
+
+-- Skin Bay (#622): the equipped drone skin's beam colour while nothing is targeted (cached; the
+-- per-frame path must not allocate). Locked-on beams keep the rarity colour.
+local idleBeamColor = BEAM_CYAN
+local function refreshSkinBeam()
+	local localPlayer = game:GetService("Players").LocalPlayer
+	local preset = SkinFx.presets(localPlayer, "drone").beam
+	idleBeamColor = if preset then preset.color else BEAM_CYAN
+end
+refreshSkinBeam()
+game:GetService("Players").LocalPlayer:GetAttributeChangedSignal("SkinDrone"):Connect(refreshSkinBeam)
+DataController.Changed:Connect(function(key: string)
+	if key == "skins" then
+		refreshSkinBeam()
+	end
+end)
+DataController.Loaded:Connect(refreshSkinBeam)
 local wedgeTransCache: { [number]: NumberSequence } = {}
 local coreTransCache: { [number]: NumberSequence } = {}
 local flatTransCache: { [number]: NumberSequence } = {}
@@ -641,7 +660,7 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 	end
 
 	-- visuals
-	local color = if best then best.rarity.color else BEAM_CYAN
+	local color = if best then best.rarity.color else idleBeamColor
 	local prog = if best then math.clamp(best.progress, 0, 1) else 0
 	smoothProg += (prog - smoothProg) * (1 - math.exp(-10 * dt))
 	kickT = math.max(0, kickT - dt)

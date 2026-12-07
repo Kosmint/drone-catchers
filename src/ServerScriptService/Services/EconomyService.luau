@@ -62,6 +62,7 @@ local ExpeditionService = require(script.Parent.ExpeditionService)
 local TradeLocks = require(script.Parent.TradeLocks)
 local BaseService = require(script.Parent.BaseService)
 local ProgressEvents = require(script.Parent.ProgressEvents)
+local MonetizationRules = require(Shared.MonetizationRules)
 
 local EconomyService = {}
 
@@ -169,7 +170,12 @@ function EconomyService.sellValue(player: Player, uid: string): number?
 	if not owned then
 		return nil
 	end
-	return EconomyRules.sellPrice(owned, EconomyService.board(), sellMultOf(data, { [uid] = true }))
+	return EconomyRules.sellPrice(
+		owned,
+		EconomyService.board(),
+		sellMultOf(data, { [uid] = true }),
+		MonetizationRules.coinMult(data)
+	)
 end
 
 -- Removes the creatures and pays for them. Caller has validated the uids. Equipped companions
@@ -191,7 +197,7 @@ local function sell(player: Player, data: any, uids: { string }): (number, numbe
 	for _, uid in uids do
 		local owned = data.creatures[uid]
 		if owned and not equipped[uid] and owned.origin ~= "robux" then -- Robux pets are never sold (#634)
-			total += EconomyRules.sellPrice(owned, board, sellMult)
+			total += EconomyRules.sellPrice(owned, board, sellMult, MonetizationRules.coinMult(data))
 			if EconomyRules.demandBonus(owned, board) > 0 then
 				demandCount += 1
 			end
@@ -297,7 +303,7 @@ function EconomyService.enforceStorage(player: Player): number
 		end
 		table.insert(entries, {
 			uid = uid,
-			price = EconomyRules.sellPrice(owned, board, sellMult),
+			price = EconomyRules.sellPrice(owned, board, sellMult, MonetizationRules.coinMult(data)),
 			placed = inHabitat[uid] == true,
 			caughtAt = if type(caughtAt) == "number" then caughtAt else 0,
 		})
@@ -327,7 +333,7 @@ end
 ----------------------------------------------------------------------------
 -- offline = true: the potion is not counted (its clock may have run out while away) unless
 -- `potionMult` gives the time-weighted Coin potion factor. The x4 cap covers the whole product.
-local function incomeOf(data: any, offline: boolean?, potionMult: number?): number
+local function boostedIncomeOf(data: any, offline: boolean?, potionMult: number?): number
 	local base = EconomyRules.incomePerSecond(data.creatures, placedOf(data))
 	return base
 		* EconomyRules.capBoost(
@@ -335,6 +341,11 @@ local function incomeOf(data: any, offline: boolean?, potionMult: number?): numb
 				* ResearchRules.incomeMult(ResearchRules.effects(data))
 				* (if offline then (potionMult or 1) else coinMult(data))
 		)
+end
+
+-- Coins per second with the paid 2x Coins / VIP multiplier on top of the capped boosts (#620).
+local function incomeOf(data: any, offline: boolean?, potionMult: number?): number
+	return boostedIncomeOf(data, offline, potionMult) * MonetizationRules.coinMult(data)
 end
 
 -- Online income/s for one-off coin grants (coin packs, codes): the placed creatures with the

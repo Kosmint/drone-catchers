@@ -417,7 +417,7 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 	local baseMult = EconomyRules.sellMultFor(data, nil, now)
 
 	for uid, owned in data.creatures do
-		if type(uid) == "string" and type(owned) == "table" and not evolving[uid] then
+		if type(uid) == "string" and type(owned) == "table" and not evolving[uid] and owned.origin ~= "robux" then -- Robux pets are never sold (#668)
 			local def = Creatures.byId[owned.id]
 			if def then
 				local rarity = Rarities.byId[def.rarity]

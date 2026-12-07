@@ -93,6 +93,9 @@ local seenNumber: { [number]: boolean } = {}
 local prevNumber = 0
 local numbersOk = true
 for _, r in Rarities.list do
+	if r.id == "Special" then
+		continue -- Robux pets are never in a collection: no leaderboard number
+	end
 	local n = LeaderboardRules.RARITY_NUMBER[r.id]
 	if typeof(n) ~= "number" or seenNumber[n] or n <= prevNumber or n % 1 ~= 0 then
 		numbersOk = false
@@ -140,7 +143,7 @@ local PINNED: { [string]: number } = {
 for id, n in PINNED do
 	check(LeaderboardRules.RARITY_NUMBER[id] == n, "RARITY_NUMBER." .. id .. " never changes")
 end
-local top = Rarities.list[#Rarities.list]
+local top = Rarities.byId.Null
 check(
 	LeaderboardRules.display("RarestFind", LeaderboardRules.RARITY_NUMBER[top.id] * 1e10 + 5) == top.name,
 	"highest rarity displays"
@@ -153,6 +156,9 @@ local function lum(c: Color3): number
 end
 local allReadable = true
 for _, r in Rarities.list do
+	if r.id == "Special" then
+		continue
+	end
 	local c = LeaderboardRules.rarityColor("RarestFind", LeaderboardRules.RARITY_NUMBER[r.id] * 1e10)
 	if not c or lum(c) < LeaderboardRules.MIN_LUMINANCE then
 		allReadable = false
