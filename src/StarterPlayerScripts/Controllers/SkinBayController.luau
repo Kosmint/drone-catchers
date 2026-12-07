@@ -1,0 +1,446 @@
+--!strict
+-- SkinBayController (Stage 12 #622): the Skin Bay panel (plan/01_ARCHITECTURE.md §4d).
+-- Opens from the ProximityPrompt "SkinBayPrompt" on Workspace.Base.SkinBay.Prompt (a lead Studio
+-- station; this only finds it, it builds no scenery; if it does not exist yet nothing happens).
+--   * two tabs, Rockets and Drones; one card per skin (Shared/SkinBayView): owned / equipped,
+--     buy with coins (BuySkin), equip (EquipSkin), or the source hint for achievement / event skins
+--   * Robux skins show their price and a disabled COMING SOON while the product id in
+--     Config/Monetization is 0 (MonetizationService adds the prompt later): no fake buy buttons
+--   * the server decides; every reply reason is shown as a readable line (SkinBayView.reasonText)
+--   * the cards redraw live from DataController ("skins", "coins")
+-- Closes via X / Esc / B only (PanelClose). The effects themselves are SkinFx's.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage.Shared
+local Net = require(Shared.Net)
+local PanelClose = require(Shared.Util.PanelClose)
+local Trove = require(Shared.Util.Trove)
+local NumberFormat = require(Shared.Util.NumberFormat)
+local SkinBayView = require(Shared.SkinBayView)
+
+local Controllers = script.Parent
+local BaseEvents = require(Controllers.BaseEvents)
+local DataController = require(Controllers.DataController)
+local ExpeditionController = require(Controllers.ExpeditionController)
+local FlightController = require(Controllers.FlightController)
+local LaunchEvents = require(Controllers.LaunchEvents)
+local PanelLayout = require(Controllers.PanelLayout)
+local UiLayers = require(Controllers.UiLayers)
+
+local player = Players.LocalPlayer
+
+local SkinBayController = {}
+
+local STATION_ID = "SkinBay"
+local PROMPT_NAME = "SkinBayPrompt"
+
+local C = {
+	panel = Color3.fromRGB(14, 20, 30),
+	inset = Color3.fromRGB(22, 32, 46),
+	fg = Color3.fromRGB(237, 244, 255),
+	muted = Color3.fromRGB(142, 170, 190),
+	green = Color3.fromRGB(94, 214, 120),
+	amber = Color3.fromRGB(255, 184, 77),
+	danger = Color3.fromRGB(255, 77, 106),
+	cyan = Color3.fromRGB(79, 216, 255),
+	disabled = Color3.fromRGB(36, 52, 70),
+}
+
+local gui: ScreenGui? = nil
+local guiTrove: any = nil
+local isOpen = false
+local isBusy = false
+local tab = "rocket"
+local hooked: { [ProximityPrompt]: boolean } = {}
+
+local walletLabel: TextLabel? = nil
+local statusLabel: TextLabel? = nil
+local listScroll: ScrollingFrame? = nil
+local tabButtons: { [string]: TextButton } = {}
+
+local function make(class: string, props: { [string]: any }, children: { Instance }?): any
+	local inst = Instance.new(class)
+	for k, v in props do
+		(inst :: any)[k] = v
+	end
+	if children then
+		for _, c in children do
+			c.Parent = inst
+		end
+	end
+	return inst
+end
+
+local function corner(r: number): Instance
+	return make("UICorner", { CornerRadius = UDim.new(0, r) })
+end
+
+local function label(props: { [string]: any }): TextLabel
+	props.BackgroundTransparency = 1
+	props.Font = props.Font or Enum.Font.GothamBold
+	props.TextColor3 = props.TextColor3 or C.fg
+	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
+	return make("TextLabel", props)
+end
+
+local function isAtBase(): boolean
+	return ExpeditionController.isAtBase() and not FlightController.state.active
+end
+
+local function setStatus(text: string, color: Color3)
+	if statusLabel then
+		statusLabel.Text = text
+		statusLabel.TextColor3 = color
+	end
+end
+
+local function request(remote: string, message: string, ...: any)
+	if isBusy then
+		return
+	end
+	isBusy = true
+	local args = { ... }
+	task.spawn(function()
+		local ok, res = pcall(function()
+			return Net.invoke(remote, table.unpack(args))
+		end)
+		isBusy = false
+		if ok and typeof(res) == "table" and res.ok then
+			setStatus(message, C.green)
+		else
+			setStatus(SkinBayView.reasonText(if ok and typeof(res) == "table" then res.reason else nil), C.danger)
+		end
+		-- the redraw comes from the server's DataChanged "skins"; this keeps it right if that is late
+		if isOpen then
+			SkinBayController.refresh()
+		end
+	end)
+end
+
+local function buildCard(card: SkinBayView.Card, order: number, parent: Instance)
+	local accent = if card.equipped then C.green else card.tint
+	local row: Frame = make("Frame", {
+		Name = card.id,
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, -6, 0, 72),
+		LayoutOrder = order,
+		Parent = parent,
+	}, {
+		corner(8),
+		make("UIStroke", { Color = accent, Transparency = if card.equipped then 0.1 else 0.6, Thickness = 1.4 }),
+	})
+	make("Frame", {
+		Name = "Swatch",
+		Position = UDim2.fromOffset(10, 12),
+		Size = UDim2.fromOffset(48, 48),
+		BackgroundColor3 = card.tint,
+		BorderSizePixel = 0,
+		BackgroundTransparency = if card.owned then 0 else 0.45,
+		Parent = row,
+	}, { corner(10) })
+	label({
+		Text = card.name,
+		TextSize = 16,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(68, 8),
+		Size = UDim2.new(1, -224, 0, 20),
+		Parent = row,
+	})
+	label({
+		Text = card.blurb,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 12,
+		TextColor3 = C.muted,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(68, 29),
+		Size = UDim2.new(1, -224, 0, 16),
+		Parent = row,
+	})
+	label({
+		Text = card.hint,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 12,
+		TextColor3 = if card.state == "buy" and not card.enabled then C.amber else C.cyan,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(68, 46),
+		Size = UDim2.new(1, -224, 0, 16),
+		Parent = row,
+	})
+	local active = card.enabled and card.action ~= "none"
+	local btn: TextButton = make("TextButton", {
+		Name = "Action",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(136, 44),
+		BackgroundColor3 = if card.equipped
+			then C.panel
+			elseif active then (if card.action == "buy" then C.amber else C.green)
+			else C.disabled,
+		BorderSizePixel = 0,
+		AutoButtonColor = active,
+		Font = Enum.Font.GothamBlack,
+		Text = card.label,
+		TextSize = 13,
+		TextWrapped = true,
+		TextColor3 = if card.equipped then C.green elseif active then C.panel else C.muted,
+		Parent = row,
+	}, { corner(8) })
+	if active then
+		btn.Activated:Connect(function()
+			if card.action == "equip" then
+				request("EquipSkin", card.name .. " equipped!", card.kind, card.id)
+			elseif card.action == "buy" then
+				request("BuySkin", card.name .. " is yours!", card.id)
+			end
+		end)
+	end
+end
+
+function SkinBayController.refresh()
+	local data = DataController.get() or {}
+	if walletLabel then
+		walletLabel.Text = NumberFormat.short(if typeof(data.coins) == "number" then data.coins else 0) .. " coins"
+	end
+	for kind, btn in tabButtons do
+		local on = kind == tab
+		btn.BackgroundColor3 = if on then C.cyan else C.inset
+		btn.TextColor3 = if on then C.panel else C.muted
+	end
+	local scroll = listScroll
+	if not scroll then
+		return
+	end
+	for _, child in scroll:GetChildren() do
+		if not child:IsA("UIListLayout") then
+			child:Destroy()
+		end
+	end
+	if not scroll:FindFirstChildOfClass("UIListLayout") then
+		make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = scroll })
+	end
+	for i, card in SkinBayView.cards(data, tab) do
+		buildCard(card, i, scroll)
+	end
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scroll.CanvasSize = UDim2.fromOffset(0, 0)
+end
+
+local function close()
+	if not isOpen then
+		return
+	end
+	isOpen = false
+	if gui then
+		gui.Enabled = false
+	end
+	BaseEvents.StationClosed:Fire(STATION_ID)
+end
+
+local function buildGui(): ScreenGui
+	if guiTrove then
+		guiTrove:Clean()
+	end
+	local trove = Trove.new()
+	guiTrove = trove
+	table.clear(tabButtons)
+	local sg: ScreenGui = make("ScreenGui", {
+		Name = "SkinBayUI",
+		ResetOnSpawn = false,
+		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = UiLayers.Panel,
+		Enabled = false,
+	})
+	trove:Add(sg)
+	PanelLayout.bindScale(sg, trove)
+	make("Frame", {
+		Name = "Dim",
+		BackgroundColor3 = Color3.fromRGB(4, 8, 16),
+		BackgroundTransparency = 0.45,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		Parent = sg,
+	})
+	PanelClose.bind(trove, close)
+
+	local panel: Frame = make("Frame", {
+		Name = "Panel",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.92, 0.92),
+		BackgroundColor3 = C.panel,
+		BorderSizePixel = 0,
+		Active = true,
+		Parent = sg,
+	}, {
+		make("UISizeConstraint", { MinSize = Vector2.new(300, 240), MaxSize = Vector2.new(720, 540) }),
+		corner(12),
+		make("UIStroke", { Color = C.cyan, Transparency = 0.35, Thickness = 1.8 }),
+		make("UIPadding", {
+			PaddingTop = UDim.new(0, 12),
+			PaddingBottom = UDim.new(0, 12),
+			PaddingLeft = UDim.new(0, 16),
+			PaddingRight = UDim.new(0, 16),
+		}),
+	})
+	PanelLayout.fit(panel, Vector2.new(300, 240), Vector2.new(720, 540))
+
+	label({
+		Text = "STATION // SKIN BAY",
+		TextSize = 14,
+		TextColor3 = C.cyan,
+		Size = UDim2.new(0.6, 0, 0, 16),
+		Parent = panel,
+	})
+	label({
+		Text = "SKIN BAY",
+		Font = Enum.Font.GothamBlack,
+		TextSize = 24,
+		Position = UDim2.fromOffset(0, 16),
+		Size = UDim2.new(0.5, 0, 0, 32),
+		Parent = panel,
+	})
+	walletLabel = label({
+		Text = "",
+		Font = Enum.Font.GothamBlack,
+		TextSize = 15,
+		TextColor3 = C.amber,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -60, 0, 14),
+		Size = UDim2.fromOffset(200, 30),
+		Parent = panel,
+	})
+	local closeBtn: TextButton = make("TextButton", {
+		Name = "Close",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(48, 48),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBlack,
+		Text = "X",
+		TextColor3 = C.fg,
+		TextSize = 20,
+		Parent = panel,
+	}, { corner(10) })
+	trove:Connect(closeBtn.Activated, close)
+	PanelLayout.padHit(closeBtn, close)
+
+	for i, def in { { "rocket", "ROCKETS" }, { "drone", "DRONES" } } do
+		local kind = def[1]
+		local btn: TextButton = make("TextButton", {
+			Name = "Tab_" .. kind,
+			Position = UDim2.fromOffset((i - 1) * 126, 54),
+			Size = UDim2.fromOffset(120, 34),
+			BackgroundColor3 = C.inset,
+			BorderSizePixel = 0,
+			Font = Enum.Font.GothamBlack,
+			Text = def[2],
+			TextSize = 14,
+			TextColor3 = C.muted,
+			Parent = panel,
+		}, { corner(8) })
+		tabButtons[kind] = btn
+		trove:Connect(btn.Activated, function()
+			tab = kind
+			SkinBayController.refresh()
+		end)
+	end
+	statusLabel = label({
+		Text = "",
+		TextSize = 13,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(260, 54),
+		Size = UDim2.new(1, -260, 0, 34),
+		Parent = panel,
+	})
+	listScroll = make("ScrollingFrame", {
+		Name = "Skins",
+		Position = UDim2.fromOffset(0, 96),
+		Size = UDim2.new(1, 0, 1, -96),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 5,
+		Parent = panel,
+	})
+	sg.Parent = player:WaitForChild("PlayerGui")
+	return sg
+end
+
+function SkinBayController.open()
+	if not isAtBase() then
+		return
+	end
+	local existing = gui
+	local sg: ScreenGui = if existing and existing.Parent then existing else buildGui()
+	gui = sg
+	if not isOpen then
+		isOpen = true
+		sg.Enabled = true
+		BaseEvents.StationOpened:Fire(STATION_ID)
+	end
+	setStatus("", C.muted)
+	SkinBayController.refresh()
+end
+
+function SkinBayController.close()
+	close()
+end
+
+function SkinBayController.isOpen(): boolean
+	return isOpen
+end
+
+-- the prompt is lead Studio work: hook it whenever it shows up (never created here)
+local function hookPrompt(inst: Instance)
+	if not (inst:IsA("ProximityPrompt") and inst.Name == PROMPT_NAME) or hooked[inst] then
+		return
+	end
+	hooked[inst] = true
+	inst.Triggered:Connect(function()
+		SkinBayController.open()
+	end)
+	inst.Destroying:Connect(function()
+		hooked[inst] = nil
+	end)
+end
+
+function SkinBayController.start()
+	for _, d in workspace:GetDescendants() do
+		hookPrompt(d)
+	end
+	workspace.DescendantAdded:Connect(hookPrompt)
+
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			local atBase = isAtBase()
+			for prompt in hooked do
+				if prompt.Enabled ~= atBase then
+					prompt.Enabled = atBase
+				end
+			end
+			if not atBase and isOpen then
+				close()
+			end
+		end
+	end)
+
+	LaunchEvents.ChapterChosen:Connect(close)
+	BaseEvents.StationOpened:Connect(function(stationId: string)
+		if stationId ~= STATION_ID then
+			close()
+		end
+	end)
+	DataController.Changed:Connect(function(key: string)
+		if isOpen and (key == "skins" or key == "coins") then
+			SkinBayController.refresh()
+		end
+	end)
+end
+
+return SkinBayController

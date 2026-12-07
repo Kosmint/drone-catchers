@@ -30,6 +30,7 @@ local FlightController = require(Controllers.FlightController)
 local DataController = require(Controllers.DataController)
 local PlotLocator = require(Controllers.PlotLocator)
 local AscentDebris = require(Controllers.AscentDebris)
+local SkinFx = require(Controllers.SkinFx)
 
 local AscentController = {}
 
@@ -271,6 +272,12 @@ end
 
 local function addExhaust(m: Model)
 	local found = false
+	-- Skin Bay (#622): the equipped rocket skin's flame and smoke colours (Default = the classic look)
+	local skinPresets = SkinFx.presets(Players.LocalPlayer, "rocket")
+	local flamePreset, trailPreset = skinPresets.flame, skinPresets.trail
+	local flameTail = if flamePreset then flamePreset.color else FLAME
+	local flameCore = if flamePreset then flamePreset.accent else Color3.new(1, 1, 0.9)
+	local smokeColor = if trailPreset then trailPreset.color else Color3.fromRGB(245, 245, 250)
 	for _, d in m:GetDescendants() do
 		-- only exhausts on visible parts: booster exhausts live on the booster bells (Stage2), which
 		-- applyEngineVisuals hides below their engine level, so a hidden booster never fires
@@ -281,7 +288,7 @@ local function addExhaust(m: Model)
 			found = true
 			local fire = Instance.new("ParticleEmitter")
 			fire.Name = "AscentFlame"
-			fire.Color = ColorSequence.new(Color3.new(1, 1, 0.9), FLAME)
+			fire.Color = ColorSequence.new(flameCore, flameTail)
 			fire.LightEmission = 1
 			fire.LightInfluence = 0
 			fire.EmissionDirection = Enum.NormalId.Bottom
@@ -295,7 +302,7 @@ local function addExhaust(m: Model)
 			fire.Parent = d
 			local smoke = Instance.new("ParticleEmitter")
 			smoke.Name = "AscentSmoke"
-			smoke.Color = ColorSequence.new(Color3.fromRGB(245, 245, 250))
+			smoke.Color = ColorSequence.new(smokeColor)
 			smoke.LightInfluence = 0.6
 			smoke.EmissionDirection = Enum.NormalId.Bottom
 			smoke.Speed = NumberRange.new(6, 10)
@@ -307,7 +314,7 @@ local function addExhaust(m: Model)
 			smoke.Rate = 30
 			smoke.Parent = d
 			local light = Instance.new("PointLight")
-			light.Color = FLAME
+			light.Color = flameTail
 			light.Range = 18
 			light.Brightness = 2
 			light.Shadows = false
@@ -429,7 +436,9 @@ local function applyGradeLook(m: Model)
 			d.Size =
 				NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.6 * k), NumberSequenceKeypoint.new(1, 0.4 * k) })
 			d.Rate = 90 * k
-			if grade == "Perfect" then
+			if
+				grade == "Perfect" and SkinFx.isDefault("flame", SkinFx.presets(Players.LocalPlayer, "rocket").flame)
+			then
 				-- a golden flame (warm core, gold tail); full light emission washes it to white
 				d.Color = ColorSequence.new(Color3.fromRGB(255, 232, 150), Color3.fromRGB(255, 176, 40))
 				d.LightEmission = 0.5
