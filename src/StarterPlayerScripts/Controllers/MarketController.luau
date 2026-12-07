@@ -29,6 +29,7 @@ local Market = require(Shared.Config.Market)
 local Modifiers = require(Shared.Config.Modifiers)
 local Rarities = require(Shared.Config.Rarities)
 local EconomyRules = require(Shared.EconomyRules)
+local MonetizationRules = require(Shared.MonetizationRules)
 local Net = require(Shared.Net)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
@@ -411,10 +412,12 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 		buddies[uid] = true
 	end
 
-	-- what the server pays: aquarium x research x Coin potion, capped. A creature that sits in the
-	-- aquarium doesn't boost its own sale, so each placed one gets its own multiplier (#291).
+	-- what the server pays: aquarium x research x Coin potion, capped, then paid coin pass on top.
+	-- A creature that sits in the aquarium doesn't boost its own sale, so each placed one gets its
+	-- own multiplier (#291, #654).
 	local now = math.floor(workspace:GetServerTimeNow())
 	local baseMult = EconomyRules.sellMultFor(data, nil, now)
+	local passMult = MonetizationRules.coinMult(data)
 
 	for uid, owned in data.creatures do
 		if type(uid) == "string" and type(owned) == "table" and not evolving[uid] and owned.origin ~= "robux" then -- Robux pets are never sold (#668)
@@ -440,7 +443,7 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 
 				local bonus = EconomyRules.demandBonus(owned, board)
 				local mult = if inHabitat[uid] then EconomyRules.sellMultFor(data, { [uid] = true }, now) else baseMult
-				local price = EconomyRules.sellPrice(owned, board, mult)
+				local price = EconomyRules.sellPrice(owned, board, mult, passMult)
 
 				local boostText, boostFamily, boostLive = CollectionRules.boostLine(def.boost)
 				if boostText ~= "" then
@@ -505,16 +508,18 @@ local function selectionSummary(): (number, number, number, { string })
 	local epicNames: { string } = {}
 	-- the sale excludes every selected creature from the aquarium bonus, exactly like the server
 	local data = DataController.get()
+	local creatures = if data and type(data.creatures) == "table" then data.creatures else nil
 	local sellMult = 1
-	if data and type(data.creatures) == "table" and next(selected) then
+	local passMult = MonetizationRules.coinMult(data)
+	if creatures and next(selected) then
 		sellMult = EconomyRules.sellMultFor(data, selected, math.floor(workspace:GetServerTimeNow()))
 	end
 	for uid in selected do
 		local item = entryByUid[uid]
 		if item then
 			count += 1
-			local owned = if data then data.creatures[uid] else nil
-			totalCoins += if owned then EconomyRules.sellPrice(owned, currentBoard, sellMult) else item.price
+			local owned = if creatures then creatures[uid] else nil
+			totalCoins += if owned then EconomyRules.sellPrice(owned, currentBoard, sellMult, passMult) else item.price
 			if item.rarityRank >= Market.confirmFromRank then
 				epicCount += 1
 				if #epicNames < 3 then
@@ -1981,6 +1986,7 @@ function MarketController.start()
 				or key == "companions"
 				or key == "research"
 				or key == "potions"
+				or key == "passes"
 			)
 		then
 			refreshAll()
