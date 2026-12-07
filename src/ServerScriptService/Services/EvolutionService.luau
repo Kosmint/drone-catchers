@@ -39,6 +39,7 @@ local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local CreatureService = require(script.Parent.CreatureService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
+local TradeLocks = require(script.Parent.TradeLocks)
 local BaseService = require(script.Parent.BaseService)
 local ProgressEvents = require(script.Parent.ProgressEvents)
 
@@ -106,6 +107,10 @@ local function onStartEvolution(player: Player, uid: unknown, duplicateUids: unk
 	end
 	if not BaseService.onOwnPlot(player) then
 		return { ok = false, reason = "not_on_plot" } -- #278: stations work at home only
+	end
+
+	if TradeLocks.isLocked(player, targetUid) or TradeLocks.anyLocked(player, cleanDups) then
+		return { ok = false, reason = TradeLocks.REASON }
 	end
 
 	EvolutionRules.reconcileLab(data)
