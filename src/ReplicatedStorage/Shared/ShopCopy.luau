@@ -6,6 +6,7 @@
 
 local Shared = script.Parent
 local Balance = require(Shared.Config.Balance)
+local Creatures = require(Shared.Config.Creatures)
 local Monetization = require(Shared.Config.Monetization)
 local Potions = require(Shared.Config.Potions)
 local Rifts = require(Shared.Config.Rifts)
@@ -15,7 +16,7 @@ local RiftOddsView = require(Shared.RiftOddsView)
 local RiftRules = require(Shared.RiftRules)
 local NumberFormat = require(Shared.Util.NumberFormat)
 
-export type TabId = "passes" | "potions" | "coins"
+export type TabId = "passes" | "pets" | "potions" | "coins"
 
 export type TabDef = {
 	id: TabId,
@@ -48,6 +49,7 @@ local ShopCopy = {}
 
 ShopCopy.TABS = {
 	{ id = "passes", label = "Passes" },
+	{ id = "pets", label = "Pets" },
 	{ id = "potions", label = "Potions & Luck" },
 	{ id = "coins", label = "Coins" },
 } :: { TabDef }
@@ -298,6 +300,9 @@ function ShopCopy.tabOf(entry: any): TabId?
 	if entry.kind ~= "product" or type(entry.effects) ~= "table" then
 		return nil
 	end
+	if findEffect(entry, "pet") ~= nil then
+		return "pets"
+	end
 	if findEffect(entry, "recharge") ~= nil then
 		return nil
 	end
@@ -469,6 +474,55 @@ function ShopCopy.oddsLine(entry: any, ctx: OddsContext?): string?
 	return `Rift odds: {baseText} -> {boostedText} (Luck {luckPart}{capNote})`
 end
 
+ShopCopy.PET_NOTE = "Can't be traded, sold or fused."
+
+export type PetInfo = {
+	creatureId: string,
+	name: string,
+	bonusText: string, -- "+5% coins" (empty when the creature gives no companion bonus)
+	lore: string,
+}
+
+-- The exact pet a Pet product sells (Config/Creatures entry) with its real companion bonus
+-- (BoostRules.companionBonusOf, origin "robux"). Nil when the entry is not a pet product or the
+-- creature is missing from Config/Creatures.
+function ShopCopy.petInfo(entry: any): PetInfo?
+	local fx = findEffect(entry, "pet")
+	if fx == nil or type(fx.id) ~= "string" then
+		return nil
+	end
+	local def = Creatures.byId[fx.id]
+	if not def then
+		return nil
+	end
+	local stat, amount = BoostRules.companionBonusOf({ id = fx.id, origin = "robux" } :: any)
+	local bonusText = ""
+	if stat ~= nil then
+		bonusText = BoostRules.describe({ [stat] = amount })[1] or ""
+	end
+	return {
+		creatureId = fx.id,
+		name = def.name,
+		bonusText = bonusText,
+		lore = def.lore,
+	}
+end
+
+-- How many Robux copies of `creatureId` the player owns (origin = "robux" only; a caught creature
+-- with the same id does not count).
+function ShopCopy.petsOwned(creatures: any, creatureId: string): number
+	if type(creatures) ~= "table" then
+		return 0
+	end
+	local n = 0
+	for _, owned in creatures do
+		if type(owned) == "table" and owned.id == creatureId and owned.origin == "robux" then
+			n += 1
+		end
+	end
+	return n
+end
+
 -- Server Luck availability and countdown status, backed by MonetizationRules.serverLuckFull.
 function ShopCopy.serverLuckStatus(entry: any, endsAt: any, now: any, mult: any): ServerLuckStatus
 	local full = MonetizationRules.serverLuckFull(entry, endsAt, now)
@@ -499,6 +553,8 @@ end
 function ShopCopy.emptyText(tabId: TabId): string
 	if tabId == "passes" then
 		return "No passes available right now."
+	elseif tabId == "pets" then
+		return "No special pets available right now."
 	elseif tabId == "potions" then
 		return "No potions or luck boosts available right now."
 	end

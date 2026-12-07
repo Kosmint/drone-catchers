@@ -1,7 +1,7 @@
 --!strict
 -- ShopController (Stage 12 #625, plan/01_ARCHITECTURE.md §4d): HUD shop button, Shop Kiosk
 -- ProximityPrompt hook, and the Mission Control Shop panel.
---   * Tabs: Passes / Potions & Luck / Coins (from Shared/ShopCopy).
+--   * Tabs: Passes / Pets / Potions & Luck / Coins (from Shared/ShopCopy).
 --   * Live prices from MarketplaceService:GetProductInfo (cached, pcall) with priceProposal fallback.
 --   * Shows honest descriptions and base -> boosted odds lines for `showsOdds` entries via ShopCopy.
 --   * Hides onSale=false, id=0, and all luck items for PaidRandomRestricted accounts via
@@ -16,6 +16,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
+local Creatures = require(Shared.Config.Creatures)
 local Monetization = require(Shared.Config.Monetization)
 local Potions = require(Shared.Config.Potions)
 local Social = require(Shared.Config.Social)
@@ -42,6 +43,7 @@ local ModalState = require(Controllers.ModalState)
 local PanelLayout = require(Controllers.PanelLayout)
 local PlotLocator = require(Controllers.PlotLocator)
 local UiLayers = require(Controllers.UiLayers)
+local VirtualGrid = require(Controllers.VirtualGrid)
 
 local player = Players.LocalPlayer
 
@@ -110,6 +112,7 @@ local serverLuckActiveShown: boolean? = nil
 local priceCache: { [string]: number } = {}
 local priceFetching: { [string]: boolean } = {}
 local hookedPrompts: { [ProximityPrompt]: boolean } = {}
+local petViewports: { [string]: ViewportFrame } = {} -- one cached ViewportFrame per pet (creatureId)
 
 local refresh: () -> ()
 
@@ -380,6 +383,228 @@ local function updateTabs()
 	end
 end
 
+----------------------------------------------------------------------------
+-- PETS tab: one card per special pet (exact pet, real bonus, owned state)
+----------------------------------------------------------------------------
+local PET_CARD_H = 176
+local PET_VP = 104
+
+local function petViewport(def: Creatures.Creature): ViewportFrame
+	local cached = petViewports[def.id]
+	if cached then
+		return cached
+	end
+	local vp: ViewportFrame = make("ViewportFrame", {
+		Name = "PetViewport",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Ambient = Color3.fromRGB(205, 210, 225),
+		LightColor = Color3.fromRGB(255, 255, 250),
+		LightDirection = Vector3.new(-1, -1.4, -1),
+	})
+	local cam: Camera = make("Camera", { FieldOfView = 34, Parent = vp })
+	vp.CurrentCamera = cam
+	-- real model from Assets.Creatures, else the tinted Placeholder (VirtualGrid does the fallback)
+	local m, centre, size = VirtualGrid.clonePreviewModel(def, 1)
+	if m then
+		local tanHalf = math.tan(math.rad(cam.FieldOfView / 2))
+		local halfY = math.max(size.Y / 2, 0.25)
+		local halfXZ = math.max(math.sqrt(size.X * size.X + size.Z * size.Z) / 2, 0.25)
+		local dist = math.max(halfY / (0.8 * tanHalf), halfXZ / (0.8 * tanHalf)) + halfXZ * 0.3
+		m:PivotTo(CFrame.Angles(0.08, 0.55, 0) * CFrame.new(-centre))
+		cam.CFrame = CFrame.lookAt(Vector3.new(0, dist * 0.12, dist), Vector3.zero)
+		m.Parent = vp
+	end
+	petViewports[def.id] = vp
+	return vp
+end
+
+-- Cached viewports live inside the card list; detach them before the cards are destroyed.
+local function detachPetViewports()
+	for _, vp in petViewports do
+		vp.Parent = nil
+	end
+end
+
+local function destroyPetViewports()
+	for id, vp in petViewports do
+		vp:Destroy()
+		petViewports[id] = nil
+	end
+end
+
+local function buildPetCard(
+	parent: ScrollingFrame,
+	entry: Monetization.Entry,
+	info: ShopCopy.PetInfo,
+	layoutOrder: number,
+	data: any
+)
+	local def = Creatures.byId[info.creatureId]
+	local ownedCount = ShopCopy.petsOwned(if data then data.creatures else nil, info.creatureId)
+	local card: Frame = make("Frame", {
+		Name = entry.key,
+		LayoutOrder = layoutOrder,
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, PET_CARD_H),
+		Parent = parent,
+	}, {
+		corner(10),
+		stroke(if ownedCount > 0 then C.success else C.buddy, if ownedCount > 0 then 0.35 else 0.65, 1.5),
+	})
+
+	local vpHolder: Frame = make("Frame", {
+		Name = "Preview",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 12, 0.5, 0),
+		Size = UDim2.fromOffset(PET_VP, PET_VP),
+		BackgroundColor3 = C.track,
+		BorderSizePixel = 0,
+		Parent = card,
+	}, { corner(12), stroke(C.buddy, 0.5, 1.5) })
+	local vp = petViewport(def)
+	vp.Size = UDim2.fromScale(1, 1)
+	vp.Parent = vpHolder
+
+	local textCol: Frame = make("Frame", {
+		Name = "TextCol",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(PET_VP + 24, 10),
+		Size = UDim2.new(1, -(PET_VP + 24 + BUY_BTN_W + 24), 1, -20),
+		Parent = card,
+	}, {
+		make("UIListLayout", {
+			FillDirection = Enum.FillDirection.Vertical,
+			Padding = UDim.new(0, 4),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	label({
+		Name = "Title",
+		LayoutOrder = 1,
+		Text = info.name,
+		Font = FONT_HEAVY,
+		TextSize = 22,
+		TextColor3 = C.fg,
+		Size = UDim2.new(1, 0, 0, 26),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Parent = textCol,
+	})
+	if info.bonusText ~= "" then
+		label({
+			Name = "Bonus",
+			LayoutOrder = 2,
+			Text = `Buddy bonus: {info.bonusText}`,
+			Font = FONT,
+			TextSize = TEXT_MIN,
+			TextColor3 = C.buddy,
+			TextWrapped = true,
+			AutomaticSize = Enum.AutomaticSize.Y,
+			Size = UDim2.new(1, 0, 0, 20),
+			Parent = textCol,
+		})
+	end
+	label({
+		Name = "Lore",
+		LayoutOrder = 3,
+		Text = info.lore,
+		Font = FONT_BODY,
+		TextSize = TEXT_MIN,
+		TextColor3 = C.muted,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Size = UDim2.new(1, 0, 0, 20),
+		Parent = textCol,
+	})
+	if ownedCount > 0 then
+		label({
+			Name = "OwnedCount",
+			LayoutOrder = 4,
+			Text = `OWNED ×{ownedCount}`,
+			Font = FONT_HEAVY,
+			TextSize = 18,
+			TextColor3 = C.success,
+			Size = UDim2.new(1, 0, 0, 22),
+			Parent = textCol,
+		})
+	end
+
+	-- Right column: (BUY ANOTHER caption), price button, honest note
+	local right: Frame = make("Frame", {
+		Name = "Buy",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -12, 0.5, 0),
+		Size = UDim2.fromOffset(BUY_BTN_W, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		Parent = card,
+	}, {
+		make("UIListLayout", {
+			FillDirection = Enum.FillDirection.Vertical,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			Padding = UDim.new(0, 4),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	if ownedCount > 0 then
+		label({
+			Name = "Another",
+			LayoutOrder = 1,
+			Text = "BUY ANOTHER",
+			Font = FONT_HEAVY,
+			TextSize = TEXT_MIN,
+			TextColor3 = C.success,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Size = UDim2.new(1, 0, 0, 20),
+			Parent = right,
+		})
+	end
+
+	local cached = priceCache[priceCacheKey(entry)]
+	fetchLivePrice(entry)
+	local buyBtn: TextButton = make("TextButton", {
+		Name = "BuyButton",
+		LayoutOrder = 2,
+		Size = UDim2.fromOffset(BUY_BTN_W, BUY_BTN_H),
+		BackgroundColor3 = C.amber,
+		BorderSizePixel = 0,
+		Font = FONT_HEAVY,
+		Text = ShopCopy.priceText(cached, entry.priceProposal),
+		TextColor3 = C.amberDark,
+		TextSize = 20,
+		AutoButtonColor = true,
+		Parent = right,
+	}, {
+		corner(10),
+		stroke(Color3.fromRGB(255, 232, 168), 0.35, 1.5),
+	})
+	local scale: UIScale = make("UIScale", { Scale = 1, Parent = buyBtn })
+	buyBtn.MouseButton1Down:Connect(function()
+		scale.Scale = 0.94
+		TweenService:Create(scale, POP, { Scale = 1 }):Play()
+	end)
+	buyBtn.Activated:Connect(function()
+		promptEntry(entry)
+	end)
+	table.insert(cardPriceRefs, { entry = entry, priceLabel = buyBtn })
+
+	label({
+		Name = "Note",
+		LayoutOrder = 3,
+		Text = ShopCopy.PET_NOTE,
+		Font = FONT_BODY,
+		TextSize = TEXT_MIN,
+		TextColor3 = C.muted,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Size = UDim2.new(1, 0, 0, 20),
+		Parent = right,
+	})
+end
+
 local function buildCard(
 	parent: ScrollingFrame,
 	entry: Monetization.Entry,
@@ -387,6 +612,11 @@ local function buildCard(
 	data: any,
 	baseCtx: ShopCopy.OddsContext
 )
+	local petInfo = ShopCopy.petInfo(entry)
+	if petInfo ~= nil then
+		buildPetCard(parent, entry, petInfo, layoutOrder, data)
+		return
+	end
 	local owned = entry.kind == "pass" and MonetizationRules.owns(data, entry.key)
 	local ctx = table.clone(baseCtx)
 	ctx.ownsPass = owned
@@ -636,6 +866,10 @@ local function computeRenderKey(visible: { Monetization.Entry }, data: any, base
 		ctx.ownsPass = owned
 		table.insert(parts, entry.key)
 		table.insert(parts, if owned then "1" else "0")
+		local pet = ShopCopy.petInfo(entry)
+		if pet ~= nil then
+			table.insert(parts, tostring(ShopCopy.petsOwned(if data then data.creatures else nil, pet.creatureId)))
+		end
 		table.insert(parts, ShopCopy.description(entry, ctx))
 		table.insert(parts, ShopCopy.oddsLine(entry, ctx) or "")
 		if isServerLuckEntry(entry) then
@@ -699,6 +933,7 @@ function refresh()
 	serverLuckStatusLabel = nil
 	serverLuckFullShown = nil
 	serverLuckActiveShown = nil
+	detachPetViewports()
 	for _, child in scroll:GetChildren() do
 		if child:IsA("GuiObject") then
 			child:Destroy()
@@ -736,6 +971,7 @@ local function close()
 		guiTrove:Clean()
 		guiTrove = nil
 	end
+	destroyPetViewports()
 	if gui then
 		gui:Destroy()
 		gui = nil
@@ -949,7 +1185,7 @@ function ShopController.open(tabId: ShopCopy.TabId?)
 	if not isAtBase() then
 		return
 	end
-	if tabId == "passes" or tabId == "potions" or tabId == "coins" then
+	if tabId == "passes" or tabId == "pets" or tabId == "potions" or tabId == "coins" then
 		currentTab = tabId
 	end
 	local existing = gui
