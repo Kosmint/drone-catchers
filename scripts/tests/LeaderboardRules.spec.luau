@@ -28,31 +28,20 @@ for _, c in Creatures.list do
 end
 check(idOfRarity.Common ~= nil and idOfRarity.Rare ~= nil, "test needs a Common and a Rare creature")
 
--- boards: BOARDS stays unchanged (same ids, same order); NEXT_BOARDS holds the two prepared boards
-local expectedLive = { "Richest", "HighestAltitude", "RarestFind" }
-check(#LeaderboardRules.BOARDS == #expectedLive, "BOARDS still has three live boards")
+-- boards: five live boards in plaza order
+local expectedLive = { "Richest", "HighestAltitude", "RarestFind", "MostRifts", "CollectionPct" }
+check(#LeaderboardRules.BOARDS == #expectedLive, "BOARDS has five live boards")
 for i, id in expectedLive do
-	check(LeaderboardRules.BOARDS[i].id == id, "BOARDS[" .. tostring(i) .. "] is " .. id)
-	check(LeaderboardRules.board(id) ~= nil, "board " .. id .. " exists")
-end
-check(#LeaderboardRules.NEXT_BOARDS == 2, "NEXT_BOARDS has two entries")
-check(LeaderboardRules.NEXT_BOARDS[1].id == "MostRifts", "NEXT_BOARDS[1] is MostRifts")
-check(LeaderboardRules.NEXT_BOARDS[1].title == "MOST RIFTS", "MostRifts title")
-check(LeaderboardRules.NEXT_BOARDS[1].subtitle == "rifts entered", "MostRifts subtitle")
-check(LeaderboardRules.NEXT_BOARDS[2].id == "CollectionPct", "NEXT_BOARDS[2] is CollectionPct")
-check(LeaderboardRules.NEXT_BOARDS[2].title == "COLLECTION", "CollectionPct title")
-check(LeaderboardRules.NEXT_BOARDS[2].subtitle == "book complete", "CollectionPct subtitle")
-for _, b in LeaderboardRules.NEXT_BOARDS do
-	check(LeaderboardRules.board(b.id) == b, "board() finds NEXT_BOARDS entry " .. b.id)
-	check(typeof(b.icon) == "string" and b.icon ~= "", b.id .. " has an icon")
-	for _, live in LeaderboardRules.BOARDS do
-		check(b.accent ~= live.accent, b.id .. " accent differs from " .. live.id)
+	local b = LeaderboardRules.BOARDS[i]
+	check(b.id == id, "BOARDS[" .. tostring(i) .. "] is " .. id)
+	check(LeaderboardRules.board(id) == b, "board " .. id .. " exists")
+	check(typeof(b.icon) == "string" and b.icon ~= "", id .. " has an icon")
+	for j = 1, i - 1 do
+		check(b.accent ~= LeaderboardRules.BOARDS[j].accent, id .. " accent differs from " .. expectedLive[j])
 	end
 end
-check(
-	LeaderboardRules.NEXT_BOARDS[1].accent ~= LeaderboardRules.NEXT_BOARDS[2].accent,
-	"NEXT_BOARDS accents differ from each other"
-)
+check(LeaderboardRules.BOARDS[4].title == "MOST RIFTS", "MostRifts title")
+check(LeaderboardRules.BOARDS[5].title == "COLLECTION", "CollectionPct title")
 check(LeaderboardRules.board("Nope") == nil, "unknown board -> nil")
 
 -- Richest = lifetime coins earned, not the balance
@@ -192,7 +181,7 @@ for _, id in { "Richest", "HighestAltitude", "RarestFind", "MostRifts", "Collect
 	check(LeaderboardRules.score(id, touched) == 0, "debugUsed -> no score on " .. id)
 end
 
--- MostRifts (NEXT_BOARDS)
+-- MostRifts
 check(LeaderboardRules.score("MostRifts", {}) == 0, "MostRifts: nil rifts -> 0")
 check(LeaderboardRules.score("MostRifts", { rifts = {} }) == 0, "MostRifts: nil seen -> 0")
 check(LeaderboardRules.score("MostRifts", { rifts = { seen = {} } }) == 0, "MostRifts: empty seen -> 0")
@@ -226,7 +215,7 @@ check(LeaderboardRules.display("MostRifts", 0 / 0) == "0", "MostRifts display Na
 check(LeaderboardRules.display("MostRifts", -5) == "0", "MostRifts display negative -> 0")
 check(LeaderboardRules.rarityColor("MostRifts", 10) == nil, "no rarity colour on MostRifts")
 
--- CollectionPct (NEXT_BOARDS)
+-- CollectionPct
 local allCounted: { string } = {}
 local ch1Counted: { string } = {}
 local secretId: string? = nil
