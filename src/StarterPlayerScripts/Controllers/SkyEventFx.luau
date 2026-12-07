@@ -124,6 +124,7 @@ type Scene = {
 local folder: Folder? = nil
 local scenes: { Scene } = {}
 local pollAcc = POLL
+local suppressed = false -- a rift is open (#578): no sky event shows inside it
 local lastStingKey = ""
 local rng = Random.new()
 local camCF = CFrame.identity
@@ -910,7 +911,7 @@ end
 ----------------------------------------------------------------------------
 local function wantedId(): (string?, SkyEventSchedule.Occurrence?)
 	local fs = FlightController.state
-	if not fs.active or fs.zoneId == "" then
+	if suppressed or not fs.active or fs.zoneId == "" then
 		return nil, nil
 	end
 	local now = workspace:GetServerTimeNow()
@@ -994,8 +995,16 @@ local function followPart(f: Follow, s: Scene)
 	end
 end
 
+-- Hide the sky event's visuals while a rift is open (its scene fades out, and comes back on the next
+-- poll after suppress(false) if the event is still running).
+function SkyEventFx.suppress(on: boolean)
+	suppressed = on
+	pollAcc = POLL
+end
+
 function SkyEventFx.begin()
 	SkyEventFx.finish()
+	suppressed = false
 	local f = Instance.new("Folder")
 	f.Name = "SkyEventFx"
 	f.Parent = workspace:FindFirstChild("FlightSpace") or workspace

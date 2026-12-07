@@ -74,8 +74,9 @@ local DEFINITIONS: { [string]: Def } = {
 	TutorialReport = { kind = "function", rate = 1, burst = 2 }, -- (stepId: client-only step), TutorialService
 	SkipTutorial = { kind = "function", rate = 1, burst = 2 }, -- (), TutorialService
 	-- Stage 11 Rift Ladder (contract, plan/01_ARCHITECTURE.md §4b), server -> client only, RiftService:
-	--   RiftOpened(runId, { id, index, name, seed, duration, maxHits }) when the ascent ends and the
-	--     launch rolled a rift (the client plays the entrance, then flies the rift zone)
+	--   RiftOpened(runId, { id, index, name, seed, duration, maxHits, goal }) when the ascent ends and
+	--     the launch rolled a rift (the client plays the entrance, then flies the rift zone); goal =
+	--     true on the player's first Rifts.GOAL_CARDS rifts: show the goal card (#580)
 	--   RiftClosed(runId, reason: "time" | "ended" | "ejected") the drone is back in the normal sky;
 	--     "ejected" = Config/Rifts maxHits rift hazard hits (#563, reported through HazardHit with
 	--     a RiftHazards id; the drone keeps its catch)
