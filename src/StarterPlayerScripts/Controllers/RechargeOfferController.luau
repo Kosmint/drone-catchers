@@ -8,8 +8,8 @@
 --   * Never opens PromptProductPurchase automatically: only when the player taps RECHARGE.
 --   * Default is the free Emergency Tow: closes itself after 8 s and starts the tow; tapping
 --     EMERGENCY TOW starts it at once.
---   * While the Roblox purchase window is open, the 8 s timer pauses, up to 20 s total (well
---     inside Balance.expedition.timeoutExtra = 60 s).
+--   * While the Roblox purchase window is open, the 8 s timer pauses; the card then holds up to
+--     timeoutExtra - 5 s from the empty battery (the player may be paying), not the 20 s choice cap.
 --   * If the purchase is cancelled or fails, the tow starts.
 --   * After a successful purchase the player is never towed while the refill can still arrive:
 --     the tow button goes and the card waits for BatteryRecharged up to timeoutExtra - 5 s from
@@ -499,13 +499,15 @@ function RechargeOfferController.show(onTow: () -> ())
 			if totalElapsed >= purchasedWaitUntil and not giveUpShown then
 				-- Paid, but no refill by the server's limit: the server's fallback grants coins.
 				giveUpShown = true
-				rechargeBtn.Text = "TOWING HOME"
+				rechargeBtn.Text = "NO RECHARGE"
 				subtitle.Text = "Recharge didn't arrive. You'll get coins instead."
 				trove:Add(task.delay(GIVE_UP_READ_SECONDS, triggerTow))
 			end
 			return
 		end
-		if totalElapsed >= maxHold then
+		-- While the Roblox purchase window is open the player may be paying: hold up to the same
+		-- limit as after a purchase, never only the 20 s choice cap (a tow then would lose the run).
+		if totalElapsed >= (if prompting then paidWaitLimit else maxHold) then
 			triggerTow()
 			return
 		end
