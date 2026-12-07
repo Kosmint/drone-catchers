@@ -189,8 +189,8 @@ A **companion** is a creature you caught (any one) or a **special pet**, equippe
 **Robux (follows §11: fair, few, worth it, no absurd bundles):**
 - **Special pets are sold directly** as developer products: you see the exact pet and buy that pet.
   No loot boxes. Bought pets are marked `origin = "robux"` in the data from day one (§12d).
-- **First set: 3 special pets**, theme **sky / space cubs**, original names (the lead proposes, the
-  humans choose).
+- **First set: 3 special pets**, theme **sky / space cubs**, original names, chosen by the humans
+  2026-12-07 (#609): **Nimbus, Comet, Luna**. Like every Robux item they can't be traded, sold or fused (and aren't evolvable, §4d).
 - Prices (decided by the humans): **special pet 99 Robux** each · **"+1 Pet Slot"** gamepass **199 Robux**
   · **"Pet Trail"** gamepass (cosmetic trail behind your companions) **49 Robux**.
 - Kosmint creates the real gamepasses and products in the Creator Dashboard at the start of Stage 12;
@@ -293,13 +293,15 @@ Rolled once per launch on the server during ascent. Highest tier rolled wins. Od
 ## 11. Monetization — fair and good value
 Goal: earn Robux while keeping the game fair for free players. **No absurd passes** (e.g. no "+1000 luck for 5000 Robux"). Few passes, each clearly worth it; prices sensible and confirmed with the user.
 
-**Gamepasses (one-time):** Lucky Drone (+50% luck) · Super Lucky Drone (+100% luck) · 2× Coins · VIP (tag, decor, +10% coins, trail) · Extra Boost Slots (+3) · Bigger Storage · Auto-Collect · Fast Launch (−50% cooldown) · Bigger Cargo (+3).
+**Gamepasses (one-time):** Lucky Drone (+50% luck) · Super Lucky Drone (+100% luck) · 2× Coins · VIP (tag, decor, +10% coins, trail) · Extra Boost Slots (+3) · Bigger Storage · Fast Launch (−50% cooldown) · Bigger Cargo (+3). (Auto-Collect dropped 2026-12-07: income is already collected automatically.)
 
-**Developer products (repeatable):** Luck Potion I/II · Modifier Potion · Evolution Potion · Research Potion · Speed Potion · Server Luck (buyer announced) · Coin Packs (progress-scaled) · Instant Recharge · Premium skins.
+**Developer products (repeatable):** Luck Potion I/II · Modifier Potion · Evolution Potion · Research Potion · Speed Potion · Server Luck (buyer announced) · Coin Packs (progress-scaled) · Instant Recharge (only when the battery is empty, offered next to the free Emergency Tow, at most once per flight, never an automatic prompt) · Premium skins.
 
-**Companion pets (§5d):** special pets sold directly (99 Robux each, one developer product per exact pet, no loot boxes) · "+1 Pet Slot" gamepass (199 Robux) · "Pet Trail" gamepass (49 Robux).
+**Prices (confirmed by the humans 2026-12-07, #609), Robux:** Lucky Drone 149 · Super Lucky Drone 349 · 2× Coins 249 · VIP 199 · Extra Boost Slots 249 · Bigger Storage 99 · Fast Launch 99 · Bigger Cargo 149 · Luck Potion I 29 / II 79 · Modifier Potion 29 · Speed Potion 19 · Evolution Potion 29 · Research Potion 29 · Server Luck 99 · Coin Pack 39 / Crate 99 / Vault 299 · Instant Recharge 25 · Premium rocket / drone skin 99. 2× Coins works above the boost cap.
 
-**Rules:** idempotent ProcessReceipt with receipt dedupe; odds always displayed; respect PolicyService paid-random-item restrictions (`ArePaidRandomItemsRestricted`: no paid random items at all for those players); honest shop UI; free path reaches everything (paid = faster/luckier/cosmetic). Items bought with Robux carry `origin = "robux"` and are not tradable in the first version (§12d).
+**Companion pets (§5d):** special pets **Nimbus, Comet, Luna** sold directly (99 Robux each, one developer product per exact pet, no loot boxes) · "+1 Pet Slot" gamepass (199 Robux) · "Pet Trail" gamepass (49 Robux).
+
+**Rules:** idempotent ProcessReceipt with receipt dedupe; odds always displayed; respect PolicyService paid-random-item restrictions (`ArePaidRandomItemsRestricted`: no paid random items at all for those players, and luck items (luck passes, luck potions, Server Luck) are hidden for them too; everyone else sees them with their odds — decided 2026-12-07); honest shop UI; free path reaches everything (paid = faster/luckier/cosmetic). Items bought with Robux carry `origin = "robux"` and are not tradable in the first version (§12d).
 
 ### 11b. Potions (earned AND purchasable)
 | Potion | Effect | Duration |
@@ -318,7 +320,7 @@ Sources: Potion Brewery (coins + creature essence from selling/fusing), achievem
 - **Daily login rewards** (7-day streak; day 7 = Luck Potion).
 - **Daily/Weekly missions** → coins, potions.
 - **Leaderboards:** Richest, Highest Altitude, Rarest Find (built in Stage 5, §5c), Most Rifts, Collection %.
-- **Group reward** (+5% luck), **Codes**.
+- **Group reward** (+5% luck while in the group, plus a one-time 1 Luck Potion I on joining; which group: Kosmint), **Codes** (first code `LIFTOFF`: 1 Luck Potion I + coins worth 30 min of income, at least 500).
 - **Rebirth / "Re-launch Program"** — future.
 - **Holiday events** via config.
 
