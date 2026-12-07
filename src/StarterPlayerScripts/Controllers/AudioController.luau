@@ -15,6 +15,7 @@
 -- so a Legendary catch feels like a celebration even while the run is tense.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 
@@ -22,11 +23,14 @@ local Shared = ReplicatedStorage.Shared
 local Audio = require(Shared.Config.Audio)
 local Chapters = require(Shared.Config.Chapters)
 local SfxLimiter = require(Shared.SfxLimiter)
+local SkinFxStyle = require(Shared.SkinFxStyle)
 
 local Controllers = script.Parent
 local DataController = require(Controllers.DataController)
 local FlightController = require(Controllers.FlightController)
 local MoodController = require(Controllers.MoodController)
+local SkinFx = require(Controllers.SkinFx)
+local CatchEvents = require(Controllers.CatchEvents)
 
 local AudioController = {}
 
@@ -430,6 +434,16 @@ function AudioController.init()
 		end
 	end)
 	DataController.Loaded:Connect(applyVolumes)
+	-- Skin Bay (#656): the drone skin's catch sound accent (the Default skin plays nothing extra)
+	CatchEvents.Caught:Connect(function()
+		local snd = SkinFx.presets(Players.LocalPlayer, "drone").sound
+		if snd and not SkinFx.isDefault("sound", snd) then
+			local key = SkinFxStyle.accentKey("drone", snd.style)
+			if key then
+				AudioController.play(key, { pitch = snd.pitch or 1, volume = SkinFxStyle.ACCENT_VOLUME })
+			end
+		end
+	end)
 	local wasTriumph = false
 	MoodController.Changed:Connect(function(_state, triumph: boolean)
 		-- Changed also fires when the state moves during a triumph: play on the rising edge only
