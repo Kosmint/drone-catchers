@@ -163,7 +163,7 @@ entrance (and its sign) toward the spawn, and a lit path runs straight from the 
 
 **Free and reserved space:**
 - Bridge mouths E, W, SW and SE at r ≈ 86 lead to the islands. Walking routes reach them through the ≥ 8-stud gaps between stations.
-- **The plaza is full** for buildings. A new building goes on a free island (like the Observatory) or on an expansion, and gets a row in this table first. Small free-standing kiosks (AchievementBoard, SkinBay, ShopKiosk: 8 × 3 footprint) fit in the gaps west of the Hangar and east of the Workshop and beside the launch; the scene check decides.
+- **The plaza is full** for buildings. A new building goes on a free island (like the Observatory) or on an expansion, and gets a row in this table first. Small free-standing kiosks (AchievementBoard, SkinBay, ShopKiosk: 8 × 3 footprint) fit in small gaps such as the south corner by the Infuser and west of the Hangar / east of the Workshop; the scene check decides.
 
 **Rules (checked by `scripts/studio-checks/scene.luau`):**
 - every station's sign (centre and both ends) and doorway is visible at eye height from the spawn **and** from the ramp;
