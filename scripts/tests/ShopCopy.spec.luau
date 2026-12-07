@@ -1,0 +1,297 @@
+--!strict
+-- Unit tests for Shared/ShopCopy (Stage 12 #625), run with lune:
+--   lune run scripts/tests/ShopCopy.spec.luau
+
+local process = require("@lune/process")
+local MockShared = require("./lib/MockShared")
+
+local mock = MockShared.create()
+local Shared = mock.Shared
+local Balance = mock.require(Shared.Config.Balance)
+local Monetization = mock.require(Shared.Config.Monetization)
+local Modifiers = mock.require(Shared.Config.Modifiers)
+local Rifts = mock.require(Shared.Config.Rifts)
+local BoostRules = mock.require(Shared.BoostRules)
+local MonetizationRules = mock.require(Shared.MonetizationRules)
+local RiftOddsView = mock.require(Shared.RiftOddsView)
+local RiftRules = mock.require(Shared.RiftRules)
+local ShopCopy = mock.require(Shared.ShopCopy)
+
+local failures, passed = 0, 0
+local function check(cond: boolean, msg: string)
+	if cond then
+		passed += 1
+	else
+		failures += 1
+		print("FAIL: " .. msg)
+	end
+end
+
+local function hasKey(list: { any }, key: string): boolean
+	for _, entry in list do
+		if entry.key == key then
+			return true
+		end
+	end
+	return false
+end
+
+----------------------------------------------------------------------------
+-- Tabs & filtering (onSale, id=0, restricted, Instant Recharge excluded)
+----------------------------------------------------------------------------
+do
+	check(#ShopCopy.TABS == 3, "three shop tabs")
+	check(ShopCopy.TABS[1].id == "passes" and ShopCopy.TABS[1].label == "Passes", "tab 1 Passes")
+	check(ShopCopy.TABS[2].id == "potions" and ShopCopy.TABS[2].label == "Potions & Luck", "tab 2 Potions & Luck")
+	check(ShopCopy.TABS[3].id == "coins" and ShopCopy.TABS[3].label == "Coins", "tab 3 Coins")
+
+	-- Instant Recharge must NEVER appear in any shop tab, even if onSale becomes true (#650)
+	local instantRecharge = table.clone(Monetization.byKey.InstantRecharge)
+	instantRecharge.onSale = true
+	check(ShopCopy.tabOf(instantRecharge) == nil, "InstantRecharge has no shop tab even when onSale=true")
+	for _, tab in ShopCopy.TABS do
+		local list = ShopCopy.visibleEntries(tab.id, false, { instantRecharge })
+		check(#list == 0, `InstantRecharge excluded from {tab.id}`)
+	end
+
+	-- Unrestricted view (paidRandomRestricted = false)
+	local passes = ShopCopy.visibleEntries("passes", false)
+	local potions = ShopCopy.visibleEntries("potions", false)
+	local coins = ShopCopy.visibleEntries("coins", false)
+
+	check(hasKey(passes, "LuckyDrone"), "unrestricted passes shows LuckyDrone")
+	check(hasKey(passes, "SuperLuckyDrone"), "unrestricted passes shows SuperLuckyDrone")
+	check(hasKey(passes, "DoubleCoins"), "unrestricted passes shows DoubleCoins")
+	check(hasKey(passes, "VIP"), "unrestricted passes shows VIP")
+	check(hasKey(passes, "PetSlot"), "unrestricted passes shows PetSlot")
+	check(hasKey(passes, "PetTrail"), "unrestricted passes shows PetTrail")
+	check(#passes == 10, "all 10 on-sale passes visible when unrestricted")
+
+	check(hasKey(potions, "PotionLuck1"), "unrestricted potions shows PotionLuck1")
+	check(hasKey(potions, "PotionLuck2"), "unrestricted potions shows PotionLuck2")
+	check(hasKey(potions, "PotionModifier"), "unrestricted potions shows PotionModifier")
+	check(hasKey(potions, "PotionSpeed"), "unrestricted potions shows PotionSpeed")
+	check(hasKey(potions, "ServerLuck"), "unrestricted potions shows ServerLuck")
+	check(not hasKey(potions, "PotionEvolution"), "off-sale PotionEvolution hidden")
+	check(not hasKey(potions, "PotionResearch"), "off-sale PotionResearch hidden")
+	check(#potions == 5, "5 on-sale potions & luck items visible when unrestricted")
+
+	check(hasKey(coins, "CoinPackSmall"), "coins shows CoinPackSmall")
+	check(hasKey(coins, "CoinPackMedium"), "coins shows CoinPackMedium")
+	check(hasKey(coins, "CoinPackLarge"), "coins shows CoinPackLarge")
+	check(#coins == 3, "all 3 coin packs visible")
+
+	-- Restricted view (true and nil both fail closed)
+	for _, flag: boolean? in { true, nil } do
+		local label = if flag == true then "restricted=true" else "restricted=nil"
+		local rPasses = ShopCopy.visibleEntries("passes", flag)
+		local rPotions = ShopCopy.visibleEntries("potions", flag)
+		local rCoins = ShopCopy.visibleEntries("coins", flag)
+
+		check(not hasKey(rPasses, "LuckyDrone"), `{label}: LuckyDrone hidden`)
+		check(not hasKey(rPasses, "SuperLuckyDrone"), `{label}: SuperLuckyDrone hidden`)
+		check(hasKey(rPasses, "DoubleCoins"), `{label}: DoubleCoins still visible`)
+		check(#rPasses == 8, `{label}: 8 non-luck passes visible`)
+
+		check(not hasKey(rPotions, "PotionLuck1"), `{label}: PotionLuck1 hidden`)
+		check(not hasKey(rPotions, "PotionLuck2"), `{label}: PotionLuck2 hidden`)
+		check(not hasKey(rPotions, "ServerLuck"), `{label}: ServerLuck hidden`)
+		check(hasKey(rPotions, "PotionModifier"), `{label}: PotionModifier still visible`)
+		check(hasKey(rPotions, "PotionSpeed"), `{label}: PotionSpeed still visible`)
+		check(#rPotions == 2, `{label}: 2 non-luck potions visible`)
+
+		check(#rCoins == 3, `{label}: coin packs still visible`)
+	end
+
+	-- id = 0 and onSale = false hidden even when unrestricted
+	local fakeZeroId = table.clone(Monetization.byKey.DoubleCoins)
+	fakeZeroId.id = 0
+	local fakeOffSale = table.clone(Monetization.byKey.VIP)
+	fakeOffSale.onSale = false
+	check(#ShopCopy.visibleEntries("passes", false, { fakeZeroId, fakeOffSale }) == 0, "id=0 and onSale=false hidden")
+end
+
+----------------------------------------------------------------------------
+-- Prices
+----------------------------------------------------------------------------
+do
+	check(ShopCopy.priceText(149, 99) == "R$ 149", "live price wins over fallback")
+	check(ShopCopy.priceText(1250, 99) == "R$ 1,250", "live price gets commas")
+	check(ShopCopy.priceText(nil, 249) == "R$ 249", "nil live price falls back to proposal")
+	check(ShopCopy.priceText(0 / 0, 199) == "R$ 199", "NaN live price falls back to proposal")
+	check(ShopCopy.priceText(-5, 99) == "R$ 99", "negative live price falls back to proposal")
+	check(ShopCopy.priceText(nil, nil) == "---", "missing both prices -> ---")
+end
+
+----------------------------------------------------------------------------
+-- Descriptions & Coin Pack scaling
+----------------------------------------------------------------------------
+do
+	for _, entry in Monetization.list do
+		if ShopCopy.tabOf(entry) ~= nil and entry.onSale then
+			local desc = ShopCopy.description(entry)
+			check(type(desc) == "string" and #desc > 0, `description non-empty for {entry.key}`)
+		end
+	end
+
+	local serverLuckDesc = ShopCopy.description(Monetization.byKey.ServerLuck)
+	local hasThisServer = string.find(string.lower(serverLuckDesc), "this server", 1, true) ~= nil
+	check(hasThisServer, "Server Luck mentions 'this server'")
+
+	local smallMin = ShopCopy.description(Monetization.byKey.CoinPackSmall, { baseIncomePerSec = 0 })
+	check(string.find(smallMin, "1K coins", 1, true) ~= nil, "CoinPackSmall shows min 1K coins at 0 income")
+
+	local smallScaled = ShopCopy.description(Monetization.byKey.CoinPackSmall, { baseIncomePerSec = 10 })
+	local expected = MonetizationRules.coinPackCoins(Monetization.byKey.CoinPackSmall, 10)
+	check(expected == 36000, "sanity: 10/s * 3600 = 36000")
+	check(string.find(smallScaled, "36K coins", 1, true) ~= nil, "CoinPackSmall scales with baseIncomePerSec")
+end
+
+----------------------------------------------------------------------------
+-- Odds lines (BoostRules + RiftRules)
+----------------------------------------------------------------------------
+do
+	local anomalyOdds = Rifts.list[1].odds
+
+	-- LuckyDrone at base luck 1 -> 1.5
+	local ldLine = ShopCopy.oddsLine(Monetization.byKey.LuckyDrone)
+	local baseText = RiftOddsView.oneIn(RiftRules.effectiveOdds(anomalyOdds, 1, Rifts.MIN_ODDS))
+	local ldLuck = BoostRules.luck(0, {}, 1, 1.5)
+	local ldBoosted = RiftOddsView.oneIn(RiftRules.effectiveOdds(anomalyOdds, ldLuck, Rifts.MIN_ODDS))
+	check(ldLine ~= nil, "LuckyDrone has an odds line")
+	if ldLine then
+		check(string.find(ldLine, baseText, 1, true) ~= nil, "LuckyDrone shows base odds")
+		check(string.find(ldLine, ldBoosted, 1, true) ~= nil, "LuckyDrone shows boosted odds")
+		check(string.find(ldLine, "x1 -> x1.5", 1, true) ~= nil, "LuckyDrone shows x1 -> x1.5")
+	end
+
+	-- SuperLuckyDrone when already owning LuckyDrone (additive pass luck: 1.5 -> 2.5)
+	local sldBase, sldBoost = ShopCopy.luckPreview(Monetization.byKey.SuperLuckyDrone, {
+		passLuckTotal = 0.5,
+		ownsPass = false,
+	})
+	check(sldBase == 1.5 and sldBoost == 2.5, "SuperLuckyDrone stacks additively with LuckyDrone (1.5 -> 2.5)")
+
+	-- Owned pass still compares without-this-pass vs with-this-pass
+	local ownBase, ownBoost = ShopCopy.luckPreview(Monetization.byKey.LuckyDrone, {
+		passLuckTotal = 0.5,
+		ownsPass = true,
+	})
+	check(ownBase == 1 and ownBoost == 1.5, "owned LuckyDrone still shows without -> with (1 -> 1.5)")
+
+	-- Luck Potion II (1 -> 11)
+	local lp2Line = ShopCopy.oddsLine(Monetization.byKey.PotionLuck2)
+	local lp2Boosted = RiftOddsView.oneIn(RiftRules.effectiveOdds(anomalyOdds, 11, Rifts.MIN_ODDS))
+	local lp2HasOdds = lp2Line ~= nil and string.find(lp2Line :: string, lp2Boosted, 1, true) ~= nil
+	check(lp2HasOdds, "PotionLuck2 shows 1 in 45")
+
+	-- Luck cap respected (Balance.luck.cap = 50)
+	local capBase, capBoost = ShopCopy.luckPreview(Monetization.byKey.PotionLuck2, {
+		passLuckTotal = 1.5,
+		serverLuckMult = 2,
+		reactorLevel = 20, -- (1 + 1) * 2.5 * 2 = 10 -> * 11 capped at 50
+	})
+	check(capBase == 10 and capBoost == Balance.luck.cap, "luckPreview respects Balance.luck.cap")
+	local capLine = ShopCopy.oddsLine(Monetization.byKey.PotionLuck2, {
+		passLuckTotal = 1.5,
+		serverLuckMult = 2,
+		reactorLevel = 20,
+	})
+	local capNoted = capLine ~= nil and string.find(capLine :: string, "luck cap", 1, true) ~= nil
+	check(capNoted, "capped luck line notes luck cap")
+
+	-- Modifier Potion uses BoostRules.modifierChance
+	local modLine = ShopCopy.oddsLine(Monetization.byKey.PotionModifier, { infuserLevel = 0 })
+	check(modLine == "Modifier odds: 4% -> 8% per catch", `PotionModifier odds at infuser 0: got {tostring(modLine)}`)
+	local modHigh = ShopCopy.oddsLine(Monetization.byKey.PotionModifier, { infuserLevel = 100 })
+	local maxPct = tostring(math.floor(Modifiers.MAX_CHANCE * 100)) .. "%"
+	check(
+		modHigh ~= nil and string.find(modHigh :: string, maxPct, 1, true) ~= nil,
+		"PotionModifier respects Modifiers.MAX_CHANCE"
+	)
+
+	-- Server Luck has an odds line
+	local slLine = ShopCopy.oddsLine(Monetization.byKey.ServerLuck)
+	local slHasOdds = slLine ~= nil and string.find(slLine :: string, "1 in 500 -> 1 in 250", 1, true) ~= nil
+	check(slHasOdds, "ServerLuck odds line")
+
+	-- Non-showsOdds items return nil
+	check(ShopCopy.oddsLine(Monetization.byKey.DoubleCoins) == nil, "DoubleCoins has no odds line")
+	check(ShopCopy.oddsLine(Monetization.byKey.PotionSpeed) == nil, "PotionSpeed has no odds line")
+	check(ShopCopy.oddsLine(Monetization.byKey.CoinPackSmall) == nil, "CoinPackSmall has no odds line")
+end
+
+----------------------------------------------------------------------------
+-- Server Luck status
+----------------------------------------------------------------------------
+do
+	local sl = Monetization.byKey.ServerLuck
+	local now = 1_700_000_000
+
+	local idle = ShopCopy.serverLuckStatus(sl, 0, now, 1)
+	check(not idle.full and not idle.active and idle.reason == nil and idle.statusLine == nil, "Server Luck idle")
+
+	local active = ShopCopy.serverLuckStatus(sl, now + 900, now, 2)
+	check(not active.full and active.active and active.reason == nil, "Server Luck active (15m) not full")
+	local activeHasMult = active.statusLine ~= nil
+		and string.find(active.statusLine :: string, "x2 luck", 1, true) ~= nil
+	check(activeHasMult, "active line shows x2 luck")
+
+	-- maxSeconds = 7200, seconds = 900 -> full when remaining > 6300
+	local full = ShopCopy.serverLuckStatus(sl, now + 6400, now, 2)
+	check(full.full and full.active, "Server Luck full above ceiling")
+	local fullHasReason = full.reason ~= nil
+		and string.find(full.reason :: string, "Server Luck is full", 1, true) ~= nil
+	check(fullHasReason, "full reason says Server Luck is full")
+end
+
+----------------------------------------------------------------------------
+-- Honest, kid-friendly copy: no pressure words anywhere
+----------------------------------------------------------------------------
+do
+	local BANNED = {
+		"only today",
+		"last chance",
+		"limited time",
+		"hurry",
+		"act now",
+		"don't miss",
+		"dont miss",
+		"buy now",
+		"expires soon",
+		"going fast",
+		"best deal",
+		"flash sale",
+	}
+	local samples: { string } = { ShopCopy.FOOTER_NOTE }
+	for _, tab in ShopCopy.TABS do
+		table.insert(samples, tab.label)
+		table.insert(samples, ShopCopy.emptyText(tab.id))
+	end
+	for _, entry in Monetization.list do
+		table.insert(samples, ShopCopy.description(entry))
+		local odds = ShopCopy.oddsLine(entry)
+		if odds then
+			table.insert(samples, odds)
+		end
+	end
+	local slFull = ShopCopy.serverLuckStatus(Monetization.byKey.ServerLuck, 7000, 0, 2)
+	if slFull.reason then
+		table.insert(samples, slFull.reason)
+	end
+	if slFull.statusLine then
+		table.insert(samples, slFull.statusLine)
+	end
+
+	for _, text in samples do
+		local low = string.lower(text)
+		for _, bad in BANNED do
+			check(string.find(low, bad, 1, true) == nil, `no pressure phrase "{bad}" in "{text}"`)
+		end
+	end
+end
+
+print(string.format("ShopCopy.spec: %d passed, %d failed", passed, failures))
+if failures > 0 then
+	process.exit(1)
+end
