@@ -11,6 +11,8 @@ local TweenService = game:GetService("TweenService")
 local LaunchEvents = require(script.Parent.LaunchEvents)
 local CameraController = require(script.Parent.CameraController)
 local AudioController = require(script.Parent.AudioController)
+local SkinFx = require(script.Parent.SkinFx)
+local SkinFxStyle = require(ReplicatedStorage.Shared.SkinFxStyle)
 local PlotLocator = require(script.Parent.PlotLocator)
 local Balance = require(ReplicatedStorage.Shared.Config.Balance)
 local UiLayers = require(script.Parent.UiLayers)
@@ -291,6 +293,14 @@ local function onIgnition()
 	CameraController.shake(0.5)
 	AudioController.play("LaunchIgnition")
 	AudioController.play("LaunchRumble")
+	-- Skin Bay (#656): the rocket skin's sound accent (the Default skin plays nothing extra)
+	local snd = SkinFx.presets(Players.LocalPlayer, "rocket").sound
+	if snd and not SkinFx.isDefault("sound", snd) then
+		local key = SkinFxStyle.accentKey("rocket", snd.style)
+		if key then
+			AudioController.play(key, { pitch = snd.pitch or 1, volume = SkinFxStyle.ACCENT_VOLUME })
+		end
+	end
 	task.delay(5, function()
 		if mine == generation then
 			LaunchFx.cleanup() -- safety net if Deployed never fires (run aborted)

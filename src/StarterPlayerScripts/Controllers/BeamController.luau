@@ -5,6 +5,7 @@
 -- Visuals (built once per run): rarity-tinted glow + core wedge, energy tether with
 -- flowing particles, progress tag, struggle kick and catch-snap flash.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
@@ -16,6 +17,7 @@ local CreatureSimClient = require(script.Parent.CreatureSimClient)
 local CatchEvents = require(script.Parent.CatchEvents)
 local DataController = require(script.Parent.DataController)
 local SkinFx = require(script.Parent.SkinFx)
+local SkinFxStyle = require(Shared.SkinFxStyle)
 
 local B = Balance.beam
 local ORIGIN = Balance.flight.origin
@@ -48,12 +50,12 @@ local colorCache: { [Color3]: ColorPalette } = {}
 -- per-frame path must not allocate). Locked-on beams keep the rarity colour.
 local idleBeamColor = BEAM_CYAN
 local function refreshSkinBeam()
-	local localPlayer = game:GetService("Players").LocalPlayer
+	local localPlayer = Players.LocalPlayer
 	local preset = SkinFx.presets(localPlayer, "drone").beam
 	idleBeamColor = if preset then preset.color else BEAM_CYAN
 end
 refreshSkinBeam()
-game:GetService("Players").LocalPlayer:GetAttributeChangedSignal("SkinDrone"):Connect(refreshSkinBeam)
+Players.LocalPlayer:GetAttributeChangedSignal("SkinDrone"):Connect(refreshSkinBeam)
 DataController.Changed:Connect(function(key: string)
 	if key == "skins" then
 		refreshSkinBeam()
@@ -176,6 +178,8 @@ local tetherCore: Beam? = nil
 local flow: ParticleEmitter? = nil
 local flashPart: BasePart? = nil
 local flashEmitter: ParticleEmitter? = nil
+local popEmitter: ParticleEmitter? = nil -- Skin Bay drone capture pop (nil for the Default skin)
+local popCount = 0
 local flashT = 0 -- remaining catch-flash time
 local kickT = 0 -- remaining struggle-kick time
 local smoothProg = 0
@@ -389,6 +393,36 @@ local function buildVisuals(nozzle: Attachment?)
 	fe.Parent = fp
 	flashPart, flashEmitter = fp, fe
 
+	-- Skin Bay (#656): the drone skin's capture slot adds one extra emitter on the flash part, built
+	-- once per run and only Emit()ed per catch (the Default skin builds nothing)
+	popEmitter = nil
+	local cap = SkinFx.presets(Players.LocalPlayer, "drone").capture
+	if cap and not SkinFx.isDefault("capture", cap) then
+		local look = SkinFxStyle.capture(cap.style)
+		local pe2 = Instance.new("ParticleEmitter")
+		pe2.Name = "SkinPop"
+		pe2.Texture = BEAM_TEXTURE
+		pe2.Color = ColorSequence.new(cap.color, cap.accent)
+		pe2.Rate = 0
+		pe2.Lifetime = NumberRange.new(look.life * 0.7, look.life)
+		pe2.Speed = NumberRange.new(look.speedMin, look.speedMax)
+		pe2.SpreadAngle = Vector2.new(180, 180)
+		pe2.RotSpeed = NumberRange.new(-look.spin, look.spin)
+		pe2.Rotation = NumberRange.new(0, 360)
+		pe2.LightEmission = 1
+		pe2.LightInfluence = 0
+		pe2.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1.2),
+			NumberSequenceKeypoint.new(1, 0.1),
+		})
+		pe2.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		pe2.Parent = fp
+		popEmitter, popCount = pe2, look.count
+	end
+
 	-- progress tag above the creature being pulled
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "PullTag"
@@ -477,6 +511,9 @@ CatchEvents.Caught:Connect(function()
 	if flashPart and flashEmitter then
 		flashPart.CFrame = CFrame.new(lastNozzle)
 		flashEmitter:Emit(2)
+		if popEmitter then
+			popEmitter:Emit(Quality.particleBurst(popCount))
+		end
 		flashT = FLASH_TIME
 		flashDirty = true
 	end
@@ -503,6 +540,7 @@ function BeamController.finish()
 	end
 	folder, endPart, tetherPart, wedge, tether, tag, tagFill, tagLabel = nil, nil, nil, nil, nil, nil, nil, nil
 	core, tetherCore, flow, flashPart, flashEmitter = nil, nil, nil, nil, nil
+	popEmitter = nil
 	flashT, kickT, smoothProg = 0, 0, 0
 	if nozzleLight then
 		nozzleLight.Enabled = false
