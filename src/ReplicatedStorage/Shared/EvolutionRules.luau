@@ -493,6 +493,9 @@ function EvolutionRules.validateStart(
 	if (target :: any).inCargo == true then
 		return { ok = false, reason = "in_cargo" }
 	end
+	if (target :: any).origin == "robux" then
+		return { ok = false, reason = "robux" } -- Robux pets are not evolvable (#634)
+	end
 
 	local evolving = EvolutionRules.evolvingUidSet(data)
 	if evolving[targetUid] then
@@ -545,6 +548,9 @@ function EvolutionRules.validateStart(
 		end
 		if (dup :: any).inCargo == true then
 			return { ok = false, reason = "in_cargo" }
+		end
+		if (dup :: any).origin == "robux" then
+			return { ok = false, reason = "robux" } -- never sacrificed (#634)
 		end
 		if dup.id ~= target.id then
 			return { ok = false, reason = "wrong_species" }

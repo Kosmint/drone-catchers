@@ -168,6 +168,14 @@ do
 	check(FusionRules.validateStart(data, uids(10), 1000, false).essence == math.floor(10 * per * share), "10 inputs")
 	check(FusionRules.validateStart(data, uids(4), 1000, false).essence == nil, "refused start has no essence")
 	check(FusionRules.validateStart(data, uids(5), 1000, false).ok, "5 ok")
+	-- Robux pets are never fused (#634)
+	local firstUid = uids(3)[1]
+	data.creatures[firstUid].origin = "robux"
+	local refused = FusionRules.validateStart(data, uids(3), 1000, false)
+	check(not refused.ok and refused.reason == "robux", "a robux input refuses the fusion")
+	data.creatures[firstUid].origin = "caught"
+	check(FusionRules.validateStart(data, uids(3), 1000, false).ok, "origin caught still fuses")
+	data.creatures[firstUid].origin = nil
 	check(FusionRules.validateStart(data, uids(10), 1000, false).ok, "10 ok")
 	check(FusionRules.validateStart(data, uids(4), 1000, false).reason == "bad_count", "4 refused")
 	check(FusionRules.validateStart(data, uids(3), 1000, true).reason == "busy", "mid-run refused")
