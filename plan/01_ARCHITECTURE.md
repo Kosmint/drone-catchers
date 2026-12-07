@@ -247,7 +247,7 @@ Plan text: `plan/00_GAME_DESIGN.md` §11 (monetization), §11b (potions), §5b (
     2. Unknown → `"unknown"`; past `expires` → `"expired"`; already in `retention.redeemedCodes[CODE]` → `"used"`.
     3. Mark `redeemedCodes[CODE] = os.time()`, then `Rewards.grant`, with no yield in between. A refused grant undoes the mark.
   - Rate limit: Net (0.5/s), plus a server cooldown of 5 failed tries per minute per player (no brute force).
-  - First code (decided 2026-12-07): `LIFTOFF` → 1 Luck Potion I + coins = 30 min of the player's base income (coinPack formula, incomeSeconds 1800), at least 500.
+  - First code (decided 2026-12-07): `LIFTOFF` → 1 Luck Potion I + coins worth 30 min of the player's income, at least 500 (the decision). Implementation: the coinPack formula with incomeSeconds 1800, minCoins 500 (#623).
 - **Group reward:**
   - +5 % luck while the player is in the game's group. The group id is a human decision (`Config/Social.group = { id = 0, luck = 0.05 }` until then).
   - It is checked on join with `player:IsInGroup(id)` in a pcall (fails to "not a member"), and again on `CheckGroupReward()` (Net 0.2/s), then cached per session. It is not saved.

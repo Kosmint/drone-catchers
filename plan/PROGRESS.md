@@ -162,7 +162,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
   - scene check: new checks g (path axis ≤ 0.1 stud, path reaches the entrance) and h (every path starts ≥ 0.3 stud inside the plaza), obstacles measured by their real shape. 0 errors.
   - Evolution and Fusion countdowns were checked in the code only; the live "open, wait, changed?" test needs a running job.
 
-## Stage 9 — Chapter 2: Near Space (started 2026-12-01)
+## Stage 9 — Chapter 2: Near Space (started 2026-12-01, closed 2026-12-07, gate #637)
 - [x] Contract #336: Chapter 2 data behind the chapter gate (PR #373, Ch1 golden fixtures from main).
 - [x] Orbital Booster unlock, Rocket T3, cinematic, chapter picker (#337 → PR #374). Follow-up #376: reset warning + confirm step, charge after install.
 - [x] #338 Chapter 2 sky: part 1 (2D, PR #375) merged; PC + phone screenshots posted on #338 (2026-12-02). Decision: Earth and Moon stay 2D (no 3D); the richer 2D Moon/Earth is #404 → PR #448, waiting for the image upload (directory approval or a manual upload, see #26). #338 closed 2026-12-04. The CH 2 tab is closed: it was the simulator's click offset, and the tab now has a 44 px pad (#417).
@@ -191,7 +191,7 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 - [x] 2026-12-04: #462 (plan Stage 9), #474 (balance simulation: with the current Config, Ch1 takes about 8 h 42 min to 10 h against the 45-75 min target; the suggested numbers are not applied, muhammet842 decides on #26, lead report 2026-12-04), #477 (Gemini paused) and #479 (Stage 10 contract) merged.
 - Draft Issues #336–#342: contract (Ch2 data behind the chapter gate), Orbital Booster + Rocket T3, Ch2 sky + 3D Earth/Moon, Ch2 hazards, Ch2 creatures, Ch2 events, space music + Drone T2. They start after the Stage 8 gate.
 
-## Stage 11 — Luck & Rift Ladder (started 2026-12-04)
+## Stage 11 — Luck & Rift Ladder (started 2026-12-04, closed 2026-12-07, gate #632)
 - [x] 2026-12-04: contract #502 and RiftRules #503 merged; the rest of 12-04 is in the Stage 9 list above (night to 12-05 morning).
 - [x] 2026-12-05, first half: #515 (Rift Odds in the Luck Reactor), #519 (Drone Feed overlay), #522 (entrance effects R1-R5), #525 (rift look in flight), #533 (RiftDebriefView), #534 (R2-R5 creatures), #538 (R6-R9 cinematics), #539 (RiftSkyPalette), #542 (rift section in the Mission Debrief), #543 (RiftEconomy spec), #545 (Collection Book RIFTS tab) merged. Also: #537 (#535 Market phone layout shows 2+ rows) and #527 (#526 Daily Rewards auto-open never gets in the way, Stage 10 follow-up).
 - [x] 2026-12-05, second half:

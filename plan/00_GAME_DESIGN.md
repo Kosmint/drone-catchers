@@ -189,8 +189,8 @@ A **companion** is a creature you caught (any one) or a **special pet**, equippe
 **Robux (follows §11: fair, few, worth it, no absurd bundles):**
 - **Special pets are sold directly** as developer products: you see the exact pet and buy that pet.
   No loot boxes. Bought pets are marked `origin = "robux"` in the data from day one (§12d).
-- **First set: 3 special pets**, theme **sky / space cubs**, original names (the lead proposes, the
-  humans choose).
+- **First set: 3 special pets**, theme **sky / space cubs**, original names, chosen by the humans
+  2026-12-07 (#609): **Nimbus, Comet, Luna**. Like every Robux item they can't be traded, sold or fused (and aren't evolvable, §4d).
 - Prices (decided by the humans): **special pet 99 Robux** each · **"+1 Pet Slot"** gamepass **199 Robux**
   · **"Pet Trail"** gamepass (cosmetic trail behind your companions) **49 Robux**.
 - Kosmint creates the real gamepasses and products in the Creator Dashboard at the start of Stage 12;
