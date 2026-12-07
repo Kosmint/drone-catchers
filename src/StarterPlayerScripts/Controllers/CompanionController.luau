@@ -96,6 +96,7 @@ type Pet = {
 	badge: BillboardGui, -- ★ above it, flight only
 	trail: Trail,
 	sparkles: ParticleEmitter, -- a few tiny sparkles; off on the low tier
+	trailHold: boolean, -- a teleport happened: trail stays off until the next frame (after PivotTo)
 }
 
 type Rec = {
@@ -397,6 +398,7 @@ local function acquire(entry: Entry): Pet?
 		badge = badge,
 		trail = trail,
 		sparkles = sparkles,
+		trailHold = false,
 	}
 end
 
@@ -417,6 +419,7 @@ local function release(pet: Pet)
 	pet.trail.Enabled = false
 	pet.trail:Clear()
 	pet.sparkles.Enabled = false
+	pet.trailHold = false
 	pet.outline.OutlineColor = pet.baseOutline
 	pet.outline.Enabled = false
 	table.insert(pool, pet)
@@ -433,13 +436,15 @@ end
 
 -- Pet Trail pass: a short soft trail (+ a few sparkles above the low tier) on every companion
 local function applyTrail(rec: Rec, on: boolean)
-	local sparkle = on and not Quality.isLow()
 	for _, pet in rec.pets do
-		if pet.trail.Enabled ~= on then
-			if on then
+		-- the single place that decides on/off; a pet in a teleport hold stays off
+		local petOn = on and not pet.trailHold
+		local sparkle = petOn and not Quality.isLow()
+		if pet.trail.Enabled ~= petOn then
+			if petOn then
 				pet.trail:Clear() -- no streak from the hidden pool position
 			end
-			pet.trail.Enabled = on
+			pet.trail.Enabled = petOn
 		end
 		local rate = if sparkle then Quality.particleRate(6) else 0
 		if pet.sparkles.Enabled ~= sparkle then
@@ -485,9 +490,14 @@ local function syncRec(rec: Rec, value: string)
 	end
 end
 
--- a teleport (mode switch or snap) must not draw a streak across the world
+-- a teleport (mode switch or snap) must not draw a streak across the world. Clear() alone only
+-- drops existing segments, so switch the emitters off too; step() lifts the hold next frame,
+-- after the model was moved (applyTrail then decides whether they come back on).
 local function clearTrail(pet: Pet)
+	pet.trailHold = true
+	pet.trail.Enabled = false
 	pet.trail:Clear()
+	pet.sparkles.Enabled = false
 	pet.sparkles:Clear()
 end
 
@@ -613,7 +623,14 @@ local function step(dt: number)
 		end
 		syncRec(rec, value :: string)
 		local wantTrail = char ~= nil and char:GetAttribute(TRAIL_ATTRIBUTE) == true
-		if rec.trail ~= wantTrail then
+		local released = false
+		for _, pet in rec.pets do
+			if pet.trailHold then
+				pet.trailHold = false -- the pet was moved last frame
+				released = true
+			end
+		end
+		if rec.trail ~= wantTrail or released then
 			rec.trail = wantTrail
 			applyTrail(rec, wantTrail)
 		end
