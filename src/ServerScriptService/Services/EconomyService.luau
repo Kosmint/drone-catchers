@@ -348,10 +348,20 @@ local function incomeOf(data: any, offline: boolean?, potionMult: number?): numb
 	return boostedIncomeOf(data, offline, potionMult) * MonetizationRules.coinMult(data)
 end
 
--- Coin Pack base rate (#639): aquarium / research boosts after the cap, WITHOUT the paid coin
--- multiplier, a timed Coin potion or events, so a pass owner can't double a pack.
-function EconomyService.baseIncomePerSecond(data: any): number
-	return boostedIncomeOf(data, true, 1)
+-- Online income/s for one-off coin grants (coin packs, codes): the placed creatures with the
+-- aquarium and research boosts after capBoost, WITHOUT coinMult, timed potions or events, so a
+-- pass owner or a fresh Coin potion can't double a grant.
+function EconomyService.baseIncomePerSecond(player: Player): number
+	local data: any = DataService.get(player)
+	if not data then
+		return 0
+	end
+	local base = EconomyRules.incomePerSecond(data.creatures, placedOf(data))
+	local rate = base
+		* EconomyRules.capBoost(
+			BoostRules.incomeMult(boostsOf(data)) * ResearchRules.incomeMult(ResearchRules.effects(data))
+		)
+	return if finite(rate) and rate > 0 then rate else 0
 end
 
 local incomeFailed: { [Player]: boolean } = {} -- players already warned about

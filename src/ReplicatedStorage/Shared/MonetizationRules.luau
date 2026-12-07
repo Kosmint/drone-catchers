@@ -194,6 +194,23 @@ function MonetizationRules.rechargeOffer(entry: any, batteryFraction: any, recha
 	return battery == 0 and used < perRunMax
 end
 
+-- Server side of Instant Recharge (#647 review): may a PAID recharge be applied to a live run? Only the
+-- per-run limit. "Only when the battery is empty" is the offer rule the client UI enforces
+-- (rechargeOffer): the server's battery estimate uses the slowest drain and lags the client's bar, so
+-- checking it here would turn most honest purchases into the fallback. Worst case of trusting the
+-- UI: a modified client pays 25 R for a refill a little early.
+function MonetizationRules.rechargeAllowed(entry: any, rechargesThisRun: any): boolean
+	if type(entry) ~= "table" or entry.kind ~= "product" or findEffect(entry, "recharge") == nil then
+		return false
+	end
+	local perRunMax = finiteNumber(entry.perRunMax)
+	local used = finiteNumber(rechargesThisRun)
+	if perRunMax == nil or perRunMax < 1 or used == nil or used < 0 then
+		return false
+	end
+	return used < perRunMax
+end
+
 -- Whether the shop / MonetizationService may show or sell `entry`. False when it is not on sale, has
 -- Roblox id 0 (unless `studioLayout` is true, to lay out the shop before ids exist), or is random /
 -- hideWhenRestricted while `paidRandomRestricted ~= false` (nil counts as restricted: fail closed).

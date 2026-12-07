@@ -15,8 +15,13 @@
 --     "claimed", "not_ready", "failed" (reward refused; nothing changed).
 --   ClaimDailyReward() -> { ok, day?, reason? }   day = reward slot 1..7
 --     Reasons: "no_data", "claimed" (already taken today), "failed".
---   RedeemCode(code) / CheckGroupReward() (Stage 12 contract, plan/01_ARCHITECTURE.md §4d): stubs
---     that answer { ok = false, reason = "not_ready" } until the codes / group reward Issue.
+--   RedeemCode(code) -> { ok, reason? } (Stage 12 #623, plan/01_ARCHITECTURE.md §4d)
+--     Reasons: "bad", "unknown", "expired", "used", "slow_down" (5 failed tries in a minute),
+--     "no_data", "failed". The list is the server-only CodeList; mark redeemedCodes[CODE], then
+--     Rewards.grant, no yield in between; a refused grant undoes the mark.
+--   CheckGroupReward() -> { ok, member, gift? } re-checks Config/Social.group (id 0 = off) and gives
+--     the one-time gift (retention.groupRewardClaimed). Membership is cached per session, not saved;
+--     RetentionService.groupLuck(player) is the `group` luck factor (1 + Social.group.luck, or 1).
 -- Claim rule: check -> mark claimed -> Rewards.grant (no yield in between, so a double fire grants
 -- once); a refused grant undoes the mark.
 --
@@ -31,6 +36,11 @@ local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
 local Guard = require(Shared.Util.Guard)
 local Missions = require(Shared.Config.Missions)
+local Social = require(Shared.Config.Social)
+local CodeRules = require(Shared.CodeRules)
+local MonetizationRules = require(Shared.MonetizationRules)
+local CodeList = require(script.Parent.CodeList)
+local EconomyService = require(script.Parent.EconomyService)
 local DailyRewards = require(Shared.Config.DailyRewards)
 local MissionRules = require(Shared.MissionRules)
 local StreakRules = require(Shared.StreakRules)
@@ -54,6 +64,11 @@ for _, m in Missions.weekly do
 end
 local pools: { [string]: { Missions.Mission } } = { daily = Missions.daily, weekly = Missions.weekly }
 local counts: { [string]: number } = { daily = Missions.perDay, weekly = Missions.perWeek }
+
+local codeIndex = CodeRules.index(CodeList)
+local failTracker = CodeRules.failTracker()
+local inGroup: { [Player]: boolean } = {} -- membership cache, this session only
+local groupBusy: { [Player]: boolean } = {} -- one group lookup at a time per player
 
 local lastDay: { [Player]: number } = {} -- the UTC day each player was last refreshed for
 local toasted: { [Player]: number } = {} -- the day the "reward ready" toast went out
@@ -153,7 +168,94 @@ local function onProgress(player: Player, stat: string, amount: number, info: { 
 	end
 end
 
-type Reply = { ok: boolean, reason: string?, day: number? }
+type Reply = { ok: boolean, reason: string?, day: number?, member: boolean?, gift: boolean? }
+
+local function codeReward(entry: CodeList.Entry, player: Player): { [string]: any }
+	local reward: { [string]: any } = table.clone(entry.reward)
+	local ic = entry.incomeCoins
+	if ic then
+		local coins = MonetizationRules.coinPackCoins({
+			kind = "product",
+			effects = { { kind = "coinPack", incomeSeconds = ic.seconds, minCoins = ic.minCoins } },
+		}, EconomyService.baseIncomePerSecond(player))
+		reward.coins = (reward.coins or 0) + coins
+	end
+	return reward
+end
+
+function RetentionService.redeemCode(player: Player, code: unknown): Reply
+	local now = os.time()
+	if failTracker:blocked(player.UserId, now) then
+		return { ok = false, reason = "slow_down" }
+	end
+	local data: any = DataService.get(player)
+	if not data or type(data.retention) ~= "table" or type(data.retention.redeemedCodes) ~= "table" then
+		return { ok = false, reason = "no_data" }
+	end
+	local status, entry = CodeRules.status(codeIndex, data.retention.redeemedCodes, code, now)
+	if status == "bad" or status == "unknown" then
+		failTracker:note(player.UserId, now)
+	end
+	if status ~= "ok" or entry == nil then
+		return { ok = false, reason = status }
+	end
+	local key = CodeRules.normalize(code) :: string
+	data.retention.redeemedCodes[key] = now
+	if not Rewards.grant(player, codeReward(entry :: any, player), `code:{key}`) then
+		data.retention.redeemedCodes[key] = nil
+		return { ok = false, reason = "failed" }
+	end
+	DataService.changed(player, "retention")
+	return { ok = true }
+end
+
+-- +luck factor for the luck formula (1 when off, not a member, or not checked yet)
+function RetentionService.groupLuck(player: Player): number
+	if Social.group.id ~= 0 and inGroup[player] == true then
+		return 1 + Social.group.luck
+	end
+	return 1
+end
+
+-- Looks the membership up (pcall, a failure counts as "not a member"), caches it, and gives the
+-- one-time gift. Returns member, gift given.
+local function checkGroup(player: Player): (boolean, boolean)
+	local id = Social.group.id
+	if id == 0 or groupBusy[player] then
+		return RetentionService.groupLuck(player) > 1, false
+	end
+	groupBusy[player] = true
+	local ok, member = pcall(function(): boolean
+		return player:IsInGroup(id)
+	end)
+	groupBusy[player] = nil
+	local isMember = ok and member == true
+	if player.Parent == nil then
+		return false, false
+	end
+	inGroup[player] = isMember
+	player:SetAttribute(Social.memberAttribute, isMember and Social.group.id ~= 0)
+	local data: any = DataService.get(player)
+	if not isMember or not data or type(data.retention) ~= "table" or data.retention.groupRewardClaimed == true then
+		return isMember, false
+	end
+	data.retention.groupRewardClaimed = true -- mark, then grant, no yield in between
+	if not Rewards.grant(player, { potions = { [Social.group.giftPotion] = 1 } }, "group") then
+		data.retention.groupRewardClaimed = false
+		return isMember, false
+	end
+	DataService.changed(player, "retention")
+	Net.fire(player, "Notify", "Group gift: 1 Luck Potion I!")
+	return isMember, true
+end
+
+function RetentionService.checkGroupReward(player: Player): Reply
+	if Social.group.id == 0 then
+		return { ok = false, reason = "off", member = false }
+	end
+	local member, gift = checkGroup(player)
+	return { ok = true, member = member, gift = gift }
+end
 
 function RetentionService.claimMission(player: Player, kind: unknown, index: unknown): Reply
 	if not Guard.string(kind, 10) or not KINDS[kind :: string] or not Guard.int(index, 1, 3) then
@@ -233,19 +335,25 @@ end
 function RetentionService.init()
 	Net.on("ClaimMission", RetentionService.claimMission)
 	Net.on("ClaimDailyReward", RetentionService.claimDaily)
-	-- Stage 12 contract stubs (codes + group reward Issue fills them in)
-	Net.on("RedeemCode", function(_player: Player, _code: unknown): Reply
-		return { ok = false, reason = "not_ready" }
-	end)
-	Net.on("CheckGroupReward", function(_player: Player): Reply
-		return { ok = false, reason = "not_ready" }
-	end)
+	Net.on("RedeemCode", RetentionService.redeemCode)
+	Net.on("CheckGroupReward", RetentionService.checkGroupReward)
 	ProgressEvents.connect(onProgress)
-	DataService.Loaded:Connect(onLoaded)
+	DataService.Loaded:Connect(function(player: Player, data: any)
+		onLoaded(player, data)
+		task.spawn(function()
+			local ok, err = pcall(checkGroup, player)
+			if not ok then
+				warn("[RetentionService] group check failed:", err)
+			end
+		end)
+	end)
 	DebugService.commands.retention = debugRetention
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastDay[player] = nil
 		toasted[player] = nil
+		inGroup[player] = nil
+		groupBusy[player] = nil
+		failTracker:forget(player.UserId)
 		task.delay(30, function()
 			lastDay[player] = nil
 			toasted[player] = nil

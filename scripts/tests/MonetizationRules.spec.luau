@@ -339,6 +339,16 @@ do
 	local r = Monetization.byKey.InstantRecharge
 	check(MonetizationRules.rechargeOffer(r, 0, 0), "recharge: battery empty, none used -> offer")
 	check(not MonetizationRules.rechargeOffer(r, 0.01, 0), "recharge: battery > 0 -> no offer")
+	-- server side: only the per-run limit (the UI enforces "battery empty")
+	check(MonetizationRules.rechargeAllowed(r, 0), "rechargeAllowed: none used -> ok")
+	check(not MonetizationRules.rechargeAllowed(r, r.perRunMax), "rechargeAllowed: limit reached -> no")
+	check(not MonetizationRules.rechargeAllowed(r, 0 / 0), "rechargeAllowed: NaN count -> no")
+	check(not MonetizationRules.rechargeAllowed(r, -1), "rechargeAllowed: negative count -> no")
+	check(
+		not MonetizationRules.rechargeAllowed({ kind = "product", effects = {} }, 0),
+		"rechargeAllowed: not a recharge product"
+	)
+	check(not MonetizationRules.rechargeAllowed(nil, 0), "rechargeAllowed: nil entry")
 	check(not MonetizationRules.rechargeOffer(r, 1, 0), "recharge: full battery -> no offer")
 	check(not MonetizationRules.rechargeOffer(r, 0, 1), "recharge: one already used -> no offer")
 	check(not MonetizationRules.rechargeOffer(r, 0, 5), "recharge: more than max used -> no offer")

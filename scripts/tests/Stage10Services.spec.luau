@@ -48,7 +48,13 @@ local function notifies(): number
 	return n
 end
 
-local player: any = { Name = "P", UserId = 1234, Parent = {} }
+local player: any = { Name = "P", UserId = 1234, Parent = {}, attrs = {} }
+function player:SetAttribute(k: string, v: any)
+	self.attrs[k] = v
+end
+function player:GetAttribute(k: string): any
+	return self.attrs[k]
+end
 local data: any = nil
 local changes: { string } = {}
 local loadedHandlers: { (any, any) -> () } = {}
@@ -108,6 +114,22 @@ local stubNodes = {
 	DebugService = { _stub = { commands = debugCommands } },
 	ProgressEvents = { _stub = ProgressStub },
 	Rewards = { _stub = RewardsStub },
+	EconomyService = { _stub = {
+		baseIncomePerSecond = function(_p: any): number
+			return 10
+		end,
+	} },
+	CodeList = {
+		_stub = {
+			{
+				code = "LIFTOFF",
+				reward = { potions = { Luck1 = 1 } },
+				incomeCoins = { seconds = 1800, minCoins = 500 },
+			},
+			{ code = "TINY", reward = { coins = 5 }, incomeCoins = { seconds = 1, minCoins = 500 } },
+			{ code = "OLD", reward = { coins = 5 }, expires = 1 },
+		},
+	},
 }
 local PlayersStub = {
 	GetPlayers = function()
@@ -141,6 +163,9 @@ local env = {
 	require = stubRequire,
 	task = {
 		wait = function() end,
+		spawn = function(fn: () -> ())
+			fn()
+		end,
 		delay = function(_t: number, fn: () -> ())
 			table.insert(delayed, fn)
 		end,
@@ -479,6 +504,48 @@ do
 	debugCommands.retention(player, "nextday")
 	local res = handlers.ClaimDailyReward(player)
 	check(res.ok == true, "retention nextday makes the reward claimable again")
+end
+
+-- codes
+reset()
+onJoin()
+do
+	local before = #grants
+	local res = handlers.RedeemCode(player, "  liftoff ")
+	check(res.ok == true and #grants == before + 1, "LIFTOFF redeems (trim + case)")
+	local g = grants[#grants].reward
+	check(g.coins == 18000 and g.potions.Luck1 == 1, "LIFTOFF = 30 min of income + 1 Luck potion")
+	check(data.retention.redeemedCodes.LIFTOFF ~= nil, "code marked redeemed")
+	res = handlers.RedeemCode(player, "LIFTOFF")
+	check(res.ok == false and res.reason == "used" and #grants == before + 1, "second redeem is 'used'")
+	res = handlers.RedeemCode(player, "TINY")
+	check(res.ok == true and grants[#grants].reward.coins == 505, "minimum coins apply (5 + 500)")
+	res = handlers.RedeemCode(player, "OLD")
+	check(res.ok == false and res.reason == "expired", "expired code")
+	refuseGrants = true
+	res = handlers.RedeemCode(player, "LIFTOFF2")
+	check(res.reason == "unknown", "unknown code")
+	refuseGrants = false
+	data.retention.redeemedCodes = {}
+	refuseGrants = true
+	res = handlers.RedeemCode(player, "LIFTOFF")
+	check(
+		res.ok == false and res.reason == "failed" and data.retention.redeemedCodes.LIFTOFF == nil,
+		"refused grant undoes the mark"
+	)
+	refuseGrants = false
+	check(handlers.RedeemCode(player, 5).reason == "bad", "non-string is bad")
+	check(handlers.RedeemCode({}, "LIFTOFF").reason == "no_data", "no profile")
+	-- brute force: 5 fails then blocked, even for a right code
+	reset()
+	onJoin()
+	for i = 1, 5 do
+		handlers.RedeemCode(player, "NOPE" .. i)
+	end
+	res = handlers.RedeemCode(player, "LIFTOFF")
+	check(res.ok == false and res.reason == "slow_down", "blocked after 5 fails/min")
+	res = handlers.CheckGroupReward(player)
+	check(res.ok == false and res.reason == "off", "group reward off while id = 0")
 end
 
 print(string.format("Stage10Services.spec: %d passed, %d failed", passed, failures))

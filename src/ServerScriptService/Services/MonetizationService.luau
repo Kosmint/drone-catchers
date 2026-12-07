@@ -3,7 +3,9 @@
 -- paid. No remote grants or changes anything here; the client only prompts MarketplaceService.
 --
 --   * gamepass ownership: sticky data.passes[key] (never removed), Pass_<key> Player attributes,
---     PromptGamePassPurchaseFinished (server event) and a UserOwnsGamePassAsync check on join
+--     PromptGamePassPurchaseFinished (server event) and a check on join, both confirmed with
+--     GetPassOwnershipAsync(...).Owned: a FREE TRIAL is Active but not Owned and is never recorded
+--     (free trials stay off on our passes; Config/Monetization header)
 --   * ProcessReceipt (set once, here): idempotent, steps 1-9 of §4d (per-player lock, journal,
 --     grant then record with no yield, saveNow before PurchaseGranted). Never refuses after payment:
 --     a hidden / odd purchase is granted and logged.
@@ -43,10 +45,10 @@ local LOCK_WAIT_SECONDS = 30
 local DATA_WAIT_SECONDS = 30
 local MAX_PURCHASE_ID_LENGTH = 200
 
--- Instant Recharge paid for a run that can no longer take it (run over, recalled, battery not empty
--- or the per-run limit reached: only a modified client or a race gets here). The receipt is never
--- lost: the buyer gets this instead. PROPOSAL from the Issue (#639), waiting for the lead's answer.
-local RECHARGE_FALLBACK = { potion = "Speed", count = 1 }
+-- Instant Recharge paid for a run that can no longer take it (run over, recalled or the per-run limit
+-- reached: a race or a modified client). The receipt is never lost: the buyer gets one Coin Pack
+-- instead (lead decision on #647: worth more than the 25 R paid, and not a random item).
+local RECHARGE_FALLBACK_KEY = "CoinPackSmall"
 
 local DECISION = Enum.ProductPurchaseDecision
 
@@ -102,11 +104,12 @@ local function checkOwnership(player: Player, entry: Monetization.Entry): boolea
 		return false -- never call MarketplaceService with id 0
 	end
 	for attempt = 1, #RETRY_WAITS + 1 do
-		local ok, owns = pcall(function()
-			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, entry.id)
+		-- Owned = bought; Active alone = a free trial (never recorded: the record is permanent)
+		local ok, ownership = pcall(function()
+			return MarketplaceService:GetPassOwnershipAsync(player, entry.id)
 		end)
 		if ok then
-			return owns == true
+			return type(ownership) == "table" and (ownership :: any).Owned == true
 		end
 		local wait = RETRY_WAITS[attempt]
 		if wait == nil or not player.Parent then
@@ -162,7 +165,14 @@ local function onGamePassFinished(player: Player, passId: number, wasPurchased: 
 	if not entry then
 		return
 	end
-	task.spawn(grantPass, player, entry)
+	-- wasPurchased is also true when a free trial starts: record only a confirmed purchase
+	task.spawn(function()
+		if checkOwnership(player, entry) then
+			grantPass(player, entry)
+		elseif player.Parent then
+			log(`{player.Name}: pass {entry.key} prompt finished but not Owned (free trial?): not recorded`)
+		end
+	end)
 end
 
 ----------------------------------------------------------------------------
@@ -201,13 +211,15 @@ local function publishServerLuck()
 	ReplicatedStorage:SetAttribute(ATTR.serverLuckEndsAt, if active then serverLuck.endsAt else 0)
 end
 
-local function startServerLuck(player: Player, entry: Monetization.Entry, fx: Monetization.Effect)
+local function startServerLuck(player: Player, entry: Monetization.Entry, fx: Monetization.Effect): (() -> ())?
 	local now = os.time()
 	local newEnds, clamped = MonetizationRules.extendServerLuck(entry, serverLuck.endsAt, now)
 	if clamped then
 		log(`Server Luck bought by {player.Name} was clamped to the {fx.maxSeconds} s ceiling (paid in full)`)
 	end
-	serverLuck.mult = fx.mult or 1
+	-- one Server Luck product today; a second one with another multiplier keeps the higher one
+	local active = serverLuck.endsAt > now
+	serverLuck.mult = if active then math.max(serverLuck.mult, fx.mult or 1) else (fx.mult or 1)
 	serverLuck.endsAt = newEnds
 	publishServerLuck()
 	local ends = newEnds
@@ -217,13 +229,18 @@ local function startServerLuck(player: Player, entry: Monetization.Entry, fx: Mo
 		end
 	end)
 	if entry.announce == true then
-		Net.fireAll("ServerLuckStarted", {
+		-- returned, not fired: the caller fires it after the receipt is recorded
+		local payload = {
 			name = player.DisplayName,
 			mult = serverLuck.mult,
 			seconds = fx.seconds or 0,
 			endsAt = serverLuck.endsAt,
-		})
+		}
+		return function()
+			Net.fireAll("ServerLuckStarted", payload)
+		end
 	end
+	return nil
 end
 
 ----------------------------------------------------------------------------
@@ -268,8 +285,10 @@ local function canApply(entry: Monetization.Entry): boolean
 	return true
 end
 
--- Step 7 (no yield): apply every effect in memory. Only called after canApply.
-local function applyEffects(player: Player, data: any, entry: Monetization.Entry)
+-- Step 7 (no yield): apply every effect in memory. Only called after canApply. Returns announcements
+-- to fire AFTER the receipt is recorded (an error there must not leave a granted, unrecorded receipt).
+local function applyEffects(player: Player, data: any, entry: Monetization.Entry): { () -> () }
+	local after: { () -> () } = {}
 	for _, fx in entry.effects do
 		local kind = fx.kind
 		if kind == "potion" then
@@ -277,7 +296,7 @@ local function applyEffects(player: Player, data: any, entry: Monetization.Entry
 				error("potion grant failed: " .. tostring(fx.id))
 			end
 		elseif kind == "coinPack" then
-			local coins = MonetizationRules.coinPackCoins(entry, EconomyService.baseIncomePerSecond(data))
+			local coins = MonetizationRules.coinPackCoins(entry, EconomyService.baseIncomePerSecond(player))
 			if not DataService.addPurchasedCoins(player, coins) then
 				error("coin pack grant failed")
 			end
@@ -292,24 +311,36 @@ local function applyEffects(player: Player, data: any, entry: Monetization.Entry
 			}
 			DataService.changed(player, "creatures")
 		elseif kind == "skin" then
-			-- SkinService.grant (#644) is not on main: same rule, called directly
+			-- SkinRules directly on the profile we hold (not SkinService.grant, which can't tell "no
+			-- data yet" from a permanent refusal): any refusal errors -> NotProcessedYet, never lost
 			local ok, why = SkinRules.grant(data.skins, fx.id, "robux")
 			if not ok then
 				error("skin grant failed: " .. tostring(why))
 			end
+			if why == "owned" then
+				log(`{player.Name} bought skin {tostring(fx.id)} already owned: nothing new (support)`)
+			end
 			DataService.changed(player, "skins")
 		elseif kind == "serverLuck" then
-			startServerLuck(player, entry, fx)
+			local announce = startServerLuck(player, entry, fx)
+			if announce then
+				table.insert(after, announce)
+			end
 		elseif kind == "recharge" then
 			local applied, why = ExpeditionService.applyRecharge(player, entry)
 			if not applied then
-				log(`Instant Recharge for {player.Name} could not apply ({why}): granting the fallback instead`)
-				if not PotionService.give(player, RECHARGE_FALLBACK.potion, RECHARGE_FALLBACK.count) then
+				log(`Instant Recharge for {player.Name} could not apply ({why}): granting a Coin Pack instead`)
+				local pack = Monetization.byKey[RECHARGE_FALLBACK_KEY]
+				local coins = if pack
+					then MonetizationRules.coinPackCoins(pack, EconomyService.baseIncomePerSecond(player))
+					else 0
+				if coins <= 0 or not DataService.addPurchasedCoins(player, coins) then
 					error("recharge fallback grant failed")
 				end
 			end
 		end
 	end
+	return after
 end
 
 ----------------------------------------------------------------------------
@@ -351,9 +382,15 @@ local function processLocked(
 		log(`{player.Name} bought {entry.key} while it was hidden for them: granted anyway (receipt {purchaseId})`)
 	end
 
-	-- 7: grant, then record, with no yield in between
-	applyEffects(player, data, entry)
+	-- 7: grant, then record, with no yield in between; announcements only after the record
+	local after = applyEffects(player, data, entry)
 	journal[purchaseId] = os.time()
+	for _, fn in after do
+		local ok, err = pcall(fn)
+		if not ok then
+			log("announcement failed: " .. tostring(err))
+		end
+	end
 
 	-- 8: PurchaseGranted only when the save landed
 	return if saveNow(player) then DECISION.PurchaseGranted else DECISION.NotProcessedYet

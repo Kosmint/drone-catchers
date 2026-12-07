@@ -54,6 +54,7 @@ local StationRules = require(Shared.StationRules)
 local Stats = require(Shared.Stats)
 local Monetization = require(Shared.Config.Monetization)
 local MonetizationRules = require(Shared.MonetizationRules)
+local Social = require(Shared.Config.Social)
 local SpawnGen = require(Shared.SpawnGen)
 local SpawnWindow = require(Shared.SpawnWindow)
 local EpicBlink = require(Shared.EpicBlink)
@@ -516,7 +517,10 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 	PotionRules.normalizeInPlace(potions)
 	local fx = PotionRules.effects(potions, os.time())
 	-- paid luck (Stage 12): Luck passes x Server Luck (MonetizationService publishes it as attributes)
-	local paidLuck = MonetizationRules.luckMult(data)
+	-- x group luck (RetentionService sets GroupMember from IsInGroup; a server attribute, #623)
+	local groupLuck = if player:GetAttribute(Social.memberAttribute) == true then 1 + Social.group.luck else 1
+	local paidLuck = groupLuck
+		* MonetizationRules.luckMult(data)
 		* MonetizationRules.serverLuckMult(
 			ReplicatedStorage:GetAttribute(Monetization.ATTR.serverLuckMult),
 			ReplicatedStorage:GetAttribute(Monetization.ATTR.serverLuckEndsAt),
@@ -1295,21 +1299,11 @@ function ExpeditionService.lowerMaxAltitude(player: Player, fraction: number): n
 	return run.maxAltitude
 end
 
--- Battery left as a fraction of the bar (0 = empty), from the server's own deadline: the same one
--- the safety net and ReportCatch use (start + deploy grace + battery seconds + rift pause).
-local function batteryFraction(run: Run, now: number): number
-	local total = batterySeconds(run)
-	if total <= 0 then
-		return 0
-	end
-	local left = run.startedAt + deployGraceFor(run) + total + riftPause(run, now) - now
-	return math.clamp(left / total, 0, 1)
-end
-
--- Instant Recharge (#639, plan §4d). Applies one paid recharge to the player's live run: only while
--- the server sees an empty battery on a run that was not recalled, and at most perRunMax times
--- (MonetizationRules.rechargeOffer). Refills one full bar from now. Returns true when applied;
--- false + reason ("no_run", "recalled", "not_offered") otherwise. Never called from a remote.
+-- Instant Recharge (#639, plan §4d). Applies one paid recharge to the player's live run: a run that
+-- was not recalled, at most perRunMax times (MonetizationRules.rechargeAllowed; the "battery empty"
+-- offer rule is the client UI's, see rechargeAllowed). Refills one full bar from now and tells the
+-- client (BatteryRecharged). Returns true when applied; false + reason ("no_run", "recalled",
+-- "limit") otherwise. Never called from a remote.
 function ExpeditionService.applyRecharge(player: Player, entry: any): (boolean, string?)
 	local run = runs[player]
 	if not run then
@@ -1319,13 +1313,19 @@ function ExpeditionService.applyRecharge(player: Player, entry: any): (boolean, 
 	if run.recallAt ~= nil then
 		return false, "recalled"
 	end
-	if not MonetizationRules.rechargeOffer(entry, batteryFraction(run, now), run.recharges) then
-		return false, "not_offered"
+	if not MonetizationRules.rechargeAllowed(entry, run.recharges) then
+		return false, "limit"
 	end
 	-- deadline = startedAt + grace + battery / drainFloor + pause: set it one full bar past now
 	local fresh = (now - run.startedAt - deployGraceFor(run) - riftPause(run, now)) * run.drainFloor + run.batteryMax
 	run.stats.battery = math.max(run.stats.battery, fresh)
 	run.recharges += 1
+	local runId, battery = run.id, run.batteryMax
+	task.defer(function() -- after the receipt is recorded; a failed fire never undoes the refill
+		if player.Parent then
+			pcall(Net.fire, player, "BatteryRecharged", { runId = runId, battery = battery })
+		end
+	end)
 	return true, nil
 end
 
