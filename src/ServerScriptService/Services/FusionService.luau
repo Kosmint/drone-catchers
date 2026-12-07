@@ -29,6 +29,7 @@ local Types = require(Shared.Types)
 local Creatures = require(Shared.Config.Creatures)
 local StationRules = require(Shared.StationRules)
 
+local BaseService = require(script.Parent.BaseService)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
@@ -86,6 +87,9 @@ local function onStartFusion(player: Player, uids: unknown): Reply
 	local data = DataService.get(player)
 	if not data then
 		return { ok = false, reason = "no_data" }
+	end
+	if not BaseService.onOwnPlot(player) then
+		return { ok = false, reason = "not_on_plot" } -- #687: the Lab only works at home, like the other stations
 	end
 	if TradeLocks.anyLocked(player, clean) then
 		return { ok = false, reason = TradeLocks.REASON }
