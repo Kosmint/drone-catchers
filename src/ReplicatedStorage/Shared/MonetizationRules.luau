@@ -11,6 +11,8 @@
 --   cosmetics(data)                       -> { [string]: boolean }
 --   coinPackCoins(entry, baseIncomePerSec)-> number  (floor(max(minCoins, baseIncomePerSec * incomeSeconds)))
 --   serverLuckFull(entry, endsAt, now)    -> boolean (endsAt - now > maxSeconds - seconds)
+--   rechargeOffer(entry, batteryFraction, rechargesThisRun) -> boolean (Instant Recharge offer rule)
+--   visibleFor(entry, paidRandomRestricted, studioLayout?)  -> boolean (shop / service visibility)
 
 local Shared = script.Parent
 local Monetization = require(Shared.Config.Monetization)
@@ -168,6 +170,42 @@ function MonetizationRules.serverLuckFull(entry: any, endsAt: any, now: any): bo
 		return false
 	end
 	return ends - current > maxSeconds - seconds
+end
+
+-- Instant Recharge offer (#609): only when the battery is empty (fraction == 0) and fewer than
+-- entry.perRunMax recharges were bought this flight. Never opens a prompt by itself (autoPrompt = false).
+-- Bad arguments (non-product, missing rule fields, NaN, negative, out of range) -> false.
+function MonetizationRules.rechargeOffer(entry: any, batteryFraction: any, rechargesThisRun: any): boolean
+	if type(entry) ~= "table" or entry.kind ~= "product" or findEffect(entry, "recharge") == nil then
+		return false
+	end
+	local perRunMax = finiteNumber(entry.perRunMax)
+	if perRunMax == nil or perRunMax < 1 or entry.onlyWhenBatteryEmpty ~= true then
+		return false
+	end
+	local battery = finiteNumber(batteryFraction)
+	local used = finiteNumber(rechargesThisRun)
+	if battery == nil or used == nil or battery < 0 or battery > 1 or used < 0 then
+		return false
+	end
+	return battery == 0 and used < perRunMax
+end
+
+-- Whether the shop / MonetizationService may show or sell `entry`. False when it is not on sale, has
+-- Roblox id 0 (unless `studioLayout` is true, to lay out the shop before ids exist), or is random /
+-- hideWhenRestricted while `paidRandomRestricted ~= false` (nil counts as restricted: fail closed).
+function MonetizationRules.visibleFor(entry: any, paidRandomRestricted: boolean?, studioLayout: boolean?): boolean
+	if type(entry) ~= "table" or entry.onSale ~= true then
+		return false
+	end
+	local id = finiteNumber(entry.id)
+	if id == nil or (id == 0 and studioLayout ~= true) then
+		return false
+	end
+	if (entry.random == true or entry.hideWhenRestricted == true) and paidRandomRestricted ~= false then
+		return false
+	end
+	return true
 end
 
 return MonetizationRules

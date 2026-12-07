@@ -102,9 +102,7 @@ do
 	check(MonetizationRules.passTotal(withPasses({ BiggerCargo = 1 }), "cargo") == 3, "BiggerCargo +3")
 	check(MonetizationRules.passTotal(withPasses({ PetSlot = 1 }), "petSlots") == 1, "PetSlot +1")
 
-	local auto = withPasses({ AutoCollect = 1 })
-	check(MonetizationRules.owns(auto, "AutoCollect"), "owns AutoCollect")
-	check(MonetizationRules.passTotal(auto, "autoCollect") == 0, "AutoCollect has no numeric amount")
+	check(not MonetizationRules.owns(withPasses({ AutoCollect = 1 }), "AutoCollect"), "AutoCollect no longer exists")
 end
 
 ----------------------------------------------------------------------------
@@ -326,6 +324,71 @@ do
 	for _, bad in junkValues do
 		checkJunk(bad)
 	end
+end
+
+----------------------------------------------------------------------------
+-- 2x Coins applies AFTER EconomyRules.capBoost: coinMult is a plain 1 + sum, it never caps
+----------------------------------------------------------------------------
+check(approx(MonetizationRules.coinMult(withPasses({ DoubleCoins = 1 })), 2), "2x Coins: coinMult 2 (after capBoost)")
+check(approx(MonetizationRules.coinMult(withPasses({ DoubleCoins = 1, VIP = 1 })), 2.1), "2x Coins + VIP: 2.1")
+
+----------------------------------------------------------------------------
+-- rechargeOffer
+----------------------------------------------------------------------------
+do
+	local r = Monetization.byKey.InstantRecharge
+	check(MonetizationRules.rechargeOffer(r, 0, 0), "recharge: battery empty, none used -> offer")
+	check(not MonetizationRules.rechargeOffer(r, 0.01, 0), "recharge: battery > 0 -> no offer")
+	check(not MonetizationRules.rechargeOffer(r, 1, 0), "recharge: full battery -> no offer")
+	check(not MonetizationRules.rechargeOffer(r, 0, 1), "recharge: one already used -> no offer")
+	check(not MonetizationRules.rechargeOffer(r, 0, 5), "recharge: more than max used -> no offer")
+	check(not MonetizationRules.rechargeOffer(nil, 0, 0), "recharge: nil entry")
+	check(not MonetizationRules.rechargeOffer("x", 0, 0), "recharge: string entry")
+	check(not MonetizationRules.rechargeOffer(Monetization.byKey.LuckyDrone, 0, 0), "recharge: not a product")
+	check(not MonetizationRules.rechargeOffer(Monetization.byKey.PotionSpeed, 0, 0), "recharge: other product")
+	local noRule = { kind = "product", effects = { { kind = "recharge" } } }
+	check(not MonetizationRules.rechargeOffer(noRule, 0, 0), "recharge: no rule fields")
+	for _, bad in { 0 / 0, -1, 2, math.huge, -math.huge, "0", true } do
+		check(not MonetizationRules.rechargeOffer(r, bad, 0), "recharge: bad battery value")
+	end
+	for _, bad in { 0 / 0, -1, math.huge, "0", true } do
+		check(not MonetizationRules.rechargeOffer(r, 0, bad), "recharge: bad used count")
+	end
+	check(not MonetizationRules.rechargeOffer(r, nil, nil), "recharge: nil numbers")
+end
+
+----------------------------------------------------------------------------
+-- visibleFor
+----------------------------------------------------------------------------
+do
+	local function e(over: { [string]: any }): any
+		local base: { [string]: any } = { id = 5, onSale = true, random = false }
+		for k, v in over do
+			base[k] = v
+		end
+		return base
+	end
+	local vis = MonetizationRules.visibleFor
+	check(vis(e({}), false), "visible: plain entry")
+	check(vis(e({}), true), "visible: plain entry, restricted account")
+	check(vis(e({}), nil), "visible: plain entry, unknown policy")
+	check(not vis(e({ onSale = false }), false), "hidden: not on sale")
+	check(not vis(e({ id = 0 }), false), "hidden: id 0")
+	check(vis(e({ id = 0 }), false, true), "visible: id 0 with studioLayout")
+	check(not vis(e({ id = 0, onSale = false }), false, true), "hidden: studioLayout does not show off-sale")
+	check(not vis(e({ id = 0, hideWhenRestricted = true }), nil, true), "hidden: studioLayout keeps the policy")
+	check(vis(e({ hideWhenRestricted = true }), false), "visible: luck item, not restricted")
+	check(not vis(e({ hideWhenRestricted = true }), true), "hidden: luck item, restricted")
+	check(not vis(e({ hideWhenRestricted = true }), nil), "hidden: luck item, unknown (fail closed)")
+	check(vis(e({ random = true }), false), "visible: random item, not restricted")
+	check(not vis(e({ random = true }), true), "hidden: random item, restricted")
+	check(not vis(e({ random = true }), nil), "hidden: random item, unknown (fail closed)")
+	check(not vis(nil, false), "hidden: nil entry")
+	check(not vis("x", false), "hidden: string entry")
+	check(not vis(e({ id = 0 / 0 }), false, true), "hidden: NaN id")
+	local luck = Monetization.byKey.LuckyDrone
+	check(not vis(luck, true, true), "real Lucky Drone hidden when restricted")
+	check(vis(luck, false, true), "real Lucky Drone shown when allowed (studioLayout)")
 end
 
 print(`MonetizationRules: {passed} passed, {failures} failed`)

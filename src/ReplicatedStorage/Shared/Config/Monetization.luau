@@ -6,11 +6,9 @@
 -- replicated), so the pure rules (EconomyRules, ExpansionRules, Stats, BoostRules) read pass effects
 -- from `data` on the server and the client alike.
 --
--- PRICES ARE PROPOSALS. `priceProposal` is in Robux and is NOT decided: the humans confirm every
--- price (plan/STAGES.md Stage 12, "prices confirmed with user"). `priceConfirmed = true` only where
--- the humans already decided (§5d: special pet 99, "+1 Pet Slot" 199, "Pet Trail" 49). The real
--- price lives in the Creator Dashboard; the shop shows the live price (MarketplaceService
--- GetProductInfo) and uses priceProposal only as a fallback label.
+-- PRICES ARE CONFIRMED. The humans confirmed every `priceProposal` on 2026-12-07 (#609); each entry
+-- has `priceConfirmed = true`. The real price lives in the Creator Dashboard; the shop shows the live
+-- price (MarketplaceService GetProductInfo) and uses the config number only as a fallback label.
 --
 -- ROBLOX IDS ARE 0 until Kosmint creates the passes / products in the Creator Dashboard; the lead
 -- then fills `id`. An entry with id 0 is never prompted and never granted. Pass ids and product ids
@@ -27,6 +25,12 @@
 --                  random: pets are direct sales (§5d option A), luck buys odds, not an item.
 --   showsOdds      the shop must show the odds it changes (§11 "odds always displayed")
 --   announce       the server announces the buyer (Server Luck only)
+--   hideWhenRestricted  true = sells luck: hidden and refused for players whose PolicyService
+--                  ArePaidRandomItemsRestricted is true or unknown (fail closed); see
+--                  MonetizationRules.visibleFor
+--   perRunMax      (Instant Recharge) most purchases per flight
+--   onlyWhenBatteryEmpty  (Instant Recharge) offered only while the battery is empty
+--   autoPrompt     false = the purchase prompt is never opened automatically (only by a tap)
 --   onSale         false = not offered yet even with a real id (`waitsFor` says why)
 
 export type Kind = "pass" | "product"
@@ -40,7 +44,6 @@ export type EffectKind =
 	| "launchCooldown"
 	| "petSlots"
 	| "cosmetic"
-	| "autoCollect"
 	| "potion"
 	| "serverLuck"
 	| "coinPack"
@@ -72,6 +75,10 @@ export type Entry = {
 	random: boolean,
 	showsOdds: boolean?,
 	announce: boolean?,
+	hideWhenRestricted: boolean?, -- sells luck: hidden for restricted accounts
+	perRunMax: number?,
+	onlyWhenBatteryEmpty: boolean?,
+	autoPrompt: boolean?,
 	onSale: boolean,
 	waitsFor: string?, -- why onSale is false
 }
@@ -147,12 +154,6 @@ local EFFECTS: { [EffectKind]: EffectDef } = {
 		server = "MonetizationService",
 		note = "a look only (COSMETICS below); never a number in any formula",
 	},
-	autoCollect = {
-		kinds = PASS,
-		unit = "custom",
-		server = "none",
-		note = "NO system yet: income is already paid automatically. Humans decide what it does or drop it",
-	},
 	potion = {
 		kinds = PRODUCT,
 		unit = "id",
@@ -170,13 +171,13 @@ local EFFECTS: { [EffectKind]: EffectDef } = {
 		kinds = PRODUCT,
 		unit = "custom",
 		server = "EconomyService",
-		note = "max(minCoins, online income/s x incomeSeconds) coins, computed by the server; not 'coins earned'",
+		note = "max(minCoins, online income/s x incomeSeconds) coins, computed by the server; granted through the non-earning addCoins variant (§4d), so Robux coins are NOT 'coins earned'",
 	},
 	recharge = {
 		kinds = PRODUCT,
 		unit = "custom",
 		server = "ExpeditionService",
-		note = "PENDING human decision (proposal: refill the drone battery once during a flight)",
+		note = "refill the drone battery, only when it is empty, at most once per flight (entry perRunMax); never auto-prompted",
 	},
 	pet = {
 		kinds = PRODUCT,
@@ -225,10 +226,11 @@ local list: { Entry } = {
 		name = "Lucky Drone",
 		blurb = "+50% luck on every flight",
 		priceProposal = 149,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "luck", amount = 0.5 } },
 		random = false,
 		showsOdds = true,
+		hideWhenRestricted = true,
 		onSale = true,
 	},
 	{
@@ -238,10 +240,11 @@ local list: { Entry } = {
 		name = "Super Lucky Drone",
 		blurb = "+100% luck on every flight",
 		priceProposal = 349,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "luck", amount = 1.0 } },
 		random = false,
 		showsOdds = true,
+		hideWhenRestricted = true,
 		onSale = true,
 	},
 	{
@@ -251,7 +254,7 @@ local list: { Entry } = {
 		name = "2x Coins",
 		blurb = "Double coins from income and sales",
 		priceProposal = 249,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "coins", amount = 1.0 } },
 		random = false,
 		onSale = true,
@@ -263,7 +266,7 @@ local list: { Entry } = {
 		name = "VIP",
 		blurb = "VIP tag, plot decoration, trail and +10% coins",
 		priceProposal = 199,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = {
 			{ kind = "coins", amount = 0.1 },
 			{ kind = "cosmetic", id = "VipTag" },
@@ -280,7 +283,7 @@ local list: { Entry } = {
 		name = "Extra Boost Slots",
 		blurb = "+3 Galaxy Aquarium boost slots",
 		priceProposal = 249,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "boostSlots", amount = 3 } },
 		random = false,
 		onSale = true,
@@ -292,24 +295,13 @@ local list: { Entry } = {
 		name = "Bigger Storage",
 		blurb = "+100 storage space",
 		priceProposal = 99,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "storage", amount = 100 } },
 		random = false,
 		onSale = true,
 	},
-	{
-		key = "AutoCollect",
-		kind = "pass",
-		id = 0,
-		name = "Auto-Collect",
-		blurb = "(to be decided)",
-		priceProposal = 99,
-		priceConfirmed = false,
-		effects = { { kind = "autoCollect" } },
-		random = false,
-		onSale = false,
-		waitsFor = "human decision: income is already collected automatically; define it or drop it",
-	},
+	-- "AutoCollect" was removed (humans, #609, 2026-12-07). It was never sold and never saved, so there
+	-- is nothing to migrate. Never reuse the key.
 	{
 		key = "FastLaunch",
 		kind = "pass",
@@ -317,7 +309,7 @@ local list: { Entry } = {
 		name = "Fast Launch",
 		blurb = "Launch cooldown -50%",
 		priceProposal = 99,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "launchCooldown", amount = 0.5 } },
 		random = false,
 		onSale = true,
@@ -329,7 +321,7 @@ local list: { Entry } = {
 		name = "Bigger Cargo",
 		blurb = "+3 cargo slots on your drone",
 		priceProposal = 149,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "cargo", amount = 3 } },
 		random = false,
 		onSale = true,
@@ -370,10 +362,11 @@ local list: { Entry } = {
 		name = "Luck Potion I",
 		blurb = "+100% luck for 60 min",
 		priceProposal = 29,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "potion", id = "Luck1", count = 1 } },
 		random = false,
 		showsOdds = true,
+		hideWhenRestricted = true,
 		onSale = true,
 	},
 	{
@@ -383,10 +376,11 @@ local list: { Entry } = {
 		name = "Luck Potion II",
 		blurb = "+1000% luck for 10 min",
 		priceProposal = 79,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "potion", id = "Luck2", count = 1 } },
 		random = false,
 		showsOdds = true,
+		hideWhenRestricted = true,
 		onSale = true,
 	},
 	{
@@ -396,7 +390,7 @@ local list: { Entry } = {
 		name = "Modifier Potion",
 		blurb = "x2 modifier chance for 30 min",
 		priceProposal = 29,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "potion", id = "Modifier", count = 1 } },
 		random = false,
 		showsOdds = true,
@@ -409,7 +403,7 @@ local list: { Entry } = {
 		name = "Speed Potion",
 		blurb = "+30% drone speed for 30 min",
 		priceProposal = 19,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "potion", id = "Speed", count = 1 } },
 		random = false,
 		onSale = true,
@@ -421,7 +415,7 @@ local list: { Entry } = {
 		name = "Evolution Potion",
 		blurb = "Speed up an evolution or fusion",
 		priceProposal = 29,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "potion", id = "Evolution", count = 1 } },
 		random = false,
 		onSale = false,
@@ -434,7 +428,7 @@ local list: { Entry } = {
 		name = "Research Potion",
 		blurb = "Halve the remaining research time",
 		priceProposal = 29,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "potion", id = "Research", count = 1 } },
 		random = false,
 		onSale = false,
@@ -447,11 +441,12 @@ local list: { Entry } = {
 		name = "Server Luck",
 		blurb = "x2 luck for everyone in this server for 15 min",
 		priceProposal = 99,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "serverLuck", mult = 2, seconds = 15 * MIN, maxSeconds = 2 * HOUR } },
 		random = false,
 		showsOdds = true,
 		announce = true,
+		hideWhenRestricted = true,
 		onSale = true,
 	},
 	-- Coin Packs, progress-scaled (§11): bigger packs are a little better value, never a lot
@@ -462,7 +457,7 @@ local list: { Entry } = {
 		name = "Coin Pack",
 		blurb = "1 hour of your income",
 		priceProposal = 39,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "coinPack", incomeSeconds = 1 * HOUR, minCoins = 1_000 } },
 		random = false,
 		onSale = true,
@@ -474,7 +469,7 @@ local list: { Entry } = {
 		name = "Coin Crate",
 		blurb = "3 hours of your income",
 		priceProposal = 99,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "coinPack", incomeSeconds = 3 * HOUR, minCoins = 3_000 } },
 		random = false,
 		onSale = true,
@@ -486,7 +481,7 @@ local list: { Entry } = {
 		name = "Coin Vault",
 		blurb = "10 hours of your income",
 		priceProposal = 299,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "coinPack", incomeSeconds = 10 * HOUR, minCoins = 10_000 } },
 		random = false,
 		onSale = true,
@@ -496,54 +491,59 @@ local list: { Entry } = {
 		kind = "product",
 		id = 0,
 		name = "Instant Recharge",
-		blurb = "(to be decided)",
+		blurb = "Refill your drone battery mid-flight",
 		priceProposal = 25,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "recharge", amount = 1 } },
 		random = false,
+		-- rules (#609): offered only when the battery is empty, next to the free Emergency Tow; at
+		-- most once per flight; the purchase prompt is never opened automatically
+		perRunMax = 1,
+		onlyWhenBatteryEmpty = true,
+		autoPrompt = false,
 		onSale = false,
-		waitsFor = "human decision: what it recharges (proposal: drone battery once per flight)",
+		waitsFor = "MonetizationService + ExpeditionService recharge path (separate Issue)",
 	},
-	-- special pets (§5d option A: you see the exact pet and buy that pet; no loot boxes). The creature
-	-- ids are working names: the humans pick the real names, then Config/Creatures gets the entries.
+	-- special pets (§5d option A: you see the exact pet and buy that pet; no loot boxes). Names decided
+	-- (#609); creature ids are prefixed Pet so they never clash with sky events (Comet Pass).
 	{
 		key = "Pet1",
 		kind = "product",
 		id = 0,
-		name = "Special Pet 1",
+		name = "Nimbus",
 		blurb = "A sky cub companion (+5% bonus)",
 		priceProposal = 99,
 		priceConfirmed = true,
-		effects = { { kind = "pet", id = "SpecialPet1" } },
+		effects = { { kind = "pet", id = "PetNimbus" } },
 		random = false,
 		onSale = false,
-		waitsFor = "pet name + model, then a Config/Creatures entry",
+		waitsFor = "model, then a Config/Creatures entry",
 	},
 	{
 		key = "Pet2",
 		kind = "product",
 		id = 0,
-		name = "Special Pet 2",
+		name = "Comet",
 		blurb = "A sky cub companion (+5% bonus)",
 		priceProposal = 99,
 		priceConfirmed = true,
-		effects = { { kind = "pet", id = "SpecialPet2" } },
+		effects = { { kind = "pet", id = "PetComet" } },
 		random = false,
 		onSale = false,
-		waitsFor = "pet name + model, then a Config/Creatures entry",
+		waitsFor = "model, then a Config/Creatures entry",
 	},
 	{
 		key = "Pet3",
 		kind = "product",
 		id = 0,
-		name = "Special Pet 3",
+		name = "Luna",
 		blurb = "A space cub companion (+5% bonus)",
 		priceProposal = 99,
 		priceConfirmed = true,
-		effects = { { kind = "pet", id = "SpecialPet3" } },
+		effects = { { kind = "pet", id = "PetLuna" } },
 		random = false,
 		onSale = false,
-		waitsFor = "pet name + model, then a Config/Creatures entry",
+		waitsFor = "model, then a Config/Creatures entry",
 	},
 	-- premium skins hook: one product per Robux skin in Config/Skins (spec checks the pairing)
 	{
@@ -553,7 +553,7 @@ local list: { Entry } = {
 		name = "Comet Chaser Rocket",
 		blurb = "Rocket skin: blue comet flame and trail",
 		priceProposal = 99,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "skin", id = "CometChaser" } },
 		random = false,
 		onSale = false,
@@ -566,7 +566,7 @@ local list: { Entry } = {
 		name = "Starlight Drone",
 		blurb = "Drone skin: starry beam and capture sparkle",
 		priceProposal = 99,
-		priceConfirmed = false,
+		priceConfirmed = true,
 		effects = { { kind = "skin", id = "Starlight" } },
 		random = false,
 		onSale = false,
