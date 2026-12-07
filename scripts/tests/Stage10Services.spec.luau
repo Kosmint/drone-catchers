@@ -538,8 +538,59 @@ do
 	end
 	res = handlers.RedeemCode(player, "LIFTOFF")
 	check(res.ok == false and res.reason == "slow_down", "blocked after 5 fails/min")
+end
+
+-- group reward (#623): Droners group is live (#609); membership comes from player:IsInGroup only
+do
+	local Social = mock.require(mock.Shared.Config.Social)
+	check(Social.group.id ~= 0, "group reward is on (Config/Social.group.id set)")
+	local askedId: number? = nil
+	local member = false
+	local failLookup = false
+	player.IsInGroup = function(_self: any, id: number): boolean
+		askedId = id
+		if failLookup then
+			error("lookup failed")
+		end
+		return member
+	end
+	-- not a member: no gift, no luck
+	reset()
+	onJoin()
+	local res = handlers.CheckGroupReward(player)
+	check(res.ok == true and res.member == false and res.gift == false and #grants == 0, "non-member: no gift")
+	check(askedId == Social.group.id, "asks Roblox about the configured group")
+	check(RetentionService.groupLuck(player) == 1, "non-member: no group luck")
+	-- lookup error counts as not a member
+	failLookup = true
 	res = handlers.CheckGroupReward(player)
-	check(res.ok == false and res.reason == "off", "group reward off while id = 0")
+	check(res.ok == true and res.member == false and #grants == 0, "lookup error = not a member, no gift")
+	failLookup = false
+	-- joins: one Luck Potion I, once, and +5 % luck
+	member = true
+	res = handlers.CheckGroupReward(player)
+	check(res.ok == true and res.member == true and res.gift == true and #grants == 1, "member: gift given")
+	check(grants[1].reward.potions and grants[1].reward.potions[Social.group.giftPotion] == 1, "gift = 1 Luck Potion I")
+	check(grants[1].source == "group", "gift source = group")
+	check(data.retention.groupRewardClaimed == true, "gift marked as claimed")
+	check(math.abs(RetentionService.groupLuck(player) - (1 + Social.group.luck)) < 1e-9, "member: +5 % luck")
+	res = handlers.CheckGroupReward(player)
+	check(res.ok == true and res.member == true and res.gift == false and #grants == 1, "gift only once")
+	-- a refused grant leaves the gift unclaimed (the join itself runs the check too)
+	reset()
+	refuseGrants = true
+	onJoin()
+	check(#grants == 0 and data.retention.groupRewardClaimed ~= true, "refused gift on join stays unclaimed")
+	res = handlers.CheckGroupReward(player)
+	check(res.gift == false and data.retention.groupRewardClaimed ~= true, "refused gift stays unclaimed")
+	refuseGrants = false
+	-- leaving the group drops the luck on the next check, the gift is never given again
+	res = handlers.CheckGroupReward(player)
+	check(res.gift == true and #grants == 1, "gift after the refused attempt")
+	member = false
+	handlers.CheckGroupReward(player)
+	check(RetentionService.groupLuck(player) == 1 and #grants == 1, "left the group: no luck, no new gift")
+	player.IsInGroup = nil
 end
 
 print(string.format("Stage10Services.spec: %d passed, %d failed", passed, failures))
