@@ -26,9 +26,11 @@ local Achievements = require(Shared.Config.Achievements)
 local AchievementRules = require(Shared.AchievementRules)
 local MissionRules = require(Shared.MissionRules)
 local ProgressDataRules = require(Shared.ProgressDataRules)
+local SkinRules = require(Shared.SkinRules)
 local DataService = require(script.Parent.DataService)
 local ProgressEvents = require(script.Parent.ProgressEvents)
 local Rewards = require(script.Parent.Rewards)
+local SkinService = require(script.Parent.SkinService)
 
 local AchievementService = {}
 
@@ -140,6 +142,10 @@ function AchievementService.claim(player: Player, trackId: unknown): Reply
 	if not Rewards.grant(player, track.tiers[tier].reward, `achievement:{track.id}:{tier}`) then
 		entry.claimed = before
 		return { ok = false, reason = "failed" }
+	end
+	-- skins tied to this tier (idempotent: an owned skin changes nothing)
+	for _, skinId in SkinRules.skinsFromAchievement(track.id, tier) do
+		SkinService.grant(player, skinId, "achievement")
 	end
 	DataService.changed(player, "achievements")
 	checkReady(player, data, false) -- the next tier may already be met

@@ -52,6 +52,9 @@ local Rarities = require(Shared.Config.Rarities)
 local Modifiers = require(Shared.Config.Modifiers)
 local StationRules = require(Shared.StationRules)
 local Stats = require(Shared.Stats)
+local Monetization = require(Shared.Config.Monetization)
+local MonetizationRules = require(Shared.MonetizationRules)
+local Social = require(Shared.Config.Social)
 local SpawnGen = require(Shared.SpawnGen)
 local SpawnWindow = require(Shared.SpawnWindow)
 local EpicBlink = require(Shared.EpicBlink)
@@ -81,6 +84,8 @@ local CreatureService = require(script.Parent.CreatureService)
 local BaseService = require(script.Parent.BaseService)
 local TradeLocks = require(script.Parent.TradeLocks)
 local ProgressEvents = require(script.Parent.ProgressEvents)
+local SkinService = require(script.Parent.SkinService)
+local SkinRules = require(Shared.SkinRules)
 local RiftService = require(script.Parent.RiftService)
 
 type CargoItem = { spawnId: number, creature: string, modifiers: { string }, size: string, value: number }
@@ -130,6 +135,7 @@ type Run = {
 	rift: RiftService.RunRift?, -- this run's rift (#505), set by RiftService.rollFor; never sent at launch
 	secret: SecretSpawns.Secret?, -- this run's Secret (#602), rolled once at launch by the server
 	secretForgeLogged: boolean?, -- an unplanned secret catch was already logged this run
+	recharges: number, -- Instant Recharge purchases applied this run (MonetizationRules.rechargeOffer, #639)
 }
 
 local ExpeditionService = {}
@@ -512,7 +518,17 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 	local potions: PotionRules.PotionData = (data :: any).potions
 	PotionRules.normalizeInPlace(potions)
 	local fx = PotionRules.effects(potions, os.time())
-	local luck = BoostRules.luck(level("luckReactor"), totals, PotionRules.mult(fx, "luck"))
+	-- paid luck (Stage 12): Luck passes x Server Luck (MonetizationService publishes it as attributes)
+	-- x group luck (RetentionService sets GroupMember from IsInGroup; a server attribute, #623)
+	local groupLuck = if player:GetAttribute(Social.memberAttribute) == true then 1 + Social.group.luck else 1
+	local paidLuck = groupLuck
+		* MonetizationRules.luckMult(data)
+		* MonetizationRules.serverLuckMult(
+			ReplicatedStorage:GetAttribute(Monetization.ATTR.serverLuckMult),
+			ReplicatedStorage:GetAttribute(Monetization.ATTR.serverLuckEndsAt),
+			os.time()
+		)
+	local luck = BoostRules.luck(level("luckReactor"), totals, PotionRules.mult(fx, "luck"), paidLuck)
 	local nextCooldown = BoostRules.launchCooldown(totals)
 
 	nextRunId += 1
@@ -599,6 +615,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		skyEvents = skyEvents,
 		zoneEvents = zoneEvents,
 		secret = secret,
+		recharges = 0,
 	}
 	runs[player] = run
 	RiftService.rollFor(player, run) -- run.rift (#505); the client hears of it only on RiftOpened
@@ -907,6 +924,14 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 		run.cargo,
 		{ spawnId = spawn.id, creature = spawn.creature, modifiers = modifiers, size = size, value = value }
 	)
+	-- the event on in this zone now: the launch snapshot, else the live timetable (long runs)
+	local catchSkyEvent = if riftId
+		then nil
+		else SkyEventRules.conditionAt(run.skyEvents, spawn.zone, os.time()) or SkyEventRules.conditionAt(
+			SkyEventRules.snapshot(run.chapter, os.time(), 0),
+			spawn.zone,
+			os.time()
+		)
 	ProgressEvents.fire(player, "catch", 1, {
 		creatureId = spawn.creature,
 		rarity = rarity.id,
@@ -916,15 +941,14 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 		zone = if riftId then nil else spawn.zone, -- a rift catch has no zone, it has riftId (#505)
 		chapter = run.chapter,
 		riftId = riftId,
-		-- the event on in this zone now: the launch snapshot, else the live timetable (long runs)
-		skyEvent = if riftId
-			then nil
-			else SkyEventRules.conditionAt(run.skyEvents, spawn.zone, os.time()) or SkyEventRules.conditionAt(
-				SkyEventRules.snapshot(run.chapter, os.time(), 0),
-				spawn.zone,
-				os.time()
-			),
+		skyEvent = catchSkyEvent,
 	})
+	-- event skins (Aurora Night etc.): only the server's own event info counts
+	if catchSkyEvent then
+		for _, skinId in SkinRules.skinsFromEvent(catchSkyEvent) do
+			SkinService.grant(player, skinId, "event")
+		end
+	end
 	-- battery back (#208): the allowance grows by the seconds the client adds to its bar
 	-- (FlightController.addBattery), capped at a full bar right now: allowance <= elapsed + max,
 	-- so a modified client can't bank bonus from catches made at full battery.
@@ -1282,6 +1306,39 @@ function ExpeditionService.lowerMaxAltitude(player: Player, fraction: number): n
 	run.maxAltitude = math.max(1, math.floor(run.maxAltitude * (1 - math.clamp(fraction, 0, 0.5))))
 	rebuildWorld(run)
 	return run.maxAltitude
+end
+
+-- Instant Recharge (#639, plan §4d). Applies one paid recharge to the player's live run: a run that
+-- was not recalled, at most perRunMax times (MonetizationRules.rechargeAllowed; the "battery empty"
+-- offer rule is the client UI's, see rechargeAllowed). Refills one full bar from now and tells the
+-- client (BatteryRecharged). Returns true when applied; false + reason ("no_run", "recalled",
+-- "launching", "limit") otherwise. Never called from a remote.
+function ExpeditionService.applyRecharge(player: Player, entry: any): (boolean, string?)
+	local run = runs[player]
+	if not run then
+		return false, "no_run"
+	end
+	local now = os.clock()
+	if run.recallAt ~= nil then
+		return false, "recalled"
+	end
+	if launching(run, now) then
+		return false, "launching" -- still on the pad: nothing to refill yet (the buyer gets the fallback)
+	end
+	if not MonetizationRules.rechargeAllowed(entry, run.recharges) then
+		return false, "limit"
+	end
+	-- deadline = startedAt + grace + battery / drainFloor + pause: set it one full bar past now
+	local fresh = (now - run.startedAt - deployGraceFor(run) - riftPause(run, now)) * run.drainFloor + run.batteryMax
+	run.stats.battery = math.max(run.stats.battery, fresh)
+	run.recharges += 1
+	local runId, battery = run.id, run.batteryMax
+	task.defer(function() -- after the receipt is recorded; a failed fire never undoes the refill
+		if player.Parent then
+			pcall(Net.fire, player, "BatteryRecharged", { runId = runId, battery = battery })
+		end
+	end)
+	return true, nil
 end
 
 function ExpeditionService.hasRun(player: Player): boolean

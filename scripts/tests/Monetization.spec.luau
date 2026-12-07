@@ -351,6 +351,72 @@ end
 check(isInt(Monetization.receiptsKeepDays, 30, 3650), "receipt journal kept >= 30 days")
 check(isInt(Monetization.receiptsKeepMin, 50, 10000), "receipt journal keeps a minimum count")
 
+-- Live Roblox ids (#609, Kosmint 2026-12-07 13:06Z; checked on Open Cloud 18:52Z). Pinned per key so a
+-- swapped id (a pass id in a product slot or two products crossed) fails here. Pass ids and product ids
+-- are separate Roblox id spaces; still no number may appear twice anywhere in the catalogue.
+do
+	local LIVE: { [string]: { kind: string, id: number, price: number } } = {
+		LuckyDrone = { kind = "pass", id = 2110014621, price = 149 },
+		SuperLuckyDrone = { kind = "pass", id = 2108583924, price = 349 },
+		DoubleCoins = { kind = "pass", id = 2109351014, price = 249 },
+		VIP = { kind = "pass", id = 2107684123, price = 199 },
+		ExtraBoostSlots = { kind = "pass", id = 2110637945, price = 249 },
+		BiggerStorage = { kind = "pass", id = 2109267031, price = 99 },
+		FastLaunch = { kind = "pass", id = 2110928115, price = 99 },
+		BiggerCargo = { kind = "pass", id = 2107768249, price = 149 },
+		PetSlot = { kind = "pass", id = 2111008056, price = 199 },
+		PetTrail = { kind = "pass", id = 2110160535, price = 49 },
+		PotionLuck1 = { kind = "product", id = 3741128494, price = 29 },
+		PotionLuck2 = { kind = "product", id = 3741128529, price = 79 },
+		PotionModifier = { kind = "product", id = 3741128580, price = 29 },
+		PotionSpeed = { kind = "product", id = 3741128634, price = 19 },
+		PotionEvolution = { kind = "product", id = 3741128780, price = 29 },
+		PotionResearch = { kind = "product", id = 3741128866, price = 29 },
+		ServerLuck = { kind = "product", id = 3741128988, price = 99 },
+		CoinPackSmall = { kind = "product", id = 3741129084, price = 39 },
+		CoinPackMedium = { kind = "product", id = 3741129167, price = 99 },
+		CoinPackLarge = { kind = "product", id = 3741129249, price = 299 },
+		InstantRecharge = { kind = "product", id = 3741129355, price = 25 },
+		Pet1 = { kind = "product", id = 3741129455, price = 99 },
+		Pet2 = { kind = "product", id = 3741129539, price = 99 },
+		Pet3 = { kind = "product", id = 3741129583, price = 99 },
+		SkinCometChaser = { kind = "product", id = 3741129694, price = 99 },
+		SkinStarlight = { kind = "product", id = 3741129807, price = 99 },
+	}
+	local STRAY_SUPER_LUCKY = 2109267047 -- an extra, off-sale "Super Lucky Drone" pass: never used
+	local liveCount = 0
+	for _ in LIVE do
+		liveCount += 1
+	end
+	check(liveCount == 26 and #Monetization.list == 26, "26 live entries (10 passes + 16 products)")
+	local anyId: { [number]: string } = {}
+	for _, e in Monetization.list do
+		local want = LIVE[e.key]
+		check(want ~= nil, `{e.key}: has a live id on #609`)
+		check(e.id ~= 0, `{e.key}: id is not 0`)
+		check(e.id ~= STRAY_SUPER_LUCKY, `{e.key}: not the stray off-sale Super Lucky pass`)
+		check(anyId[e.id] == nil, `{e.key}: id {e.id} appears once in the whole catalogue`)
+		anyId[e.id] = e.key
+		if want then
+			check(e.kind == want.kind, `{e.key}: kind {want.kind}`)
+			check(e.id == want.id, `{e.key}: id {want.id} as on #609`)
+			check(e.priceProposal == want.price, `{e.key}: price {want.price} R as on #609`)
+		end
+	end
+	check(Monetization.passById[STRAY_SUPER_LUCKY] == nil, "stray Super Lucky pass id not in passById")
+	check(Monetization.productById[STRAY_SUPER_LUCKY] == nil, "stray Super Lucky pass id not in productById")
+	local Social = mock.require(Shared.Config.Social)
+	check(Social.group.id == 106979416, "group reward: Droners group id (#609)")
+	check(anyId[Social.group.id] == nil, "group id is not a pass / product id")
+end
+
+-- one effect per product: ProcessReceipt applies effects in memory with no partial-grant undo (#647)
+for _, e in Monetization.list do
+	if e.kind == "product" then
+		check(#e.effects == 1, `{e.key}: exactly one effect (no partial grants)`)
+	end
+end
+
 print(`Monetization: {passed} passed, {failures} failed`)
 if failures > 0 then
 	process.exit(1)
