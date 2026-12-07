@@ -1214,7 +1214,7 @@ local function trade(ctx: Ctx)
 	)
 	local idD2 = newTradeId(ctx)
 	local d3Before = Types.deepCopy(d3.holder.data)
-	local okD2 = TradeStore.commit(ctx.store, {
+	local okD2, whyD2 = TradeStore.commit(ctx.store, {
 		tradeId = idD2,
 		a = partyOf(ctx, d1),
 		b = partyOf(ctx, d3),
@@ -1226,8 +1226,12 @@ local function trade(ctx: Ctx)
 	check(
 		log,
 		"trade",
-		not okD2 and owners(d1.uid, d1, d3) == 0 and deepEqual(d3.holder.data, d3Before) and journalFinished(ctx, idD2),
-		"dupe 1: a second trade of the same uid is refused, nothing written, nothing duplicated"
+		not okD2
+			and whyD2 == "unknown_creature"
+			and owners(d1.uid, d1, d3) == 0
+			and deepEqual(d3.holder.data, d3Before)
+			and journalFinished(ctx, idD2),
+		"dupe 1: a second trade of the same uid is refused (unknown_creature), nothing written, nothing duplicated"
 	)
 	-- receiver at exactly full storage (kept Sky Garden storage included)
 	local full, giver = tradeSide(ctx, 43), tradeSide(ctx, 44)

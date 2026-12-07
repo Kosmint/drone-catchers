@@ -169,16 +169,19 @@ end
 -- 4. potions (Research / Coin) are numbers on the profile: no effect on a transfer
 do
 	local A, B = profile({ u = creature() }), profile({ w = creature() })
-	A.potions = { active = { { id = "Coin", endsAt = 9e9 } } }
+	A.coins, B.coins = 500, 123
+	A.potions = { active = { { id = "Coin", endsAt = 9e9 }, { id = "Research", endsAt = 9e9 } } }
+	B.potions = { active = { { id = "Research", endsAt = 8e9 }, { id = "Coin", endsAt = 8e9 } } }
 	B.research = { active = { { id = "r1" } } }
-	B.coins = 123
-	local coinsA, coinsB = A.coins, B.coins
-	local potA, resB = deepCopy(A.potions), deepCopy(B.research)
+	local potA, potB, resB = deepCopy(A.potions), deepCopy(B.potions), deepCopy(B.research)
 	check(TradeRules.applyTrade(A, B, "p1", { "u" }, { "w" }, 1, 1, 2) == true, "4: trade with potions running commits")
-	check(
-		deepEq(A.potions, potA) and deepEq(B.research, resB) and A.coins == coinsA and B.coins == coinsB,
-		"4: potions, research and coins untouched"
-	)
+	check(A.coins == 500 and B.coins == 123, "4: coins untouched")
+	check(deepEq(A.potions, potA) and deepEq(B.potions, potB), "4: active potions untouched")
+	check(deepEq(B.research, resB), "4: research untouched")
+	check(#A.potions.active == 2 and #B.potions.active == 2, "4: both potions still active on both sides")
+	check(A.creatures.u == nil and A.creatures.w ~= nil, "4: A gave u and got w")
+	check(B.creatures.w == nil and B.creatures.u ~= nil, "4: B gave w and got u")
+	check(count(A.creatures) == 1 and count(B.creatures) == 1, "4: creature counts unchanged")
 end
 
 -- 5. receiver at exactly full storage, including the kept expansion storage
