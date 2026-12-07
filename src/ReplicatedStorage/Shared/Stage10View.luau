@@ -119,7 +119,26 @@ function Stage10View.rewardText(reward: Reward?): string
 	return table.concat(parts, " + ")
 end
 
--- "37 / 100" plus a 0..1 fraction. NaN, inf or goal <= 0 give ("0 / 0", 0).
+-- Short number: exact below 1000, then "12K", "1.2M" style (one decimal only when < 10).
+local function short(n: number): string
+	if n < 1000 then
+		return tostring(n)
+	end
+	local scales = { 1e9, 1e6, 1e3 }
+	local suffixes = { "B", "M", "K" }
+	for i, scale in scales do
+		if n >= scale then
+			local v = math.floor(n / scale * 10) / 10
+			if v >= 10 or v == math.floor(v) then
+				return tostring(math.floor(v)) .. suffixes[i]
+			end
+			return string.format("%.1f", v) .. suffixes[i]
+		end
+	end
+	return tostring(n)
+end
+
+-- "37 / 100" plus a 0..1 fraction. Long numbers are shortened ("50K / 50K"). NaN, inf or goal <= 0 give ("0 / 0", 0).
 function Stage10View.progressText(progress: number, goal: number): (string, number)
 	if not finite(progress) or not finite(goal) then
 		return "0 / 0", 0
@@ -130,7 +149,7 @@ function Stage10View.progressText(progress: number, goal: number): (string, numb
 	end
 	local p = math.floor(math.clamp(progress, 0, g))
 	local fraction = math.clamp(progress / g, 0, 1)
-	return tostring(p) .. " / " .. tostring(g), fraction
+	return short(p) .. " / " .. short(g), fraction
 end
 
 local function formatReset(seconds: number): string

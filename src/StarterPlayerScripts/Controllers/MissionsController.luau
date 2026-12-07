@@ -551,6 +551,7 @@ local function buildRow(scroll: Instance, kind: string, index: number, e: Entry)
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -right, 0, 32),
 		Size = UDim2.fromOffset(86, 22),
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = row,
 	})
 	if not done then
