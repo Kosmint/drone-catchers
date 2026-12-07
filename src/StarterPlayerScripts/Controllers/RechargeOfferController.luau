@@ -10,7 +10,10 @@
 --     EMERGENCY TOW starts it at once.
 --   * While the Roblox purchase window is open, the 8 s timer pauses, up to 20 s total (well
 --     inside Balance.expedition.timeoutExtra = 60 s).
---   * If the purchase is cancelled or nothing arrives, the tow starts.
+--   * If the purchase is cancelled or fails, the tow starts.
+--   * After a successful purchase the player is never towed while the refill can still arrive:
+--     the tow button goes and the card waits for BatteryRecharged up to timeoutExtra - 5 s from
+--     the empty battery; only then it says the recharge didn't arrive (coins instead) and tows.
 --   * Never changes client state on a prompt: ExpeditionController refills only when the server
 --     fires BatteryRecharged { runId, battery }.
 
@@ -39,7 +42,7 @@ local STUDIO_PREVIEW = false
 
 local CHOICE_SECONDS = 8
 local PROMPT_MAX_SECONDS = 20
-local POST_PURCHASE_GRACE = 5
+local GIVE_UP_READ_SECONDS = 2.5 -- the "Recharge didn't arrive" line stays readable before the tow
 
 local C = {
 	backdrop = Color3.fromRGB(4, 8, 16),
@@ -424,8 +427,11 @@ function RechargeOfferController.show(onTow: () -> ())
 	local choiceLeft = CHOICE_SECONDS
 	local totalElapsed = 0
 	local maxHold = math.min(PROMPT_MAX_SECONDS, math.max(CHOICE_SECONDS, Balance.expedition.timeoutExtra - 5))
+	-- after a successful purchase: wait for the refill as long as the server can still apply it
+	local paidWaitLimit = math.max(maxHold, Balance.expedition.timeoutExtra - 5)
 	local prompting = false
 	local purchasedWaitUntil: number? = nil
+	local giveUpShown = false
 	local lastShownSec = CHOICE_SECONDS
 
 	trove:Connect(towBtn.Activated, function()
@@ -446,10 +452,16 @@ function RechargeOfferController.show(onTow: () -> ())
 				triggerTow()
 				return
 			end
-			-- Purchase succeeded: wait briefly for the server's BatteryRecharged event.
+			-- Purchase succeeded: the player paid, so never tow them away while the refill can still
+			-- arrive. Wait for the server's BatteryRecharged (ExpeditionController hides this card on
+			-- it) up to the server's own limit, counted from the empty battery; the tow button goes.
 			rechargeBtn.Text = "RECHARGING..."
-			subtitle.Text = "Applying recharge..."
-			purchasedWaitUntil = math.min(maxHold, totalElapsed + POST_PURCHASE_GRACE)
+			subtitle.Text = "Recharging your battery..."
+			timerLabel.Text = "WAIT"
+			towBtn.Visible = false
+			rechargeBtn.AnchorPoint = Vector2.new(0.5, 0)
+			rechargeBtn.Position = UDim2.fromScale(0.5, 0)
+			purchasedWaitUntil = paidWaitLimit
 		end
 	)
 
@@ -483,12 +495,17 @@ function RechargeOfferController.show(onTow: () -> ())
 		local dt = math.min(rawDt, 0.25)
 		totalElapsed += dt
 
-		if totalElapsed >= maxHold then
-			triggerTow()
+		if purchasedWaitUntil then
+			if totalElapsed >= purchasedWaitUntil and not giveUpShown then
+				-- Paid, but no refill by the server's limit: the server's fallback grants coins.
+				giveUpShown = true
+				rechargeBtn.Text = "TOWING HOME"
+				subtitle.Text = "Recharge didn't arrive. You'll get coins instead."
+				trove:Add(task.delay(GIVE_UP_READ_SECONDS, triggerTow))
+			end
 			return
 		end
-		if purchasedWaitUntil and totalElapsed >= purchasedWaitUntil then
-			-- Nothing arrived from the server after purchase finished: fall back to tow.
+		if totalElapsed >= maxHold then
 			triggerTow()
 			return
 		end

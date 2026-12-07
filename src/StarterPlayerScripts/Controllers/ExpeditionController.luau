@@ -783,8 +783,7 @@ function ExpeditionController.init()
 		end
 	end)
 	-- Instant Recharge (#650): server grants a full battery bar; refill and continue the flight.
-	-- pcall keeps init safe if Net.luau doesn't define BatteryRecharged yet (#647).
-	pcall(Net.on, "BatteryRecharged", function(payload: unknown)
+	Net.on("BatteryRecharged", function(payload: unknown)
 		if typeof(payload) ~= "table" or not run then
 			return
 		end
