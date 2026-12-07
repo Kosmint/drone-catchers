@@ -161,7 +161,7 @@ function ShopCopy.visibleEntries(
 	entries: { any }?
 ): { Monetization.Entry }
 	local out: { Monetization.Entry } = {}
-	local source: { any } = if type(entries) == "table" then entries else (Monetization.list :: any)
+	local source: { any } = if type(entries) == "table" then entries else Monetization.list :: any
 	for _, entry in source do
 		if ShopCopy.tabOf(entry) == tabId and MonetizationRules.visibleFor(entry, paidRandomRestricted) then
 			table.insert(out, entry :: Monetization.Entry)
@@ -289,9 +289,7 @@ function ShopCopy.oddsLine(entry: any, ctx: OddsContext?): string?
 		return nil
 	end
 	local firstRift = Rifts.list[1]
-	local baseOdds = if firstRift
-		then RiftRules.effectiveOdds(firstRift.odds, baseLuck, Rifts.MIN_ODDS)
-		else math.huge
+	local baseOdds = if firstRift then RiftRules.effectiveOdds(firstRift.odds, baseLuck, Rifts.MIN_ODDS) else math.huge
 	local boostedOdds = if firstRift
 		then RiftRules.effectiveOdds(firstRift.odds, boostedLuck, Rifts.MIN_ODDS)
 		else math.huge
