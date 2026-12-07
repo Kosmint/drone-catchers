@@ -123,7 +123,7 @@ end
 
 -- Screen model for a server TradeState at server time `now`.
 function TradeView.screen(state: TradeState?, now: number?): ScreenModel
-	local kind = screenKindOf(state)
+	local kind: ScreenKind = screenKindOf(state)
 	local title = TradeUi.titles[kind] or ""
 	local btns = TradeUi.buttons
 
@@ -202,7 +202,7 @@ function TradeView.screen(state: TradeState?, now: number?): ScreenModel
 	end
 
 	return {
-		kind = kind,
+		kind = kind :: ScreenKind,
 		title = title,
 		secondsLeft = secondsLeft,
 		committing = committing,

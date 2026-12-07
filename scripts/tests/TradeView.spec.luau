@@ -519,9 +519,7 @@ do
 	-- Unknown lock reason falls back cleanly without leaking raw code
 	local customLock = TradeView.pickerRows({ u1 = owned("CloudPuff") }, { u1 = "secret_internal_lock" }, nil)
 	check(
-		#customLock == 1
-			and customLock[1].offerable == false
-			and customLock[1].lockLabel == TradeUi.unknownLockReason,
+		#customLock == 1 and customLock[1].offerable == false and customLock[1].lockLabel == TradeUi.unknownLockReason,
 		"unknown lock reason falls back to friendly label"
 	)
 
