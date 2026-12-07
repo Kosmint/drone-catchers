@@ -74,7 +74,7 @@ do
 	s = View.progressText(1200, 5000)
 	eq(s, "1.2K / 5K", "1200/5000")
 	s = View.progressText(12500, 50000)
-	eq(s, "12K / 50K", "12500/50000")
+	eq(s, "12.5K / 50K", "12500/50000")
 	s = View.progressText(3, 5)
 	eq(s, "3 / 5", "3/5")
 	s = View.progressText(0, 200)
