@@ -307,6 +307,36 @@ check(MA.modifiersFound.bogus == nil, "unknown modifier id ignored")
 check(TradeRules.applySide(MA, "m2", { "r1" }, {}, 2, 2) == true, "mod give away ok")
 check(MA.modifiersFound.Blazing == true, "modifier kept after trading the creature away")
 
+-- Stage 11/12 profile fields survive a trade, a gift and a recovery-side apply untouched
+local function withNewFields(p: any): any
+	p.passes = { VIP = 1 }
+	p.rifts = { seen = { R1 = 2 }, best = "R3", goalCards = 2 }
+	p.skins = { owned = { Default = true, Comet = true }, equipped = { rocket = "Comet", drone = "Default" } }
+	p.purchases = { processedReceiptIds = { r1 = 5 } }
+	return p
+end
+local NA = withNewFields(profile({ na = creature() }))
+local NB = withNewFields(profile({ nb = creature() }))
+local NC = withNewFields(profile({}))
+local newBefore = deepCopy({ NA.passes, NA.rifts, NA.skins, NA.purchases })
+check(TradeRules.applyTrade(NA, NB, "n1", { "na" }, { "nb" }, 1, 1, 2) == true, "new-fields trade ok")
+check(TradeRules.applyTrade(NB, NC, "n2", { "na" }, {}, 2, 2, 3) == true, "new-fields gift ok")
+check(TradeRules.applySide(NA, "n3", { "nb" }, { nr = creature() }, 2, 3) == true, "new-fields recovery side ok")
+for _, p in { NA, NB, NC } do
+	check(
+		deepEq({ p.passes, p.rifts, p.skins, p.purchases }, newBefore),
+		"passes / rifts / skins / purchases untouched"
+	)
+end
+
+-- robux creatures are never tradable: offer, gift and the commit-time check all refuse
+local RA = profile({ rb = creature({ origin = "robux" }), ok = creature() })
+local RB = profile({ b = creature() })
+check(TradeRules.canOffer(RA, { "rb" }, nil, false) == false, "robux creature offer refused")
+check(TradeRules.applyTrade(RA, RB, "r1", { "rb" }, { "b" }, 1, 1, 2) == false, "robux trade refused at commit")
+check(TradeRules.applyTrade(RA, RB, "r2", { "rb" }, {}, 1, 1, 2) == false, "robux gift refused at commit")
+check(RA.creatures.rb ~= nil and RB.creatures.rb == nil, "robux creature stays with its owner")
+
 if failures > 0 then
 	print(("TradeRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)
