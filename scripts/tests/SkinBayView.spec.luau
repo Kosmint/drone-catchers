@@ -79,6 +79,82 @@ for _, r in { "not_ready", "bad", "no_data", "unknown", "wrong_kind", "not_owned
 end
 check(SkinBayView.reasonText(nil) == "Try again.", "nil reason falls back")
 
+-- effectChips (#697)
+do
+	local slotRank: { [string]: number } = { flame = 1, beam = 2, trail = 3, capture = 4, sound = 5 }
+	local slotLabel: { [string]: string } = {
+		flame = "Flame",
+		beam = "Beam",
+		trail = "Trail",
+		capture = "Pop",
+		sound = "Sound",
+	}
+
+	local function checkChips(skin: any, expectDefault: boolean)
+		local chips = SkinBayView.effectChips(skin)
+		check(#chips >= 1, skin.id .. " (" .. skin.kind .. ") returns >= 1 chip")
+		local allowed = Skins.SLOTS[skin.kind]
+		local prevRank = 0
+		for _, chip in chips do
+			check(allowed[chip.slot] == true, skin.id .. " chip slot allowed: " .. tostring(chip.slot))
+			local r = slotRank[chip.slot] or 99
+			check(r > prevRank, skin.id .. " chip order stable at " .. tostring(chip.slot))
+			prevRank = r
+			check(chip.label == slotLabel[chip.slot], skin.id .. " chip label matches " .. tostring(chip.slot))
+			local presetId = if expectDefault then Skins.DEFAULTS[skin.kind][chip.slot] else skin.effects[chip.slot]
+			local preset = Skins.PRESETS[chip.slot][presetId]
+			local matches = preset ~= nil
+				and chip.color == preset.color
+				and chip.accent == preset.accent
+				and chip.style == preset.style
+			check(matches, skin.id .. " chip preset matches Config/Skins for " .. tostring(chip.slot))
+		end
+	end
+
+	for _, skin in Skins.list do
+		checkChips(skin, false)
+		-- calling twice returns the exact same order
+		local a, b = SkinBayView.effectChips(skin), SkinBayView.effectChips(skin)
+		check(#a == #b, skin.id .. " chip count deterministic")
+		for i = 1, #a do
+			check(a[i].slot == b[i].slot, skin.id .. " chip slot deterministic at " .. tostring(i))
+		end
+	end
+
+	-- non-Default skin omits slots set to Default
+	local sampleTint = Skins.list[1].tint
+	local partial = SkinBayView.effectChips({
+		id = "PartialTest",
+		kind = "rocket",
+		name = "Partial",
+		blurb = "",
+		source = { kind = "coins", cost = 1 },
+		tint = sampleTint,
+		effects = { flame = "Sunset", trail = "Default" },
+	})
+	check(#partial == 1 and partial[1].slot == "flame", "non-Default skin excludes Default preset slots")
+
+	-- Default skins return all default presets for their kind (both direct call and card)
+	for _, kind in { "rocket", "drone" } do
+		local defSkin = {
+			id = Skins.DEFAULT_ID,
+			kind = kind,
+			name = "Standard",
+			blurb = "The classic look",
+			source = { kind = "default" },
+			tint = sampleTint,
+			effects = {},
+		}
+		checkChips(defSkin, true)
+		local expectedCount = 0
+		for _ in Skins.SLOTS[kind] do
+			expectedCount += 1
+		end
+		local card = SkinBayView.cards(data(0), kind)[1]
+		check(#card.chips == expectedCount, "Default " .. kind .. " card has all default preset chips")
+	end
+end
+
 print(`SkinBayView: {passed} passed, {failures} failed`)
 if failures > 0 then
 	process.exit(1)

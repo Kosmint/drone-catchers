@@ -119,6 +119,91 @@ local function request(remote: string, message: string, ...: any)
 	end)
 end
 
+local function buildChip(chip: SkinBayView.EffectChip, order: number, parent: Instance): Frame
+	local children: { Instance } = {
+		corner(6),
+		make("UIStroke", { Color = chip.color, Transparency = 0.45, Thickness = 1 }),
+		make("UIPadding", { PaddingLeft = UDim.new(0, 5), PaddingRight = UDim.new(0, 6) }),
+		make("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 4),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	}
+	if chip.slot == "sound" then
+		table.insert(
+			children,
+			label({
+				Name = "Icon",
+				Text = "\u{266A}",
+				TextSize = 12,
+				TextColor3 = chip.color,
+				AutomaticSize = Enum.AutomaticSize.X,
+				Size = UDim2.fromOffset(0, 16),
+				LayoutOrder = 1,
+			})
+		)
+	else
+		table.insert(
+			children,
+			make("Frame", {
+				Name = "Dot",
+				Size = UDim2.fromOffset(7, 7),
+				BackgroundColor3 = chip.color,
+				BorderSizePixel = 0,
+				LayoutOrder = 1,
+			}, { corner(99) })
+		)
+	end
+	table.insert(
+		children,
+		label({
+			Name = "Label",
+			Text = chip.label,
+			TextSize = 12,
+			TextColor3 = C.fg,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 16),
+			LayoutOrder = 2,
+		})
+	)
+	return make("Frame", {
+		Name = "Chip_" .. chip.slot,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 17),
+		BackgroundColor3 = C.panel,
+		BorderSizePixel = 0,
+		LayoutOrder = order,
+		Parent = parent,
+	}, children)
+end
+
+local function buildMoreChip(extra: number, parent: Instance): Frame
+	return make("Frame", {
+		Name = "Chip_more",
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 17),
+		BackgroundColor3 = C.panel,
+		BorderSizePixel = 0,
+		LayoutOrder = 99,
+		Visible = false,
+		Parent = parent,
+	}, {
+		corner(6),
+		make("UIStroke", { Color = C.muted, Transparency = 0.5, Thickness = 1 }),
+		make("UIPadding", { PaddingLeft = UDim.new(0, 5), PaddingRight = UDim.new(0, 6) }),
+		label({
+			Name = "Label",
+			Text = "+" .. tostring(extra),
+			TextSize = 12,
+			TextColor3 = C.muted,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 16),
+		}),
+	})
+end
+
 local function buildCard(card: SkinBayView.Card, order: number, parent: Instance)
 	local accent = if card.equipped then C.green else card.tint
 	local row: Frame = make("Frame", {
@@ -132,21 +217,30 @@ local function buildCard(card: SkinBayView.Card, order: number, parent: Instance
 		corner(8),
 		make("UIStroke", { Color = accent, Transparency = if card.equipped then 0.1 else 0.6, Thickness = 1.4 }),
 	})
+	local firstChip = card.chips[1]
+	local gradStart = if firstChip then firstChip.color else card.tint
+	local gradEnd = if firstChip then firstChip.accent else card.tint
 	make("Frame", {
 		Name = "Swatch",
 		Position = UDim2.fromOffset(10, 12),
 		Size = UDim2.fromOffset(48, 48),
-		BackgroundColor3 = card.tint,
+		BackgroundColor3 = Color3.new(1, 1, 1),
 		BorderSizePixel = 0,
 		BackgroundTransparency = if card.owned then 0 else 0.45,
 		Parent = row,
-	}, { corner(10) })
+	}, {
+		corner(10),
+		make("UIGradient", {
+			Color = ColorSequence.new(gradStart, gradEnd),
+			Rotation = 45,
+		}),
+	})
 	label({
 		Text = card.name,
-		TextSize = 16,
+		TextSize = 15,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(68, 8),
-		Size = UDim2.new(1, -224, 0, 20),
+		Position = UDim2.fromOffset(68, 4),
+		Size = UDim2.new(1, -224, 0, 18),
 		Parent = row,
 	})
 	label({
@@ -155,18 +249,70 @@ local function buildCard(card: SkinBayView.Card, order: number, parent: Instance
 		TextSize = 12,
 		TextColor3 = C.muted,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(68, 29),
-		Size = UDim2.new(1, -224, 0, 16),
+		Position = UDim2.fromOffset(68, 22),
+		Size = UDim2.new(1, -224, 0, 14),
 		Parent = row,
 	})
+	local chipsRow: Frame = make("Frame", {
+		Name = "Chips",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Position = UDim2.fromOffset(68, 37),
+		Size = UDim2.new(1, -224, 0, 17),
+		Parent = row,
+	}, {
+		make("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 4),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	local chipFrames: { Frame } = {}
+	local shown = math.min(#card.chips, 4)
+	for i = 1, shown do
+		table.insert(chipFrames, buildChip(card.chips[i], i, chipsRow))
+	end
+	if #card.chips > 3 then
+		local moreChip = buildMoreChip(#card.chips - 3, chipsRow)
+		local fullWidth = 0
+		local function fitChips()
+			local avail = chipsRow.AbsoluteSize.X
+			if avail <= 0 then
+				return
+			end
+			if fullWidth == 0 then
+				local total = 0
+				for i = 1, shown do
+					local w = chipFrames[i].AbsoluteSize.X
+					if w <= 0 then
+						return
+					end
+					total += w
+				end
+				fullWidth = total + (shown - 1) * 4
+			end
+			local fitsAll = fullWidth <= avail
+			if chipFrames[4] then
+				chipFrames[4].Visible = fitsAll
+			end
+			moreChip.Visible = not fitsAll
+		end
+		chipsRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitChips)
+		if chipFrames[4] then
+			chipFrames[4]:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitChips)
+		end
+		task.defer(fitChips)
+	end
 	label({
 		Text = card.hint,
 		Font = Enum.Font.GothamMedium,
 		TextSize = 12,
 		TextColor3 = if card.state == "buy" and not card.enabled then C.amber else C.cyan,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(68, 46),
-		Size = UDim2.new(1, -224, 0, 16),
+		Position = UDim2.fromOffset(68, 55),
+		Size = UDim2.new(1, -224, 0, 14),
 		Parent = row,
 	})
 	local active = card.enabled and card.action ~= "none"

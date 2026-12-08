@@ -15,12 +15,21 @@ local Achievements = require(Shared.Config.Achievements)
 local SkyEvents = require(Shared.Config.SkyEvents)
 local SkinRules = require(Shared.SkinRules)
 
+export type EffectChip = {
+	slot: string,
+	label: string,
+	color: Color3,
+	accent: Color3,
+	style: string,
+}
+
 export type Card = {
 	id: string,
 	kind: string,
 	name: string,
 	blurb: string,
 	tint: Color3,
+	chips: { EffectChip },
 	state: string,
 	action: string,
 	label: string,
@@ -32,6 +41,52 @@ export type Card = {
 }
 
 local SkinBayView = {}
+
+local SLOT_ORDER: { Skins.Slot } = { "flame", "beam", "trail", "capture", "sound" }
+local SLOT_LABELS: { [Skins.Slot]: string } = {
+	flame = "Flame",
+	beam = "Beam",
+	trail = "Trail",
+	capture = "Pop",
+	sound = "Sound",
+}
+
+function SkinBayView.effectChips(skin: Skins.Skin): { EffectChip }
+	local allowed = Skins.SLOTS[skin.kind]
+	if not allowed then
+		return {}
+	end
+	local isDefault = skin.id == Skins.DEFAULT_ID
+	local defaults = Skins.DEFAULTS[skin.kind]
+	local out: { EffectChip } = {}
+	for _, slot in SLOT_ORDER do
+		if allowed[slot] then
+			local presetId: string? = nil
+			if isDefault then
+				presetId = if defaults then defaults[slot] else Skins.DEFAULT_ID
+			elseif skin.effects then
+				local id = skin.effects[slot]
+				if id and id ~= Skins.DEFAULT_ID then
+					presetId = id
+				end
+			end
+			if presetId then
+				local slotPresets = Skins.PRESETS[slot]
+				local preset = if slotPresets then slotPresets[presetId] else nil
+				if preset then
+					table.insert(out, {
+						slot = slot,
+						label = SLOT_LABELS[slot],
+						color = preset.color,
+						accent = preset.accent,
+						style = preset.style,
+					})
+				end
+			end
+		end
+	end
+	return out
+end
 
 local REASONS: { [string]: string } = {
 	not_ready = "The Skin Bay isn't open yet. Try again soon!",
@@ -97,6 +152,7 @@ function SkinBayView.card(data: any, skin: Skins.Skin): Card
 		name = skin.name,
 		blurb = skin.blurb,
 		tint = skin.tint,
+		chips = SkinBayView.effectChips(skin),
 		state = "locked",
 		action = "none",
 		label = "LOCKED",
