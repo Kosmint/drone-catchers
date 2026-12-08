@@ -51,7 +51,7 @@ local function applyTag(p: Player)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = TAG_NAME
 	gui.Adornee = head
-	gui.Size = UDim2.fromOffset(44, 20)
+	gui.Size = UDim2.fromOffset(52, 24)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, 3.1, 0) -- above the default name plate
 	gui.AlwaysOnTop = false
 	gui.MaxDistance = 70
