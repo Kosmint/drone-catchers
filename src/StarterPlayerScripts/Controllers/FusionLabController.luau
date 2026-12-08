@@ -18,6 +18,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TextService = game:GetService("TextService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
 local Creatures = require(Shared.Config.Creatures)
@@ -233,6 +234,44 @@ end
 
 -- Size the odds label by hand (AutomaticSize stayed one line in a ScrollingFrame): measure the
 -- wrapped text in logical px, then set the label height and the scroll canvas to match.
+local oddsLineH = 0 -- last measured line height (logical px), used by the snap
+local oddsVisibleH = 0
+local oddsCanvasH = 0
+local oddsScale = 1
+local oddsSnapToken = 0
+
+local function resetOddsScroll()
+	oddsSnapToken += 1
+	local scroll = widgets.oddsScroll
+	if scroll then
+		scroll.CanvasPosition = Vector2.zero
+	end
+end
+
+-- When scrolling stops, rest on a whole line (top and bottom).
+local function scheduleOddsSnap()
+	oddsSnapToken += 1
+	local token = oddsSnapToken
+	task.delay(0.15, function()
+		local scroll = widgets.oddsScroll
+		if token ~= oddsSnapToken or not scroll or not scroll.Parent or oddsLineH <= 0 then
+			return
+		end
+		local y = scroll.CanvasPosition.Y / oddsScale -- logical px
+		local maxY = math.max(oddsCanvasH - oddsVisibleH, 0)
+		local steps = math.clamp(math.round(y / oddsLineH), 0, math.floor(maxY / oddsLineH + 0.05))
+		local target = steps * oddsLineH * oddsScale
+		if math.abs(target - scroll.CanvasPosition.Y) < 0.5 then
+			return
+		end
+		TweenService:Create(
+			scroll,
+			TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ CanvasPosition = Vector2.new(0, target) }
+		):Play()
+	end)
+end
+
 local function layoutOdds()
 	local odds, scroll = widgets.odds, widgets.oddsScroll
 	if not odds or not scroll then
@@ -256,6 +295,9 @@ local function layoutOdds()
 	lineH = math.max(lineH, 1)
 	odds.Size = UDim2.new(1, -8, 0, h)
 	scroll.CanvasSize = UDim2.fromOffset(0, h)
+	oddsLineH = lineH
+	oddsCanvasH = h
+	oddsScale = math.max(sc, 0.01)
 	-- show whole lines only: snap the visible height down to a multiple of one line
 	local box = widgets.oddsBox
 	if box and box.AbsoluteSize.Y > 0 then
@@ -265,6 +307,7 @@ local function layoutOdds()
 			visible = math.max(math.floor(avail / lineH), 1) * lineH
 		end
 		scroll.Size = UDim2.new(1, -16, 0, visible)
+		oddsVisibleH = visible
 		local more = widgets.oddsMore
 		if more then
 			more.Visible = h > visible + 1 and scroll.CanvasPosition.Y < h - visible - 2
@@ -933,6 +976,7 @@ function refresh()
 	canStart = reason == nil
 	if widgets.odds then
 		widgets.odds.TextSize = minLogical(16)
+		resetOddsScroll()
 		if tooValuable then
 			widgets.odds.Text = reason or ""
 		else
@@ -1201,7 +1245,10 @@ local function build(): ScreenGui
 		Parent = oddsBox,
 	})
 	trove:Connect(oddsBox:GetPropertyChangedSignal("AbsoluteSize"), layoutOdds)
-	trove:Connect(oddsScroll:GetPropertyChangedSignal("CanvasPosition"), layoutOdds)
+	trove:Connect(oddsScroll:GetPropertyChangedSignal("CanvasPosition"), function()
+		layoutOdds()
+		scheduleOddsSnap()
+	end)
 	trove:Connect(oddsScroll:GetPropertyChangedSignal("AbsoluteSize"), layoutOdds)
 	if panelScale then
 		trove:Connect(panelScale:GetPropertyChangedSignal("Scale"), layoutOdds)
