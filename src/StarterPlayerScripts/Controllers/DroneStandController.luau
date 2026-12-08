@@ -59,7 +59,7 @@ local hoverClock = 0
 ----------------------------------------------------------------------------
 local function readDroneLevels(): DroneUpgradeKit.DroneLevels
 	local data = DataController.get()
-	local drone = if data and typeof(data.drone) == "table" then (data.drone :: { [string]: unknown }) else nil
+	local drone = if data and typeof(data.drone) == "table" then data.drone :: { [string]: unknown } else nil
 	return DroneUpgradeKit.readLevels(drone, levelOverrides)
 end
 

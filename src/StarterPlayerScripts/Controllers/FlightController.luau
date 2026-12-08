@@ -360,7 +360,7 @@ local function spawnModel()
 	m.Name = "Drone"
 	root = m.PrimaryPart
 	nozzle = (root :: BasePart):FindFirstChild("Nozzle") :: Attachment?
-	local droneData = if data and typeof(data.drone) == "table" then (data.drone :: { [string]: unknown }) else nil
+	local droneData = if data and typeof(data.drone) == "table" then data.drone :: { [string]: unknown } else nil
 	upgradeKit = DroneUpgradeKit.attachFromLevels(m, DroneUpgradeKit.readLevels(droneData), { anchored = false })
 	table.clear(rotors)
 	local i = 0
