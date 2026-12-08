@@ -22,7 +22,7 @@ changes prices and never turns on the trade flags (`Config/Trade.enabled`, `Conf
 | B7 | 8 products back on sale in the Dashboard, read back from Roblox | Advisor | Done (#729) |
 | B8 | Store icons: 10 passes + 16 products + game icon drafted | Kosmint Claude | Done (#746) |
 | B9 | Store icons, game icon and 3 thumbnails approved by a human on #703 | muhammet842 | Icons + game icon Done (2026-12-08); thumbnails not approved, retake (B10) |
-| B10 | Thumbnail retakes on the phone simulator, no upscaling, game UI off, same captions: flight (beam on a creature, 3-4 creatures, one rare glow, Sunset Heights), reward (full Galaxy Aquarium or collection, no VIP tag), base (rocket liftoff if possible); preview on #703 | Lead | Retaken (#765, preview on #703); waiting for a human to pick 1 or 1b and OK the 834x469 size |
+| B10 | Thumbnail retakes at 1920x1080 (PC viewport), no upscaling, game UI off, same captions except the reward one: flight (beam on a creature, 3-4 creatures, one rare glow, Sunset Heights), reward (full Galaxy Aquarium or collection, no VIP tag), base (rocket liftoff if possible); preview on #703 | Lead | Humans picked 1b + 2 + 3 (#703); retaken at 1920x1080 on the PC viewport, same framing, reward caption "COLLECT GLOWING CREATURES" (this PR, preview on #703); upload Open (B11) |
 | B11 | Upload icons, thumbnails, game icon; enter pass/product descriptions (`plan/qa/store-listing.md` section 6) and the game description (section 2) | Advisor | Icons + pass/product descriptions Done (2026-12-08, ids on #703); pet descriptions to re-enter (B18); thumbnails waiting (B10) |
 | B12 | In-game Shop cards use the uploaded icons instead of letter placeholders (#752) | Lead | Done (#763) |
 | B13 | New players: no explosion and 3 easy catches before tutorial step 3 is done (#748) | Kosmint Claude | Done (#754) |
@@ -31,11 +31,16 @@ changes prices and never turns on the trade flags (`Config/Trade.enabled`, `Conf
 | B15 | Locked-station banners sized in studs, hidden from the spawn (#743, PR #744) | Kosmint Claude | Done (#744) |
 | B16 | Experience questionnaire (maturity / content labels) answered in the Dashboard | muhammet842 | Open |
 | B17 | Group/owner and Droners group set up as in `store-listing.md` section 7 | Kosmint | Open |
-| B18 | Pet texts match the models (Nimbus cloud cub, Comet kitten, Luna moon bunny): in game (`Config/Creatures` lore) and the Pet1-3 Dashboard descriptions from `store-listing.md` section 6 | Lead (game), Advisor (Dashboard) | Game Done (this PR); Dashboard Open |
+| B18 | Pet texts match the models (Nimbus cloud cub, Comet kitten, Luna moon bunny): in game (`Config/Creatures` lore) and the Pet1-3 Dashboard descriptions from `store-listing.md` section 6 | Lead (game), Advisor (Dashboard) | Game Done (#764); Dashboard Open (Advisor) |
+| B19 | Pet purchase: the pet joins a free buddy slot by itself (or a message says "Storage → + BUDDY" when slots are full), a permanent line on the pet card, message only after the server granted it (#769) | Kosmint Claude | Open |
+| B20 | Server Luck: an announcement for the whole server (who, how many x, how many minutes) and a countdown chip at the base and in flight, also for players who join later (#770) | Kosmint Claude | Open |
+| B21 | Buddies explained: a line in the Storage panel, "buddy" wording on the HUD chip and the +1 Pet Slot / Pet Trail cards (#771) | Lead | Open (PR #775) |
 
 Done since the first version: #750 new-player copy (#757), #751 wallet glow (#758), sound gaps from the
 audit #755 (#759). Phone performance on a real device: human test E (Studio's simulator runs at 60 FPS
 and can't show phone memory).
+
+After the blockers, not blocking the release: #772 messages after potion / coin pack / skin purchases and the group gift, #773 rewards outside the shop that are silent or don't say where they went.
 
 Not in the first release: Chapter 2 sky art #404 (`post-release`).
 
