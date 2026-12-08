@@ -19,6 +19,9 @@
 --     needs an Attachment named "Entrance" on the ground at its entrance, LookVector pointing out.
 --     A 12 x 10 x 12 box in front of it must hold no part of anything else. The station's own parts
 --     are allowed (its own planter in its own doorway is a design choice, not checked here).
+--     Small stations (humans 2026-12-08, #648): a console or kiosk whose visible parts span at most
+--     10 studs across and 5 deep, measured in its Entrance's frame, gets a 6 x 8 x 6 box instead
+--     (a bench is used standing right at it, not walked into like a building).
 --  c. Sight lines (layout rule, humans 2026-12-01; plan/03_ART_AND_AUDIO.md "Base layout"): from the
 --     spawn AND from the ramp (eye height 5: 3 studs in front of the LaunchPad's Entrance) to every
 --     station's part named Sign and to its Entrance (3 studs up). Rays go to the sign's centre and
@@ -60,6 +63,8 @@ local FLOATING_TAG = "Floating"
 local TOUCH_SLACK = 0.2
 local EYE = 5
 local BOX = Vector3.new(12, 10, 12)
+local SMALL_BOX = Vector3.new(6, 8, 6)
+local SMALL_MAX = Vector2.new(10, 5) -- across x deep, in the Entrance's frame
 local KNOWN_STATIONS = { "Hangar", "Workshop", "Market", "Storage", "LaunchPad", "Aquarium" }
 
 local base = workspace:FindFirstChild("Base")
@@ -348,9 +353,36 @@ local function run(): string
 			err("entrance", st.Name .. " has no Entrance attachment")
 		else
 			entrances += 1
-			local cf = att.WorldCFrame * CFrame.new(0, 0.6 + BOX.Y / 2, -BOX.Z / 2)
+			-- the station's own size in its Entrance's frame: across (X) and deep (Z)
+			local frame = att.WorldCFrame
+			local minX, maxX, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge
+			for _, d in st:GetDescendants() do
+				if d:IsA("BasePart") and visible(d) then
+					local h = d.Size / 2
+					for _, sx in { -1, 1 } do
+						for _, sy in { -1, 1 } do
+							for _, sz in { -1, 1 } do
+								local c = frame:PointToObjectSpace(d.CFrame * Vector3.new(sx * h.X, sy * h.Y, sz * h.Z))
+								minX, maxX = math.min(minX, c.X), math.max(maxX, c.X)
+								minZ, maxZ = math.min(minZ, c.Z), math.max(maxZ, c.Z)
+							end
+						end
+					end
+				end
+			end
+			local small = maxX - minX <= SMALL_MAX.X and maxZ - minZ <= SMALL_MAX.Y
+			local box = if small then SMALL_BOX else BOX
+			if small then
+				notes[("%s: small station (%.1f x %.1f), 6 x 8 x 6 entrance box"):format(
+					st.Name,
+					maxX - minX,
+					maxZ - minZ
+				)] =
+					true
+			end
+			local cf = frame * CFrame.new(0, 0.6 + box.Y / 2, -box.Z / 2)
 			local params = blockerParams(withLocked(st, { st, paths, plateau }))
-			for _, q in workspace:GetPartBoundsInBox(cf, BOX, params) do
+			for _, q in workspace:GetPartBoundsInBox(cf, box, params) do
 				err("entrance", ("%s: %s stands in front of the entrance"):format(st.Name, label(q)))
 			end
 		end
