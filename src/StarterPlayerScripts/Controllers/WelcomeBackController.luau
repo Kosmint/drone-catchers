@@ -435,7 +435,7 @@ function WelcomeBackController.init()
 			-- short absence (reconnect, server hop): a small toast, never the modal over LAUNCH
 			local n = WelcomeBackRules.toastCoins(coins)
 			if n then
-				task.delay(1.5, showToast, string.format("+%s coins while you were away", NumberFormat.short(n)))
+				task.delay(1.5, showToast, "+" .. NumberFormat.coins(n) .. " while you were away")
 			end
 		end
 	end)
