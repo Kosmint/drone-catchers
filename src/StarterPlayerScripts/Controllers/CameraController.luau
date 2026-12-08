@@ -209,11 +209,16 @@ end
 -- Pick the framing once: try yaws around CameraYaw at several rocket heights; keep the yaw whose
 -- smallest clear distance is largest (ties: first = closest to CameraYaw).
 -- Returns yaw, camD, fov (fov raised when camD < d so the frame height stays the same).
-local CANDIDATE_YAWS = { 0, 20, -20, 40, -40, 60, -60, 90, -90, 120, -120, 180 }
+-- Only small yaws (<= 45 degrees: the flight blend comes from the default side). Crowding is solved by
+-- moving the camera in (down to 0.45 d), not by turning. Best smallest clear distance wins; near-ties
+-- (within 10 %) go to the yaw closest to CameraYaw (the list is ordered closest first).
+local CANDIDATE_YAWS = { 0, 15, -15, 30, -30, 45, -45 }
 local CANDIDATE_HEIGHTS = { 0, 10, 20, 40, 80 }
 local FRAMING_RADIUS = 3
+local MIN_FRAMING = 0.45
 local function chooseFraming(pivot: Vector3, baseYaw: number, frame: number): (number, number, number)
 	local d = (frame / 2) / math.tan(math.rad(ASCENT_END_FOV / 2))
+	local floorD = d * MIN_FRAMING
 	local function minClearFor(yaw: number): number
 		local minClear = d
 		for _, h in CANDIDATE_HEIGHTS do
@@ -221,28 +226,37 @@ local function chooseFraming(pivot: Vector3, baseYaw: number, frame: number): (n
 			local dir, fullD = ascentEyeVector(aim, yaw, d)
 			-- wide probe (r 3), then shorten until the eye has a clear neighbourhood
 			local clear = clearDistance(aim, dir, fullD, FRAMING_RADIUS)
-			while clear > fullD * 0.6 and eyeCrowded(aim + dir * clear, FRAMING_RADIUS) do
+			while clear > floorD and eyeCrowded(aim + dir * clear, FRAMING_RADIUS) do
 				clear -= 2
+			end
+			if clear < floorD or eyeCrowded(aim + dir * clear, FRAMING_RADIUS) then
+				return 0 -- blocked even at the closest allowed distance
 			end
 			minClear = math.min(minClear, clear * d / fullD)
 		end
 		return minClear
 	end
-	-- the default yaw wins unless it is blocked (a small yaw keeps blendToFlight smooth)
-	local bestYaw, bestMin = baseYaw, minClearFor(baseYaw)
-	if bestMin < d * 0.9 then
-		for _, off in CANDIDATE_YAWS do
-			if off ~= 0 then
-				local yaw = baseYaw + math.rad(off)
-				local minClear = minClearFor(yaw)
-				if minClear > bestMin + 0.01 then
-					bestYaw, bestMin = yaw, minClear
+	local baseMin = minClearFor(baseYaw)
+	local bestYaw, bestMin = baseYaw, baseMin
+	-- the default yaw wins unless it is blocked
+	if baseMin < d * 0.9 then
+		local mins: { number } = {}
+		local top = 0
+		for i, off in CANDIDATE_YAWS do
+			mins[i] = if off == 0 then baseMin else minClearFor(baseYaw + math.rad(off))
+			top = math.max(top, mins[i])
+		end
+		if top >= floorD then
+			for i, off in CANDIDATE_YAWS do
+				if mins[i] >= top * 0.9 then
+					bestYaw, bestMin = baseYaw + math.rad(off), mins[i]
+					break
 				end
 			end
 		end
 	end
-	-- never closer than 0.6 d; the per-frame safety cast handles the rest
-	local camD = math.clamp(bestMin - 0.5, d * 0.6, d)
+	-- nothing within 45 degrees reaches 0.45 d: default yaw at 0.45 d, the safety cast does the rest
+	local camD = if bestMin >= floorD then math.clamp(bestMin - 0.5, floorD, d) else floorD
 	local fov = math.clamp(math.deg(2 * math.atan((frame / 2) / camD)), ASCENT_END_FOV, 70)
 	return bestYaw, camD, fov
 end
