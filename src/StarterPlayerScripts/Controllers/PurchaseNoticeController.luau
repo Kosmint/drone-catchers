@@ -12,6 +12,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
 local PurchaseNotice = require(Shared.PurchaseNotice)
+local PurchaseFxController = require(script.Parent.PurchaseFxController)
 local UiLayers = require(script.Parent.UiLayers)
 
 local PANEL = Color3.fromRGB(11, 18, 32)
@@ -120,10 +121,14 @@ function PurchaseNoticeController.start()
 		if type(payload) ~= "table" then
 			return
 		end
-		local info = payload :: { key: unknown, equipped: unknown }
-		local text = PurchaseNotice.message(info.key, info.equipped)
+		local info = payload :: { key: unknown, equipped: unknown, coins: unknown }
+		local text = PurchaseNotice.message(info.key, info.equipped, info.coins)
 		if text ~= nil then
 			PurchaseNoticeController.show(text)
+		end
+		local coins = PurchaseNotice.coinAmount(info.coins)
+		if coins ~= nil then
+			PurchaseFxController.coinBurst(coins)
 		end
 	end)
 end

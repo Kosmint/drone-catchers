@@ -27,5 +27,24 @@ check(P.message("NoSuchKey", true) == nil, "unknown key")
 check(P.message(5, true) == nil, "non-string key")
 check(P.message("Pet2", true) ~= nil, "second pet")
 
+local potion = P.message("PotionLuck1", nil, nil)
+check(
+	potion ~= nil
+		and string.find(potion, "Luck Potion I added!", 1, true) ~= nil
+		and string.find(potion, "USE", 1, true) ~= nil,
+	"potion text"
+)
+local skin = P.message("SkinCometChaser", nil, nil)
+check(
+	skin ~= nil
+		and string.find(skin, "Comet Chaser skin is yours!", 1, true) ~= nil
+		and string.find(skin, "EQUIP", 1, true) ~= nil,
+	"skin text"
+)
+check(P.message("CoinPackSmall", nil, 1000) == "+1K coins!", "coin pack text")
+check(P.message("CoinPackSmall", nil, nil) == nil, "coin pack without an amount: no text")
+check(P.message("CoinPackSmall", nil, -5) == nil and P.message("CoinPackSmall", nil, 0 / 0) == nil, "bad amounts")
+check(P.coinAmount(1000) == 1000 and P.coinAmount("x") == nil and P.coinAmount(0) == nil, "coinAmount")
+
 print(`PurchaseNotice: {passed} passed, {failures} failed`)
 process.exit(if failures == 0 then 0 else 1)
