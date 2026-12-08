@@ -76,7 +76,7 @@ function SkinBayView.effectChips(skin: Skins.Skin): { EffectChip }
 				local preset = if slotPresets then slotPresets[presetId] else nil
 				if preset then
 					table.insert(out, {
-						slot = slot,
+						slot = rawSlot,
 						label = SLOT_LABELS[slot],
 						color = preset.color,
 						accent = preset.accent,
