@@ -4,7 +4,7 @@
 --   * one short line at a time in a small card ("STEP 2 / 7" + the text from Config/Tutorial) with
 --     a Skip button (asks once more before it skips). At the base it sits just above the launch
 --     buttons, so it never covers the station arrows in the upper half of the view (at the top it
---     hid the console's arrow on a phone); in flight it goes to the top, off the play area;
+--     hid the console's arrow on a phone); in flight it sits above the cargo bay, between the HUD buttons;
 --   * at the base a bobbing arrow over the next station (launch console, Market, Galaxy Aquarium,
 --     Drone Hangar), placed like the station status cards (StationBillboard: just above the Sign,
 --     which is in view from the paths). Only the arrow: the card above already names the station,
@@ -24,14 +24,17 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
+local BeamHintText = require(Shared.BeamHintText)
 local Net = require(Shared.Net)
 local Tutorial = require(Shared.Config.Tutorial)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
+local CatchEvents = require(Controllers.CatchEvents)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
+local InputController = require(Controllers.InputController)
 local ModalState = require(Controllers.ModalState)
 local PanelLayout = require(Controllers.PanelLayout)
 local PlotLocator = require(Controllers.PlotLocator)
@@ -47,7 +50,10 @@ local TEXT_MIN = 17
 local CARD_W = 460
 local CARD_TOP = 84 -- logical px: under the sky event chip (only until the HUD's launch buttons exist)
 local CARD_GAP = 10 -- real px between the card and the launch buttons under it
-local CARD_TOP_FLIGHT = 8 -- in flight the chip sits on the right: the card goes up, off the play area
+local CARD_TOP_FLIGHT = 8 -- fallback in flight when the cargo bay is not there yet
+local CARD_MIN_W = 300 -- the narrowest the card gets in flight (it squeezes between the HUD buttons)
+local CARD_FLIGHT_GAP = 10 -- real px between the card and the cargo bay under it in flight
+local CATCH_GOAL = 3 -- Catch3: creatures to catch (same number as Shared/TutorialRules)
 local EDGE_MARGIN = 120 -- real px: a station this close to the screen's side edge counts as out of view
 local SIDE_GAP = 14 -- real px between the hint card and the turn arrow beside it
 local CONSOLE_REACH = 14 -- studs: close enough to the launch console for WalkToConsole
@@ -97,6 +103,7 @@ local edgeArrow: TextLabel? = nil
 local glowTrove: any = nil
 local glowStep: string? = nil
 local reported: { [string]: boolean } = {}
+local caught = 0 -- server-confirmed catches counted for the Catch3 step ("1 / 3")
 
 local function make(class: string, props: { [string]: any }, children: { Instance }?): any
 	local inst = Instance.new(class)
@@ -157,6 +164,56 @@ local function targetPart(stepId: string): BasePart?
 		return n.PrimaryPart or n:FindFirstChildWhichIsA("BasePart", true)
 	end
 	return nil
+end
+
+----------------------------------------------------------------------------
+-- step text
+----------------------------------------------------------------------------
+-- The beam input of the current device, read from the Beam action's bindings (not hard-coded).
+local function beamHint(): string
+	local device = InputController.device()
+	if device == "touch" then
+		return "Hold the BEAM button on 3 creatures to catch them."
+	end
+	local keys: { string } = {}
+	local pad: { string } = {}
+	local ok, action = pcall(InputController.action, "Beam")
+	if ok then
+		for _, b in action:GetChildren() do
+			if b:IsA("InputBinding") then
+				local name = b.KeyCode.Name
+				if
+					string.sub(name, 1, 6) == "Button"
+					or string.sub(name, 1, 10) == "Thumbstick"
+					or string.sub(name, 1, 4) == "DPad"
+				then
+					table.insert(pad, name)
+				elseif name ~= "Unknown" and name ~= "None" and name ~= "Touch" then
+					table.insert(keys, name)
+				end
+			end
+		end
+	end
+	if device == "gamepad" then
+		local PAD_NAMES = { ButtonR2 = "RT", ButtonL2 = "LT", ButtonR1 = "RB", ButtonL1 = "LB" }
+		local n = pad[1]
+		local label = if n then (PAD_NAMES[n] or string.sub(n, 7)) else "the trigger"
+		return `Hold {label} on 3 creatures to catch them.`
+	end
+	return BeamHintText.pcHint(keys, CATCH_GOAL)
+end
+
+-- the card's line for a step: device-aware beam hint, LAUNCH on step 1, "fly again" at the base
+local function stepText(stepId: string, index: number, base: boolean): string
+	if stepId == "WalkToConsole" then
+		return "Press LAUNCH to fly (or walk to the launch console)."
+	elseif stepId == "Catch3" then
+		if base then
+			return `Caught {caught} / {CATCH_GOAL}. Press LAUNCH to fly again!`
+		end
+		return `{beamHint()}\nCaught {caught} / {CATCH_GOAL}`
+	end
+	return Tutorial.steps[index].text
 end
 
 ----------------------------------------------------------------------------
@@ -446,10 +503,23 @@ local lastShown: string? = nil
 -- the card's (anchor Y, logical Y): at the base its bottom edge just above the top of the HUD's
 -- lower launch group (chapter picker / LAUNCH), measured on screen; in flight at the top
 local function cardPlace(flying: boolean): (number, number)
-	if flying then
-		return 0, CARD_TOP_FLIGHT
-	end
 	local sg = gui
+	if flying and InputController.device() ~= "touch" then
+		-- PC / gamepad: under the sky event chip, clear of the toasts above the cargo bay
+		return 0, CARD_TOP
+	end
+	if flying then
+		-- bottom centre just above the cargo bay: the top has the battery / zone panels on a phone
+		local fh = player.PlayerGui:FindFirstChild("HUD")
+		local fl = fh and fh:FindFirstChild("Flight")
+		local bay = fl and fl:FindFirstChild("CargoBay")
+		if not (sg and bay and bay:IsA("GuiObject") and bay.Visible) then
+			return 0, CARD_TOP_FLIGHT
+		end
+		local sc = sg:FindFirstChild("PanelScale")
+		local sv = if sc and sc:IsA("UIScale") and sc.Scale > 0 then sc.Scale else 1
+		return 1, (bay.AbsolutePosition.Y - sg.AbsolutePosition.Y - CARD_FLIGHT_GAP) / sv
+	end
 	local hud = player.PlayerGui:FindFirstChild("HUD")
 	local base = hud and hud:FindFirstChild("Base")
 	if not (sg and hud and hud:IsA("ScreenGui") and base and base:IsA("GuiObject")) then
@@ -469,6 +539,31 @@ local function cardPlace(flying: boolean): (number, number)
 	end
 	local real = hud.AbsolutePosition.Y + top - sg.AbsolutePosition.Y - CARD_GAP
 	return 1, real / scale
+end
+
+-- the card's width: in flight it stays clear of the BEAM / RECALL buttons on the right (same room
+-- on the left, so it stays centred over the cargo bay), at the base the usual width
+local function cardWidth(flying: boolean): number
+	local sg = gui
+	if not (flying and sg) then
+		return CARD_W
+	end
+	local hud = player.PlayerGui:FindFirstChild("HUD")
+	local fl = hud and hud:FindFirstChild("Flight")
+	local left = math.huge
+	for _, name in { "Beam", "Recall" } do
+		local b = fl and fl:FindFirstChild(name)
+		if b and b:IsA("GuiObject") and b.Visible then
+			left = math.min(left, b.AbsolutePosition.X)
+		end
+	end
+	if left == math.huge then
+		return CARD_W
+	end
+	local sc = sg:FindFirstChild("PanelScale")
+	local sv = if sc and sc:IsA("UIScale") and sc.Scale > 0 then sc.Scale else 1
+	local half = left - sg.AbsolutePosition.X - sg.AbsoluteSize.X / 2 - 12
+	return math.clamp(2 * half / sv, CARD_MIN_W, CARD_W)
 end
 
 local function update()
@@ -495,13 +590,15 @@ local function update()
 		local anchorY, y = cardPlace(flying)
 		card.AnchorPoint = Vector2.new(0.5, anchorY)
 		card.Position = UDim2.new(0.5, 0, 0, y)
+		card.Size = UDim2.fromOffset(cardWidth(flying), 0)
 	end
 	if stepLabel and textLabel then
 		stepLabel.Text = `STEP {index} / {#Tutorial.steps}`
-		textLabel.Text = Tutorial.steps[index].text
+		textLabel.Text = stepText(stepId, index, base)
 	end
 	if lastShown ~= stepId then
 		lastShown = stepId
+		caught = 0
 		table.clear(reported) -- a step shown again (e.g. after `tutorial reset`) may report again
 		confirmSkip = false
 		if skipButton then
@@ -562,6 +659,13 @@ function TutorialController.start()
 		end
 	end)
 	ModalState.Changed:Connect(update)
+	CatchEvents.Caught:Connect(function(info: any)
+		-- a server-confirmed catch (test catches don't count); the count restarts with the step
+		if currentStep() == "Catch3" and not (type(info) == "table" and info.isTest) then
+			caught = math.min(caught + 1, CATCH_GOAL)
+			update()
+		end
+	end)
 	RunService.RenderStepped:Connect(updateEdgeArrow)
 	task.spawn(function()
 		while true do
