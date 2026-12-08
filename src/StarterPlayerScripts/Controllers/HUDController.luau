@@ -926,7 +926,7 @@ local function buildBase()
 	}, C.cyan, true)
 	refs.wallet = wallet
 	label({
-		Text = "COINS",
+		Text = "WALLET",
 		TextSize = 16,
 		TextColor3 = C.muted,
 		Position = UDim2.fromOffset(14, 10),
