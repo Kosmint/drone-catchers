@@ -51,7 +51,8 @@ Player-test findings (2026-12-08), all before the public release:
 | P3 | Sky Map spacing, Potions scroll (PC wheel and phone-simulator drag OK with 9 types), station badge grid (#785) | Kosmint Claude | Done (#790) |
 | P4 | Inventory button in the left column, filters with counts, equip buddies (#787) | Kosmint Claude | Done (#794) |
 | P5 | Permanent land plaques removed; For Sale sign says what the land gives (#788) | Lead | Done (#789) |
-| P6 | East Terrace crystals and shrubs, Lab Wing redo (#788; place v695) | Lead | East Terrace approved; Lab Wing round 2 waiting (muhammet842's approval on #703) |
+| P6 | East Terrace crystals and shrubs, Lab Wing redo (#788; place v695) | Lead | Done: both approved by muhammet842, backups deleted (place v699) |
+| P7 | Plaza fixes from muhammet842's playtest: VIP crown off the path crossing to the plaza edge with its own sign; Skin Bay / Shop / Achievements console boxes removed, E prompt on the sign (place v704); #797 Fusion odds whole lines + Storage filter groups + buddy status line; #799 Thunderstorm clouds world-anchored, none in Edge of Space | Lead + Kosmint's Claude | Done: Studio-tested PC + phone; full flight + catch + sell + upgrade test, console clean; place **v707** (not published) |
 
 Not in the first release: Chapter 2 sky art #404 (`post-release`).
 
