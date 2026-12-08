@@ -1,10 +1,11 @@
 """Draft store thumbnails from Studio captures. Nothing is uploaded.
 
 Usage: python art/store_thumbs.py <flight> <reward> <base>
-The captures come from the 667x375 phone simulator (ActualResolution) with the game UI hidden
-(see plan/qa/store-listing.md, section 3); the base shot may be a frame pulled from a
-video_capture of the launch. Each one is centre-cropped to 16:9 at its own resolution (no
-upscaling, no zoom) and given the game title and a short tagline, sized to the image.
+The captures come from a 1920x1080 PC playtest viewport with the game UI hidden (see
+plan/qa/store-listing.md, section 3); the base shot may be a frame pulled from a video_capture of
+the launch (the encoder rounds the height to 1088, so that viewport is 1920x1088). Each one is
+centre-cropped to 16:9 at its own resolution (no upscaling, no zoom) and given the game title and
+a short tagline, sized to the image.
 Output: art/out/store-thumbs/thumb_<n>.png and _sheet.png.
 """
 
@@ -17,8 +18,8 @@ OUT = os.path.join(os.path.dirname(__file__), "out", "store-thumbs")
 FONT_TITLE = "C:/Windows/Fonts/seguibl.ttf"
 FONT_TAG = "C:/Windows/Fonts/segoeuib.ttf"
 
-# taglines, in the order flight, reward, base (unchanged since #747)
-TAGLINES = ["CATCH SKY CREATURES", "BUILD YOUR SKY BASE", "LAUNCH. CATCH. COLLECT."]
+# taglines, in the order flight, reward, base (#747; reward caption matches the aquarium, 2026-12-08)
+TAGLINES = ["CATCH SKY CREATURES", "COLLECT GLOWING CREATURES", "LAUNCH. CATCH. COLLECT."]
 
 
 def font(path: str, size: int) -> ImageFont.FreeTypeFont:
