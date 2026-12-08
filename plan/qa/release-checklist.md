@@ -22,7 +22,7 @@ changes prices and never turns on the trade flags (`Config/Trade.enabled`, `Conf
 | B7 | 8 products back on sale in the Dashboard, read back from Roblox | Advisor | Done (#729) |
 | B8 | Store icons: 10 passes + 16 products + game icon drafted | Kosmint Claude | Done (#746) |
 | B9 | Store icons, game icon and 3 thumbnails approved by a human on #703 | muhammet842 | Icons + game icon Done (2026-12-08); thumbnails not approved, retake (B10) |
-| B10 | Thumbnail retakes on the phone simulator, no upscaling, game UI off, same captions: flight (beam on a creature, 3-4 creatures, one rare glow, Sunset Heights), reward (full Galaxy Aquarium or collection, no VIP tag), base (rocket liftoff if possible); preview on #703 | Lead | Open |
+| B10 | Thumbnail retakes on the phone simulator, no upscaling, game UI off, same captions: flight (beam on a creature, 3-4 creatures, one rare glow, Sunset Heights), reward (full Galaxy Aquarium or collection, no VIP tag), base (rocket liftoff if possible); preview on #703 | Lead | Retaken (#765, preview on #703); waiting for a human to pick 1 or 1b and OK the 834x469 size |
 | B11 | Upload icons, thumbnails, game icon; enter pass/product descriptions (`plan/qa/store-listing.md` section 6) and the game description (section 2) | Advisor | Icons + pass/product descriptions Done (2026-12-08, ids on #703); pet descriptions to re-enter (B18); thumbnails waiting (B10) |
 | B12 | In-game Shop cards use the uploaded icons instead of letter placeholders (#752) | Lead | Done (#763) |
 | B13 | New players: no explosion and 3 easy catches before tutorial step 3 is done (#748) | Kosmint Claude | Done (#754) |
