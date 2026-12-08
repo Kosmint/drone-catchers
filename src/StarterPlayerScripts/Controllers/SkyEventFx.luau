@@ -6,7 +6,7 @@
 --   * once a second: the event on in the run's chapter (SkyEventSchedule.active, or the Studio
 --     attribute "SkyEventPreview" through Shared/SkyEventPreview, the same fake the chip uses). The
 --     visuals show only while the drone's zone is the occurrence's zone.
---   * a scene fades in and out over FADE seconds (one CanvasGroup per camera-locked card, so the fade
+--   * a scene fades in and out over FADE seconds (one CanvasGroup per camera-locked card; Thunderstorm clouds are world cards, so the fade
 --     is one property; single-Frame cards and the low tier fade transparencies directly). A scene is
 --     built per occurrence and destroyed after it faded out, on a zone change, when the event ends,
 --     and at finish(). A fading-out scene of the same event is revived, not rebuilt.
@@ -25,6 +25,7 @@ local Shared = ReplicatedStorage.Shared
 local Audio = require(Shared.Config.Audio)
 local Balance = require(Shared.Config.Balance)
 local Quality = require(Shared.Quality)
+local SkyArt = require(Shared.Config.SkyArt)
 local SkyEventArt = require(Shared.Config.SkyEventArt)
 local SkyEventPreview = require(Shared.SkyEventPreview)
 local SkyEventSchedule = require(Shared.SkyEventSchedule)
@@ -48,6 +49,15 @@ local STING_WINDOW = 3 -- the sting plays only when the event started this recen
 local MAX_CARD = 2040
 local MAX_PARTICLE_LIFE = 5 -- longest emitter Lifetime (s): a retired scene lives this long past its fade
 
+-- a layer with demo parallax factor d sits where perspective scrolls it at d x the flight plane
+-- (as SkyController.planeZ)
+local function planeZ(d: number): number
+	if d == 1 then
+		return -1 -- just behind the flight plane, never hides the drone or creatures
+	end
+	return CAM_DIST - CAM_DIST / d
+end
+
 -- distance offsets behind the mountains (SkyController: stars +19, sun +16, moon +13, planet +10,
 -- earth +5). Smaller = nearer the camera = drawn in front.
 local OFFSET = {
@@ -55,7 +65,6 @@ local OFFSET = {
 	tint = 2,
 	bolt = 3,
 	whale = 3.5,
-	storm = 4,
 	streaks = 3,
 	rift = 8,
 	nebula = 14, -- Chapter 2: behind the big Moon (12), in front of the dust band (15) and stars (19)
@@ -99,6 +108,16 @@ type Card = {
 
 type Follow = { part: Part, kind: string, depth: number, sx: number, sy: number }
 
+type StormCloud = {
+	gui: SurfaceGui,
+	img: ImageLabel,
+	x: number,
+	y: number,
+	r: number,
+	halfH: number, -- half the view height at the card's depth: the card is on screen within this of the camera
+	base: number, -- ImageTransparency at full alpha
+}
+
 type Scene = {
 	id: string,
 	trove: any,
@@ -114,6 +133,7 @@ type Scene = {
 	t: number,
 	-- scene scratch (per event)
 	rift: Card?,
+	worldClouds: { StormCloud },
 	boltImg: ImageLabel?,
 	flash: Frame?,
 	boltLeft: number,
@@ -443,28 +463,64 @@ local function buildCrystalHail(s: Scene)
 	table.insert(s.follows, { part = p, kind = "above", depth = 0, sx = 0, sy = 0 })
 end
 
--- THUNDERSTORM: storm clouds across the top third, a violet tint, a bolt + flash every 4-8 s
-local function buildThunderstorm(s: Scene)
-	local cloudArt = SkyEventArt.sprites.stormCloud
-	local clouds = newFullCard(s, "StormClouds", OFFSET.storm, 1.2, lowDirect())
-	local n = if Quality.isLow() then 3 else rng:NextInteger(4, 5)
+-- world-anchored storm clouds (#798): flat cards at fixed altitudes in Sunset Heights, at
+-- SkyController's parallax depths (planeZ), so they scroll with the climb. The SurfaceGui is only
+-- enabled while the card is on screen. Everything is owned by the scene trove.
+local STORM_ALT_MIN = 205 -- studs above the flight origin: inside Sunset Heights (200-400),
+local STORM_ALT_MAX = 355 -- and clear of Edge of Space, so nothing is on screen above 400
+local STORM_DEPTHS = { 0.5, 0.7, 0.85, 1 }
+local STORM_DARK = Color3.fromRGB(95, 85, 125)
+local STORM_LIGHT = Color3.fromRGB(120, 105, 150)
+
+local function buildStormClouds(s: Scene)
+	local n = if Quality.isLow() then 4 else 7
+	local tone = SkyArt.cloudBaseTone
 	for i = 1, n do
-		local l = image(clouds.group, cloudArt)
-		l.AnchorPoint = Vector2.new(0.5, 0.5)
-		local x = (i - 0.5) / n + rng:NextNumber(-0.04, 0.04)
-		l.Position = UDim2.fromScale(x, rng:NextNumber(0.07, 0.2))
-		l.Size = UDim2.fromScale(rng:NextNumber(0.34, 0.46), 0)
-		aspectOf(l, cloudArt.pxW / cloudArt.pxH, Enum.DominantAxis.Width)
-		fadeImage(clouds, l, 0.02)
-		l.ImageColor3 = Color3.fromRGB(70, 60, 100)
-		-- a slow sideways sway (looping, reverses itself)
-		playTween(
-			s,
-			l,
-			TweenInfo.new(rng:NextNumber(7, 11), Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-			{ Position = UDim2.fromScale(x + 0.03, l.Position.Y.Scale) }
-		)
+		local d = STORM_DEPTHS[(i - 1) % #STORM_DEPTHS + 1]
+		-- stratified altitudes, squeezed toward the bottom so the top of the band is thin
+		local u = (i - rng:NextNumber(0.1, 0.9)) / n
+		local alt = STORM_ALT_MIN + (STORM_ALT_MAX - STORM_ALT_MIN) * u ^ 1.3
+		local x = (((i * 0.618) % 1) * 2 - 1) * 200 + rng:NextNumber(-20, 20) -- studs around the origin
+		local art = SkyArt.clouds[rng:NextInteger(1, #SkyArt.clouds)]
+		local scale = rng:NextNumber(0.9, 1.3) * (0.55 + 0.45 * d) / d * (F.viewHeight / VIEW_UNITS)
+		local w, h = art.unitsW * scale, art.unitsH * scale
+		local p = newPart("StormCloud", Vector3.new(w, h, 0.05))
+		local ox, oy = ORIGIN.X + x, ORIGIN.Y + alt
+		p.CFrame = CFrame.new(ox + (0.5 - art.originU) * w, oy + (art.originV - 0.5) * h, ORIGIN.Z + planeZ(d))
+		s.trove:Add(p)
+		local g = Instance.new("SurfaceGui")
+		g.Face = Enum.NormalId.Back
+		g.LightInfluence = 0
+		g.Brightness = 1.12
+		g.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+		g.CanvasSize = Vector2.new(512, 512 * art.unitsH / art.unitsW)
+		g.ClipsDescendants = true
+		g.Enabled = false -- culled in by the scene step
+		g.Parent = p
+		local img = Instance.new("ImageLabel")
+		img.BackgroundTransparency = 1
+		img.Size = UDim2.fromScale(1, 1)
+		img.Image = art.image
+		img.ScaleType = Enum.ScaleType.Stretch
+		local c = STORM_DARK:Lerp(STORM_LIGHT, rng:NextNumber(0, 1))
+		img.ImageColor3 = Color3.new(math.min(1, c.R / tone), math.min(1, c.G / tone), math.min(1, c.B / tone))
+		img.ImageTransparency = 1
+		img.Parent = g
+		table.insert(s.worldClouds, {
+			gui = g,
+			img = img,
+			x = p.Position.X,
+			y = p.Position.Y,
+			r = math.max(w, h) / 2,
+			halfH = TAN * CAM_DIST / d,
+			base = rng:NextNumber(0.1, 0.25),
+		})
 	end
+end
+
+-- THUNDERSTORM: world-anchored storm clouds, a violet tint, a bolt + flash every 4-8 s
+local function buildThunderstorm(s: Scene)
+	buildStormClouds(s)
 
 	local boltCard = newFullCard(s, "StormBolt", OFFSET.bolt, 1.2)
 	local boltArt = SkyEventArt.sprites.bolt
@@ -508,6 +564,10 @@ local function buildThunderstorm(s: Scene)
 		local f = self.flash
 		if not b or not f then
 			return
+		end
+		local cp = camCF.Position
+		for _, c in self.worldClouds do
+			c.gui.Enabled = math.abs(cp.Y - c.y) < c.halfH + c.r and math.abs(cp.X - c.x) < c.halfH * aspect + c.r
 		end
 		if self.boltLeft > 0 then
 			self.boltLeft -= dt
@@ -827,6 +887,7 @@ local function newScene(id: string, sting: boolean): Scene?
 		step = nil,
 		t = 0,
 		rift = nil,
+		worldClouds = {},
 		boltImg = nil,
 		flash = nil,
 		boltLeft = 0,
@@ -859,6 +920,9 @@ end
 local function setScene(s: Scene, alpha: number)
 	s.alpha = alpha
 	local g = 1 - alpha
+	for _, c in s.worldClouds do
+		c.img.ImageTransparency = 1 - (1 - c.base) * alpha
+	end
 	for _, c in s.cards do
 		if c.direct then
 			for _, f in c.fades do
