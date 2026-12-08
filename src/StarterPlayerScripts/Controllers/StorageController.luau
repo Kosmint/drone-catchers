@@ -56,7 +56,7 @@ local WARN_RATIO = 0.8
 
 -- panel size and layout (#363): logical px (before the ScreenGui UIScale 0.65..1.25)
 local PANEL_MIN = Vector2.new(460, 340)
-local PANEL_MAX = Vector2.new(1000, 680) -- 680: three whole card rows on a wide panel
+local PANEL_MAX = Vector2.new(1000, 700) -- 700: two whole card rows on a wide panel, with the buddy line (#771)
 local PANEL_PAD_X = 36 -- UIPadding left + right
 local PANEL_PAD_Y = 28 -- UIPadding top + bottom
 local GRID_PAD = 16 -- the grid container's UIPadding top + bottom
@@ -987,7 +987,7 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 				local text = if bonus ~= "" and not wasOn then (msgText .. " " .. bonus) else msgText
 				setStatus(text, C.buddy, 3)
 			else
-				setStatus(if callOk then tostring(msg) else "Could not update companion", C.danger, 3)
+				setStatus(if callOk then tostring(msg) else "Could not update buddy", C.danger, 3)
 			end
 			refreshCreatures()
 		end)

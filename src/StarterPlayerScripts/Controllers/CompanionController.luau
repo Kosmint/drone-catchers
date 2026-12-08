@@ -160,10 +160,10 @@ function CompanionController.bonusText(uid: string): string
 end
 
 local REASONS: { [string]: string } = {
-	full = "All companion slots are used. Unequip one first",
-	already = "Already your companion",
+	full = "All buddy slots are used. Unequip one first",
+	already = "Already your buddy",
 	not_owned = "You don't own that creature",
-	not_equipped = "Not your companion",
+	not_equipped = "Not your buddy",
 }
 
 -- Equip if not equipped, else unequip. Returns (ok, message).
@@ -189,7 +189,7 @@ function CompanionController.toggle(uid: string): (boolean, string)
 		data.companions.equipped = r.equipped
 	end
 	CompanionController.Changed:Fire()
-	return true, if equipping then "Companion equipped!" else "Companion unequipped"
+	return true, if equipping then "Buddy equipped!" else "Buddy unequipped"
 end
 
 ----------------------------------------------------------------------------
