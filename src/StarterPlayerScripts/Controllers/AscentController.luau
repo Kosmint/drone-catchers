@@ -7,7 +7,7 @@
 --   Separation -> keep filming the drone until the flight camera takes over (blendToFlight, or
 --   enterFlight after a fade), then clean up. If the flight never starts (aborted launch), the
 --   camera goes back to the character.
--- (#353) The climb is 7 s: the camera pulls back so the island shrinks below; a 3D cloud layer
+-- (#353) The climb is 7 s: the camera holds one close frame on the rocket (#801); a 3D cloud layer
 -- (built per launch from Map.CloudSea's cloud mesh, client only) sits across the rocket's path, so
 -- the rocket is seen entering it and coming out above; the flame, smoke and a small camera shake
 -- grow with the speed. The cloud curtain (CloudTransition) only starts after that.
@@ -42,6 +42,8 @@ local CLOUD_COLOR = Color3.fromRGB(242, 238, 248)
 local SHAKE_MIN, SHAKE_MAX = 0.02, 0.09 -- camera shake while climbing, by speed
 local SEPARATE_AT = 0.85 -- ascent alpha of the separation
 local SLIDE_SPEED = 14 -- studs/s the drone leaves the bay with
+local LEAD_MAX = 6 -- studs the focus leads the climbing rocket
+local LEAD_EASE_OUT = 0.4 -- s to remove the lead after the release
 local FOCUS_TO_DRONE = 0.55 -- s for the camera focus to move from the rocket to the drone
 local HANDOVER_WAIT = 2.5 -- s after Separation without a flight camera = aborted launch
 local ROTOR_MAX = 38 -- rad/s once spun up
@@ -91,6 +93,7 @@ local seconds = Rocket.ascentSeconds
 local t = 0
 local t0 = 0 -- os.clock() at AscentStart
 local separatedAt = -1 -- t of the separation, -1 = not yet
+local leadStuds = 0 -- how far the focus leads the rocket (studs); eased out after the release
 local grade = "Good" -- the grade of the ascent in progress
 local pendingGrade = "Good" -- from MinigameResult; taken by the next AscentStart, then reset
 local look: GradeLook = GRADE_LOOK.Good
@@ -536,6 +539,27 @@ local function separate(now: CFrame)
 	droneVel = rocketVel * 0.7 + slideDir * SLIDE_SPEED
 end
 
+-- (#803) the rocket goes through the cloud layer, the camera never does: a puff fades out as the
+-- camera gets within its radius, so no frame is ever filled by a single puff
+local function fadeCloudsNearCamera()
+	local f = folder
+	local layer = f and f:FindFirstChild("CloudLayer")
+	if not layer then
+		return
+	end
+	local camPos = workspace.CurrentCamera.CFrame.Position
+	for _, c in layer:GetChildren() do
+		if c:IsA("BasePart") then
+			-- largest dimension: the mesh is scaled and may be rotated, so its reach is unknown
+			local r = math.max(c.Size.X, c.Size.Y, c.Size.Z) / 2
+			local dist = (c.Position - camPos).Magnitude
+			-- opaque beyond r + 20, gone inside r + 8
+			local a = math.clamp((dist - (r + 8)) / 12, 0, 1)
+			c.Transparency = 1 - a
+		end
+	end
+end
+
 local function step(rawDt: number)
 	local dt = math.min(rawDt, 1 / 20) -- smoothing only; the sequence runs on the wall clock
 	t = os.clock() - t0 -- like ExpeditionController's ascent timer, so a low frame rate can't lag it
@@ -613,12 +637,16 @@ local function step(rawDt: number)
 		for _, r in rotors do
 			r.motor.C0 = r.base * CFrame.fromAxisAngle(r.axis, rotorAngle * r.dir)
 		end
+		-- ease the climb lead out so the focus doesn't jump when the release starts
+		leadStuds = math.max(0, leadStuds - (LEAD_MAX / LEAD_EASE_OUT) * dt)
+		focus += now.UpVector * leadStuds
 		local f = math.clamp(since / FOCUS_TO_DRONE, 0, 1)
 		focus = focus:Lerp(dronePos, f * f * (3 - 2 * f))
 	elseif t > 0 then
 		-- lead the rocket slightly so it sits a bit above centre as it accelerates
 		local speed = climbSpeed(t)
-		focus += now.UpVector * math.min(6, speed * 0.04)
+		leadStuds = math.min(LEAD_MAX, speed * 0.04)
+		focus += now.UpVector * leadStuds
 		-- the engine roars harder as it speeds up: more flame and smoke, a growing rumble
 		local sp = math.clamp(speed / topSpeed, 0, 1)
 		for _, fl in flames do
@@ -632,6 +660,7 @@ local function step(rawDt: number)
 	else
 		CameraController.updateAscent(rawDt, focus)
 	end
+	fadeCloudsNearCamera()
 end
 
 -- the cloud layer across the rocket's path: puffs around it, a few right on its line (so it is
@@ -652,13 +681,13 @@ local function buildCloudLayer(parent: Instance, base: CFrame, height: number, y
 		if i <= 3 then
 			along, depth = rng:NextNumber(-6, 6), rng:NextNumber(-6, 4) -- on the rocket's line
 		elseif i <= 5 then
-			along, depth = rng:NextNumber(-14, 14), rng:NextNumber(10, 18) -- in front of the rocket
+			along, depth = rng:NextNumber(-14, 14), rng:NextNumber(2, 8) -- in front of the rocket
 		else
 			along, depth = rng:NextNumber(-80, 80), rng:NextNumber(-70, 30)
 		end
 		local y = height * rng:NextNumber(CLOUD_BOTTOM, CLOUD_TOP)
 		local pos = base.Position + side * along + toCam * depth + Vector3.new(0, y, 0)
-		local width = if i <= 5 then rng:NextNumber(26, 40) else rng:NextNumber(30, 70)
+		local width = if i <= 5 then rng:NextNumber(10, 18) else rng:NextNumber(14, 34)
 		local p: BasePart
 		if tpl then
 			p = tpl:Clone()
@@ -689,6 +718,7 @@ local function onAscentStart(given: unknown, secs: unknown)
 	look = GRADE_LOOK[grade]
 	seconds = if typeof(secs) == "number" and secs > 0 then secs else Rocket.ascentSeconds
 	t, separatedAt, separationSignalAt = 0, -1, -1
+	leadStuds = 0
 	t0 = os.clock()
 	rotorAngle = 0
 	upperVel, droneVel = Vector3.zero, Vector3.zero
@@ -729,11 +759,7 @@ local function onAscentStart(given: unknown, secs: unknown)
 	end
 	topSpeed = math.max(1, CLIMB * look.climb * look.power / seconds)
 	-- a Chapter 2+ debris run (AscentDebris) needs a clear view of its rocks at their tuned size: no
-	-- cloud layer across them and no wide pull-back
-	local debrisRun = Players.LocalPlayer:GetAttribute("AscentRunId") ~= nil
-	if not debrisRun then
-		buildCloudLayer(f, startCF, CLIMB * look.climb, yaw)
-	end
+	-- cloud layer across them
 	local primary = m.PrimaryPart :: BasePart
 	local bay = m:FindFirstChild("DroneBay", true)
 	local pivot = m:GetPivot()
@@ -748,7 +774,11 @@ local function onAscentStart(given: unknown, secs: unknown)
 	m:PivotTo(startCF)
 	m:SetAttribute("CameraYaw", yaw or 0)
 	m:SetAttribute("AscentSeconds", seconds)
-	m:SetAttribute("AscentWide", not debrisRun)
+	-- pick the camera side once, before the cloud layer and the debris read it
+	local camYaw = CameraController.chooseAscentFraming(m)
+	if Players.LocalPlayer:GetAttribute("AscentRunId") == nil then
+		buildCloudLayer(f, startCF, CLIMB * look.climb, camYaw)
+	end
 	m.Parent = f
 	rocket = m
 	f.Parent = workspace

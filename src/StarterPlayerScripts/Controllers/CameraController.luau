@@ -86,22 +86,25 @@ end
 local ASCENT_INTRO = 0.9 -- s: base camera -> ascent shot
 local ASCENT_END_FOV = 40 -- the blend narrows the rest of the way to F.fov
 local ASCENT_FOLLOW = 8 -- focus smoothing (1/s); AscentController already leads the focus
-local ASCENT_TILT0 = -0.16 -- view direction Y at lift-off (camera low, looking up)
-local ASCENT_TILT1 = 0.06 -- the flight camera's tilt (see updateFlight)
--- (#353) mid-ascent the shot pulls back and looks down a little, so the island and plaza shrink
--- below the rocket, then it narrows again to the flight framing before the cloud curtain
-local ASCENT_WIDE = 150 -- studs framed vertically at the widest point
-local ASCENT_TILT_WIDE = 0.24 -- view direction Y at the widest point (camera above, looking down)
-local ASCENT_WIDE_FROM, ASCENT_WIDE_PEAK, ASCENT_WIDE_TO = 0.1, 0.48, 0.84 -- progress marks
+local ASCENT_TILT = -0.16 -- view direction Y for the whole climb (camera low, looking up)
+-- (#801) one fixed, close frame on the rocket for the whole climb (no pull-back, no look-down);
+-- the rocket sits in the upper part of the frame with its flame and smoke trail below it
+local ASCENT_AIM_DROP = 0.16 -- fraction of the frame the aim point sits below the rocket
+local ASCENT_NOSE_MARGIN = 0.08 -- fraction of the visible height kept free above the rocket's nose
 
 local ascent = {
 	active = false,
 	blending = false,
 	t = 0, -- s since enterAscent
 	duration = Rocket.ascentSeconds, -- ascent length (frame/FOV ramps)
-	wide = true, -- the mid-ascent pull-back (off for a debris run: AscentController sets AscentWide)
 	yaw = 0, -- rad: side the camera films from (0 = +Z, like the flight camera)
+	padY = 0, -- pad top Y (rocket base at lift-off)
+	rocket = nil :: Model?,
+	camD = 60, -- camera distance, fixed in enterAscent (the safety cast only pulls it in)
+	fov = 40, -- FOV that keeps the frame height at camD
 	frame0 = 40, -- studs framed vertically at lift-off (from the rocket's height)
+	vis = 40, -- studs really visible vertically with the chosen camD and FOV
+	noseFromPivot = 0, -- rocket nose height above its pivot
 	fromCF = CFrame.identity, -- base camera at enterAscent
 	fromFov = 70,
 	baseFov = 70, -- restored by exitAscent / exitFlight
@@ -122,26 +125,210 @@ local function smooth01(x: number): number
 	return x * x * (3 - 2 * x)
 end
 
--- the side-on ascent pose at progress u (0..1) around `look`:
--- tight on the rocket at lift-off -> pulled back and slightly above (the base shrinks below, the
--- rocket rides in the upper part of the frame) -> the flight framing before the curtain
-local function ascentPose(u: number, look: Vector3): (CFrame, number)
-	local e = smooth01(u)
-	local fov = ascent.fromFov + (ASCENT_END_FOV - ascent.fromFov) * e
-	-- 0 -> 1 -> 0 over the wide part of the climb
-	local w = if not ascent.wide
-		then 0
-		elseif u < ASCENT_WIDE_PEAK then smooth01((u - ASCENT_WIDE_FROM) / (ASCENT_WIDE_PEAK - ASCENT_WIDE_FROM))
-		else 1 - smooth01((u - ASCENT_WIDE_PEAK) / (ASCENT_WIDE_TO - ASCENT_WIDE_PEAK))
-	local baseFrame = ascent.frame0 + (F.viewHeight - ascent.frame0) * e
-	local frame = baseFrame + (ASCENT_WIDE - baseFrame) * w
-	local d = (frame / 2) / math.tan(math.rad(fov / 2))
-	local baseTilt = ASCENT_TILT0 + (ASCENT_TILT1 - ASCENT_TILT0) * e
-	local tilt = baseTilt + (ASCENT_TILT_WIDE - baseTilt) * w
-	-- aim a bit below the rocket while wide, so it sits in the upper third with the base under it
-	local aim = look - Vector3.yAxis * (frame * 0.16 * w)
-	local dir = Vector3.new(math.sin(ascent.yaw), tilt, math.cos(ascent.yaw)).Unit
-	return CFrame.lookAt(aim + dir * d, aim), fov
+-- aim point for a target at `look`; the aim drop eases in as it clears the pad
+local function ascentAim(look: Vector3, frame: number, noseY: number?): Vector3
+	local w = smooth01((look.Y - ascent.padY) / (frame * 0.6))
+	local drop = frame * ASCENT_AIM_DROP * w
+	if noseY then
+		-- noseY is the rocket's real nose height (follow lag included); keep it at least
+		-- ASCENT_NOSE_MARGIN of the frame below the top edge (the aim may rise above `look`)
+		drop = math.min(drop, (0.5 - ASCENT_NOSE_MARGIN) * frame - (noseY - look.Y))
+	end
+	return look - Vector3.yAxis * drop
+end
+
+local function visibleHeight(camD: number, fov: number): number
+	return 2 * camD * math.tan(math.rad(fov / 2))
+end
+
+-- the wanted eye direction and length from `aim`, lifted above the pad BEFORE any obstruction
+-- test, so the plaza floor is never on the cast line
+local function ascentEyeVector(aim: Vector3, yaw: number, d: number): (Vector3, number)
+	local dir = Vector3.new(math.sin(yaw), ASCENT_TILT, math.cos(yaw)).Unit
+	local wantEye = aim + dir * d
+	local minY = ascent.padY + 4
+	if wantEye.Y < minY then
+		wantEye = Vector3.new(wantEye.X, minY, wantEye.Z)
+	end
+	local toEye = wantEye - aim
+	return toEye.Unit, toEye.Magnitude
+end
+
+-- distance from `aim` along `dir` (up to `len`) to the first visible base part; `len` if clear
+local function clearDistance(aim: Vector3, dir: Vector3, len: number, radius: number?): number
+	local params = RaycastParams.new()
+	-- non-collide decor (boards, signs) counts too; only near-invisible parts are skipped below
+	local ignore: { Instance } = {}
+	local rocket = ascent.rocket
+	if rocket then
+		-- the rocket's folder also holds its effects and the cloud layer
+		table.insert(ignore, rocket.Parent or rocket)
+	end
+	local char = Players.LocalPlayer.Character
+	if char then
+		table.insert(ignore, char)
+	end
+	for _ = 1, 8 do
+		params.FilterDescendantsInstances = ignore
+		-- fat cast: the near plane can't clip a board edge
+		local hit = workspace:Spherecast(aim, radius or 1.5, dir * len, params)
+		if not hit then
+			return len
+		end
+		if hit.Instance.Transparency < 0.6 then
+			return math.max(4, hit.Distance - 0.5)
+		end
+		table.insert(ignore, hit.Instance) -- see-through part: look past it
+	end
+	return len
+end
+
+-- true if a visible part sits within `radius` of `eye` (a clear neighbourhood, not just a clear line)
+local function eyeCrowded(eye: Vector3, radius: number): boolean
+	local ignore: { Instance } = {}
+	local rocket = ascent.rocket
+	if rocket then
+		table.insert(ignore, rocket.Parent or rocket)
+	end
+	local char = Players.LocalPlayer.Character
+	if char then
+		table.insert(ignore, char)
+	end
+	local params = OverlapParams.new()
+	params.FilterDescendantsInstances = ignore
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	for _, part in workspace:GetPartBoundsInRadius(eye, radius, params) do
+		if part.Transparency < 0.6 then
+			return true
+		end
+	end
+	return false
+end
+
+-- the side-on ascent pose around `look`: one fixed distance and FOV for the whole climb (chosen in
+-- enterAscent). The per-frame cast is only a safety net: it pulls in at once, never eases out.
+local function ascentPose(look: Vector3): (CFrame, number)
+	local rk = ascent.rocket
+	local noseY = if rk and rk.Parent then rk:GetPivot().Position.Y + ascent.noseFromPivot else nil
+	local aim = ascentAim(look, ascent.vis, noseY)
+	local dir, fullD = ascentEyeVector(aim, ascent.yaw, ascent.camD)
+	local clear = clearDistance(aim, dir, fullD)
+	if clear < fullD then
+		ascent.camD = math.max(4, ascent.camD * clear / fullD)
+		-- keep the frame height: raise the FOV as the distance shrinks
+		ascent.fov = math.clamp(math.deg(2 * math.atan((ascent.frame0 / 2) / ascent.camD)), ASCENT_END_FOV, 70)
+		ascent.vis = visibleHeight(ascent.camD, ascent.fov)
+	end
+	return CFrame.lookAt(aim + dir * math.min(fullD, clear), aim), ascent.fov
+end
+
+-- Pick the framing once: try yaws around CameraYaw at several rocket heights; keep the yaw whose
+-- smallest clear distance is largest (ties: first = closest to CameraYaw).
+-- Returns yaw, camD, fov (fov raised when camD < d so the frame height stays the same).
+-- Only small yaws (<= 45 degrees: the flight blend comes from the default side). Crowding is solved by
+-- moving the camera in (down to 0.45 d), not by turning. Best smallest clear distance wins; near-ties
+-- (within 10 %) go to the yaw closest to CameraYaw (the list is ordered closest first).
+local CANDIDATE_YAWS = { 0, 15, -15, 30, -30, 45, -45 }
+local CANDIDATE_HEIGHTS = { 0, 10, 20, 40, 80 }
+local FRAMING_RADIUS = 3
+local MIN_FRAMING = 0.45
+local function chooseFraming(pivot: Vector3, baseYaw: number, frame: number): (number, number, number)
+	local d = (frame / 2) / math.tan(math.rad(ASCENT_END_FOV / 2))
+	local floorD = d * MIN_FRAMING
+	local function minClearFor(yaw: number): number
+		local minClear = d
+		for _, h in CANDIDATE_HEIGHTS do
+			local aim = ascentAim(pivot + Vector3.yAxis * h, frame)
+			local dir, fullD = ascentEyeVector(aim, yaw, d)
+			-- wide probe (r 3), then shorten until the eye has a clear neighbourhood
+			local clear = clearDistance(aim, dir, fullD, FRAMING_RADIUS)
+			while clear > floorD and eyeCrowded(aim + dir * clear, FRAMING_RADIUS) do
+				clear -= 2
+			end
+			if clear < floorD or eyeCrowded(aim + dir * clear, FRAMING_RADIUS) then
+				return 0 -- blocked even at the closest allowed distance
+			end
+			minClear = math.min(minClear, clear * d / fullD)
+		end
+		return minClear
+	end
+	local baseMin = minClearFor(baseYaw)
+	local bestYaw, bestMin = baseYaw, baseMin
+	-- the default yaw wins unless it is blocked
+	if baseMin < d * 0.9 then
+		local mins: { number } = {}
+		local top = 0
+		for i, off in CANDIDATE_YAWS do
+			mins[i] = if off == 0 then baseMin else minClearFor(baseYaw + math.rad(off))
+			top = math.max(top, mins[i])
+		end
+		if top >= floorD then
+			for i, off in CANDIDATE_YAWS do
+				if mins[i] >= top * 0.9 then
+					bestYaw, bestMin = baseYaw + math.rad(off), mins[i]
+					break
+				end
+			end
+		end
+	end
+	-- nothing within 45 degrees reaches 0.45 d: default yaw at 0.45 d, the safety cast does the rest
+	local camD = if bestMin >= floorD then math.clamp(bestMin - 0.5, floorD, d) else floorD
+	local fov = math.clamp(math.deg(2 * math.atan((frame / 2) / camD)), ASCENT_END_FOV, 70)
+	return bestYaw, camD, fov
+end
+
+-- pad top (the models' pivots sit at the base, so use the bounding-box bottom) and lift-off frame
+local function rocketGeometry(rocket: Model): (number, number, number)
+	local cf, size = rocket:GetBoundingBox()
+	return cf.Position.Y - size.Y / 2, math.clamp(size.Y * 2.2, 24, 90), size.Y
+end
+
+type Chosen = { rocket: Model, yaw: number, camD: number, fov: number }
+local chosen: Chosen? = nil
+
+-- Pick the framing for a rocket standing on its pad, before anything reads the camera side
+-- (cloud layer, debris). Writes the rocket's CameraYaw attribute (degrees) and returns it.
+function CameraController.chooseAscentFraming(rocket: Model): number
+	ascent.rocket = rocket
+	ascent.padY, ascent.frame0 = rocketGeometry(rocket)
+	local base = rocket:GetAttribute("CameraYaw")
+	local baseYaw = math.rad(if typeof(base) == "number" then base else 0)
+	local yaw, camD, fov = chooseFraming(rocket:GetPivot().Position, baseYaw, ascent.frame0)
+	chosen = { rocket = rocket, yaw = yaw, camD = camD, fov = fov }
+	rocket:SetAttribute("CameraYaw", math.deg(yaw))
+	return math.deg(yaw)
+end
+
+-- (#803) hide the local character while the ascent camera is close to it (otherwise the head
+-- fills the screen); fully hidden within 4 studs, fully shown beyond 8
+local hiddenChar: Model? = nil
+local function setCharHidden(amount: number)
+	local char = Players.LocalPlayer.Character
+	if hiddenChar and hiddenChar ~= char then
+		for _, d in hiddenChar:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.LocalTransparencyModifier = 0
+			end
+		end
+		hiddenChar = nil
+	end
+	if not char or (amount == 0 and hiddenChar == nil) then
+		return
+	end
+	hiddenChar = if amount > 0 then char else nil
+	for _, d in char:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.LocalTransparencyModifier = amount
+		end
+	end
+end
+
+local function hideCharNearCamera(eye: Vector3)
+	local char = Players.LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		setCharHidden(1 - math.clamp(((root.Position - eye).Magnitude - 4) / 4, 0, 1))
+	end
 end
 
 function CameraController.enterAscent(rocket: Model?)
@@ -156,14 +343,24 @@ function CameraController.enterAscent(rocket: Model?)
 	ascent.fromCF = cam.CFrame
 	ascent.fromFov = cam.FieldOfView
 	ascent.frame0 = 40
+	ascent.vis = 40
+	ascent.noseFromPivot = 0
+	ascent.camD, ascent.fov = 60, ASCENT_END_FOV
 	ascent.yaw = 0
+	ascent.rocket = rocket
+	ascent.padY = -1e9
 	if rocket then
-		ascent.frame0 = math.clamp(rocket:GetExtentsSize().Y * 2.2, 24, 90)
-		local yaw = rocket:GetAttribute("CameraYaw")
-		if typeof(yaw) == "number" then
-			ascent.yaw = math.rad(yaw)
+		-- AscentController picks the framing before building the clouds; pick here if it didn't
+		if not (chosen and chosen.rocket == rocket) then
+			CameraController.chooseAscentFraming(rocket)
 		end
-		ascent.wide = rocket:GetAttribute("AscentWide") ~= false
+		local c = chosen :: Chosen
+		ascent.padY, ascent.frame0 = rocketGeometry(rocket)
+		ascent.yaw, ascent.camD, ascent.fov = c.yaw, c.camD, c.fov
+		-- the real visible height at the chosen framing (camD < d with the FOV capped at 70)
+		ascent.vis = visibleHeight(c.camD, c.fov)
+		local bbCF, bbSize = rocket:GetBoundingBox()
+		ascent.noseFromPivot = bbCF.Position.Y + bbSize.Y / 2 - rocket:GetPivot().Position.Y
 		local secs = rocket:GetAttribute("AscentSeconds")
 		if typeof(secs) == "number" and secs > 0 then
 			ascent.duration = secs
@@ -206,7 +403,7 @@ function CameraController.updateAscent(dt: number, target: Vector3)
 	ascent.raw = target
 	local k = 1 - math.exp(-ASCENT_FOLLOW * dt)
 	ascent.focus = ascent.focus:Lerp(target, k)
-	local shot, fov = ascentPose(ascent.t / ascent.duration, ascent.focus)
+	local shot, fov = ascentPose(ascent.focus)
 	local intro = smooth01(ascent.t / ASCENT_INTRO)
 	if intro < 1 then
 		-- ease out of the base camera (position, rotation and FOV) so lift-off never pops
@@ -216,6 +413,7 @@ function CameraController.updateAscent(dt: number, target: Vector3)
 		cam.CFrame = shot
 		cam.FieldOfView = fov
 	end
+	hideCharNearCamera(cam.CFrame.Position)
 	-- shake (ignition, a coughing engine): a small camera-space jitter that fades out
 	if shakeAmount > 0 then
 		if shakeEnabled() then
@@ -230,6 +428,7 @@ end
 -- drone keeps its spot on screen when the camera moves from the launch pad sky to the flight
 -- plane; AscentController keeps calling updateAscent(dt, flight target) until it is done.
 function CameraController.blendToFlight(seconds: number, flightTarget: Vector3)
+	setCharHidden(0)
 	if not ascent.active or seconds <= 0 then
 		local cam = workspace.CurrentCamera
 		if ascent.active then
@@ -248,7 +447,9 @@ function CameraController.blendToFlight(seconds: number, flightTarget: Vector3)
 	ascent.blendAnchor = flightTarget
 	ascent.blendEye = cam.CFrame.Position + shift
 	ascent.blendLook = ascent.focus + shift
-	ascent.blendFov = cam.FieldOfView
+	-- the teleport into flight space happens under the cloud deck: start at most at the end FOV,
+	-- a wider view would show past the edges of the flight backdrop
+	ascent.blendFov = math.min(cam.FieldOfView, ASCENT_END_FOV)
 	CameraController.updateAscent(0, flightTarget)
 end
 
@@ -263,6 +464,7 @@ end
 -- The ascent is over. In flight: make sure exitFlight restores the base FOV (not the ascent
 -- one). Otherwise (the launch was aborted): hand the camera back to the character.
 function CameraController.exitAscent()
+	setCharHidden(0)
 	if not ascent.active and not inFlight then
 		return
 	end
