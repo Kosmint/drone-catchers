@@ -127,6 +127,7 @@ local widgets: {
 	info: TextLabel?,
 	odds: TextLabel?,
 	oddsScroll: ScrollingFrame?,
+	oddsMore: TextLabel?,
 	status: TextLabel?,
 	action: TextButton?,
 	active: Frame?,
@@ -243,6 +244,21 @@ local function layoutOdds()
 	local h = TextService:GetTextSize(plain, odds.TextSize, odds.Font, Vector2.new(w, 10000)).Y
 	odds.Size = UDim2.new(1, -8, 0, h)
 	scroll.CanvasSize = UDim2.fromOffset(0, h)
+	-- show whole lines only: snap the visible height down to a multiple of one line
+	local box = widgets.oddsBox
+	if box and box.AbsoluteSize.Y > 0 then
+		local lineH = math.max(TextService:GetTextSize("Ag", odds.TextSize, odds.Font, Vector2.new(1000, 10000)).Y, 1)
+		local avail = box.AbsoluteSize.Y / sc - 12
+		local visible = avail
+		if h > avail then
+			visible = math.max(math.floor(avail / lineH), 1) * lineH
+		end
+		scroll.Size = UDim2.new(1, -16, 0, visible)
+		local more = widgets.oddsMore
+		if more then
+			more.Visible = h > visible + 1 and scroll.CanvasPosition.Y < h - visible - 2
+		end
+	end
 end
 
 -- Odds as rich text: a small heading per group, one line per entry.
@@ -1149,10 +1165,30 @@ local function build(): ScreenGui
 		CanvasSize = UDim2.new(),
 		AutomaticCanvasSize = Enum.AutomaticSize.None,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
-		ScrollBarThickness = 5,
+		ScrollBarThickness = 8,
+		ScrollBarImageColor3 = C.violet,
+		ScrollBarImageTransparency = 0,
 		Parent = oddsBox,
 	})
 	widgets.oddsScroll = oddsScroll
+	widgets.oddsMore = make("TextLabel", {
+		Name = "MoreHint",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -12, 1, -2),
+		Size = UDim2.fromOffset(64, 16),
+		BackgroundColor3 = C.inset,
+		BackgroundTransparency = 0.1,
+		BorderSizePixel = 0,
+		Text = "▼ more",
+		TextSize = 12,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = C.fg,
+		Visible = false,
+		ZIndex = 5,
+		Parent = oddsBox,
+	})
+	trove:Connect(oddsBox:GetPropertyChangedSignal("AbsoluteSize"), layoutOdds)
+	trove:Connect(oddsScroll:GetPropertyChangedSignal("CanvasPosition"), layoutOdds)
 	trove:Connect(oddsScroll:GetPropertyChangedSignal("AbsoluteSize"), layoutOdds)
 	if panelScale then
 		trove:Connect(panelScale:GetPropertyChangedSignal("Scale"), layoutOdds)
