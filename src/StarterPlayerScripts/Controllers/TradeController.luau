@@ -129,6 +129,7 @@ local tradeTrove: any = nil
 local tradeRefs: TradeUiRefs? = nil
 local menuTrove: any = nil
 local pickerTrove: any = nil
+local pickerClosedAt = -math.huge -- os.clock() of the last picker close (see panelCloseTrade)
 local stationOpen = false
 local busy = false
 
@@ -561,6 +562,7 @@ closePicker = function()
 	if pickerTrove then
 		pickerTrove:Clean()
 		pickerTrove = nil
+		pickerClosedAt = os.clock()
 	end
 	syncStation()
 end
@@ -1158,6 +1160,17 @@ local function cancelTrade()
 	end
 end
 
+-- Close (B / Esc) handler of the trade shell. One press reaches the picker's and the trade shell's
+-- PanelClose handlers in the same dispatch, in no guaranteed order. If the picker's ran first it is
+-- already gone here, so also ignore a close right after a picker close: otherwise one press would
+-- close the picker and cancel the trade.
+local function panelCloseTrade()
+	if os.clock() - pickerClosedAt < 0.2 then
+		return
+	end
+	cancelTrade()
+end
+
 local function removeFromOffer(uid: string)
 	local s = state
 	if not (s and s.kind == "trade" and s.id and s.mine) then
@@ -1187,7 +1200,7 @@ local function buildTradeScreen(s: TradeView.TradeState)
 	tradeTrove = trove
 	BaseEvents.StationOpened:Fire(STATION_ID)
 	stationOpen = true
-	local panel = buildShell(gui, trove, "TRADE", Vector2.new(720, 520), cancelTrade)
+	local panel = buildShell(gui, trove, "TRADE", Vector2.new(720, 520), panelCloseTrade)
 
 	local partner = makeLabel({
 		Text = "",
