@@ -10,6 +10,9 @@
 --     is one property; single-Frame cards and the low tier fade transparencies directly). A scene is
 --     built per occurrence and destroyed after it faded out, on a zone change, when the event ends,
 --     and at finish(). A fading-out scene of the same event is revived, not rebuilt.
+--   * things located in the sky (aurora, whales, rift, nebula, flare, comet, eclipse, storm clouds) are
+--     world-anchored cards in an altitude band of the event's zone (#802): they scroll with the climb
+--     and cannot be on screen below the zone. Camera-locked: tints, flashes, falling particles.
 --   * layering: camera-locked SurfaceGui cards at distances just behind the mountains
 --     (CAM_DIST / 0.3), between SkyController's far sky and the creatures. Nothing is ever in front
 --     of the creatures or the HUD. Emitters sit behind the flight plane.
@@ -24,6 +27,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Shared
 local Audio = require(Shared.Config.Audio)
 local Balance = require(Shared.Config.Balance)
+local Chapters = require(Shared.Config.Chapters)
 local Quality = require(Shared.Quality)
 local SkyArt = require(Shared.Config.SkyArt)
 local SkyEventArt = require(Shared.Config.SkyEventArt)
@@ -64,14 +68,7 @@ local OFFSET = {
 	flash = 1,
 	tint = 2,
 	bolt = 3,
-	whale = 3.5,
 	streaks = 3,
-	rift = 8,
-	nebula = 14, -- Chapter 2: behind the big Moon (12), in front of the dust band (15) and stars (19)
-	flare = 6,
-	comet = 11,
-	eclipse = 12.5,
-	aurora = 14.5, -- behind the moon (13) and planet (10) art
 }
 
 -- which Audio.loops key an event plays while it is on
@@ -102,6 +99,7 @@ type Card = {
 	h: number,
 	full: number?, -- multiple of the view when the card tracks the view size
 	rot: number, -- degrees
+	world: Vector3?, -- world-anchored card (#802): its centre in the world; sx/sy are then unused
 	lastW: number,
 	lastH: number,
 }
@@ -138,6 +136,8 @@ type Scene = {
 	flash: Frame?,
 	boltLeft: number,
 	nextBolt: number,
+	zFrom: number, -- altitude bounds (studs) of the zone the event runs in
+	zTo: number,
 	moonTint: Color3?, -- Blood Moon: tints SkyController's big Moon by the scene alpha
 }
 
@@ -215,6 +215,7 @@ local function newCard(
 		h = spec.h or 1,
 		full = spec.full,
 		rot = 0,
+		world = nil,
 		lastW = -1,
 		lastH = -1,
 	}
@@ -225,6 +226,24 @@ end
 -- a card the size of the view (canvas 1000 px high, the view's aspect)
 local function newFullCard(s: Scene, name: string, offset: number, mult: number, direct: boolean?): Card
 	return newCard(s, name, offset, Vector2.new(math.floor(1000 * aspect), 1000), { full = mult }, direct)
+end
+
+-- A card that sits somewhere in the sky (#802): at parallax factor `o.d` (as SkyController's layers;
+-- 1 = the flight plane), `o.frac` of the way up the event's zone, `o.dx` demo units right of the flight origin. It scrolls with the climb. Its altitude is clamped so the card cannot be on
+-- screen below the zone's floor (the visible window of a card is its half height plus the view's).
+local WORLD_MARGIN = 6 -- studs: the camera leads the drone a little
+type WorldSpec = { d: number, frac: number, dx: number?, rotates: boolean?, direct: boolean? }
+local function newWorldCard(s: Scene, name: string, canvas: Vector2, spec: { [string]: number }, o: WorldSpec): Card
+	local card = newCard(s, name, 0, canvas, spec, o.direct)
+	card.depth = CAM_DIST / o.d
+	local unit = 2 * TAN * card.depth / VIEW_UNITS
+	local hU = if spec.full then VIEW_UNITS * spec.full else (spec.h or 1)
+	local wU = if spec.full then wUnits * spec.full else (spec.w or 1)
+	local ext = if o.rotates then math.max(hU, wU) else hU
+	local half = TAN * card.depth + 0.5 * ext * unit + WORLD_MARGIN
+	local alt = math.max(s.zFrom + (s.zTo - s.zFrom) * o.frac, s.zFrom + half)
+	card.world = Vector3.new(ORIGIN.X + (o.dx or 0) * unit, ORIGIN.Y + alt, ORIGIN.Z + CAM_DIST - card.depth)
+	return card
 end
 
 -- low tier: moving image cards fade their images directly (no CanvasGroup render target)
@@ -253,6 +272,18 @@ local function placeCard(c: Card)
 	if math.abs(sw - c.lastW) > 1e-4 or math.abs(sh - c.lastH) > 1e-4 then
 		c.part.Size = Vector3.new(sw, sh, 0.05)
 		c.lastW, c.lastH = sw, sh
+	end
+	local world = c.world
+	if world then
+		-- world-anchored: scrolls with the climb; the gui is only on while the card can be on screen
+		local cp = camCF.Position
+		local r = math.max(sw, sh) * 0.71
+		local viewHalf = TAN * c.depth
+		local gui = c.group.Parent :: SurfaceGui
+		gui.Enabled = math.abs(cp.Y - world.Y) < viewHalf + r and math.abs(cp.X - world.X) < viewHalf * aspect + r
+		local wcf = CFrame.new(world)
+		c.part.CFrame = if c.rot ~= 0 then wcf * CFrame.Angles(0, 0, math.rad(c.rot)) else wcf
+		return
 	end
 	local cf = camCF * CFrame.new((sx - wUnits / 2) * unit, (VIEW_UNITS / 2 - sy) * unit, -c.depth)
 	if c.rot ~= 0 then
@@ -406,19 +437,16 @@ local function buildStarShower(s: Scene)
 	table.insert(s.follows, { part = p, kind = "drone", depth = 0, sx = 0, sy = 0 })
 end
 
--- AURORA NIGHT: the aurora tiled across the top 25 %, ImageTransparency 0.45, 20 px/s drift
+-- AURORA NIGHT: a world-anchored aurora strip near the top of the zone (#802), ImageTransparency
+-- 0.45, 20 px/s drift. It scrolls with the climb, so it is gone once you leave the zone.
 local function buildAurora(s: Scene)
 	local art = SkyEventArt.sprites.aurora
-	local card = newCard(s, "Aurora", OFFSET.aurora, Vector2.new(art.pxW * 2, art.pxH), {
-		sx = wUnits / 2,
-		sy = VIEW_UNITS * 0.125,
-		w = wUnits,
+	local card = newWorldCard(s, "Aurora", Vector2.new(art.pxW * 2, art.pxH), {
+		w = wUnits * 1.5,
 		h = VIEW_UNITS * 0.25,
-	}, lowDirect())
+	}, { d = 0.7, frac = 0.92, direct = lowDirect() })
 	s.step = function()
-		-- as wide as the view (the aspect can change)
-		card.w = wUnits
-		card.sx = wUnits / 2
+		card.w = wUnits * 1.5 -- wider than the view (the aspect can change)
 	end
 	local strip = Instance.new("Frame")
 	strip.BackgroundTransparency = 1
@@ -594,7 +622,11 @@ end
 -- WHALE MIGRATION: 1-2 whales (22 % of the view width), left to right in about 40 s
 local function buildWhales(s: Scene)
 	local art = SkyEventArt.sprites.whale
-	local card = newFullCard(s, "Whales", OFFSET.whale, 1.2, lowDirect())
+	local card = newWorldCard(s, "Whales", Vector2.new(math.floor(1000 * aspect), 1000), { full = 1.2 }, {
+		d = 0.7,
+		frac = 0.5,
+		direct = lowDirect(),
+	})
 	local ys = { 0.27, 0.5 }
 	for i = 1, 2 do
 		local l = image(card.group, art)
@@ -617,12 +649,13 @@ end
 local function buildRift(s: Scene)
 	local art = SkyEventArt.sprites.rift
 	local size = 250 -- demo units
-	local card = newCard(s, "Rift", OFFSET.rift, Vector2.new(art.pxW, art.pxH), {
-		sx = wUnits * 0.62,
-		sy = VIEW_UNITS * 0.22, -- upper third, above the far mountain line
-		w = size,
-		h = size,
-	}, lowDirect())
+	local card = newWorldCard(s, "Rift", Vector2.new(art.pxW, art.pxH), { w = size, h = size }, {
+		d = 0.5,
+		frac = 0.6,
+		dx = wUnits * 0.12,
+		rotates = true,
+		direct = lowDirect(),
+	})
 	local l = image(card.group, art)
 	l.Size = UDim2.fromScale(1, 1)
 	fadeImage(card, l, 0.12)
@@ -652,7 +685,6 @@ local function buildRift(s: Scene)
 		local r = self.rift
 		if r then
 			r.rot = (r.rot + 6 * dt) % 360
-			r.sx = wUnits * 0.62
 		end
 	end
 end
@@ -680,7 +712,11 @@ local NEBULA_SPOTS = {
 }
 local function buildNebulaBloom(s: Scene)
 	local art = SkyEventArt.sprites.nebula
-	local card = newFullCard(s, "Nebula", OFFSET.nebula, 1.2, lowDirect())
+	local card = newWorldCard(s, "Nebula", Vector2.new(math.floor(1000 * aspect), 1000), { full = 1.2 }, {
+		d = 0.8,
+		frac = 0.5,
+		direct = lowDirect(),
+	})
 	local n = if Quality.isLow() then 1 else #NEBULA_SPOTS
 	for i = 1, n do
 		local spot = NEBULA_SPOTS[i]
@@ -735,12 +771,13 @@ local FLARE_X = 0.86
 local function buildSolarFlare(s: Scene)
 	local art = SkyEventArt.sprites.flare
 	local size = 260
-	local card = newCard(s, "Flare", OFFSET.flare, Vector2.new(art.pxW, art.pxH), {
-		sx = wUnits * FLARE_X,
-		sy = VIEW_UNITS * 0.17,
-		w = size,
-		h = size,
-	}, true)
+	local card = newWorldCard(s, "Flare", Vector2.new(art.pxW, art.pxH), { w = size, h = size }, {
+		d = 0.6,
+		frac = 0.75,
+		dx = wUnits * (FLARE_X - 0.5),
+		rotates = true,
+		direct = true,
+	})
 	local l = image(card.group, art)
 	l.Size = UDim2.fromScale(1, 1)
 	fadeImage(card, l, 0.3)
@@ -751,7 +788,6 @@ local function buildSolarFlare(s: Scene)
 		local c = self.rift
 		if c then
 			c.rot = (c.rot + 4 * dt) % 360
-			c.sx = wUnits * FLARE_X
 			local pulse = 1 + 0.08 * math.sin(self.t * 1.6) -- a gentle 4 s breathing
 			c.w, c.h = size * pulse, size * pulse
 		end
@@ -762,7 +798,11 @@ end
 -- path stays in the upper part of the view (about 0-36 % of its height), clear of the drone in the middle.
 local function buildCometPass(s: Scene)
 	local art = SkyEventArt.sprites.comet
-	local card = newFullCard(s, "Comet", OFFSET.comet, 1.2, lowDirect())
+	local card = newWorldCard(s, "Comet", Vector2.new(math.floor(1000 * aspect), 1000), { full = 1.2 }, {
+		d = 0.6,
+		frac = 0.4,
+		direct = lowDirect(),
+	})
 	local l = image(card.group, art)
 	l.AnchorPoint = Vector2.new(0.5, 0.5)
 	l.Size = UDim2.fromScale(0.42, 0)
@@ -782,23 +822,17 @@ end
 local function buildEclipse(s: Scene)
 	local art = SkyEventArt.sprites.eclipse
 	local size = 300
-	local card = newCard(s, "Eclipse", OFFSET.eclipse, Vector2.new(art.pxW, art.pxH), {
-		sx = wUnits * 0.32,
-		sy = VIEW_UNITS * 0.24,
-		w = size,
-		h = size,
-	}, true)
+	local card = newWorldCard(s, "Eclipse", Vector2.new(art.pxW, art.pxH), { w = size, h = size }, {
+		d = 0.6,
+		frac = 0.65,
+		dx = wUnits * -0.18,
+		direct = true,
+	})
 	local l = image(card.group, art)
 	l.Size = UDim2.fromScale(1, 1)
 	fadeImage(card, l, 0.05)
 	s.rift = card
 	addTint(s, "EclipseTint", OFFSET.tint, Color3.fromRGB(4, 3, 16), 0.3)
-	s.step = function(self: Scene, _dt: number)
-		local c = self.rift
-		if c then
-			c.sx = wUnits * 0.32
-		end
-	end
 end
 
 -- BLOOD MOON: SkyController's big Moon turns deep red (setScene lerps it with the scene alpha),
@@ -868,10 +902,16 @@ local function startLoop(s: Scene)
 	s.trove:Add(snd)
 end
 
-local function newScene(id: string, sting: boolean): Scene?
+local function newScene(id: string, sting: boolean, chapter: number, zoneId: string): Scene?
 	local build = BUILDERS[id]
 	if not build then
 		return nil
+	end
+	local zFrom, zTo = 0, 200
+	for _, z in Chapters.get(chapter).zones do
+		if z.id == zoneId then
+			zFrom, zTo = z.from, z.to
+		end
 	end
 	local s: Scene = {
 		id = id,
@@ -892,6 +932,8 @@ local function newScene(id: string, sting: boolean): Scene?
 		flash = nil,
 		boltLeft = 0,
 		nextBolt = 0,
+		zFrom = zFrom,
+		zTo = zTo,
 		moonTint = nil,
 	}
 	local ok = xpcall(build, function(err: unknown)
@@ -1019,7 +1061,7 @@ local function poll()
 		-- the sting plays once per occurrence, however often its scene is rebuilt
 		local key = o.id .. "@" .. tostring(o.startsAt)
 		local sting = now - o.startsAt <= STING_WINDOW and key ~= lastStingKey
-		local s = newScene(want, sting)
+		local s = newScene(want, sting, o.chapter, o.zone)
 		if s then
 			if sting then
 				lastStingKey = key
@@ -1051,7 +1093,9 @@ local function followPart(f: Follow, s: Scene)
 		end
 	elseif f.kind == "card" then
 		local rift = s.rift
-		if rift then
+		if rift and rift.world then
+			f.part.CFrame = CFrame.new(rift.world + Vector3.new(0, 0, 1))
+		elseif rift then
 			local unit = 2 * TAN * f.depth / VIEW_UNITS
 			f.part.CFrame = camCF
 				* CFrame.new((rift.sx - wUnits / 2) * unit, (VIEW_UNITS / 2 - rift.sy) * unit, -f.depth)
