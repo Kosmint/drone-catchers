@@ -566,7 +566,9 @@ local function buildPanel(def: StationDef): Panel
 	})
 	PanelClose.bind(trove, close)
 
-	-- 640x470 logical px -> 416x280 on a landscape phone at 0.65
+	-- 640x490 logical px (Luck Reactor +40 for its tabs): both badge rows (100 px) fit under the
+	-- 246 px header/body and above the 104 px status/cost/BUY block, so the grid doesn't scroll
+	local panelH = if def.id == "LuckReactor" then 530 else 490
 	local panel: Frame = make("Frame", {
 		Name = "Panel",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -579,7 +581,7 @@ local function buildPanel(def: StationDef): Panel
 		ZIndex = 2,
 		Parent = sg,
 	}, {
-		make("UISizeConstraint", { MinSize = Vector2.new(480, 470), MaxSize = Vector2.new(640, 470) }),
+		make("UISizeConstraint", { MinSize = Vector2.new(480, panelH), MaxSize = Vector2.new(640, panelH) }),
 		corner(12),
 		make("UIGradient", { Rotation = 90, Color = ColorSequence.new(C.panelTop, C.panelBot) }),
 		stroke(def.accent, 0.35, 1.8),
@@ -590,7 +592,7 @@ local function buildPanel(def: StationDef): Panel
 			PaddingRight = UDim.new(0, 18),
 		}),
 	})
-	PanelLayout.fit(panel, Vector2.new(480, 470), Vector2.new(640, 470)) -- always inside the safe area (phone test K3)
+	PanelLayout.fit(panel, Vector2.new(480, panelH), Vector2.new(640, panelH)) -- always inside the safe area (phone test K3)
 	local scale: UIScale = make("UIScale", { Scale = 1, Parent = panel })
 
 	-- header (68 px tall so the close button stays >= 44 px on phones)
