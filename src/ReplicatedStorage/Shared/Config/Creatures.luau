@@ -669,8 +669,8 @@ local list: { Creature } = {
 		behavior = "Drifter",
 		pet = true,
 		boost = { family = "Money", stat = "income", amount = 0.05 },
-		lore = "A pocket-sized storm cloud that purrs thunder and rains tiny coins.",
-		look = "Palm-sized soft white-blue storm cloud cub, tiny gold coin drops, sleepy eyes.",
+		lore = "A fluffy cloud cub with a lightning-bolt tail that purrs thunder and rains tiny coins.",
+		look = "Palm-sized fluffy white-blue cub with cloud puffs, storm tufts and a lightning-bolt tail.",
 	},
 	{
 		id = "PetComet",
@@ -681,8 +681,8 @@ local list: { Creature } = {
 		behavior = "Drifter",
 		pet = true,
 		boost = { family = "Luck", stat = "luck", amount = 0.05 },
-		lore = "A cub-sized comet that leaves lucky sparkles wherever it zooms.",
-		look = "Round warm-gold cub with a short sparkling tail, star-shaped pupils.",
+		lore = "A golden kitten with a blazing comet tail that leaves lucky sparkles wherever it zooms.",
+		look = "Round warm-gold kitten with whiskers, a star mark and a sparkling comet tail.",
 	},
 	{
 		id = "PetLuna",
@@ -693,8 +693,8 @@ local list: { Creature } = {
 		behavior = "Drifter",
 		pet = true,
 		boost = { family = "Protection", stat = "batteryOnCatch", amount = 0.05 },
-		lore = "A sleepy moon cub that glows brighter every time you catch something.",
-		look = "Pale violet crescent-moon cub, half-closed eyes, soft glow.",
+		lore = "A sleepy moon bunny that glows brighter every time you catch something.",
+		look = "Pale violet bunny with crescent-moon marks, half-closed eyes, soft glow.",
 	},
 }
 

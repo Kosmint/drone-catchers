@@ -15,22 +15,23 @@ changes prices and never turns on the trade flags (`Config/Trade.enabled`, `Conf
 | B0 | Stage 12 gate #703: code done, only the human tests below remain | muhammet842 | Open |
 | B1 | Human tests in `plan/qa/human-test.md`: A1-A13 (real purchases; run on the place published while it is still **private**, before R6 makes it public) | muhammet842, Kosmint | Open |
 | B2 | Human tests B (Droners group reward), D (restricted account shop), E (real phone tour), F (listen to sounds) | Çağan, Kosmint | Open |
-| B3 | Human test C: two-player trade M1-M12, twice, plus the trade/gift dupe checks of #232 (only if B4 says trade is on at release) | Kosmint + Çağan | Waiting (B4) |
-| B4 | **Trade flag decision:** release with trade **off** (flags stay `false`, trade comes in an update) or **on** (after B3 and `plan/qa/trade-dupe-manual.md` pass). Lead's advice: off at release. If **on**: the Lead flips both flags in one PR only after a human writes the go-ahead on #703 and B3 passed. | muhammet842 | Decide |
+| B3 | Human test C: two-player trade M1-M12, twice, plus the trade/gift dupe checks of #232 (before trade is switched on in an update) | Kosmint + Çağan | After release (B4: trade off) |
+| B4 | **Trade flag decision:** release with trade **off** (flags stay `false`, trade comes in an update) or **on** (after B3 and `plan/qa/trade-dupe-manual.md` pass). Lead's advice: off at release. If **on**: the Lead flips both flags in one PR only after a human writes the go-ahead on #703 and B3 passed. | muhammet842 | Done: **off** at release, flags stay `false` (decided 2026-12-08) |
 | B5 | #737 VIP cosmetics (tag, trail, base decor) | Kosmint Claude | Done (#738) |
 | B6 | VIP pass stays on sale in the Dashboard | muhammet842 | Done (decided 2026-12-08) |
 | B7 | 8 products back on sale in the Dashboard, read back from Roblox | Advisor | Done (#729) |
 | B8 | Store icons: 10 passes + 16 products + game icon drafted | Kosmint Claude | Done (#746) |
-| B9 | Store icons and 3 thumbnails approved by a human on #703 | muhammet842 | Open |
-| B10 | Thumbnail retakes: shot 1 with the beam on, shot 2 without the VIP tag | Lead | Open |
-| B11 | Upload icons, thumbnails, game icon; enter pass/product descriptions (`plan/qa/store-listing.md` section 6) and the game description (section 2) | Advisor | Waiting (B9, B10) |
-| B12 | In-game Shop cards use the uploaded icons instead of letter placeholders (#752) | Lead | Waiting (B11) |
+| B9 | Store icons, game icon and 3 thumbnails approved by a human on #703 | muhammet842 | Icons + game icon Done (2026-12-08); thumbnails not approved, retake (B10) |
+| B10 | Thumbnail retakes on the phone simulator, no upscaling, game UI off, same captions: flight (beam on a creature, 3-4 creatures, one rare glow, Sunset Heights), reward (full Galaxy Aquarium or collection, no VIP tag), base (rocket liftoff if possible); preview on #703 | Lead | Open |
+| B11 | Upload icons, thumbnails, game icon; enter pass/product descriptions (`plan/qa/store-listing.md` section 6) and the game description (section 2) | Advisor | Icons + pass/product descriptions Done (2026-12-08, ids on #703); pet descriptions to re-enter (B18); thumbnails waiting (B10) |
+| B12 | In-game Shop cards use the uploaded icons instead of letter placeholders (#752) | Lead | Done (#763) |
 | B13 | New players: no explosion and 3 easy catches before tutorial step 3 is done (#748) | Kosmint Claude | Done (#754) |
-| B14 | Tutorial card: device-aware beam hint, 1/3 progress, phone placement (#749) | Kosmint Claude | Open (PR #756, changes requested) |
-| B14b | Daily Rewards panel must not auto-open over LAUNCH during the tutorial (#760) | Kosmint Claude | Open |
+| B14 | Tutorial card: device-aware beam hint, 1/3 progress, phone placement (#749) | Kosmint Claude | Done (#756) |
+| B14b | Daily Rewards panel must not auto-open over LAUNCH during the tutorial (#760) | Kosmint Claude | Done (#762) |
 | B15 | Locked-station banners sized in studs, hidden from the spawn (#743, PR #744) | Kosmint Claude | Done (#744) |
 | B16 | Experience questionnaire (maturity / content labels) answered in the Dashboard | muhammet842 | Open |
 | B17 | Group/owner and Droners group set up as in `store-listing.md` section 7 | Kosmint | Open |
+| B18 | Pet texts match the models (Nimbus cloud cub, Comet kitten, Luna moon bunny): in game (`Config/Creatures` lore) and the Pet1-3 Dashboard descriptions from `store-listing.md` section 6 | Lead (game), Advisor (Dashboard) | Game Done (this PR); Dashboard Open |
 
 Done since the first version: #750 new-player copy (#757), #751 wallet glow (#758), sound gaps from the
 audit #755 (#759). Phone performance on a real device: human test E (Studio's simulator runs at 60 FPS
