@@ -310,7 +310,10 @@ local function layoutOdds()
 		oddsVisibleH = visible
 		local more = widgets.oddsMore
 		if more then
-			more.Visible = h > visible + 1 and scroll.CanvasPosition.Y < h - visible - 2
+			-- hide once the last text line is visible (the canvas can be taller than the text)
+			local textH = if odds.TextBounds.Y > 0 then odds.TextBounds.Y / sc else h
+			local bottom = scroll.CanvasPosition.Y / sc + visible
+			more.Visible = textH > visible + 1 and bottom < textH - 1
 		end
 	end
 end
