@@ -9,6 +9,7 @@
 --   coinMult(data)                        -> number  (1 + passTotal(coins))
 --   launchCooldownMult(data, entries?)    -> number  (max(0.25, 1 - passTotal(launchCooldown)))
 --   cosmetics(data)                       -> { [string]: boolean }
+--   cosmeticsFromAttrs(attrs)             -> { [string]: boolean }  (from Player attributes Pass_<key>)
 --   coinPackCoins(entry, baseIncomePerSec)-> number  (floor(max(minCoins, baseIncomePerSec * incomeSeconds)))
 --   serverLuckFull(entry, endsAt, now)    -> boolean (endsAt - now > maxSeconds - seconds)
 --   serverLuckMult(mult, endsAt, now)     -> number  (mult while endsAt > now, else 1)
@@ -124,6 +125,27 @@ function MonetizationRules.cosmetics(data: any): { [string]: boolean }
 	end
 	for _, entry in Monetization.list do
 		if entry.kind == "pass" and finiteNumber(passes[entry.key]) ~= nil then
+			for _, fx in entry.effects do
+				local id = fx.id
+				if fx.kind == "cosmetic" and type(id) == "string" and Monetization.COSMETICS[id] ~= nil then
+					out[id] = true
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- Same as `cosmetics`, but from a Player's attributes (`Player:GetAttributes()`): the server sets
+-- Pass_<key> = true for every owned pass, so any client can tell which cosmetics a player shows.
+function MonetizationRules.cosmeticsFromAttrs(attrs: any): { [string]: boolean }
+	local out: { [string]: boolean } = {}
+	if type(attrs) ~= "table" then
+		return out
+	end
+	local prefix = Monetization.ATTR.passPrefix
+	for _, entry in Monetization.list do
+		if entry.kind == "pass" and attrs[prefix .. entry.key] == true then
 			for _, fx in entry.effects do
 				local id = fx.id
 				if fx.kind == "cosmetic" and type(id) == "string" and Monetization.COSMETICS[id] ~= nil then
