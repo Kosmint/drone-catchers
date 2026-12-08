@@ -50,7 +50,7 @@ local CARD_W = 460
 local CARD_TOP = 84 -- logical px: under the sky event chip (only until the HUD's launch buttons exist)
 local CARD_GAP = 10 -- real px between the card and the launch buttons under it
 local CARD_TOP_FLIGHT = 8 -- fallback in flight when the cargo bay is not there yet
-local CARD_MIN_W = 240 -- the narrowest the card gets in flight (it squeezes between the HUD buttons)
+local CARD_MIN_W = 300 -- the narrowest the card gets in flight (it squeezes between the HUD buttons)
 local CARD_FLIGHT_GAP = 10 -- real px between the card and the cargo bay under it in flight
 local CATCH_GOAL = 3 -- Catch3: creatures to catch (same number as Shared/TutorialRules)
 local EDGE_MARGIN = 120 -- real px: a station this close to the screen's side edge counts as out of view
@@ -182,6 +182,8 @@ local function beamHint(): string
 			if b:IsA("InputBinding") then
 				local name = b.KeyCode.Name
 				if string.sub(name, 1, 6) == "Button" then
+					table.insert(pad, name)
+				elseif string.sub(name, 1, 10) == "Thumbstick" or string.sub(name, 1, 4) == "DPad" then
 					table.insert(pad, name)
 				elseif name ~= "Unknown" and name ~= "None" and name ~= "Touch" then
 					table.insert(keys, name)
