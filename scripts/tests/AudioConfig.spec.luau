@@ -288,6 +288,8 @@ end
 local PLAY_PATTERNS = {
 	'AudioController%.play%s*%(%s*"([^"]*)"',
 	"AudioController%.play%s*%(%s*'([^']*)'",
+	'audio%.play%s*%(%s*"([^"]*)"',
+	"audio%.play%s*%(%s*'([^']*)'",
 	'playSfx%s*%(%s*"([^"]*)"',
 	"playSfx%s*%(%s*'([^']*)'",
 }
