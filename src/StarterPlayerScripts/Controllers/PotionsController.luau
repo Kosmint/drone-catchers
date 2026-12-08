@@ -559,6 +559,7 @@ local function build()
 		Size = UDim2.new(1, -36, 1, -140),
 		ScrollBarThickness = 5,
 		AutomaticCanvasSize = Enum.AutomaticSize.None,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
 		CanvasSize = UDim2.fromOffset(0, 0),
 		ZIndex = 12,
 	}, card)

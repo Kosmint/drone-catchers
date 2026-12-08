@@ -199,8 +199,15 @@ local function createView(parent: Instance, textScale: number, onSelect: ((strin
 	})
 	make("UIListLayout", {
 		FillDirection = Enum.FillDirection.Vertical,
-		Padding = UDim.new(0, 6),
+		Padding = UDim.new(0, 10),
 		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = root,
+	})
+	make("UIPadding", {
+		PaddingTop = UDim.new(0, 10),
+		PaddingBottom = UDim.new(0, 10),
+		PaddingLeft = UDim.new(0, 10),
+		PaddingRight = UDim.new(0, 10),
 		Parent = root,
 	})
 	local function ts(n: number): number
@@ -211,12 +218,12 @@ local function createView(parent: Instance, textScale: number, onSelect: ((strin
 	local bands = make("Frame", {
 		Name = "Bands",
 		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1, 0.4),
+		Size = UDim2.fromScale(1, 0.46),
 		LayoutOrder = 1,
 		Parent = root,
 	})
 	make("UIListLayout", {
-		Padding = UDim.new(0, 4),
+		Padding = UDim.new(0, 8),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = bands,
 	})
@@ -252,7 +259,7 @@ local function createView(parent: Instance, textScale: number, onSelect: ((strin
 			Name = row.zoneId,
 			BackgroundColor3 = ZONE_COLORS[row.zoneId] or C.inset,
 			BorderSizePixel = 0,
-			Size = UDim2.new(1, 0, 1 / #zoneRows, -4),
+			Size = UDim2.new(1, 0, 1 / #zoneRows, -8 * (#zoneRows - 1) / #zoneRows),
 			LayoutOrder = i,
 			Parent = bands,
 		}, { corner(8) })
@@ -360,18 +367,18 @@ local function createView(parent: Instance, textScale: number, onSelect: ((strin
 	local listFrame = make("Frame", {
 		Name = "Upcoming",
 		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1, 0.24),
+		Size = UDim2.fromScale(1, 0.26),
 		LayoutOrder = 4,
 		Parent = root,
 	})
-	make("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder, Parent = listFrame })
+	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = listFrame })
 	local count = SkyEvents.upcomingCount
 	type UpRow = { frame: Frame, name: TextLabel, timer: TextLabel }
 	local upRows: { UpRow } = {}
 	for i = 1, count do
 		local r = make("Frame", {
 			BackgroundTransparency = 1,
-			Size = UDim2.new(1, 0, 1 / count, -2),
+			Size = UDim2.new(1, 0, 1 / count, -6 * (count - 1) / count),
 			LayoutOrder = i,
 			Visible = false,
 			Parent = listFrame,
