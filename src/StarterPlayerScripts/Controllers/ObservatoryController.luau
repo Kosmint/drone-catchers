@@ -19,7 +19,6 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 local TextService = game:GetService("TextService")
 
 local Shared = ReplicatedStorage.Shared
@@ -89,16 +88,11 @@ local prompts: { ProximityPrompt } = {}
 type SavedCamera = { type: Enum.CameraType, cframe: CFrame, fov: number }
 local cameraTrove: any = nil
 local savedCamera: SavedCamera? = nil
-local shotRelease: ((number) -> ())? = nil -- fades the telescope shot out during the return
+local shotRelease: ((number, () -> ()) -> ())? = nil -- the lens-frame return of the telescope shot
 local fadingTrove: any = nil -- a shot that is still fading out (cleaned at once on a re-open)
-local returnConn: RBXScriptConnection? = nil -- the 0.5 s camera return in progress...
-local returning: SavedCamera? = nil -- ...and the camera state it is heading back to
--- the way back from the sky into the dome: the lens, then the back of the tube (the shot in reverse)
-local returnVia: { Vector3 }? = nil
-local returnAxis: Vector3? = nil -- the lens axis (out of the telescope)
--- eased progress at each point, by point count: (sky, lens, tube back, player), (tube, back, player)
-local RETURN_KNOTS = { [2] = { 0, 1 }, [3] = { 0, 0.4, 1 }, [4] = { 0, 0.35, 0.6, 1 } }
-local RETURN_SECONDS = 0.5
+local returning: SavedCamera? = nil -- the camera state a lens return in progress is heading back to
+-- the return: the lens closes, the camera is put back while dark, the lens opens (TelescopeShot)
+local RETURN_SECONDS = 0.9
 -- panel layout (phone test E2): title + sub line, then the CH tabs row (2+ chapters), then the map
 local TABS_Y, TABS_H = 50, 36
 local BODY_Y, BODY_Y_TABS = 66, 94
@@ -678,76 +672,36 @@ local function restoreCamera(animated: boolean)
 	local saved = savedCamera
 	savedCamera = nil
 	local cam = workspace.CurrentCamera
-	local tweened = animated and saved ~= nil and cam ~= nil and cam.CameraType == Enum.CameraType.Scriptable
-	if trove then
-		if tweened and release then
-			-- the night sky, tint and exposure fade out during the return (the shot cleans its trove);
-			-- if the fade can't start, drop everything at once and put the camera straight back
-			fadingTrove = trove
-			local rel: (number) -> () = release
-			local ok, err = pcall(function()
-				rel(RETURN_SECONDS)
-			end)
-			if not ok then
-				warn("[Observatory] return fade failed:", err)
-				fadingTrove = nil
-				trove:Clean()
-				tweened = false
-			end
-		else
-			trove:Clean()
+	local function finish()
+		returning = nil
+		if saved and cam then
+			cam.CFrame = saved.cframe
+			cam.CameraType = saved.type
+			cam.FieldOfView = saved.fov
 		end
 	end
-	if not (saved and cam) then
+	local lensReturn = animated and saved ~= nil and cam ~= nil and cam.CameraType == Enum.CameraType.Scriptable
+	if trove and lensReturn and release then
+		-- the lens frame closes, the camera goes back to the player's view while it is dark, the frame
+		-- opens on the room (the shot cleans its trove); if that can't start, put everything back at once
+		fadingTrove = trove
+		returning = saved
+		local rel: (number, () -> ()) -> () = release
+		local ok, err = pcall(function()
+			rel(RETURN_SECONDS, finish)
+		end)
+		if not ok then
+			warn("[Observatory] return failed:", err)
+			fadingTrove = nil
+			trove:Clean()
+			finish()
+		end
 		return
 	end
-	local function finish()
-		cam.CameraType = saved.type
-		cam.FieldOfView = saved.fov
+	if trove then
+		trove:Clean()
 	end
-	if tweened then
-		-- back the way the shot came: sky -> lens -> tube back -> the player's view (a straight line
-		-- would cut through the dome's shell and the telescope); the FOV comes back with it
-		local from, fromFov = cam.CFrame, cam.FieldOfView
-		local to = saved.cframe
-		local pts: { Vector3 } = { from.Position }
-		local via, axis = returnVia, returnAxis
-		if via and axis then
-			for _, p in via do
-				-- only the points the camera already passed (closed mid-intro: straight back; mid-rush:
-				-- back down the tube only)
-				if (from.Position - p):Dot(axis) > 0 then
-					table.insert(pts, p)
-				end
-			end
-		end
-		table.insert(pts, to.Position)
-		local knots = RETURN_KNOTS[#pts]
-		local t = 0
-		local conn: RBXScriptConnection
-		conn = RunService.RenderStepped:Connect(function(dt: number)
-			t += dt
-			local u = math.clamp(t / RETURN_SECONDS, 0, 1)
-			local e = u * u * (3 - 2 * u)
-			local pos = pts[#pts]
-			for i = 1, #pts - 1 do
-				if e <= knots[i + 1] then
-					pos = pts[i]:Lerp(pts[i + 1], (e - knots[i]) / (knots[i + 1] - knots[i]))
-					break
-				end
-			end
-			cam.CFrame = CFrame.new(pos) * from.Rotation:Lerp(to.Rotation, e)
-			cam.FieldOfView = fromFov + (saved.fov - fromFov) * e
-			if u >= 1 then
-				conn:Disconnect()
-				returnConn, returning = nil, nil
-				finish()
-			end
-		end)
-		returnConn, returning = conn, saved
-	else
-		finish()
-	end
+	finish()
 end
 
 -- Runs the telescope shot; calls `onSky` once the camera looks at the sky.
@@ -764,11 +718,8 @@ local function playTelescopeCamera(onSky: () -> ())
 		return
 	end
 	-- re-opened during the return: stop it and the fade, and keep the camera it was heading back to
-	local prior, rc = returning, returnConn
-	returnConn, returning = nil, nil
-	if rc then
-		rc:Disconnect()
-	end
+	local prior = returning
+	returning = nil
 	if fadingTrove then
 		fadingTrove:Clean()
 		fadingTrove = nil
@@ -778,7 +729,7 @@ local function playTelescopeCamera(onSky: () -> ())
 	savedCamera = prior or { type = cam.CameraType, cframe = cam.CFrame, fov = cam.FieldOfView }
 	cam.CameraType = Enum.CameraType.Scriptable
 
-	-- through the tube, out of the lens and up into the sky above the island (#354)
+	-- up to the eyepiece, a lens frame closes and opens on the sky above the island (#354, #806)
 	local axis = lens.LookVector
 	local tube = obs:FindFirstChild("Telescope", true)
 	local tubeBack: Vector3? = nil
@@ -799,8 +750,6 @@ local function playTelescopeCamera(onSky: () -> ())
 			tubeBack = lens.Position + axis * backAlong
 		end
 	end
-	returnVia = { lens.Position, (tubeBack or (lens.Position - axis * 11)) - axis * 2.5 }
-	returnAxis = axis
 	local ok, result = pcall(TelescopeShot.play, {
 		cam = cam,
 		trove = trove,
