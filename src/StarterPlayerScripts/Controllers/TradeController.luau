@@ -12,7 +12,7 @@
 --   * Picker: virtualized grid (VirtualGrid) of TradeView.pickerRows; locked creatures are greyed
 --     with a reason label and are never sent. Creature previews reuse VirtualGrid's per
 --     creature id + stage template cache; one ViewportFrame per pooled tile, not per creature.
---   * Close with X / Esc / B only (PanelClose). On the trade screen and the request / gift cards,
+--   * Close with X / B only (Esc once #726 lands) (PanelClose). On the trade screen and the request / gift cards,
 --     closing means cancelling (or declining). No free text anywhere.
 
 local Players = game:GetService("Players")
@@ -243,6 +243,7 @@ end
 -- one remote call; `res` is the server's { ok, reason?, wait? } (nil when rate-limited)
 local function call(name: string, ...: any): boolean
 	if busy then
+		toastNotice("busy", nil)
 		return false
 	end
 	busy = true
@@ -448,7 +449,6 @@ end
 local function clearTile(t: Tile)
 	t.row = nil
 	t.uid = nil
-	t.click = nil
 	t.root.Visible = false
 	setPreview(t, nil, nil)
 end
@@ -578,7 +578,7 @@ local function openPicker(mode: "gift" | "trade", target: Player?)
 		return
 	end
 	local targetId = if target then target.UserId else nil
-	local trove = lifecycleTrove:Extend()
+	local trove = Trove.new()
 	pickerTrove = trove
 	BaseEvents.StationOpened:Fire(STATION_ID) -- closes other panels before this one draws
 	stationOpen = true
@@ -773,10 +773,27 @@ local function openPicker(mode: "gift" | "trade", target: Player?)
 			end
 			task.spawn(function()
 				local s = state
-				if s and s.kind == "trade" and s.id == tradeId then
-					call("TradeSetOffer", tradeId, list)
+				if not (s and s.kind == "trade" and s.id == tradeId) then
+					closePicker()
+					return
 				end
-				closePicker()
+				local mine: { string } = s.mine or {}
+				local same = #list == #mine
+				if same then
+					local mineSet: { [string]: boolean } = {}
+					for _, uid in mine do
+						mineSet[uid] = true
+					end
+					for _, uid in list do
+						if not mineSet[uid] then
+							same = false
+							break
+						end
+					end
+				end
+				if same or call("TradeSetOffer", tradeId, list) then
+					closePicker()
+				end
 			end)
 		end
 	end)
@@ -804,7 +821,7 @@ function TradeController.openMenu(target: Player)
 		toastNotice("busy", nil)
 		return
 	end
-	local trove = lifecycleTrove:Extend()
+	local trove = Trove.new()
 	menuTrove = trove
 	BaseEvents.StationOpened:Fire(STATION_ID)
 	stationOpen = true
@@ -918,7 +935,7 @@ local function buildCard(s: TradeView.TradeState, model: TradeView.ScreenModel)
 		return
 	end
 	local id = s.id
-	local trove = lifecycleTrove:Extend()
+	local trove = Trove.new()
 	cardTrove = trove
 	local isGift = s.kind == "gift"
 	local tall = if isGift then 190 else 150
@@ -1132,6 +1149,9 @@ local function destroyTrade()
 end
 
 local function cancelTrade()
+	if pickerTrove then
+		return -- the picker is on top: it takes this close, the trade stays
+	end
 	local s = state
 	if s and s.kind == "trade" and s.id then
 		task.spawn(call, "TradeCancel", s.id)
@@ -1163,7 +1183,7 @@ local function buildTradeScreen(s: TradeView.TradeState)
 		closeMenu()
 		closePicker()
 	end
-	local trove = lifecycleTrove:Extend()
+	local trove = Trove.new()
 	tradeTrove = trove
 	BaseEvents.StationOpened:Fire(STATION_ID)
 	stationOpen = true
@@ -1376,7 +1396,7 @@ local function updateTradeScreen(s: TradeView.TradeState)
 	if not r then
 		return
 	end
-	local mine = s.mine or {}
+	local mine: { string } = s.mine or {}
 	local theirs = s.theirs or {}
 	local model = TradeView.screen(s, nowServer())
 	r.partner.Text = "with " .. partnerName(s.partnerUserId)
@@ -1499,7 +1519,7 @@ local function onTradeState(payload: unknown)
 	if prevId and prevId ~= p.id then
 		cardTotals[prevId] = nil
 	end
-	if p.notice ~= nil then
+	if p.notice ~= nil and available then
 		toastNotice(p.notice, nil)
 	end
 	renderState()
