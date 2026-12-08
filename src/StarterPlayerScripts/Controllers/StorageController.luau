@@ -64,6 +64,7 @@ local ROW_GAP = 8 -- between card rows and columns (VirtualGrid)
 local WIDE_PANEL = 820 -- inner width from which capacity + upgrade sit side by side
 local COMPACT_PANEL = 740 -- a short panel (phone landscape) goes side by side from this inner width
 local STACKED_TOP = 314 -- grid top when capacity and upgrade are stacked (146 + 74 + 2 + 68 + 24)
+local PANEL_EDGE = 8 -- logical px kept free above and below a full-height panel (short screens)
 
 -- creature cards: a 96 px creature thumbnail left; right of it three text lines (name, rarity +
 -- tags, value) and under them the BUDDY row. The BUDDY hit area is that whole row and nothing else:
@@ -1836,6 +1837,15 @@ local function buildGui(): ScreenGui
 		y += 24
 		gridWrap.Position = UDim2.fromOffset(0, y)
 		gridWrap.Size = UDim2.new(1, 0, 1, -y)
+		-- still no whole card row at 92 % height (a phone: 375 px minus the 58 px top bar): let the
+		-- panel use the full height but a small margin, so the BUDDY row is never cut off at rest
+		local oneRowH = PANEL_PAD_Y + y + GRID_PAD + CARD_H
+		if panelH < oneRowH then
+			panel.Size = UDim2.new(0.92, 0, 1, -PANEL_EDGE)
+			panelH = math.min(screen.Y / scale - PANEL_EDGE, PANEL_MAX.Y)
+		else
+			panel.Size = UDim2.fromScale(0.92, 0.92)
+		end
 		-- whole rows: panel padding + sections (y) + grid padding + rows of CARD_H with gaps between
 		local stride = CARD_H + ROW_GAP
 		local rows = math.max(1, math.floor((panelH - PANEL_PAD_Y - y - GRID_PAD + ROW_GAP) / stride))
