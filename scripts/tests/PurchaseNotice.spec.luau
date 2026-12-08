@@ -27,6 +27,14 @@ check(P.message("NoSuchKey", true) == nil, "unknown key")
 check(P.message(5, true) == nil, "non-string key")
 check(P.message("Pet2", true) ~= nil, "second pet")
 
+local skinId = (mock.require(mock.Shared.Config.Skins)).list[1].id
+local skinMsg = P.message("skin:" .. skinId, nil, nil)
+check(skinMsg ~= nil and string.find(skinMsg, "press EQUIP", 1, true) ~= nil, "skin text")
+check(P.message("skin:NoSuchSkin", nil, nil) == nil, "unknown skin")
+check(P.potionHint({ potions = { Luck = 1 } }) == P.POTION_HINT, "potion hint")
+check(P.potionHint({ coins = 5 }) == nil and P.potionHint({ potions = {} }) == nil, "no potion, no hint")
+check(P.potionHint(nil) == nil, "potion hint non-table")
+check(P.titleHint({ title = "X" }) == P.TITLE_HINT and P.titleHint({ coins = 1 }) == nil, "title hint")
 local potion = P.message("PotionLuck1", nil, nil)
 check(
 	potion ~= nil

@@ -75,6 +75,11 @@ local CatchCardController = {}
 
 local queue: { CatchEvents.CatchInfo } = {}
 local showing = false
+
+-- True while a card is open or waiting in the queue (PurchaseNoticeController holds toasts back).
+function CatchCardController.isBusy(): boolean
+	return showing or #queue > 0
+end
 local closeCurrent: (() -> ())? = nil
 
 ----------------------------------------------------------------------------

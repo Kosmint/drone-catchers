@@ -15,7 +15,7 @@
 --     "claimed", "not_ready", "failed" (reward refused; nothing changed).
 --   ClaimDailyReward() -> { ok, day?, reason? }   day = reward slot 1..7
 --     Reasons: "no_data", "claimed" (already taken today), "failed".
---   RedeemCode(code) -> { ok, reason? } (Stage 12 #623, plan/01_ARCHITECTURE.md §4d)
+--   RedeemCode(code) -> { ok, reason?, reward? } (Stage 12 #623, plan/01_ARCHITECTURE.md §4d)
 --     Reasons: "bad", "unknown", "expired", "used", "slow_down" (5 failed tries in a minute),
 --     "no_data", "failed". The list is the server-only CodeList; mark redeemedCodes[CODE], then
 --     Rewards.grant, no yield in between; a refused grant undoes the mark.
@@ -168,7 +168,14 @@ local function onProgress(player: Player, stat: string, amount: number, info: { 
 	end
 end
 
-type Reply = { ok: boolean, reason: string?, day: number?, member: boolean?, gift: boolean? }
+type Reply = {
+	ok: boolean,
+	reason: string?,
+	day: number?,
+	member: boolean?,
+	gift: boolean?,
+	reward: { [string]: any }?,
+}
 
 local function codeReward(entry: CodeList.Entry, player: Player): { [string]: any }
 	local reward: { [string]: any } = table.clone(entry.reward)
@@ -201,12 +208,13 @@ function RetentionService.redeemCode(player: Player, code: unknown): Reply
 	end
 	local key = CodeRules.normalize(code) :: string
 	data.retention.redeemedCodes[key] = now
-	if not Rewards.grant(player, codeReward(entry :: any, player), `code:{key}`) then
+	local reward = codeReward(entry :: any, player)
+	if not Rewards.grant(player, reward, `code:{key}`) then
 		data.retention.redeemedCodes[key] = nil
 		return { ok = false, reason = "failed" }
 	end
 	DataService.changed(player, "retention")
-	return { ok = true }
+	return { ok = true, reward = reward } -- the client names it ("Code redeemed! +1 Luck Potion I")
 end
 
 -- +luck factor for the luck formula (1 when off, not a member, or not checked yet)

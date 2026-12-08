@@ -21,6 +21,7 @@ local DailyRewards = require(Shared.Config.DailyRewards)
 local Missions = require(Shared.Config.Missions)
 local Potions = require(Shared.Config.Potions)
 local Net = require(Shared.Net)
+local PurchaseNotice = require(Shared.PurchaseNotice)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local PanelClose = require(Shared.Util.PanelClose)
 local Stage10View = require(Shared.Stage10View)
@@ -36,6 +37,7 @@ local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local ModalState = require(Controllers.ModalState)
 local PanelLayout = require(Controllers.PanelLayout)
+local PurchaseNoticeController = require(Controllers.PurchaseNoticeController)
 local UiLayers = require(Controllers.UiLayers)
 
 local player = Players.LocalPlayer
@@ -373,6 +375,10 @@ local function request(
 				AudioController.play("CoinsIn")
 			end
 			celebrate(rect, "+" .. Stage10View.rewardText(paid))
+			local hint = PurchaseNotice.potionHint(paid)
+			if hint ~= nil then
+				PurchaseNoticeController.show(hint)
+			end
 			setStatus(okText, C.success)
 		else
 			local reason = if ok and typeof(res) == "table" and type(res.reason) == "string" then res.reason else ""

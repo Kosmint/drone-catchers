@@ -17,6 +17,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
+local PurchaseNotice = require(Shared.PurchaseNotice)
 local PanelClose = require(Shared.Util.PanelClose)
 local Quests = require(Shared.Config.Quests)
 local Stage10View = require(Shared.Stage10View)
@@ -30,6 +31,7 @@ local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PanelLayout = require(Controllers.PanelLayout)
 local PlotLocator = require(Controllers.PlotLocator)
+local PurchaseNoticeController = require(Controllers.PurchaseNoticeController)
 local UiLayers = require(Controllers.UiLayers)
 
 local player = Players.LocalPlayer
@@ -328,6 +330,21 @@ local function claim()
 		if ok and typeof(res) == "table" and res.ok then
 			thanked = npcId
 			setStatus("+" .. Stage10View.rewardText(quest.reward) .. "  Thank you!", C.success)
+			local bonus: any = nil
+			if res.chainDone == true then
+				for _, chain in Quests.chains do
+					if chain.npc == npcId and table.find(chain.steps, offer.questId) then
+						bonus = chain.reward
+					end
+				end
+			end
+			if bonus ~= nil then
+				PurchaseNoticeController.show("Quest chain complete! Bonus: +" .. Stage10View.rewardText(bonus))
+			end
+			local hint = PurchaseNotice.potionHint(quest.reward) or PurchaseNotice.potionHint(bonus)
+			if hint ~= nil then
+				PurchaseNoticeController.show(hint)
+			end
 			if ui.card then
 				pop(ui.card)
 			end
