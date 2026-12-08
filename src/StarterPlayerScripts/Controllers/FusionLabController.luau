@@ -120,6 +120,8 @@ local function minLogical(base: number): number
 end
 
 local widgets: {
+	panel: Frame?,
+	oddsBox: Frame?,
 	rarityRow: Frame?,
 	countRow: Frame?,
 	info: TextLabel?,
@@ -237,26 +239,28 @@ local function layoutOdds()
 	end
 	local sc = if panelScale then panelScale.Scale else 1
 	local w = math.max(scroll.AbsoluteSize.X / sc - 8 - 6, 20)
-	local h = TextService:GetTextSize(odds.Text, odds.TextSize, odds.Font, Vector2.new(w, 10000)).Y
+	local plain = string.gsub(odds.Text, "<[^>]+>", "")
+	local h = TextService:GetTextSize(plain, odds.TextSize, odds.Font, Vector2.new(w, 10000)).Y
 	odds.Size = UDim2.new(1, -8, 0, h)
 	scroll.CanvasSize = UDim2.fromOffset(0, h)
 end
 
+-- Odds as rich text: a small heading per group, one line per entry.
+local function oddsHeading(text: string): string
+	return string.format('<font color="%s"><b>%s</b></font>', hex(C.fg), text)
+end
+
 local function oddsText(count: number, maxChapter: number): string
-	local lines = { "Guaranteed modifier:" }
-	local mods = FusionRules.modifierOdds(count, maxChapter)
-	local shown = {}
-	for _, e in mods do
+	local lines = { oddsHeading("Guaranteed modifier") }
+	for _, e in FusionRules.modifierOdds(count, maxChapter) do
 		if e.chance >= 0.01 then
-			table.insert(shown, string.format("%s %s", Modifiers.byId[e.id].name, pct(e.chance)))
+			table.insert(lines, string.format("%s  %s", Modifiers.byId[e.id].name, pct(e.chance)))
 		end
 	end
-	table.insert(lines, table.concat(shown, " · "))
-	local sizes = {}
+	table.insert(lines, oddsHeading("Size"))
 	for _, e in FusionRules.sizeOdds(count) do
-		table.insert(sizes, string.format("%s %s", e.id, pct(e.chance)))
+		table.insert(lines, string.format("%s  %s", e.id, pct(e.chance)))
 	end
-	table.insert(lines, "Size: " .. table.concat(sizes, " · "))
 	return table.concat(lines, "\n")
 end
 
@@ -524,6 +528,64 @@ local function buildActive(job: any)
 	end
 end
 
+local SETUP_TOP = 164 -- info text row; the slots row sits under it
+local INFO_H = 40
+local LOCKED_H = 40
+local FOOTER_H = 52 -- START FUSION + status line
+local MIN_SLOT = 64
+
+-- Setup view layout in logical px: info text, one centred row of square slots (two rows only when a
+-- single row would make them smaller than MIN_SLOT), the odds box, then fixed rows at the bottom
+-- (Locked above the button row, status beside START FUSION). Nothing overlaps at any panel size.
+local function layoutSetup()
+	local panel, preview, cardsFrame, odds = widgets.panel, widgets.preview, widgets.previewCards, widgets.oddsBox
+	local lockedLbl, info = widgets.previewLocked, widgets.info
+	if not panel or not preview or not cardsFrame or not odds or not lockedLbl or not info then
+		return
+	end
+	local sc = if panelScale then panelScale.Scale else 1
+	local w = math.max(panel.AbsoluteSize.X / sc - 32, 100)
+	local h = math.max(panel.AbsoluteSize.Y / sc - 24, 100)
+	local gap = 8
+	local cells = selCount + 2
+	local cols = cells
+	local rows = 1
+	if (w - gap * (cells - 1)) / cells < MIN_SLOT then
+		cols = math.ceil(cells / 2)
+		rows = 2
+	end
+	local slotsY = SETUP_TOP + INFO_H + 4
+	local bottom = h - FOOTER_H - 6
+	if lockedLbl.Visible then
+		lockedLbl.Position = UDim2.fromOffset(0, bottom - LOCKED_H)
+		lockedLbl.Size = UDim2.new(1, 0, 0, LOCKED_H)
+		bottom -= LOCKED_H + 4
+	end
+	local function fitH(room: number): number
+		return math.floor((room - (rows - 1) * gap) / rows)
+	end
+	local slot = math.clamp(math.floor((w - gap * (cols - 1)) / cols), 40, 104)
+	-- keep room for the odds box if the slots stay >= MIN_SLOT; else the box goes first
+	local withOdds = fitH(bottom - slotsY - 8 - 44)
+	slot = math.max(math.min(slot, if withOdds >= MIN_SLOT then withOdds else fitH(bottom - slotsY)), 40)
+	local slotsH = rows * slot + (rows - 1) * gap
+	info.Position = UDim2.fromOffset(0, SETUP_TOP)
+	info.Size = UDim2.new(1, 0, 0, INFO_H)
+	preview.Position = UDim2.fromOffset(0, slotsY)
+	preview.Size = UDim2.new(1, 0, 0, slotsH)
+	local grid = cardsFrame:FindFirstChildOfClass("UIGridLayout")
+	if grid then
+		grid.CellPadding = UDim2.fromOffset(gap, gap)
+		grid.CellSize = UDim2.fromOffset(slot, slot)
+	end
+	local oddsY = slotsY + slotsH + 8
+	local oddsH = bottom - oddsY
+	odds.Position = UDim2.fromOffset(0, oddsY)
+	odds.Size = UDim2.new(1, 0, 0, math.max(oddsH, 0))
+	odds.Visible = oddsH >= 36 and info.Visible
+	layoutOdds()
+end
+
 -- Setup view: the creatures that would be used, an arrow and a "?" card for the result (rarity colour).
 -- Missing slots are dimmed "?" cards; the locked creatures are listed underneath (name: reason).
 local function buildPreview(
@@ -543,14 +605,18 @@ local function buildPreview(
 		used[i] = free[i]
 	end
 	local parts: { string } = {}
-	for _, l in locked do
+	for i, l in locked do
+		if i > 2 then
+			parts[3] = string.format("+%d more", #locked - 2)
+			break
+		end
 		local def = Creatures.byId[l.id]
 		table.insert(parts, string.format("%s: %s", if def then def.name else l.id, LOCK_TEXT[l.why] or l.why))
 	end
-	lockedLbl.TextSize = minLogical(16)
+	lockedLbl.TextSize = minLogical(14)
 	lockedLbl.Text = if #parts > 0 then ("Locked: " .. table.concat(parts, " · ")) else ""
 	lockedLbl.Visible = #parts > 0
-	cardsFrame.Size = UDim2.new(1, 0, 1, if #parts > 0 then -44 else 0)
+	layoutSetup()
 
 	local key = table.concat(used, ",") .. "|" .. n .. "|" .. inRarityId
 	if cardsKey == key and #cards > 0 then
@@ -561,13 +627,6 @@ local function buildPreview(
 	cardsKey = key
 	local inRarity = Rarities.byId[inRarityId] or Rarities.list[1]
 	local outRarity = Rarities.byId[outRarityId] or inRarity
-	local cells = n + 2
-	local cols = if n <= 3 then cells else math.ceil(cells / 2)
-	local rows = math.ceil(cells / cols)
-	local grid = cardsFrame:FindFirstChildOfClass("UIGridLayout")
-	if grid then
-		grid.CellSize = UDim2.new(1 / cols, -6, 1 / rows, -6)
-	end
 	local ownedCreatures = if typeof(data) == "table" and typeof(data.creatures) == "table" then data.creatures else {}
 	for i = 1, n do
 		local uid = used[i]
@@ -650,8 +709,11 @@ function refresh()
 	if widgets.info then
 		widgets.info.Visible = job == nil
 	end
-	if widgets.oddsScroll then
-		widgets.oddsScroll.Visible = job == nil
+	if widgets.oddsBox then
+		widgets.oddsBox.Visible = job == nil
+	end
+	if job and widgets.previewLocked then
+		widgets.previewLocked.Visible = false
 	end
 	if widgets.active then
 		widgets.active.Visible = job ~= nil
@@ -663,6 +725,9 @@ function refresh()
 	end
 	if widgets.preview then
 		widgets.preview.Visible = false
+	end
+	if widgets.previewLocked then
+		widgets.previewLocked.Visible = false
 	end
 
 	local rarities = ownedRarities(data)
@@ -711,6 +776,9 @@ function refresh()
 		end
 		if widgets.odds then
 			widgets.odds.Text = ""
+		end
+		if widgets.oddsBox then
+			widgets.oddsBox.Visible = false
 		end
 		canStart = false
 		clearCards()
@@ -764,6 +832,9 @@ function refresh()
 	if widgets.preview then
 		widgets.preview.Visible = true
 	end
+	if widgets.oddsBox then
+		widgets.oddsBox.Visible = true
+	end
 	buildPreview(free, lockedList, data, selRarity, out)
 	startSpin()
 	local reason: string? = nil
@@ -794,11 +865,15 @@ function refresh()
 			widgets.odds.Text = reason or ""
 		else
 			widgets.odds.Text = oddsText(selCount, maxChapter)
-				.. (if floor then ("\nWorth at least " .. NumberFormat.coins(floor)) else "")
-				.. (if essence and essence > 0 then ("\n+" .. NumberFormat.short(essence) .. " essence") else "")
+				.. (if floor then ("\n" .. oddsHeading("Worth at least") .. "\n" .. NumberFormat.coins(floor)) else "")
+				.. (
+					if essence and essence > 0
+						then ("\n" .. oddsHeading("Essence") .. "\n+" .. NumberFormat.short(essence))
+						else ""
+				)
 		end
-		layoutOdds()
 	end
+	layoutSetup()
 	setAction("START FUSION", reason == nil)
 	if reason then
 		setStatus(reason, C.amber)
@@ -878,13 +953,19 @@ local function onAction()
 	end)
 end
 
+local closedHandler: (() -> ())? = nil
+
 local function close()
+	local wasOpen = isOpen
 	isOpen = false
 	stopSpin()
 	if gui then
 		gui.Enabled = false
 	end
 	ModalState.uncover("fusion")
+	if wasOpen and closedHandler then
+		closedHandler()
+	end
 end
 
 local function build(): ScreenGui
@@ -932,7 +1013,7 @@ local function build(): ScreenGui
 		Active = true,
 		Parent = sg,
 	}, {
-		make("UISizeConstraint", { MinSize = Vector2.new(420, 320), MaxSize = Vector2.new(640, 480) }),
+		make("UISizeConstraint", { MinSize = Vector2.new(460, 440), MaxSize = Vector2.new(760, 580) }),
 		make("UICorner", { CornerRadius = UDim.new(0, 12) }),
 		make("UIStroke", { Color = C.violet, Transparency = 0.3, Thickness = 1.8 }),
 		make("UIPadding", {
@@ -942,7 +1023,13 @@ local function build(): ScreenGui
 			PaddingRight = UDim.new(0, 16),
 		}),
 	})
-	PanelLayout.fit(panel, Vector2.new(420, 320), Vector2.new(640, 480)) -- always inside the safe area (phone test K3)
+	PanelLayout.fit(panel, Vector2.new(460, 440), Vector2.new(760, 580)) -- always inside the safe area (phone test K3)
+	widgets.panel = panel
+	trove:Connect(panel:GetPropertyChangedSignal("AbsoluteSize"), function()
+		if isOpen then
+			layoutSetup()
+		end
+	end)
 	label({
 		Text = "FUSION",
 		Font = FONT_HEAVY,
@@ -989,24 +1076,36 @@ local function build(): ScreenGui
 	widgets.countRow = cRow
 	createCountChips(cRow)
 	widgets.info = label({
-		Position = UDim2.fromOffset(0, 168),
-		Size = UDim2.new(0.46, 0, 0, 84),
+		Position = UDim2.fromOffset(0, SETUP_TOP),
+		Size = UDim2.new(1, 0, 0, INFO_H),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		TextSize = 15,
 		TextColor3 = C.fg,
 		Parent = panel,
 	})
+	-- odds: their own framed box under the slots; the list scrolls when it is taller than the box
+	local oddsBox: Frame = make("Frame", {
+		Name = "OddsBox",
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Visible = false,
+		Parent = panel,
+	}, {
+		make("UICorner", { CornerRadius = UDim.new(0, 8) }),
+		make("UIStroke", { Color = C.violet, Transparency = 0.6, Thickness = 1 }),
+	})
+	widgets.oddsBox = oddsBox
 	local oddsScroll: ScrollingFrame = make("ScrollingFrame", {
 		Name = "OddsScroll",
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(0, 256),
-		Size = UDim2.new(0.46, 0, 1, -256 - 58),
+		Position = UDim2.fromOffset(8, 6),
+		Size = UDim2.new(1, -16, 1, -12),
 		CanvasSize = UDim2.new(),
 		AutomaticCanvasSize = Enum.AutomaticSize.None,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
 		ScrollBarThickness = 5,
-		Parent = panel,
+		Parent = oddsBox,
 	})
 	widgets.oddsScroll = oddsScroll
 	trove:Connect(oddsScroll:GetPropertyChangedSignal("AbsoluteSize"), layoutOdds)
@@ -1017,15 +1116,16 @@ local function build(): ScreenGui
 		Name = "Odds",
 		Size = UDim2.new(1, -8, 0, 0),
 		TextSize = 16,
+		RichText = true,
 		TextColor3 = C.muted,
 		Parent = oddsScroll,
 	})
-	-- setup preview: input cards -> ? result card, locked list (right column, beside info + odds)
+	-- setup preview: one centred row of square slots: inputs, arrow, result
 	local preview: Frame = make("Frame", {
 		Name = "Preview",
 		BackgroundTransparency = 1,
-		Position = UDim2.new(0.48, 0, 0, 168),
-		Size = UDim2.new(0.52, 0, 1, -168 - 58),
+		Position = UDim2.fromOffset(0, SETUP_TOP + INFO_H + 4),
+		Size = UDim2.new(1, 0, 0, 80),
 		Visible = false,
 		Parent = panel,
 	})
@@ -1037,24 +1137,24 @@ local function build(): ScreenGui
 		Parent = preview,
 	}, {
 		make("UIGridLayout", {
-			CellPadding = UDim2.fromOffset(6, 6),
-			CellSize = UDim2.new(0.2, -6, 1, -6),
+			CellPadding = UDim2.fromOffset(8, 8),
+			CellSize = UDim2.fromOffset(MIN_SLOT, MIN_SLOT),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 			HorizontalAlignment = Enum.HorizontalAlignment.Center,
 			VerticalAlignment = Enum.VerticalAlignment.Center,
 		}),
 	})
+	-- fixed row above the button row; never overlaps START FUSION or the status line
 	widgets.previewLocked = label({
 		Name = "Locked",
-		TextSize = 16,
-		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextSize = 14,
 		TextColor3 = C.muted,
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, 42),
+		AnchorPoint = Vector2.new(0, 0),
+		Position = UDim2.fromOffset(0, 300),
+		Size = UDim2.new(1, 0, 0, LOCKED_H),
 		TextYAlignment = Enum.TextYAlignment.Bottom,
 		Visible = false,
-		Parent = preview,
+		Parent = panel,
 	})
 	-- active job view (same area as the chips + info + odds)
 	local active: Frame = make("Frame", {
@@ -1132,10 +1232,10 @@ local function build(): ScreenGui
 	widgets.status = label({
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(0.55, 0, 0, 52),
+		Size = UDim2.new(1, -200, 0, FOOTER_H),
 		TextSize = 14,
 		TextColor3 = C.muted,
-		TextYAlignment = Enum.TextYAlignment.Bottom,
+		TextYAlignment = Enum.TextYAlignment.Center,
 		Parent = panel,
 	})
 	local action: TextButton = make("TextButton", {
@@ -1155,9 +1255,10 @@ local function build(): ScreenGui
 	return sg
 end
 
-function FusionLabController.open()
+-- true when Fusion opened (the Evolution Lab hides itself behind it only then)
+function FusionLabController.open(): boolean
 	if not isAtBase() then
-		return
+		return false
 	end
 	if not gui or not gui.Parent then
 		gui = build()
@@ -1166,6 +1267,7 @@ function FusionLabController.open()
 	(gui :: ScreenGui).Enabled = true
 	ModalState.cover("fusion")
 	refresh()
+	return true
 end
 
 function FusionLabController.close()
@@ -1175,6 +1277,11 @@ end
 -- The Evolution Lab plays the Chamber reveal for a claimed fusion (one handler; the last one wins).
 function FusionLabController.setClaimHandler(handler: (ClaimReply) -> ())
 	claimHandler = handler
+end
+
+-- The Evolution Lab brings its panel back when Fusion closes (X, Esc/B, claim, another station).
+function FusionLabController.setClosedHandler(handler: () -> ())
+	closedHandler = handler
 end
 
 function FusionLabController.isOpen(): boolean
