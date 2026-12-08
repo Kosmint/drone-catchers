@@ -127,7 +127,7 @@ type Panel = {
 	value: TextLabel,
 	nextLine: TextLabel,
 	barFill: Frame,
-	chips: Frame,
+	chips: ScrollingFrame,
 	chipsHint: TextLabel,
 	cost: TextLabel,
 	buy: TextButton,
@@ -375,6 +375,7 @@ local function refreshChips(def: StationDef, p: Panel, data: any)
 			BackgroundColor3 = C.panelBot,
 			BackgroundTransparency = if cell.found then 0 else 0.55,
 			BorderSizePixel = 0,
+			ClipsDescendants = true,
 			ZIndex = 5,
 			Parent = p.chips,
 		}, { corner(8), stroke(if cell.found then cell.color else C.muted, if cell.found then 0.15 else 0.7, 1.4) })
@@ -565,7 +566,9 @@ local function buildPanel(def: StationDef): Panel
 	})
 	PanelClose.bind(trove, close)
 
-	-- 640x430 logical px -> 416x280 on a landscape phone at 0.65
+	-- 640x490 logical px (Luck Reactor +40 for its tabs): both badge rows (100 px) fit under the
+	-- 246 px header/body and above the 104 px status/cost/BUY block, so the grid doesn't scroll
+	local panelH = if def.id == "LuckReactor" then 530 else 490
 	local panel: Frame = make("Frame", {
 		Name = "Panel",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -578,7 +581,7 @@ local function buildPanel(def: StationDef): Panel
 		ZIndex = 2,
 		Parent = sg,
 	}, {
-		make("UISizeConstraint", { MinSize = Vector2.new(480, 430), MaxSize = Vector2.new(640, 430) }),
+		make("UISizeConstraint", { MinSize = Vector2.new(480, panelH), MaxSize = Vector2.new(640, panelH) }),
 		corner(12),
 		make("UIGradient", { Rotation = 90, Color = ColorSequence.new(C.panelTop, C.panelBot) }),
 		stroke(def.accent, 0.35, 1.8),
@@ -589,7 +592,7 @@ local function buildPanel(def: StationDef): Panel
 			PaddingRight = UDim.new(0, 18),
 		}),
 	})
-	PanelLayout.fit(panel, Vector2.new(480, 430), Vector2.new(640, 430)) -- always inside the safe area (phone test K3)
+	PanelLayout.fit(panel, Vector2.new(480, panelH), Vector2.new(640, panelH)) -- always inside the safe area (phone test K3)
 	local scale: UIScale = make("UIScale", { Scale = 1, Parent = panel })
 
 	-- header (68 px tall so the close button stays >= 44 px on phones)
@@ -747,26 +750,37 @@ local function buildPanel(def: StationDef): Panel
 		Text = "",
 		TextSize = 12,
 		TextColor3 = C.muted,
-		Position = UDim2.fromOffset(2, 212 + bodyY),
+		Position = UDim2.fromOffset(2, 220 + bodyY),
 		Size = UDim2.new(1, -4, 0, 16),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 3,
 		Parent = panel,
 	})
-	local chips: Frame = make("Frame", {
+	-- 14 cells, 7 per row; fills the space down to the status line and scrolls (vertical only) if short
+	local chips: ScrollingFrame = make("ScrollingFrame", {
 		Name = "Chips",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 232 + bodyY),
-		Size = UDim2.new(1, 0, 0, 72), -- 2 rows x 7 cells = all 14 modifiers
-		ClipsDescendants = true,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 246 + bodyY),
+		Size = UDim2.new(1, 0, 1, -(246 + bodyY) - 104),
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 4,
+		ScrollBarImageColor3 = def.accent,
+		ElasticBehavior = Enum.ElasticBehavior.Never,
 		ZIndex = 3,
 		Parent = panel,
 	}, {
 		make("UIGridLayout", {
-			CellSize = UDim2.new(1 / 7, -5, 0, 33), -- always 7 per row
-			CellPadding = UDim2.fromOffset(5, 5),
+			CellSize = UDim2.new(1 / 7, -8, 0, 44), -- always 7 per row
+			CellPadding = UDim2.fromOffset(8, 8),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
+		make(
+			"UIPadding",
+			{ PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2), PaddingRight = UDim.new(0, 2) }
+		),
 	})
 
 	-- Reactor: Rift Odds get their own view (UPGRADE | RIFT ODDS toggle swaps the body); text stays
