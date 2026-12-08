@@ -217,7 +217,7 @@ local function tileLines(reward: Reward?): (string, string)
 	end
 	local first, second = "", ""
 	if type(reward.coins) == "number" then
-		first = NumberFormat.short(reward.coins) .. " coins"
+		first = NumberFormat.coins(reward.coins)
 	end
 	if type(reward.essence) == "number" then
 		local t = NumberFormat.short(reward.essence) .. " essence"

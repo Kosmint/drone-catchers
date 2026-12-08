@@ -1072,7 +1072,7 @@ local function bindCreatureSlot(slot: CreatureCardSlot, entry: CreatureEntry, _i
 	local tags = formatTags(entry)
 	local rarity = string.format('<font color="#%s">%s</font>', entry.rarityColor:ToHex(), entry.rarityName)
 	slot.rarityLabel.Text = if tags ~= "" then rarity .. " · " .. tags else rarity
-	slot.valueLabel.Text = NumberFormat.short(entry.value) .. " coins"
+	slot.valueLabel.Text = NumberFormat.coins(entry.value)
 	local boostText, boostFamily, boostLive = CollectionRules.boostLine(entry.boost)
 	local familyColors: { [string]: Color3 } = Boosts.familyColors :: any
 	slot.boostLabel.Text = if boostText ~= "" then CollectionRules.familyIcon(boostFamily) .. " " .. boostText else ""
@@ -1172,7 +1172,7 @@ local function refreshCoinsAndUpgrade()
 	local data = DataController.get()
 	local coins = if data and typeof(data.coins) == "number" then data.coins else 0
 	if coinsLabel then
-		coinsLabel.Text = NumberFormat.short(coins) .. " coins"
+		coinsLabel.Text = NumberFormat.coins(coins)
 	end
 
 	-- Upgrade row (Config/Upgrades.base.storage)
@@ -1231,7 +1231,7 @@ local function refreshCoinsAndUpgrade()
 		end
 	else
 		if costLbl then
-			costLbl.Text = NumberFormat.short(q.cost) .. " coins"
+			costLbl.Text = NumberFormat.coins(q.cost)
 			costLbl.TextColor3 = if q.ok then C.amber else C.muted
 		end
 		if btn then

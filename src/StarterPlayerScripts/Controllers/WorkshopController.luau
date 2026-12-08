@@ -795,7 +795,7 @@ function refresh()
 	local coins = if data and typeof(data.coins) == "number" then data.coins else 0
 
 	if coinsLabel then
-		coinsLabel.Text = NumberFormat.short(coins) .. " COINS"
+		coinsLabel.Text = NumberFormat.coins(coins, true)
 	end
 
 	-- Rocket tier, stage, next-level summary, and next-look preview
@@ -932,7 +932,7 @@ function refresh()
 			row.levelLabel.TextColor3 = C.cyan
 			row.effectLabel.Text = effectLineFor(row.id, u, data, q.level, false)
 			row.effectLabel.TextColor3 = C.muted
-			row.costLabel.Text = NumberFormat.short(q.cost) .. " COINS"
+			row.costLabel.Text = NumberFormat.coins(q.cost, true)
 			row.costLabel.TextColor3 = if q.reason == "coins" then C.danger else C.amber
 		end
 

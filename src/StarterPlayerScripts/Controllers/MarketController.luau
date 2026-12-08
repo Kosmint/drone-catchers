@@ -585,7 +585,7 @@ local function applyCardWidget(card: CardSlotWidgets, item: CreatureItem?)
 	card.boostLabel.TextTransparency = if not item.boostLive then 0.5 elseif locked then 0.45 else 0
 	card.rarityBar.BackgroundTransparency = if locked then 0.6 else 0
 
-	card.priceLabel.Text = NumberFormat.short(item.price) .. " coins"
+	card.priceLabel.Text = NumberFormat.coins(item.price)
 	card.priceLabel.TextColor3 = if item.demandBonus > 0 then C.gold else C.amber
 end
 
@@ -893,7 +893,7 @@ local function refreshCoins()
 	local data = DataController.get()
 	local coins = if data and type(data.coins) == "number" then data.coins else 0
 	if coinsLabel then
-		coinsLabel.Text = NumberFormat.short(coins) .. " COINS"
+		coinsLabel.Text = NumberFormat.coins(coins, true)
 	end
 end
 
@@ -951,7 +951,7 @@ refreshSelectionUI = function()
 			btn.BackgroundColor3 = C.disabled
 			btn.TextColor3 = C.muted
 		elseif count > 0 then
-			btn.Text = string.format("SELL (%d) FOR %s COINS", count, NumberFormat.short(totalCoins))
+			btn.Text = string.format("SELL (%d) FOR %s", count, NumberFormat.coins(totalCoins, true))
 			btn.AutoButtonColor = true
 			btn.BackgroundColor3 = C.amber
 			btn.TextColor3 = C.cyanDark
@@ -1034,7 +1034,7 @@ local function playCoinBurst(coinsEarned: number)
 
 	local popText = makeLabel({
 		Name = "CoinPopup",
-		Text = "+" .. NumberFormat.short(coinsEarned) .. " COINS",
+		Text = "+" .. NumberFormat.coins(coinsEarned, true),
 		Font = FONT_HEAVY,
 		TextSize = 24,
 		TextColor3 = C.gold,
@@ -1144,10 +1144,10 @@ local function executeSale()
 		BaseEvents.CreaturesSold:Fire(totalSold, totalCoins)
 		HUDController.toast(
 			string.format(
-				"Sold %d creature%s for +%s coins!",
+				"Sold %d creature%s for +%s!",
 				totalSold,
 				if totalSold == 1 then "" else "s",
-				NumberFormat.short(totalCoins)
+				NumberFormat.coins(totalCoins)
 			),
 			C.amber,
 			totalCoins >= 500
@@ -1174,10 +1174,10 @@ local function onSellClicked()
 			sample ..= string.format(" +%d more", epicCount - #epicNames)
 		end
 		local msg = string.format(
-			"Sell %d creature%s for %s coins?\nIncludes %d Epic+ creature%s: %s",
+			"Sell %d creature%s for %s?\nIncludes %d Epic+ creature%s: %s",
 			count,
 			if count == 1 then "" else "s",
-			NumberFormat.short(totalCoins),
+			NumberFormat.coins(totalCoins),
 			epicCount,
 			if epicCount == 1 then "" else "s",
 			sample

@@ -2001,17 +2001,16 @@ local function refreshWallet()
 	if not data then
 		return
 	end
-	local coinsText = NumberFormat.short(data.coins or 0) .. " coins"
+	local coinsText = NumberFormat.coins(data.coins or 0)
 	-- essence shows only once the Potion Brewery is unlocked (#265)
 	if StationRules.unlocked(data, BreweryConfig.stationId) then
 		coinsText ..= "  ·  " .. NumberFormat.short(data.essence or 0) .. " essence"
 	end
 	(refs.coins :: TextLabel).Text = coinsText
-	local n = 0
-	for _ in data.creatures or {} do
-		n += 1
-	end
-	(refs.owned :: TextLabel).Text = string.format("%d creatures caught", n)
+	-- lifetime catches (server-written), so selling a creature never lowers it
+	local stats = data.stats
+	local caught = if stats and typeof(stats.totalCatches) == "number" then stats.totalCatches else 0
+	(refs.owned :: TextLabel).Text = NumberFormat.count(caught, "creature") .. " caught"
 end
 
 local RIFT_LIFT_TO = Color3.fromRGB(190, 200, 220) -- near-black rarity colours are lifted towards this
@@ -2506,17 +2505,21 @@ function HUDController.showResults(
 	local total = results.total or 0
 	local fee = results.fee or 0
 	(refs.resTotal :: TextLabel).Text = if exploded
-		then string.format("Cargo value: %s. Upgrade your Hull to survive more hits!", NumberFormat.short(total))
+		then string.format("Base value: %s. Upgrade your Hull to survive more hits!", NumberFormat.short(total))
 		elseif results.towed and fee > 0 then string.format(
-			"Emergency Tow fee: %s coins. You keep every creature. Cargo value: %s",
+			"Emergency Tow fee: %s coins. You keep every creature. Base value: %s",
 			NumberFormat.short(fee),
 			NumberFormat.short(total)
 		)
 		elseif results.towed then string.format(
-			"The Emergency Tow was free this time. You keep every creature. Cargo value: %s",
+			"The Emergency Tow was free this time. You keep every creature. Base value: %s",
 			NumberFormat.short(total)
 		)
-		else string.format("Cargo value: %s. Your creatures are now at the base.", NumberFormat.short(total))
+		elseif #kept == 0 then "Hold the beam on a creature until it's pulled in."
+		else string.format(
+			"Base value: %s. Your creatures are now at the base. The Market may pay more with your boosts.",
+			NumberFormat.short(total)
+		)
 
 	resultsFrame.Visible = true
 	local card = refs.resultsCard :: Frame

@@ -39,6 +39,26 @@ function NumberFormat.short(n: number): string
 	return sign .. text .. suffix
 end
 
+-- "1 creature" / "2 creatures": singular only for exactly 1
+function NumberFormat.count(n: number, one: string, many: string?): string
+	local whole = if n ~= n then 0 else math.floor(math.abs(n))
+	return string.format("%d %s", whole, if whole == 1 then one else (many or (one .. "s")))
+end
+
+-- "1 coin" / "5 coins" (short numbers); upper = true gives "1 COIN" / "5 COINS"
+function NumberFormat.coins(n: number, upper: boolean?): string
+	local whole = if n ~= n then 0 else math.floor(math.abs(n))
+	local noun = if whole == 1 then "coin" else "coins"
+	return NumberFormat.short(n) .. " " .. (if upper then string.upper(noun) else noun)
+end
+
+-- Multiplier -> bonus percent: 1.025 -> "+2.5%", 1 -> "+0%" (one decimal at most)
+function NumberFormat.bonusPercent(multiplier: number): string
+	local pct = math.floor((multiplier - 1) * 1000 + 0.5) / 10
+	local text = string.format("%.1f", pct):gsub("%.0$", "")
+	return (if pct >= 0 then "+" else "") .. text .. "%"
+end
+
 -- Full number with thousands separators: 1234567 -> "1,234,567"
 function NumberFormat.commas(n: number): string
 	local s = tostring(math.floor(math.abs(n)))
