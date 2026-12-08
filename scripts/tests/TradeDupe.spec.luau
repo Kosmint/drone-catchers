@@ -276,6 +276,79 @@ do
 	check(TradeJournal ~= nil, "9: TradeJournal loads")
 end
 
+-- 10. sold / gifted away after the offer: the commit finds no creature, nothing moves
+-- (the in_trade refusal itself is in TradeLocks, wired in TradeService: manual M1/M2)
+do
+	local A, B = profile({ u = creature(), u2 = creature() }), profile({ w = creature() })
+	check(TradeRules.canOffer(A, { "u" }, nil, false) == true, "10: offer accepted while owned")
+	A.creatures.u = nil -- sold, or gifted away, between the offer and the commit
+	local snapA, snapB = deepCopy(A), deepCopy(B)
+	local ok, why = TradeRules.applyTrade(A, B, "s1", { "u" }, { "w" }, 1, 1, 2)
+	check(ok == false and why == "unknown_creature", "10: trade of a vanished creature refused")
+	check(deepEq(A, snapA) and deepEq(B, snapB), "10: refusal changed nothing")
+	check(owners("u", A, B) == 0 and owners("w", A, B) == 1, "10: no creature appeared from nowhere")
+	-- gift flow: an offered uid is locked for a second offer (gift picker), the other uid is free
+	local locks = { u2 = true }
+	local okG, whyG = TradeRules.canOffer(A, { "u2" }, locks, false)
+	check(okG == false and whyG == "offered", "10: gift of an offered creature refused")
+	check(TradeRules.lockedUids(A, locks).u2 == "offered", "10: lockedUids marks it offered")
+	-- offered + aquarium: the habitat lock wins and still refuses
+	A.habitat.placed = { "u2" }
+	local _, whyH = TradeRules.canOffer(A, { "u2" }, locks, false)
+	check(whyH == "habitat", "10: placed + offered stays refused (habitat first)")
+	-- a creature in a run can't be offered
+	local okR, whyR = TradeRules.canOffer(A, { "u2" }, nil, true)
+	check(okR == false and whyR == "in_run", "10: no offer during a run")
+end
+
+-- 11. shutdown during the commit: journal recovery applies each side exactly once
+do
+	local function fresh(): (any, any, any)
+		local A, B = profile({ u = creature({ stage = 2 }) }), profile({ w = creature() })
+		local okE, _, entry = TradeRules.journalEntry(A, B, "sd1", { "u" }, { "w" }, 1, 2, 50)
+		check(okE == true, "11: journal entry built")
+		return A, B, TradeJournal.promote(TradeJournal.prepared(entry))
+	end
+	-- crash after the journal is committed, before either profile was written
+	local A, B, e = fresh()
+	check(e ~= nil and e.state == "committed", "11: entry committed")
+	for _, p in { { A, 1 }, { B, 2 } } do
+		local act, side = TradeJournal.recoveryAction(e, p[2])
+		check(act == "apply" and side ~= nil, "11: both sides recover with apply")
+		local claimed = TradeJournal.claim(e, p[2])
+		check(claimed ~= nil, "11: claim ok")
+		check(TradeRules.applySide(p[1], e.id, side.gave, side.got, side.partner, e.at) == true, "11: side applied")
+		check(TradeJournal.markSide(e, p[2], "applied") ~= nil, "11: marked applied")
+		check((TradeJournal.recoveryAction(e, p[2])) == "drop", "11: a second recovery drops the id")
+		check(TradeJournal.claim(e, p[2]) == nil, "11: no second claim")
+	end
+	check(owners("u", A, B) == 1 and B.creatures.u ~= nil, "11: u exists once, with B")
+	check(owners("w", A, B) == 1 and A.creatures.w ~= nil, "11: w exists once, with A")
+	check(TradeJournal.finished(e) == true, "11: entry finished")
+
+	-- crash after A's profile saved: B recovers later, A's rejoin must not apply again
+	local A2, B2, e2 = fresh()
+	local _, sideA = TradeJournal.recoveryAction(e2, 1)
+	TradeRules.applySide(A2, e2.id, sideA.gave, sideA.got, sideA.partner, e2.at)
+	TradeJournal.markSide(e2, 1, "applied")
+	check((TradeJournal.recoveryAction(e2, 1)) == "drop", "11: A rejoins, nothing to redo")
+	local actB, sideB = TradeJournal.recoveryAction(e2, 2)
+	check(actB == "apply", "11: B still applies")
+	check(TradeRules.applySide(B2, e2.id, sideB.gave, sideB.got, sideB.partner, e2.at) == true, "11: B applies")
+	check(owners("u", A2, B2) == 1 and owners("w", A2, B2) == 1, "11: each creature exactly once")
+
+	-- crash while still prepared: recovery cancels, no profile ever changes, nobody can apply it
+	local A3, B3, _ = fresh()
+	local okE, _, entry = TradeRules.journalEntry(A3, B3, "sd2", { "u" }, { "w" }, 1, 2, 50)
+	local prep = TradeJournal.prepared(entry)
+	check((TradeJournal.recoveryAction(prep, 1)) == "prepared", "11: prepared entry is not applied")
+	local cancelled = TradeJournal.cancelPrepared(prep)
+	check(okE and cancelled ~= nil and cancelled.state == "cancelled", "11: recovery cancels it")
+	check((TradeJournal.recoveryAction(cancelled, 1)) == "drop", "11: cancelled entry dropped")
+	check(TradeJournal.promote(cancelled) == nil, "11: the in-flight commit can't promote it")
+	check(A3.creatures.u ~= nil and B3.creatures.w ~= nil and owners("u", A3, B3) == 1, "11: nothing moved")
+end
+
 if failures > 0 then
 	print(("TradeDupe: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)
