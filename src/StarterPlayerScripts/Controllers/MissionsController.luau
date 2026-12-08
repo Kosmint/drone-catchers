@@ -153,7 +153,17 @@ end
 local function tutorialRunning(): boolean
 	local data = DataController.get()
 	local t = if type(data) == "table" then data.tutorial else nil
-	return type(t) == "table" and t.started == true and t.done ~= true and t.skipped ~= true
+	if type(t) ~= "table" or t.done == true or t.skipped == true then
+		return false
+	end
+	if t.started == true then
+		return true
+	end
+	-- a brand-new player (no runs yet) whose first snapshot arrived before the server set
+	-- started = true (TutorialService.onLoaded): the tutorial is about to run (#760)
+	local stats = if type(data) == "table" then data.stats else nil
+	local runs = if type(stats) == "table" and type(stats.totalRuns) == "number" then stats.totalRuns else 0
+	return runs == 0
 end
 
 local function entries(kind: string): { Entry }
