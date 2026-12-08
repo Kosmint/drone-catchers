@@ -369,6 +369,25 @@ do
 	check(next(EvolutionRules.boostTotalsExcluding(nil, nil)) == nil, "junk data gives empty totals")
 end
 
+-- Evolution potion hook (#731)
+do
+	local function lab(...: any): any
+		return { lab = { evolutions = { ... } } }
+	end
+	local one = EvolutionRules.speedUp(lab({ endsAt = 1100 }), 1000, 0.5)
+	check(#one == 1 and one[1].index == 1 and near(one[1].endsAt, 1050), "potion halves the remaining time")
+	check(#EvolutionRules.speedUp(lab(), 1000, 0.5) == 0, "no job: nothing to speed up")
+	check(#EvolutionRules.speedUp(lab({ endsAt = 900 }), 1000, 0.5) == 0, "a finished job is not a running one")
+	check(near(EvolutionRules.speedUp(lab({ endsAt = 1100 }), 1000, 5)[1].endsAt, 1000), "fraction clamps to 1")
+	check(
+		near(EvolutionRules.speedUp(lab({ endsAt = 1100 }), 1000, -1)[1].endsAt, 1100),
+		"negative fraction = no change"
+	)
+	check(EvolutionRules.speedUp(lab({ endsAt = 1100 }), 1000, 0.5)[1].endsAt >= 1000, "never before now")
+	check(#EvolutionRules.speedUp(nil, 1000, 0.5) == 0, "junk data is safe")
+	check(#EvolutionRules.speedUp(lab("x", { endsAt = "soon" }), 1000, 0.5) == 0, "junk jobs are ignored")
+end
+
 if failures > 0 then
 	print(("EvolutionRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)

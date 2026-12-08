@@ -2,6 +2,7 @@
 -- TradeRules (Stage 7.5 #300): pure offer / gift validation and the atomic swap, shared by the future
 -- TradeService and the trade UI. No services, remotes or DataStore: plain tables plus `now`.
 -- Covered by scripts/tests/TradeRules.spec.luau.
+--   * gateReason: server kill switch (Config/Trade.enabled), TradeCancel always allowed.
 --   * policyAllows: Roblox paid-item trading rule, fails closed.
 --   * lockedUids / canOffer / canReceive: what may move and whether the receiver has room.
 --   * giftsLeft / recordGift: daily gift counter (UTC day).
@@ -27,6 +28,15 @@ local SECONDS_PER_DAY = 86400
 TradeRules.APPLIED_MIN_AGE = 30 * SECONDS_PER_DAY
 -- hard size ceiling for appliedTrades (profile size); past it the oldest go regardless of age
 TradeRules.APPLIED_MAX = 5000
+
+-- Server kill switch (Config/Trade.enabled). Returns the refusal reason, or nil when `action` may run.
+-- TradeCancel always passes so nothing can get stuck open. Anything but `true` counts as off.
+function TradeRules.gateReason(enabled: unknown, action: string): string?
+	if action == "TradeCancel" or enabled == true then
+		return nil
+	end
+	return "disabled"
+end
 
 function TradeRules.policyAllows(info: any): boolean
 	return typeof(info) == "table" and info.IsPaidItemTradingAllowed == true

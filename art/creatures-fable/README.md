@@ -4,6 +4,16 @@ The 18 Chapter 1 and 11 Chapter 2 (#340) creatures as meshes, built headless in 
 last (2026-12-01), replacing the lead's part-built model; it is delivered as its own file.
 The two Secret creatures (`HushLantern`, Chapter 1; `RedHollowMoth`, Chapter 2) were added on
 2026-12-06; they are delivered as their own files too and are not in `all_creatures.fbx`.
+The three Robux special pets (#668, "sky / space cubs": `PetNimbus` a storm-cloud bear cub,
+`PetComet` a gold kitten with a comet tail, `PetLuna` a sleepy moon bunny) were added on
+2026-12-08. They are delivered as their own files (`out/<Id>.fbx`, `out/<Id>.parts.json`), are
+not in `all_creatures.fbx` and have no Stage 2 / Stage 3 extras (pets do not evolve; the empty
+`Stage2` / `Stage3` nodes stay in the file). Pets have no rarity in `Config/Creatures`: their
+`RARITY = "Legendary"` in the module only picks the triangle budget. Animated parts:
+`TailBolt` (Nimbus) and `Tail` (Luna); Comet's comet tail and all ears are static (they carry
+a second colour). They are in the build order, so an `--all` run with no Ids would include them
+(as it would the Secrets). `make_sheets.py --pets-compare` writes `out/pets_vs_roster.png`, the
+pets next to NimbusWink, CometFox and LunarJelly (it needs all six renders).
 
 ## Files
 - `kit.py`: the shared style module. Body loft, fins, eyes, export, checks, renders. The FBX

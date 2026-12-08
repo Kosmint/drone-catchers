@@ -4,12 +4,14 @@
 -- station; this only finds it, it builds no scenery; if it does not exist yet nothing happens).
 --   * two tabs, Rockets and Drones; one card per skin (Shared/SkinBayView): owned / equipped,
 --     buy with coins (BuySkin), equip (EquipSkin), or the source hint for achievement / event skins
---   * Robux skins show their price and a disabled COMING SOON while the product id in
---     Config/Monetization is 0 (MonetizationService adds the prompt later): no fake buy buttons
+--   * Robux skins show their price and a disabled COMING SOON while their Config/Monetization
+--     product is off sale or id 0 (no fake buy buttons); on sale, R$ N BUY opens the Roblox checkout
+--     on a tap only (#730) and MonetizationService grants the skin (the card redraws from "skins")
 --   * the server decides; every reply reason is shown as a readable line (SkinBayView.reasonText)
 --   * the cards redraw live from DataController ("skins", "coins")
 -- Closes via X / Esc / B only (PanelClose). The effects themselves are SkinFx's.
 
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -19,6 +21,7 @@ local PanelClose = require(Shared.Util.PanelClose)
 local Trove = require(Shared.Util.Trove)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local SkinBayView = require(Shared.SkinBayView)
+local Skins = require(Shared.Config.Skins)
 
 local Controllers = script.Parent
 local BaseEvents = require(Controllers.BaseEvents)
@@ -52,6 +55,7 @@ local gui: ScreenGui? = nil
 local guiTrove: any = nil
 local isOpen = false
 local isBusy = false
+local pendingProduct: number? = nil -- the Robux skin product whose checkout is open (#730)
 local tab = "rocket"
 local hooked: { [ProximityPrompt]: boolean } = {}
 
@@ -59,6 +63,12 @@ local walletLabel: TextLabel? = nil
 local statusLabel: TextLabel? = nil
 local listScroll: ScrollingFrame? = nil
 local tabButtons: { [string]: TextButton } = {}
+local panelScale: UIScale? = nil
+
+-- phone (PanelLayout scale below 0.75, as in MarketController): bigger card text (#715)
+local function isCompact(): boolean
+	return panelScale ~= nil and panelScale.Scale < 0.75
+end
 
 local function make(class: string, props: { [string]: any }, children: { Instance }?): any
 	local inst = Instance.new(class)
@@ -119,7 +129,29 @@ local function request(remote: string, message: string, ...: any)
 	end)
 end
 
+-- Robux skin: open the Roblox checkout on a tap (never automatically); the grant comes from
+-- MonetizationService's ProcessReceipt and the card redraws from DataController "skins"
+local function promptRobux(skinId: string)
+	local skin = Skins.byId[skinId]
+	local productId = if skin then SkinBayView.productId(skin) else nil
+	if not productId then
+		return
+	end
+	pendingProduct = productId
+	local ok, err = pcall(function()
+		MarketplaceService:PromptProductPurchase(player, productId)
+	end)
+	if not ok then
+		pendingProduct = nil
+		warn("[SkinBayController] purchase prompt failed: " .. tostring(err))
+		setStatus("Could not open Roblox checkout. Try again.", C.danger)
+	end
+end
+
 local function buildChip(chip: SkinBayView.EffectChip, order: number, parent: Instance): Frame
+	local compact = isCompact()
+	local textSize = if compact then 14 else 12
+	local labelH = if compact then 18 else 16
 	local children: { Instance } = {
 		corner(6),
 		make("UIStroke", { Color = chip.color, Transparency = 0.45, Thickness = 1 }),
@@ -137,10 +169,10 @@ local function buildChip(chip: SkinBayView.EffectChip, order: number, parent: In
 			label({
 				Name = "Icon",
 				Text = "\u{266A}",
-				TextSize = 12,
+				TextSize = textSize,
 				TextColor3 = chip.color,
 				AutomaticSize = Enum.AutomaticSize.X,
-				Size = UDim2.fromOffset(0, 16),
+				Size = UDim2.fromOffset(0, labelH),
 				LayoutOrder = 1,
 			})
 		)
@@ -149,7 +181,7 @@ local function buildChip(chip: SkinBayView.EffectChip, order: number, parent: In
 			children,
 			make("Frame", {
 				Name = "Dot",
-				Size = UDim2.fromOffset(7, 7),
+				Size = if compact then UDim2.fromOffset(8, 8) else UDim2.fromOffset(7, 7),
 				BackgroundColor3 = chip.color,
 				BorderSizePixel = 0,
 				LayoutOrder = 1,
@@ -161,17 +193,17 @@ local function buildChip(chip: SkinBayView.EffectChip, order: number, parent: In
 		label({
 			Name = "Label",
 			Text = chip.label,
-			TextSize = 12,
+			TextSize = textSize,
 			TextColor3 = C.fg,
 			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.fromOffset(0, 16),
+			Size = UDim2.fromOffset(0, labelH),
 			LayoutOrder = 2,
 		})
 	)
 	return make("Frame", {
 		Name = "Chip_" .. chip.slot,
 		AutomaticSize = Enum.AutomaticSize.X,
-		Size = UDim2.fromOffset(0, 17),
+		Size = UDim2.fromOffset(0, if compact then 20 else 17),
 		BackgroundColor3 = C.panel,
 		BorderSizePixel = 0,
 		LayoutOrder = order,
@@ -180,10 +212,11 @@ local function buildChip(chip: SkinBayView.EffectChip, order: number, parent: In
 end
 
 local function buildMoreChip(extra: number, parent: Instance): Frame
+	local compact = isCompact()
 	return make("Frame", {
 		Name = "Chip_more",
 		AutomaticSize = Enum.AutomaticSize.X,
-		Size = UDim2.fromOffset(0, 17),
+		Size = UDim2.fromOffset(0, if compact then 20 else 17),
 		BackgroundColor3 = C.panel,
 		BorderSizePixel = 0,
 		LayoutOrder = 99,
@@ -196,21 +229,29 @@ local function buildMoreChip(extra: number, parent: Instance): Frame
 		label({
 			Name = "Label",
 			Text = "+" .. tostring(extra),
-			TextSize = 12,
+			TextSize = if compact then 14 else 12,
 			TextColor3 = C.muted,
 			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.fromOffset(0, 16),
+			Size = UDim2.fromOffset(0, if compact then 18 else 16),
 		}),
 	})
 end
 
 local function buildCard(card: SkinBayView.Card, order: number, parent: Instance)
 	local accent = if card.equipped then C.green else card.tint
+	-- rows: name / blurb / chips / hint; on a phone the text and chips are bigger, so rows move down
+	local compact = isCompact()
+	local blurbY = if compact then 23 else 22
+	local chipsY = if compact then 41 else 37
+	local hintY = if compact then 63 else 55
+	local lineH = if compact then 16 else 14
+	local smallText = if compact then 13 else 12
+	local rowH = if compact then 82 else 72
 	local row: Frame = make("Frame", {
 		Name = card.id,
 		BackgroundColor3 = C.inset,
 		BorderSizePixel = 0,
-		Size = UDim2.new(1, -6, 0, 72),
+		Size = UDim2.new(1, -6, 0, rowH),
 		LayoutOrder = order,
 		Parent = parent,
 	}, {
@@ -222,7 +263,7 @@ local function buildCard(card: SkinBayView.Card, order: number, parent: Instance
 	local gradEnd = if firstChip then firstChip.accent else card.tint
 	make("Frame", {
 		Name = "Swatch",
-		Position = UDim2.fromOffset(10, 12),
+		Position = UDim2.fromOffset(10, (rowH - 48) // 2),
 		Size = UDim2.fromOffset(48, 48),
 		BackgroundColor3 = Color3.new(1, 1, 1),
 		BorderSizePixel = 0,
@@ -246,11 +287,11 @@ local function buildCard(card: SkinBayView.Card, order: number, parent: Instance
 	label({
 		Text = card.blurb,
 		Font = Enum.Font.GothamMedium,
-		TextSize = 12,
+		TextSize = smallText,
 		TextColor3 = C.muted,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(68, 22),
-		Size = UDim2.new(1, -224, 0, 14),
+		Position = UDim2.fromOffset(68, blurbY),
+		Size = UDim2.new(1, -224, 0, lineH),
 		Parent = row,
 	})
 	local chipsRow: Frame = make("Frame", {
@@ -258,8 +299,8 @@ local function buildCard(card: SkinBayView.Card, order: number, parent: Instance
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
-		Position = UDim2.fromOffset(68, 37),
-		Size = UDim2.new(1, -224, 0, 17),
+		Position = UDim2.fromOffset(68, chipsY),
+		Size = UDim2.new(1, -224, 0, if compact then 20 else 17),
 		Parent = row,
 	}, {
 		make("UIListLayout", {
@@ -308,11 +349,11 @@ local function buildCard(card: SkinBayView.Card, order: number, parent: Instance
 	label({
 		Text = card.hint,
 		Font = Enum.Font.GothamMedium,
-		TextSize = 12,
+		TextSize = smallText,
 		TextColor3 = if card.state == "buy" and not card.enabled then C.amber else C.cyan,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(68, 55),
-		Size = UDim2.new(1, -224, 0, 14),
+		Position = UDim2.fromOffset(68, hintY),
+		Size = UDim2.new(1, -224, 0, lineH),
 		Parent = row,
 	})
 	local active = card.enabled and card.action ~= "none"
@@ -323,7 +364,7 @@ local function buildCard(card: SkinBayView.Card, order: number, parent: Instance
 		Size = UDim2.fromOffset(136, 44),
 		BackgroundColor3 = if card.equipped
 			then C.panel
-			elseif active then (if card.action == "buy" then C.amber else C.green)
+			elseif active then (if card.action == "buy" or card.action == "robux" then C.amber else C.green)
 			else C.disabled,
 		BorderSizePixel = 0,
 		AutoButtonColor = active,
@@ -340,6 +381,8 @@ local function buildCard(card: SkinBayView.Card, order: number, parent: Instance
 				request("EquipSkin", card.name .. " equipped!", card.kind, card.id)
 			elseif card.action == "buy" then
 				request("BuySkin", card.name .. " is yours!", card.id)
+			elseif card.action == "robux" then
+				promptRobux(card.id)
 			end
 		end)
 	end
@@ -401,7 +444,18 @@ local function buildGui(): ScreenGui
 		Enabled = false,
 	})
 	trove:Add(sg)
-	PanelLayout.bindScale(sg, trove)
+	local scale = PanelLayout.bindScale(sg, trove)
+	panelScale = scale
+	local wasCompact = isCompact()
+	trove:Connect(scale:GetPropertyChangedSignal("Scale"), function()
+		-- rotation / window resize across the phone line: redraw the cards at the other size
+		if isCompact() ~= wasCompact then
+			wasCompact = isCompact()
+			if isOpen then
+				SkinBayController.refresh()
+			end
+		end
+	end)
 	make("Frame", {
 		Name = "Dim",
 		BackgroundColor3 = Color3.fromRGB(4, 8, 16),
@@ -556,6 +610,20 @@ local function hookPrompt(inst: Instance)
 end
 
 function SkinBayController.start()
+	MarketplaceService.PromptProductPurchaseFinished:Connect(
+		function(userId: number, productId: number, isPurchased: boolean)
+			if userId ~= player.UserId or productId ~= pendingProduct then
+				return
+			end
+			pendingProduct = nil
+			if isPurchased then
+				setStatus("Thanks! Your skin is on its way.", C.green)
+			else
+				setStatus("", C.muted)
+			end
+		end
+	)
+
 	for _, d in workspace:GetDescendants() do
 		hookPrompt(d)
 	end

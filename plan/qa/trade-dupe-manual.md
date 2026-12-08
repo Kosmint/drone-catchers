@@ -4,6 +4,16 @@ Trading stays unpublished until `stress "trade"` passes twice in a row **and** t
 once on a fresh run. Studio: Test → Clients and Servers, 2 players (call them **A** and **B**).
 Use `coins`, `dump` and the trade UI. Never use real player data.
 
+## Coverage (#232 bullet -> spec or manual step)
+| #232 bullet | Spec (lune, `scripts/tests/`) | Manual |
+|---|---|---|
+| Leave during the countdown | `TradeCommitRun` (a refusal such as `left` keeps its reason, `committing` is always cleared, finish still runs) | M9 (the leave event itself needs real clients) |
+| Leave during the commit | `TradeDupe` 11 (journal committed/prepared, either side recovers once), `TradeCommitRun` (commit error = failed, closed) | M10 |
+| Server shutdown during the commit (BindToClose + journal recovery) | `TradeDupe` 9 and 11 (replay applies once, prepared entry is cancelled, half-applied entry finishes once), `TradeJournal` (recovery, claim, cancel, markSide) | M12 (BindToClose itself) |
+| Two trades at once with the same item | `TradeDupe` 1 (second trade refused, uid collision, same uid twice in one offer, offered uid locked) | M1 |
+| Gift during a trade / sale / aquarium placement | `TradeDupe` 2 + 3 (companion, evolving, habitat = aquarium, cargo locked at offer and at commit), 10 (sold or gifted away after the offer, offered uid refused for a gift, habitat + offered) | M1, M2, M3 (the `in_trade` refusal in sell / aquarium / gift services, `TradeLocks`, needs a running server) |
+| Rejoin on another server right after a trade | `TradeDupe` 9 and 11 (replay and late recovery apply nothing twice, `appliedTrades` guard, one trade record per side) | M11 (cross-server timing) |
+
 ## What the automated parts cover (no clicking)
 - `lune run scripts/tests/TradeDupe.spec.luau` (rules): same uid in two trades, locked creatures
   (evolving / companion / habitat / cargo), full receiver incl. kept expansion storage, stage-3

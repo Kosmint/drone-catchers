@@ -233,6 +233,7 @@ end
 local REASONS: { [string]: string } = {
 	none = "You don't have that potion.",
 	unavailable = "This potion can't be used yet.",
+	nothing_running = "Nothing is running to speed up. Start it first, then use the potion!",
 	max = "That potion is already at its maximum. Wait a bit and use it later!",
 	unknown = "Unknown potion.",
 	bad = "Something went wrong.",
@@ -252,7 +253,16 @@ local function usePotion(id: string)
 		return
 	end
 	if reply.ok then
-		setNote("")
+		local left = reply.remaining
+		if type(left) == "number" then
+			setNote(
+				if left >= 60
+					then string.format("Time halved! About %d min left.", math.ceil(left / 60))
+					else string.format("Time halved! %d s left.", math.ceil(left))
+			)
+		else
+			setNote("")
+		end
 	else
 		setNote(REASONS[reply.reason or ""] or "Could not use it.")
 	end

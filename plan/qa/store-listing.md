@@ -95,3 +95,77 @@ Every claim in the description above maps to the plan and merged stages:
 | Collection Book | `plan/00_GAME_DESIGN.md` §5 | Stage 6 (#206) |
 | Rare Rifts with Drone Feed overlay and rift creatures | `plan/00_GAME_DESIGN.md` §9 | Stage 11 (#507, #519, #534, #554) |
 | Everything can be reached for free | `plan/00_GAME_DESIGN.md` §11 | Confirmed fair-play rule |
+
+## 6. Pass and Product Descriptions (draft, not entered in the Dashboard)
+
+Short English text for the Creator Dashboard "Description" field of each item. Kid-friendly, no em dashes,
+no promises beyond what the item does in `Config/Monetization` (effects checked 2026-12-08). Prices are
+the confirmed ones (#609). Humans enter these by hand; the lead does not touch the Dashboard.
+
+### Passes (10)
+
+| Key | Name | R$ | Description |
+|---|---|---|---|
+| LuckyDrone | Lucky Drone | 149 | Your drone gets +50% luck on every flight, so rare creatures show up more often. |
+| SuperLuckyDrone | Super Lucky Drone | 349 | +100% luck on every flight. Stacks with Lucky Drone for the luckiest catches. |
+| DoubleCoins | 2x Coins | 249 | Double the coins from your creatures' income and from every sale at the Market. |
+| VIP | VIP | 199 | A VIP tag, a special plot decoration, a VIP trail at your base and +10% coins. **Hold this text: today only the +10% coins works (#737).** |
+| ExtraBoostSlots | Extra Boost Slots | 249 | Up to three more boost slots in your Galaxy Aquarium for even more creature boosts. |
+| BiggerStorage | Bigger Storage | 99 | Keep 100 more creatures in your storage vault. |
+| FastLaunch | Fast Launch | 99 | Your rocket is ready to launch again in half the time. **Hold this text until #736 is merged and published: the pass had no effect before (#735).** |
+| BiggerCargo | Bigger Cargo | 149 | Three more cargo slots, so your drone brings more creatures home per flight. |
+| PetSlot | +1 Pet Slot | 199 | Bring one more companion creature along with you. |
+| PetTrail | Pet Trail | 49 | A sparkly trail follows your companion creatures wherever they fly. |
+
+### Developer products (16)
+
+| Key | Name | R$ | Description |
+|---|---|---|---|
+| PotionLuck1 | Luck Potion I | 29 | +100% luck for 60 minutes. |
+| PotionLuck2 | Luck Potion II | 79 | +1000% luck for 10 minutes. Perfect for a big hunt. |
+| PotionModifier | Modifier Potion | 29 | Creatures are twice as likely to have a special modifier for 30 minutes. |
+| PotionSpeed | Speed Potion | 19 | Your drone flies 30% faster for 30 minutes. |
+| PotionEvolution | Evolution Potion | 29 | Cuts the remaining time of your running evolutions in half. (Fusions are not sped up; matches #733.) |
+| PotionResearch | Research Potion | 29 | Cuts the remaining time of your running research in half. |
+| ServerLuck | Server Luck | 99 | Double luck for everyone in your server for 15 minutes. Share the luck! |
+| CoinPackSmall | Coin Pack | 39 | Get coins equal to 1 hour of your income, right now. |
+| CoinPackMedium | Coin Crate | 99 | Get coins equal to 3 hours of your income, right now. |
+| CoinPackLarge | Coin Vault | 299 | Get coins equal to 10 hours of your income, right now. |
+| InstantRecharge | Instant Recharge | 25 | Battery empty mid-flight? Refill it and keep flying. Only offered when your battery runs out. |
+| Pet1 | Nimbus | 99 | Nimbus, a pocket-sized storm cloud that purrs thunder, joins you as a companion and gives +5% coin income. |
+| Pet2 | Comet | 99 | Comet, a cub-sized comet that leaves sparkles wherever it zooms, joins you as a companion and gives +5% luck. |
+| Pet3 | Luna | 99 | Luna, a sleepy moon cub, joins you as a companion and gives +5% battery back on every catch. |
+| SkinCometChaser | Comet Chaser Rocket | 99 | A rocket skin with a blue comet flame, a ribbon trail and its own launch sound. |
+| SkinStarlight | Starlight Drone | 99 | A drone skin with a starry beam, a sparkle trail and a sparkling catch. |
+
+Notes for the humans: Evolution Potion, Research Potion, the three pets, Instant Recharge and both skins
+are off sale in the Dashboard since #655. Only enter the description now; turn them on sale per the
+lead's "Dashboard'da açılacaklar" list (Daily report #26).
+
+## 7. Droners Group Description (draft)
+
+> The official group for Drone Catchers! Join the Droners to get +5% luck on every flight and a free Luck Potion, and be the first to hear about new sky events and updates.
+
+(Matches the in-game reward in `Config/Social`: +5% luck while a member, one free Luck Potion I once.)
+
+## 8. Icon Suggestions from Existing Art
+
+The Dashboard wants a 512x512 image per pass and product. These already exist in the game (drawn by
+`art/sky_events.py`, PNGs in `art/out/sky_events/`). The round `icon_*.png` badges are 128 px: re-export them
+at 512 px from the same script instead of upscaling. Items with no matching art are listed honestly.
+
+| Item(s) | Existing art | Why it fits |
+|---|---|---|
+| Lucky Drone, Luck Potion I | `icon_StarShower.png` (Star Shower badge) | Falling stars read as "luck". |
+| Super Lucky Drone, Luck Potion II | `icon_AuroraNight.png` (Aurora Night badge) | Brighter, rarer look for the stronger luck item. |
+| Server Luck | `icon_NebulaBloom.png` (Nebula Bloom badge) | A wide glowing cloud reads as "for everyone". |
+| Modifier Potion | `icon_CrystalHail.png` (Crystal Hail badge) | Crystals match the shiny modifier look. |
+| Speed Potion, Fast Launch | `icon_SolarFlare.png` (Solar Flare badge) | Fast, fiery energy. |
+| Instant Recharge | `bolt.png` (Thunderstorm bolt sprite) on the `icon_Thunderstorm.png` badge | A lightning bolt says "power back". |
+| Comet Chaser Rocket | `comet.png` (Comet Pass sprite) or `icon_CometPass.png` | It is the comet flame. |
+| Starlight Drone, Pet Trail | `icon_StarShower.png` with the sparkle palette | Starry sparkle like the skin and the trail. |
+| Research Potion | `icon_Eclipse.png` (Eclipse badge) | The Observatory / sky-science look. |
+| Evolution Potion | `icon_RiftStorm.png` (Rift Storm swirl) | A swirl reads as "change / transform". |
+| Nimbus, Comet, Luna | none as 2D art | Render each pet model (`ReplicatedStorage.Assets.Creatures.PetNimbus/PetComet/PetLuna`) in Studio on a flat sky-blue background, like the #703 companion screenshots. |
+| 2x Coins, Coin Pack, Coin Crate, Coin Vault | none | Needs new coin art (a coin stack, crate, vault) in the same flat low-poly style. |
+| VIP, Extra Boost Slots, Bigger Storage, Bigger Cargo, +1 Pet Slot | none | Needs new art; a Studio capture of the matching station (Aquarium, Storage vault, Hangar drone) is a quick stand-in. |

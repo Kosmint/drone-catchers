@@ -626,4 +626,22 @@ function EvolutionRules.validateClaim(data: any, now: number, inRun: boolean?): 
 	}
 end
 
+-- Evolution potion hook (#731): `fraction` of the remaining time of every RUNNING evolution
+-- (endsAt in the future) removed. Returns { { index, endsAt } } (index into data.lab.evolutions);
+-- empty when nothing is running (jobs already done are left alone).
+function EvolutionRules.speedUp(data: any, now: number, fraction: number): { { index: number, endsAt: number } }
+	local out: { { index: number, endsAt: number } } = {}
+	local t = finiteNumber(now) or 0
+	local f = math.clamp(finiteNumber(fraction) or 0, 0, 1)
+	local lab = if typeof(data) == "table" then data.lab else nil
+	local evos = if typeof(lab) == "table" and typeof(lab.evolutions) == "table" then lab.evolutions else {}
+	for i, job in evos do
+		local endsAt = if typeof(job) == "table" then finiteNumber(job.endsAt) else nil
+		if endsAt and endsAt > t then
+			table.insert(out, { index = i, endsAt = t + (endsAt - t) * (1 - f) })
+		end
+	end
+	return out
+end
+
 return EvolutionRules
