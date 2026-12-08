@@ -4,8 +4,8 @@
 --   * VipTrail : trail behind the character, at the base only (character attribute VipTrail, set by
 --                CreatureService; off while the local player flies)
 --   * VipDecor : clone of ReplicatedStorage.Assets.Decor.VipDecor (Model with a PrimaryPart) parented
---                into the VIP owner's plot, pivoted to the plot's pivot (author it relative to the
---                plot origin). Missing model = nothing placed, one warn. Dies with the plot.
+--                into the VIP owner's plot, pivoted to the plot's VipDecorSpot part (pivot = ground
+--                centre of the model). Missing model = nothing placed, one warn. Dies with the plot.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,12 +17,14 @@ local FlightController = require(script.Parent.FlightController)
 local TAG_NAME = "VipTag"
 local TRAIL_NAME = "VipTrail"
 local DECOR_NAME = "VipDecor"
+local SPOT_NAME = "VipDecorSpot"
 local TRAIL_ATTRIBUTE = "VipTrail"
 local GOLD = Color3.fromRGB(255, 205, 60)
 local GOLD_DARK = Color3.fromRGB(120, 70, 0)
 
 local player = Players.LocalPlayer
 local warnedDecor = false
+local warnedSpot = false
 
 local VipCosmeticsController = {}
 
@@ -146,9 +148,17 @@ local function applyDecor(plot: Instance)
 		end
 		return
 	end
+	local spot = plot:FindFirstChild(SPOT_NAME, true)
+	if not (spot and spot:IsA("BasePart")) then
+		if not warnedSpot then
+			warnedSpot = true
+			warn("[VipCosmeticsController] plot has no VipDecorSpot part: no VIP decor")
+		end
+		return
+	end
 	local decor = template:Clone()
 	decor.Name = DECOR_NAME
-	decor:PivotTo(plot:GetPivot())
+	decor:PivotTo(spot.CFrame)
 	decor.Parent = plot
 end
 
