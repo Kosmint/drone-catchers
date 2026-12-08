@@ -56,7 +56,7 @@ local WARN_RATIO = 0.8
 
 -- panel size and layout (#363): logical px (before the ScreenGui UIScale 0.65..1.25)
 local PANEL_MIN = Vector2.new(460, 340)
-local PANEL_MAX = Vector2.new(1000, 700) -- 700: two whole card rows on a wide panel, with the buddy line (#771)
+local PANEL_MAX = Vector2.new(1000, 680) -- 680: three whole card rows on a wide panel
 local PANEL_PAD_X = 36 -- UIPadding left + right
 local PANEL_PAD_Y = 28 -- UIPadding top + bottom
 local GRID_PAD = 16 -- the grid container's UIPadding top + bottom
@@ -352,6 +352,9 @@ local function fillColor(count: number, cap: number): Color3
 	return C.cyan
 end
 
+-- the status label's resting text: what a buddy is (#771); messages replace it for a few seconds
+local DEFAULT_STATUS = "Buddies follow you and boost catches. Tap + BUDDY."
+
 local function setStatus(text: string, color: Color3, resetAfter: number?)
 	local lbl = statusLabel
 	if not lbl then
@@ -364,8 +367,8 @@ local function setStatus(text: string, color: Color3, resetAfter: number?)
 	if resetAfter and resetAfter > 0 then
 		task.delay(resetAfter, function()
 			if statusGen == gen and statusLabel then
-				statusLabel.Text = "Read-only vault · Sell at the Market"
-				statusLabel.TextColor3 = C.muted
+				statusLabel.Text = DEFAULT_STATUS
+				statusLabel.TextColor3 = C.cyan
 			end
 		end)
 	end
@@ -1702,10 +1705,10 @@ local function buildGui(): ScreenGui
 	})
 	statusLabel = makeLabel({
 		Name = "Status",
-		Text = "Read-only vault · Sell at the Market",
+		Text = DEFAULT_STATUS,
 		Font = FONT_BODY,
 		TextSize = 13,
-		TextColor3 = C.muted,
+		TextColor3 = C.cyan,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Size = UDim2.fromScale(0.55, 1),
 		ZIndex = 4,
@@ -1723,19 +1726,6 @@ local function buildGui(): ScreenGui
 		Size = UDim2.fromScale(0.45, 1),
 		ZIndex = 4,
 		Parent = metaRow,
-	})
-
-	-- Permanent buddy explainer (#771), a line under the meta row (placed by layoutPanel; height 16)
-	local buddyLine: TextLabel = makeLabel({
-		Name = "BuddyLine",
-		Text = "Buddies follow you and boost your catches. Tap + BUDDY on a creature.",
-		Font = FONT_BODY,
-		TextSize = 13,
-		TextColor3 = C.cyan,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Size = UDim2.new(1, 0, 0, 16),
-		ZIndex = 4,
-		Parent = panel,
 	})
 
 	-- Read-only Creature Browse Grid (placed by layoutPanel: from below the meta row to the bottom)
@@ -1838,8 +1828,6 @@ local function buildGui(): ScreenGui
 		y += 68
 		metaRow.Position = UDim2.fromOffset(0, y)
 		y += 24
-		buddyLine.Position = UDim2.fromOffset(0, y - 2)
-		y += 16
 		gridWrap.Position = UDim2.fromOffset(0, y)
 		gridWrap.Size = UDim2.new(1, 0, 1, -y)
 		-- whole rows: panel padding + sections (y) + grid padding + rows of CARD_H with gaps between
