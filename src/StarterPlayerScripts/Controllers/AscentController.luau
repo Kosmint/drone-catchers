@@ -547,10 +547,11 @@ local function fadeCloudsNearCamera()
 	local camPos = workspace.CurrentCamera.CFrame.Position
 	for _, c in layer:GetChildren() do
 		if c:IsA("BasePart") then
-			local r = math.max(c.Size.X, c.Size.Z) / 2
+			-- largest dimension: the mesh is scaled and may be rotated, so its reach is unknown
+			local r = math.max(c.Size.X, c.Size.Y, c.Size.Z) / 2
 			local dist = (c.Position - camPos).Magnitude
-			-- opaque beyond r + 12, gone inside r + 3
-			local a = math.clamp((dist - (r + 3)) / 9, 0, 1)
+			-- opaque beyond r + 20, gone inside r + 8
+			local a = math.clamp((dist - (r + 8)) / 12, 0, 1)
 			c.Transparency = 1 - a
 		end
 	end
