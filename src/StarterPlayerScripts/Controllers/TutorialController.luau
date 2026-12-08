@@ -24,6 +24,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
+local BeamHintText = require(Shared.BeamHintText)
 local Net = require(Shared.Net)
 local Tutorial = require(Shared.Config.Tutorial)
 local Trove = require(Shared.Util.Trove)
@@ -181,9 +182,11 @@ local function beamHint(): string
 		for _, b in action:GetChildren() do
 			if b:IsA("InputBinding") then
 				local name = b.KeyCode.Name
-				if string.sub(name, 1, 6) == "Button" then
-					table.insert(pad, name)
-				elseif string.sub(name, 1, 10) == "Thumbstick" or string.sub(name, 1, 4) == "DPad" then
+				if
+					string.sub(name, 1, 6) == "Button"
+					or string.sub(name, 1, 10) == "Thumbstick"
+					or string.sub(name, 1, 4) == "DPad"
+				then
 					table.insert(pad, name)
 				elseif name ~= "Unknown" and name ~= "None" and name ~= "Touch" then
 					table.insert(keys, name)
@@ -197,8 +200,7 @@ local function beamHint(): string
 		local label = if n then (PAD_NAMES[n] or string.sub(n, 7)) else "the trigger"
 		return `Hold {label} on 3 creatures to catch them.`
 	end
-	local input = if #keys > 0 then `the left mouse button or {table.concat(keys, " / ")}` else "the left mouse button"
-	return `Hold {input} on 3 creatures to catch them.`
+	return BeamHintText.pcHint(keys, CATCH_GOAL)
 end
 
 -- the card's line for a step: device-aware beam hint, LAUNCH on step 1, "fly again" at the base
@@ -502,6 +504,10 @@ local lastShown: string? = nil
 -- lower launch group (chapter picker / LAUNCH), measured on screen; in flight at the top
 local function cardPlace(flying: boolean): (number, number)
 	local sg = gui
+	if flying and InputController.device() ~= "touch" then
+		-- PC / gamepad: under the sky event chip, clear of the toasts above the cargo bay
+		return 0, CARD_TOP
+	end
 	if flying then
 		-- bottom centre just above the cargo bay: the top has the battery / zone panels on a phone
 		local fh = player.PlayerGui:FindFirstChild("HUD")
