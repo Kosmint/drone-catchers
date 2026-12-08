@@ -1,0 +1,83 @@
+--!strict
+-- PotionIcon: draws a small potion bottle from Frames (neck, body, coloured liquid, highlight)
+-- scaled to `size` px and centred inside `parent`. Shared by the HUD flask button
+-- (PotionsController) and shop potion rows (ShopController).
+
+local PotionIcon = {}
+
+local BASE_H = 42
+local GLASS = Color3.fromRGB(237, 244, 255)
+local HIGHLIGHT = Color3.fromRGB(255, 255, 255)
+
+local function addCorner(parent: Instance, radius: number)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius)
+	c.Parent = parent
+end
+
+function PotionIcon.build(parent: GuiObject, color: Color3, size: number): Frame
+	local scale = math.max(size, 1) / BASE_H
+	local function px(n: number): number
+		return math.max(1, math.round(n * scale))
+	end
+
+	local root = Instance.new("Frame")
+	root.Name = "PotionIcon"
+	root.AnchorPoint = Vector2.new(0.5, 0.5)
+	root.Position = UDim2.fromScale(0.5, 0.5)
+	root.Size = UDim2.fromOffset(size, size)
+	root.BackgroundTransparency = 1
+	root.BorderSizePixel = 0
+	root.ZIndex = parent.ZIndex + 1
+	root.Parent = parent
+
+	local neck = Instance.new("Frame")
+	neck.Name = "Neck"
+	neck.AnchorPoint = Vector2.new(0.5, 0)
+	neck.Position = UDim2.fromScale(0.5, 0)
+	neck.Size = UDim2.fromOffset(px(12), px(14))
+	neck.BackgroundColor3 = GLASS
+	neck.BorderSizePixel = 0
+	neck.ZIndex = 1
+	neck.Parent = root
+	addCorner(neck, px(3))
+
+	local body = Instance.new("Frame")
+	body.Name = "Body"
+	body.AnchorPoint = Vector2.new(0.5, 0)
+	body.Position = UDim2.new(0.5, 0, 0, px(10))
+	body.Size = UDim2.fromOffset(px(34), px(32))
+	body.BackgroundColor3 = GLASS
+	body.BackgroundTransparency = 0.25
+	body.BorderSizePixel = 0
+	body.ZIndex = 2
+	body.Parent = root
+	addCorner(body, px(14))
+
+	local inset = px(3)
+	local liquid = Instance.new("Frame")
+	liquid.Name = "Liquid"
+	liquid.AnchorPoint = Vector2.new(0.5, 1)
+	liquid.Position = UDim2.new(0.5, 0, 1, -inset)
+	liquid.Size = UDim2.new(1, -inset * 2, 0, px(17))
+	liquid.BackgroundColor3 = color
+	liquid.BorderSizePixel = 0
+	liquid.ZIndex = 3
+	liquid.Parent = body
+	addCorner(liquid, px(10))
+
+	local highlight = Instance.new("Frame")
+	highlight.Name = "Highlight"
+	highlight.Position = UDim2.fromOffset(px(6), px(5))
+	highlight.Size = UDim2.fromOffset(px(5), px(10))
+	highlight.BackgroundColor3 = HIGHLIGHT
+	highlight.BackgroundTransparency = 0.55
+	highlight.BorderSizePixel = 0
+	highlight.ZIndex = 4
+	highlight.Parent = body
+	addCorner(highlight, px(3))
+
+	return root
+end
+
+return PotionIcon
