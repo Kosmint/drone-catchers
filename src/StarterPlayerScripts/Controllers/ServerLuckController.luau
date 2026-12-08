@@ -1,7 +1,8 @@
 --!strict
 -- ServerLuckController (#770): what a Server Luck purchase looks like to everyone in the server.
 --   * ServerLuckStarted (fired to all): a big toast "<name> gave everyone 2x Luck for 15 min!"
---     (HUDController.toast, so it works with the Shop closed, at the base and in flight);
+--     in its own ScreenGui at UiLayers.Popup (above the Shop and other panels, so the buyer sees it
+--     with the Shop open too; HUDController.toast sits under panels), base and flight;
 --   * a small chip "2x Luck 14:32" while ReplicatedStorage ServerLuckEndsAt > now. It follows the
 --     attributes, so a player who joins later sees it too. Top centre just below the sky-event chip
 --     (same place at the base and in flight; the left side holds the buttons and the altimeter).
@@ -18,7 +19,6 @@ local ServerLuckFormat = require(Shared.ServerLuckFormat)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
-local HUDController = require(Controllers.HUDController)
 local PanelLayout = require(Controllers.PanelLayout)
 local UiLayers = require(Controllers.UiLayers)
 
@@ -80,6 +80,78 @@ local function ensureChip()
 	chipLabel = l
 end
 
+local toastGui: ScreenGui? = nil
+
+-- same look as HUDController.toast (big), but above panels: top centre under the chip
+local function showToast(text: string)
+	if not toastGui then
+		local sg = Instance.new("ScreenGui")
+		sg.Name = "ServerLuckToast"
+		sg.ResetOnSpawn = false
+		sg.DisplayOrder = UiLayers.Popup
+		sg.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+		trove:Add(sg)
+		PanelLayout.bindScale(sg, trove)
+		local holder = Instance.new("Frame")
+		holder.Name = "Holder"
+		holder.BackgroundTransparency = 1
+		holder.AnchorPoint = Vector2.new(0.5, 0)
+		holder.Position = UDim2.new(0.5, 0, 0, 96)
+		holder.Size = UDim2.fromOffset(620, 120)
+		holder.Parent = sg
+		local list = Instance.new("UIListLayout")
+		list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		list.Padding = UDim.new(0, 6)
+		list.SortOrder = Enum.SortOrder.LayoutOrder
+		list.Parent = holder
+		toastGui = sg
+	end
+	local holder = (toastGui :: ScreenGui):FindFirstChild("Holder")
+	if not holder then
+		return
+	end
+	local t = Instance.new("Frame")
+	t.BackgroundColor3 = PANEL
+	t.BackgroundTransparency = 0.14
+	t.BorderSizePixel = 0
+	t.Size = UDim2.fromOffset(0, 38)
+	t.AutomaticSize = Enum.AutomaticSize.X
+	t.Parent = holder
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = t
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = GREEN
+	stroke.Transparency = 0.45
+	stroke.Thickness = 1.3
+	stroke.Parent = t
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 16)
+	pad.PaddingRight = UDim.new(0, 16)
+	pad.Parent = t
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Size = UDim2.fromScale(0, 1)
+	l.AutomaticSize = Enum.AutomaticSize.X
+	l.Font = Enum.Font.GothamBlack
+	l.TextSize = 20
+	l.TextColor3 = GREEN:Lerp(FG, 0.22)
+	l.Text = text
+	l.Parent = t
+	local s = Instance.new("UIScale")
+	s.Scale = 0.65
+	s.Parent = t
+	local tweens = game:GetService("TweenService")
+	tweens:Create(s, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	task.delay(4, function()
+		if t.Parent then
+			tweens:Create(s, TweenInfo.new(0.4), { Scale = 0 }):Play()
+			task.wait(0.45)
+			t:Destroy()
+		end
+	end)
+end
+
 local function refresh()
 	local mult = ReplicatedStorage:GetAttribute(Monetization.ATTR.serverLuckMult)
 	local endsAt = ReplicatedStorage:GetAttribute(Monetization.ATTR.serverLuckEndsAt)
@@ -103,7 +175,7 @@ function ServerLuckController.init()
 		if type(payload) ~= "table" then
 			return
 		end
-		HUDController.toast(ServerLuckFormat.announce(payload.name, payload.mult, payload.seconds), GREEN, true)
+		showToast(ServerLuckFormat.announce(payload.name, payload.mult, payload.seconds))
 		refresh()
 	end)
 	local attrs = { Monetization.ATTR.serverLuckMult, Monetization.ATTR.serverLuckEndsAt }
