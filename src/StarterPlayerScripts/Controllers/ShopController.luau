@@ -42,6 +42,7 @@ local LaunchEvents = require(Controllers.LaunchEvents)
 local ModalState = require(Controllers.ModalState)
 local PanelLayout = require(Controllers.PanelLayout)
 local PlotLocator = require(Controllers.PlotLocator)
+local PotionIcon = require(Controllers.PotionIcon)
 local UiLayers = require(Controllers.UiLayers)
 local VirtualGrid = require(Controllers.VirtualGrid)
 
@@ -295,7 +296,7 @@ end
 ----------------------------------------------------------------------------
 -- Visual helpers per entry
 ----------------------------------------------------------------------------
-local function entryStyle(entry: Monetization.Entry): (Color3, string)
+local function entryStyle(entry: Monetization.Entry): (Color3, string?)
 	if entry.kind == "pass" then
 		for _, fx in entry.effects do
 			if fx.kind == "luck" then
@@ -311,7 +312,7 @@ local function entryStyle(entry: Monetization.Entry): (Color3, string)
 	for _, fx in entry.effects do
 		if fx.kind == "potion" and type(fx.id) == "string" then
 			local def = Potions.byId[fx.id]
-			return if def then def.color else C.cyan, "!"
+			return if def then def.color else C.cyan, nil
 		elseif fx.kind == "serverLuck" then
 			return C.success, "x2"
 		elseif fx.kind == "coinPack" then
@@ -677,7 +678,7 @@ local function buildCard(
 		Parent = card,
 	}, { corner(3) })
 
-	-- Geometric badge icon
+	-- Geometric badge icon (coloured bottle for potions, glyph for everything else)
 	local badge: Frame = make("Frame", {
 		Name = "Icon",
 		AnchorPoint = Vector2.new(0, 0.5),
@@ -691,15 +692,19 @@ local function buildCard(
 		corner(12),
 		stroke(accent, 0.3, 1.5),
 	})
-	label({
-		Text = glyph,
-		Font = FONT_HEAVY,
-		TextSize = 22,
-		TextColor3 = accent,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Size = UDim2.fromScale(1, 1),
-		Parent = badge,
-	})
+	if glyph ~= nil then
+		label({
+			Text = glyph,
+			Font = FONT_HEAVY,
+			TextSize = 22,
+			TextColor3 = accent,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Size = UDim2.fromScale(1, 1),
+			Parent = badge,
+		})
+	else
+		PotionIcon.build(badge, accent, 30)
+	end
 
 	-- Text column (left of the action button)
 	local textCol: Frame = make("Frame", {
