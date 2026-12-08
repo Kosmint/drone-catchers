@@ -127,6 +127,7 @@ local function ensurePool()
 	screen.Name = "WindHazard"
 	screen.ResetOnSpawn = false
 	screen.IgnoreGuiInset = true
+	screen.ScreenInsets = Enum.ScreenInsets.None
 	-- Strictly below TouchStick (5) and HUD (10) so streaks never cover controls or panels.
 	screen.DisplayOrder = UiLayers.WorldFxBack
 	screen.Enabled = false

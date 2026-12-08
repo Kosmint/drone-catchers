@@ -182,6 +182,7 @@ local function ensureGui(): ScreenGui
 	g.Name = "ColdFrost"
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
+	g.ScreenInsets = Enum.ScreenInsets.None
 	g.DisplayOrder = UiLayers.ScreenFx
 	g.Enabled = false
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")

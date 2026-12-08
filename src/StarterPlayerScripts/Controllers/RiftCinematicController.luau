@@ -787,6 +787,7 @@ function RiftCinematicController.play(index: number, onDone: (() -> ())?)
 	gui.Name = "RiftCinematic"
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.None
 	gui.DisplayOrder = UiLayers.Cinematic
 	trove:Add(gui)
 	local cc = Instance.new("ColorCorrectionEffect")

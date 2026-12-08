@@ -120,6 +120,7 @@ local function ensureGui()
 	sg.Name = "RadiationGlow"
 	sg.ResetOnSpawn = false
 	sg.IgnoreGuiInset = true
+	sg.ScreenInsets = Enum.ScreenInsets.None
 	sg.DisplayOrder = UiLayers.WorldFxBack
 	sg.Enabled = false
 	sg.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")

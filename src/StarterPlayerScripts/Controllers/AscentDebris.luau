@@ -236,6 +236,7 @@ local function ensureGui()
 	g.Name = "AscentDebris"
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
+	g.ScreenInsets = Enum.ScreenInsets.None
 	g.DisplayOrder = UiLayers.Cinematic
 	g.Enabled = false
 	local f = Instance.new("Frame")

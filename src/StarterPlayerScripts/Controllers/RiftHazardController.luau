@@ -468,6 +468,7 @@ local function buildEject()
 	g.Name = "RiftEject"
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
+	g.ScreenInsets = Enum.ScreenInsets.None
 	g.DisplayOrder = UiLayers.ScreenFx + 1
 	g.Enabled = false
 	local flash = Instance.new("Frame")
