@@ -529,7 +529,8 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 			os.time()
 		)
 	local luck = BoostRules.luck(level("luckReactor"), totals, PotionRules.mult(fx, "luck"), paidLuck)
-	local nextCooldown = BoostRules.launchCooldown(totals)
+	-- Fast Launch pass (#735): the paid multiplier on top of the boost-capped cooldown
+	local nextCooldown = BoostRules.launchCooldown(totals, MonetizationRules.launchCooldownMult(data))
 
 	nextRunId += 1
 	local seed = rng:NextInteger(1, 2 ^ 31 - 2)
