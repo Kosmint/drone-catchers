@@ -26,7 +26,7 @@
 --                  random: pets are direct sales (§5d option A), luck buys odds, not an item.
 --   showsOdds      the shop must show the odds it changes (§11 "odds always displayed")
 --   announce       the server announces the buyer (Server Luck only)
---   hideWhenRestricted  true = sells luck: hidden and refused for players whose PolicyService
+--   hideWhenRestricted  true = sells luck or changes odds (Modifier Potion): hidden and refused for players whose PolicyService
 --                  ArePaidRandomItemsRestricted is true or unknown (fail closed); see
 --                  MonetizationRules.visibleFor
 --   perRunMax      (Instant Recharge) most purchases per flight
@@ -395,6 +395,7 @@ local list: { Entry } = {
 		effects = { { kind = "potion", id = "Modifier", count = 1 } },
 		random = false,
 		showsOdds = true,
+		hideWhenRestricted = true,
 		onSale = true,
 	},
 	{

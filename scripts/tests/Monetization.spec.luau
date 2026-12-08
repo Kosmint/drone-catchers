@@ -274,7 +274,10 @@ for _, e in Monetization.list do
 			luck = true
 		end
 	end
-	check(luck == (e.hideWhenRestricted == true), `{e.key}: hideWhenRestricted exactly on luck entries`)
+	check(
+		(luck or e.showsOdds == true) == (e.hideWhenRestricted == true),
+		`{e.key}: hideWhenRestricted exactly on luck / odds entries`
+	)
 end
 check(#pets == 3, "exactly 3 special pets")
 local petIds: { [string]: boolean } = {}
