@@ -49,6 +49,15 @@ TradeController.AvailabilityChanged = Signal.new()
 local STATION_ID = "Trade"
 local TICK_SECONDS = 0.1
 local TILE_H = 104
+-- trade screen layout (px, inside the 720x520 panel; everything else hangs off these)
+local GAP = 8
+local SIDE_PAD = 24
+local SIDE_TOP = 74
+local BTN_H = 68
+local BTN_BOTTOM = 12
+local CANCEL_W = 170
+local STATUS_H = 38 -- tick row 18 + 4 + free-space row 16
+local BOX_BOTTOM = BTN_BOTTOM + BTN_H + GAP + STATUS_H + GAP -- from the panel's bottom edge up to the side boxes
 
 local C = {
 	panel = Color3.fromRGB(11, 18, 32),
@@ -940,7 +949,10 @@ local function buildCard(s: TradeView.TradeState, model: TradeView.ScreenModel)
 	local trove = Trove.new()
 	cardTrove = trove
 	local isGift = s.kind == "gift"
-	local tall = if isGift then 190 else 150
+	-- rows: [tile + text] then [buttons]; the buttons sit GAP below whichever of the two ends lower
+	local contentBottom = if isGift then 14 + TILE_H else 74 + 14
+	local btnY = contentBottom + GAP
+	local tall = btnY + 68 + 12
 	local frame: Frame = make("Frame", {
 		Name = "TradeCard",
 		AnchorPoint = Vector2.new(0.5, 0),
@@ -1051,7 +1063,6 @@ local function buildCard(s: TradeView.TradeState, model: TradeView.ScreenModel)
 		Parent = frame,
 	})
 
-	local btnY = tall - 80
 	local accept = actionButton({
 		Name = "Accept",
 		Text = "ACCEPT",
@@ -1220,8 +1231,8 @@ local function buildTradeScreen(s: TradeView.TradeState)
 			BackgroundTransparency = 0.2,
 			BorderSizePixel = 0,
 			AnchorPoint = Vector2.new(if anchorRight then 1 else 0, 0),
-			Position = UDim2.new(if anchorRight then 1 else 0, x, 0, 74),
-			Size = UDim2.new(0.5, -28, 0, 330),
+			Position = UDim2.new(if anchorRight then 1 else 0, x, 0, SIDE_TOP),
+			Size = UDim2.new(0.5, -(SIDE_PAD + GAP / 2), 1, -(SIDE_TOP + BOX_BOTTOM)),
 			ZIndex = 22,
 			Parent = panel,
 		}, { corner(12), stroke(C.cyan, 0.75, 1) })
@@ -1255,15 +1266,16 @@ local function buildTradeScreen(s: TradeView.TradeState)
 			Parent = box,
 		}, {
 			make("UIGridLayout", {
-				CellSize = UDim2.new(0.333, -6, 0, 96),
+				-- cells are a third of the grid each way, so three rows always fit the box
+				CellSize = UDim2.new(0.333, -6, 0.333, -6),
 				CellPadding = UDim2.fromOffset(6, 6),
 				SortOrder = Enum.SortOrder.LayoutOrder,
 			}),
 		})
 		return grid, count
 	end
-	local mineGrid, mineCount = side(24, false, "YOU OFFER")
-	local theirGrid, theirCount = side(-24, true, "THEY OFFER")
+	local mineGrid, mineCount = side(SIDE_PAD, false, "YOU OFFER")
+	local theirGrid, theirCount = side(-SIDE_PAD, true, "THEY OFFER")
 
 	local mineTiles: { Tile } = {}
 	local theirTiles: { Tile } = {}
@@ -1306,25 +1318,50 @@ local function buildTradeScreen(s: TradeView.TradeState)
 		end
 	end
 
+	-- bottom: [status rows] over [CANCEL | CONFIRM], all hung off the panel's bottom edge with 8 px gaps
+	local status: Frame = make("Frame", {
+		Name = "Status",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -(BTN_BOTTOM + BTN_H + GAP)),
+		Size = UDim2.new(1, -2 * SIDE_PAD, 0, STATUS_H),
+		ZIndex = 22,
+		Parent = panel,
+	}, {
+		make("UIListLayout", {
+			FillDirection = Enum.FillDirection.Vertical,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 4),
+		}),
+	})
+	local tickRow: Frame = make("Frame", {
+		Name = "TickRow",
+		BackgroundTransparency = 1,
+		LayoutOrder = 1,
+		Size = UDim2.new(1, 0, 0, 18),
+		ZIndex = 22,
+		Parent = status,
+	})
 	local youTick = makeLabel({
 		Text = "",
 		Font = FONT_HEAVY,
 		TextSize = 14,
-		Position = UDim2.fromOffset(24, 410),
-		Size = UDim2.new(0.5, -28, 0, 18),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Size = UDim2.new(0.5, -4, 1, 0),
 		ZIndex = 22,
-		Parent = panel,
+		Parent = tickRow,
 	})
 	local themTick = makeLabel({
 		Text = "",
 		Font = FONT_HEAVY,
 		TextSize = 14,
 		TextXAlignment = Enum.TextXAlignment.Right,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -24, 0, 410),
-		Size = UDim2.new(0.5, -28, 0, 18),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.new(0.5, -4, 1, 0),
 		ZIndex = 22,
-		Parent = panel,
+		Parent = tickRow,
 	})
 	local space = makeLabel({
 		Text = "",
@@ -1332,19 +1369,19 @@ local function buildTradeScreen(s: TradeView.TradeState)
 		TextSize = 13,
 		TextColor3 = C.muted,
 		TextXAlignment = Enum.TextXAlignment.Right,
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -24, 0, 428),
-		Size = UDim2.new(0.5, -28, 0, 16),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		LayoutOrder = 2,
+		Size = UDim2.new(1, 0, 0, 16),
 		ZIndex = 22,
-		Parent = panel,
+		Parent = status,
 	})
 	local cancel = actionButton({
 		Name = "Cancel",
 		Text = "CANCEL",
 		TextSize = 18,
 		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 24, 1, -10),
-		Size = UDim2.fromOffset(170, 68),
+		Position = UDim2.new(0, SIDE_PAD, 1, -BTN_BOTTOM),
+		Size = UDim2.fromOffset(CANCEL_W, BTN_H),
 		ZIndex = 22,
 		Parent = panel,
 	}, C.red)
@@ -1353,8 +1390,8 @@ local function buildTradeScreen(s: TradeView.TradeState)
 		Text = "CONFIRM",
 		TextSize = 20,
 		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, -24, 1, -10),
-		Size = UDim2.new(1, -230, 0, 68),
+		Position = UDim2.new(1, -SIDE_PAD, 1, -BTN_BOTTOM),
+		Size = UDim2.new(1, -(2 * SIDE_PAD + CANCEL_W + GAP), 0, BTN_H),
 		ZIndex = 22,
 		Parent = panel,
 	}, C.green)
