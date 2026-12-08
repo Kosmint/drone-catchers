@@ -46,16 +46,21 @@ check(sunset.state == "buy" and sunset.enabled == false, "coin skin without coin
 check(sunset.hint:find("25000") ~= nil, "hint says the price")
 check(find(SkinBayView.cards(data(25000), "rocket"), "SunsetStripes").enabled, "coin skin with coins: enabled")
 
-local comet = find(rockets, "CometChaser")
-check(comet.state == "soon" and comet.enabled == false and comet.action == "none", "Robux skin: COMING SOON, no action")
-check(comet.label:find("COMING SOON") ~= nil, "label says COMING SOON")
--- a Robux skin with a real id but off sale stays COMING SOON; once on sale it can be bought (#730)
+-- a Robux skin with a real id but off sale stays COMING SOON; once on sale it can be bought (#730).
+-- Both states are forced here, so the check holds whatever Config/Monetization ships.
 do
 	local Monetization = mock.require(Shared.Config.Monetization)
 	local key = Skins.byId.CometChaser.source.product
 	local entry = Monetization.byKey[key]
-	check(entry ~= nil and entry.id > 0 and entry.onSale ~= true, "CometChaser product has an id and is off sale")
+	check(entry ~= nil and entry.id > 0, "CometChaser product has an id")
 	local saved = entry.onSale
+	entry.onSale = false
+	local comet = find(SkinBayView.cards(data(0), "rocket"), "CometChaser")
+	check(
+		comet.state == "soon" and comet.enabled == false and comet.action == "none",
+		"off-sale Robux skin: COMING SOON, no action"
+	)
+	check(comet.label:find("COMING SOON") ~= nil, "label says COMING SOON")
 	entry.onSale = true
 	local onSale = find(SkinBayView.cards(data(0), "rocket"), "CometChaser")
 	check(onSale.state == "robux" and onSale.label:find("BUY") ~= nil, "on-sale Robux skin: BUY")
@@ -63,8 +68,9 @@ do
 	check(SkinBayView.productId(Skins.byId.CometChaser) == entry.id, "productId of an on-sale skin")
 	local owned = find(SkinBayView.cards(data(0, { CometChaser = true }), "rocket"), "CometChaser")
 	check(owned.action == "equip", "owned Robux skin: equip, not buy again")
-	entry.onSale = saved
+	entry.onSale = false
 	check(SkinBayView.productId(Skins.byId.CometChaser) == nil, "no productId while off sale")
+	entry.onSale = saved
 	check(SkinBayView.productId(Skins.byId.SunsetStripes) == nil, "no productId for a coin skin")
 end
 local nw = find(rockets, "NullWalker")

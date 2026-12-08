@@ -415,13 +415,12 @@ local list: { Entry } = {
 		kind = "product",
 		id = 3741128780,
 		name = "Evolution Potion",
-		blurb = "Speed up an evolution or fusion",
+		blurb = "Halve the remaining evolution time",
 		priceProposal = 29,
 		priceConfirmed = true,
 		effects = { { kind = "potion", id = "Evolution", count = 1 } },
 		random = false,
-		onSale = false,
-		waitsFor = "Config/Potions Evolution is available = false (no use path yet)",
+		onSale = true, -- use path #731 / #733, Studio-tested 2026-12-08
 	},
 	{
 		key = "PotionResearch",
@@ -433,8 +432,7 @@ local list: { Entry } = {
 		priceConfirmed = true,
 		effects = { { kind = "potion", id = "Research", count = 1 } },
 		random = false,
-		onSale = false,
-		waitsFor = "Config/Potions Research is available = false (no use path yet)",
+		onSale = true, -- use path #731 / #733, Studio-tested 2026-12-08
 	},
 	{
 		key = "ServerLuck",
@@ -503,8 +501,7 @@ local list: { Entry } = {
 		perRunMax = 1,
 		onlyWhenBatteryEmpty = true,
 		autoPrompt = false,
-		onSale = false,
-		waitsFor = "MonetizationService + ExpeditionService recharge path (separate Issue)",
+		onSale = true, -- recharge path #647 + offer #658, Studio-tested 2026-12-05
 	},
 	-- special pets (§5d option A: you see the exact pet and buy that pet; no loot boxes). Names decided
 	-- (#609); creature ids are prefixed Pet so they never clash with sky events (Comet Pass).
@@ -518,8 +515,7 @@ local list: { Entry } = {
 		priceConfirmed = true,
 		effects = { { kind = "pet", id = "PetNimbus" } },
 		random = false,
-		onSale = false,
-		waitsFor = "model, then a Config/Creatures entry",
+		onSale = true, -- model + creature entry in (#673, #674)
 	},
 	{
 		key = "Pet2",
@@ -531,8 +527,9 @@ local list: { Entry } = {
 		priceConfirmed = true,
 		effects = { { kind = "pet", id = "PetComet" } },
 		random = false,
-		onSale = false,
-		waitsFor = "model, then a Config/Creatures entry",
+		showsOdds = true, -- companion bonus is +5% luck (Config/Creatures PetComet)
+		hideWhenRestricted = true, -- sells luck: hidden for restricted accounts (#609 decision)
+		onSale = true, -- model + creature entry in (#673, #674)
 	},
 	{
 		key = "Pet3",
@@ -544,8 +541,7 @@ local list: { Entry } = {
 		priceConfirmed = true,
 		effects = { { kind = "pet", id = "PetLuna" } },
 		random = false,
-		onSale = false,
-		waitsFor = "model, then a Config/Creatures entry",
+		onSale = true, -- model + creature entry in (#673, #674)
 	},
 	-- premium skins hook: one product per Robux skin in Config/Skins (spec checks the pairing)
 	{
@@ -558,8 +554,7 @@ local list: { Entry } = {
 		priceConfirmed = true,
 		effects = { { kind = "skin", id = "CometChaser" } },
 		random = false,
-		onSale = false,
-		waitsFor = "skin art (SkinService visuals)",
+		onSale = true, -- Skin Bay buy button (#730, #732), skin effects in SkinFx
 	},
 	{
 		key = "SkinStarlight",
@@ -571,8 +566,7 @@ local list: { Entry } = {
 		priceConfirmed = true,
 		effects = { { kind = "skin", id = "Starlight" } },
 		random = false,
-		onSale = false,
-		waitsFor = "skin art (SkinService visuals)",
+		onSale = true, -- Skin Bay buy button (#730, #732), skin effects in SkinFx
 	},
 }
 

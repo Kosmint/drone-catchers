@@ -142,6 +142,13 @@ for i, e in Monetization.list do
 			skinProducts[fx.id] = (skinProducts[fx.id] or 0) + 1
 		elseif fx.kind == "pet" then
 			table.insert(pets, e)
+			-- a companion pet whose bonus is luck sells luck too (#729 security review). The game picks
+			-- the bonus stat from the boost family (BoostRules.companionBonusOf), so check that.
+			local creature = Creatures.byId[fx.id]
+			local family = creature and creature.boost and creature.boost.family
+			if family ~= nil and Companions.statByFamily[family] == "luck" then
+				sellsLuck = true
+			end
 			if e.onSale then
 				check(Creatures.byId[fx.id] ~= nil, `{ftag}: a pet on sale exists in Config/Creatures`)
 			end
@@ -162,6 +169,7 @@ for i, e in Monetization.list do
 	end
 	if sellsLuck then
 		check(e.showsOdds == true, `{tag}: sells luck, so the shop shows the odds`)
+		check(e.hideWhenRestricted == true, `{tag}: sells luck, so it is hidden for restricted accounts`)
 	end
 	local isServerLuck = false
 	for _, fx in e.effects do
@@ -283,7 +291,7 @@ check(#pets == 3, "exactly 3 special pets")
 local petIds: { [string]: boolean } = {}
 for _, e in pets do
 	check(e.priceProposal == 99 and e.priceConfirmed, `{e.key}: 99 Robux, decided by the humans`)
-	check(not e.onSale and e.waitsFor == "model, then a Config/Creatures entry", `{e.key}: waits for model + creature`)
+	check(e.onSale == true and e.waitsFor == nil, `{e.key}: on sale (model + creature entry are in)`)
 	check(e.random == false, `{e.key}: a direct sale, not random`)
 	local id = e.effects[1].id
 	check(not petIds[id], `{e.key}: its own pet ({id})`)
