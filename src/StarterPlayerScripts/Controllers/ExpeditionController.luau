@@ -178,7 +178,7 @@ local function stepFlight(rawDt: number)
 		HUDController.updateFlight(fs, os.clock())
 		if not lowBatteryWarned and fs.battery / fs.batteryMax < Balance.battery.lowThreshold and not fs.diving then
 			lowBatteryWarned = true
-			HUDController.toast("Battery low: recall soon", DANGER, true)
+			HUDController.toast("Battery low: Recall soon", DANGER, true)
 		end
 	end
 
@@ -619,7 +619,7 @@ function endRun(reason: string)
 	InputController.setMode("none")
 	HazardClient.stopAll()
 	if reason == "battery" then
-		HUDController.toast("Battery empty: emergency tow", DANGER, true)
+		HUDController.toast("Battery empty: Emergency Tow", DANGER, true)
 	else
 		task.spawn(function()
 			-- the server stops the battery clock here; retry once if the call failed
@@ -710,7 +710,7 @@ local function onLanded(info: CatchEvents.CatchInfo)
 
 	if cargoColors[run.stats.cargo] then
 		HUDController.toast(
-			if InputController.hasTouchControls() then "Cargo full: tap RECALL" else "Cargo full: press R to recall",
+			if InputController.hasTouchControls() then "Cargo full: tap RECALL" else "Cargo full: press R to Recall",
 			PEACH
 		)
 	end
@@ -770,7 +770,7 @@ function ExpeditionController.init()
 	end)
 	BeamController.CargoFull:Connect(function()
 		HUDController.toast(
-			if InputController.hasTouchControls() then "Cargo full: tap RECALL" else "Cargo full: press R to recall",
+			if InputController.hasTouchControls() then "Cargo full: tap RECALL" else "Cargo full: press R to Recall",
 			PEACH
 		)
 	end)

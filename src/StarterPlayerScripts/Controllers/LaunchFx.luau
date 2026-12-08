@@ -38,7 +38,7 @@ local GRADES: { [string]: { text: string, detail: string?, color: Color3 } } = {
 	Good = { text = "GOOD LAUNCH!", color = Color3.fromRGB(120, 230, 150) },
 	-- a soft lavender, never red: the player should notice, not feel punished
 	Bad = {
-		text = "Wobbly launch!",
+		text = "WOBBLY LAUNCH!",
 		detail = ("-%s max altitude"):format(pct(L.badAltitudePenalty)),
 		color = Color3.fromRGB(196, 176, 255),
 	},

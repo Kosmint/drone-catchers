@@ -926,7 +926,7 @@ local function buildBase()
 	}, C.cyan, true)
 	refs.wallet = wallet
 	label({
-		Text = "CREDITS",
+		Text = "COINS",
 		TextSize = 16,
 		TextColor3 = C.muted,
 		Position = UDim2.fromOffset(14, 10),
@@ -2088,7 +2088,7 @@ function HUDController.showResults(
 	local lost = if exploded then results.lost or {} else {}
 	local titleLbl = refs.resTitle :: TextLabel
 	titleLbl.Text = if exploded
-		then "Emergency capsule!"
+		then "EMERGENCY CAPSULE"
 		elseif results.towed then "EMERGENCY TOW"
 		else "DRONE RECOVERED"
 	titleLbl.TextColor3 = if exploded or results.towed then C.amber else C.fg
@@ -2511,12 +2511,12 @@ function HUDController.showResults(
 	(refs.resTotal :: TextLabel).Text = if exploded
 		then string.format("Cargo value: %s. Upgrade your Hull to survive more hits!", NumberFormat.short(total))
 		elseif results.towed and fee > 0 then string.format(
-			"Tow fee %s coins. You keep every creature. Cargo value: %s",
+			"Emergency Tow fee: %s coins. You keep every creature. Cargo value: %s",
 			NumberFormat.short(fee),
 			NumberFormat.short(total)
 		)
 		elseif results.towed then string.format(
-			"The tow was free this time. You keep every creature. Cargo value: %s",
+			"The Emergency Tow was free this time. You keep every creature. Cargo value: %s",
 			NumberFormat.short(total)
 		)
 		else string.format("Cargo value: %s. Your creatures are now at the base.", NumberFormat.short(total))

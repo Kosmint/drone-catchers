@@ -631,7 +631,7 @@ local list: { Creature } = {
 		rarity = "Null",
 		behavior = "Drifter",
 		boost = { family = "Money", stat = "income", amount = 1.0 },
-		lore = "Walks through the rift as if there were nothing to walk on.",
+		lore = "Walks through the Rift as if there were nothing to walk on.",
 	},
 	{
 		id = "NothingMoth",

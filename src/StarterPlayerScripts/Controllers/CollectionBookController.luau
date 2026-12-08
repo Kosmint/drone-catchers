@@ -1500,7 +1500,7 @@ local function refreshOpenPanel()
 			zoneHeaderLabel.Text = riftSummary
 		end
 		if zoneHintLabel then
-			zoneHintLabel.Text = "Rolled rifts only; a forced rift is not counted"
+			zoneHintLabel.Text = "Rolled Rifts only. A forced Rift is not counted."
 			zoneHintLabel.TextColor3 = C.muted
 		end
 	end
@@ -2102,7 +2102,7 @@ local function open()
 		local titleLbl = trackText(
 			makeLabel({
 				Name = "ZoneName",
-				Text = "RIFTS",
+				Text = "Rifts",
 				Font = FONT_HEAVY,
 				TextSize = 14,
 				TextColor3 = C.muted,
@@ -2346,7 +2346,7 @@ local function open()
 		local lockLbl = trackText(
 			makeLabel({
 				Name = "Locked",
-				Text = "Find this rift to unlock",
+				Text = "Find this Rift to unlock",
 				Font = FONT_BODY,
 				TextSize = 12,
 				TextColor3 = C.amber,

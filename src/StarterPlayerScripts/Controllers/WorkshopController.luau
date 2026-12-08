@@ -751,7 +751,7 @@ local function executeTechBuy()
 		if callOk and typeof(res) == "table" then
 			setStatus(techReasonText(res.reason), C.danger, 3)
 		else
-			setStatus("Install failed, try again", C.danger, 3)
+			setStatus("Install failed. Try again.", C.danger, 3)
 		end
 		refresh()
 	end)
@@ -951,7 +951,7 @@ function refresh()
 			row.buyButton.TextColor3 = C.muted
 			row.buyButton.AutoButtonColor = false
 		elseif not unlocked then
-			row.buyButton.Text = "Locked"
+			row.buyButton.Text = "LOCKED"
 			row.buyButton.BackgroundColor3 = C.disabled
 			row.buyButton.TextColor3 = C.amber
 			row.buyButton.AutoButtonColor = false
@@ -1060,7 +1060,7 @@ local function onBuyClicked(row: RowWidgets, amount: (number | string)?)
 				setStatus(msg, if r.reason == "coins" or r.reason == "busy" then C.danger else C.amber, 3)
 			end
 		else
-			setStatus("Upgrade failed, try again", C.danger, 3)
+			setStatus("Upgrade failed. Try again.", C.danger, 3)
 		end
 		refresh()
 	end)

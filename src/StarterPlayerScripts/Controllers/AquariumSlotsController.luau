@@ -1319,7 +1319,7 @@ local function bindCandidateSlot(slot: CandidateCardSlot, entry: CandidateEntry,
 
 	local canPlace = not currentSlotsFull and not busy
 	slot.placeBtn.BackgroundColor3 = if canPlace then C.cyan else C.disabled
-	slot.placeBtn.Text = if currentSlotsFull then "Slots full" elseif busy then "..." else "PLACE"
+	slot.placeBtn.Text = if currentSlotsFull then "SLOTS FULL" elseif busy then "..." else "PLACE"
 	slot.placeBtn.TextSize = fs(if currentSlotsFull then 11 else 13)
 	slot.placeBtn.TextColor3 = if canPlace then C.cyanDark else C.muted
 	slot.placeBtn.AutoButtonColor = canPlace
@@ -1681,7 +1681,7 @@ local function buildPanel(): ScreenGui
 
 	totalsEmptyLabel = makeLabel({
 		Name = "TotalsEmpty",
-		Text = "No active boosts yet — place a creature in a slot above!",
+		Text = "No active boosts yet. Place a creature in a slot above!",
 		Font = FONT_BODY,
 		TextSize = fs(12),
 		TextColor3 = C.muted,
