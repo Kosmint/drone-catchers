@@ -27,12 +27,19 @@ local Potions = require(Shared.Config.Potions)
 local PotionRules = require(Shared.PotionRules)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
+local EvolutionService = require(script.Parent.EvolutionService)
+local ResearchService = require(script.Parent.ResearchService)
 
 local PotionService = {}
 
 local PRUNE_SECONDS = 20
 
-type Result = { ok: boolean, reason: string?, active: { [string]: PotionRules.Active }? }
+type Result = {
+	ok: boolean,
+	reason: string?,
+	active: { [string]: PotionRules.Active }?,
+	remaining: number?, -- once potions: seconds left on the longest job that was sped up
+}
 
 -- the profile's potions table, normalized in place (old saves, junk) and cleaned of expired buffs
 local function potionsOf(player: Player): PotionRules.PotionData?
@@ -71,12 +78,29 @@ local function onUse(player: Player, id: unknown): Result
 	if not p then
 		return { ok = false, reason = "no_data" }
 	end
-	local ok, reason = PotionRules.use(p, id :: string, os.time())
+	local potionId = id :: string
+	local def = Potions.byId[potionId]
+	local remaining: number? = nil
+	if def and def.once and def.available and (p.owned[potionId] or 0) >= 1 then
+		-- the hook runs only after the potion is known to be owned and usable, and the potion is
+		-- spent only if the hook changed something (no yield between the two)
+		local latest: number? = nil
+		if def.stat == "evolution" then
+			latest = EvolutionService.speedUp(player, def.mult)
+		elseif def.stat == "research" then
+			latest = ResearchService.speedUp(player, def.mult)
+		end
+		if not latest then
+			return { ok = false, reason = "nothing_running" }
+		end
+		remaining = math.max(0, latest - os.time())
+	end
+	local ok, reason = PotionRules.use(p, potionId, os.time())
 	if not ok then
 		return { ok = false, reason = reason }
 	end
 	DataService.changed(player, "potions")
-	return { ok = true, active = p.active }
+	return { ok = true, active = p.active, remaining = remaining }
 end
 
 function PotionService.init()

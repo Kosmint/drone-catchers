@@ -8,7 +8,7 @@
 --   luck          x spawn-weight luck           modifierChance  x modifier chance (capped)
 --   droneSpeed    x drone speed                battery         x battery seconds
 --   beamRange     x beam range                  coin            x coins (income and sales)
---   evolution / research: one use, `available = false` until the Evolution Lab / Research exist
+--   evolution / research: one use, one use: halves the remaining time of every running job
 -- mult: the multiplier the potion gives (2 = +100 %). Exactly one of `seconds` / `runs` / `once`.
 
 export type Def = {
@@ -108,9 +108,9 @@ local list: { Def } = {
 		stat = "evolution",
 		mult = 0.5,
 		once = true,
-		available = false, -- needs the Evolution Lab (#257)
+		available = true,
 		color = Color3.fromRGB(255, 140, 214),
-		blurb = "Finish an evolution now",
+		blurb = "Halve the remaining evolution time",
 	},
 	{
 		id = "Research",
@@ -118,7 +118,7 @@ local list: { Def } = {
 		stat = "research",
 		mult = 0.5,
 		once = true,
-		available = false, -- no research yet
+		available = true,
 		color = Color3.fromRGB(120, 160, 255),
 		blurb = "Halve the remaining research",
 	},
