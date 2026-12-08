@@ -94,7 +94,7 @@ local function buildLens(trove: any, cam: Camera): Lens
 		Thickness = 2000, -- everything outside the opening is dark
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	}, iris)
-	return {
+	local lens: Lens = {
 		-- open 1 = the lens is wide open (nothing shows); dim 1 = fully dark
 		set = function(open: number, dimmed: number)
 			local vp = cam.ViewportSize
@@ -107,6 +107,9 @@ local function buildLens(trove: any, cam: Camera): Lens
 			dim.Visible = dimmed > 0
 		end,
 	}
+	-- start wide open: the stroke is laid out a frame late, so a size-0 iris would flash solid dark
+	lens.set(1, 0)
+	return lens
 end
 
 -- the star layer: a card in front of the camera, a night backdrop and a sliding field of dots

@@ -90,6 +90,7 @@ local cameraTrove: any = nil
 local savedCamera: SavedCamera? = nil
 local shotRelease: ((number, () -> ()) -> ())? = nil -- the lens-frame return of the telescope shot
 local fadingTrove: any = nil -- a shot that is still fading out (cleaned at once on a re-open)
+local pendingAfterCut: (() -> ())? = nil -- runs once at the cut of a return (or when it is cut short)
 local returning: SavedCamera? = nil -- the camera state a lens return in progress is heading back to
 -- the return: the lens closes, the camera is put back while dark, the lens opens (TelescopeShot)
 local RETURN_SECONDS = 0.9
@@ -666,14 +667,20 @@ local function attachmentCFrame(obs: Model, path: { string }): CFrame?
 	return nil
 end
 
-local function restoreCamera(animated: boolean)
+local function restoreCamera(animated: boolean, afterCut: (() -> ())?)
 	local trove, release = cameraTrove, shotRelease
 	cameraTrove, shotRelease = nil, nil
 	local saved = savedCamera
 	savedCamera = nil
 	local cam = workspace.CurrentCamera
+	pendingAfterCut = afterCut or pendingAfterCut
 	local function finish()
 		returning = nil
+		local after = pendingAfterCut
+		pendingAfterCut = nil
+		if after then
+			after()
+		end
 		if saved and cam then
 			cam.CFrame = saved.cframe
 			cam.CameraType = saved.type
@@ -720,6 +727,11 @@ local function playTelescopeCamera(onSky: () -> ())
 	-- re-opened during the return: stop it and the fade, and keep the camera it was heading back to
 	local prior = returning
 	returning = nil
+	local after = pendingAfterCut
+	pendingAfterCut = nil
+	if after then
+		after()
+	end
 	if fadingTrove then
 		fadingTrove:Clean()
 		fadingTrove = nil
@@ -791,8 +803,9 @@ local function close(animated: any?)
 	if eyepiece then
 		eyepiece.hide()
 	end
-	restoreCamera(animated ~= false)
-	BaseEvents.StationClosed:Fire(STATION_ID)
+	restoreCamera(animated ~= false, function()
+		BaseEvents.StationClosed:Fire(STATION_ID) -- the HUD comes back at the cut, not over the bare sky
+	end)
 end
 
 local function buildGui(): ScreenGui
