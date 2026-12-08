@@ -71,6 +71,11 @@ First read everything: `gh issue view <issue> --comments`, and if there is a PR,
 - Follow the project's code style and the facts in `AGENTS.md` (2.5D flight, server-authoritative
   remotes validated through `Net.luau`, no `PlayerModule`).
 - Don't loop: if the same approach fails twice, stop, explain on the Issue, add `soru`.
+- Do the Issue's work yourself, in this run. Never start a sub-agent or task in the background
+  (`run_in_background`), and never end your run while one is still working: its result is lost when
+  the run ends, and the run then reports success with nothing pushed (#702, 2026-12-08). A
+  sub-agent may only be a foreground check that returns before you continue (e.g. the
+  `roblox-dev:roblox-reviewer` review of your diff).
 - Your time and turns are limited. Commit and push often; before you run out, push and update the
   progress note so the next run can continue.
 - Never print tokens or environment variables. Write comments in English, short and clear.
