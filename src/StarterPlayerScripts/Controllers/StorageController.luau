@@ -205,7 +205,11 @@ local chipText: TextLabel? = nil
 local prompts: { ProximityPrompt } = {}
 local isOpen = false
 local isBuying = false
-local selectedRarity = "All"
+local selectedRarity = "All" -- "All" = no rarity filter
+local selectedLoc = "All" -- All / Buddies / Aquarium / Storage
+local LOCATIONS = { "All", "Buddies", "Aquarium", "Storage" }
+local LOC_PREFIX = "loc:"
+local invGui: ScreenGui? = nil
 local statusGen = 0
 local pendingBuddyUids: { [string]: boolean } = {}
 
@@ -472,7 +476,122 @@ local function buildChipGui(): ScreenGui
 	return sg
 end
 
+local function buildInvButton(): ScreenGui
+	local pg = player:WaitForChild("PlayerGui")
+	local trove = Trove.new()
+	local sg: ScreenGui = make("ScreenGui", {
+		Name = "InventoryButtonUI",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = false,
+		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = UiLayers.PanelLow,
+		Enabled = false,
+	})
+	trove:Add(sg)
+	bindUiScale(sg, trove)
+
+	-- under the PLAYERS button (y = 176, h = 70 -> y = 258); 70x70 like BOOK and PLAYERS
+	local btn: TextButton = make("TextButton", {
+		Name = "InventoryButton",
+		Text = "",
+		AutoButtonColor = false,
+		BackgroundColor3 = C.panel,
+		BackgroundTransparency = 0.14,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(16, 258),
+		Size = UDim2.fromOffset(70, 70),
+		ZIndex = 2,
+		Parent = sg,
+	}, {
+		corner(16),
+		make("UIGradient", { Rotation = 90, Color = ColorSequence.new(C.panelTop, C.panelBot) }),
+		stroke(C.cyan, 0.35, 1.8),
+	})
+	local btnScale: UIScale = make("UIScale", { Scale = 1, Parent = btn })
+
+	-- bag icon from frames (no image asset): handle ring over a rounded body
+	local holder: Frame = make("Frame", {
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.4),
+		Size = UDim2.fromOffset(34, 32),
+		ZIndex = 3,
+		Parent = btn,
+	})
+	make("Frame", {
+		Name = "Handle",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(10, 0),
+		Size = UDim2.fromOffset(14, 12),
+		ZIndex = 3,
+		Parent = holder,
+	}, { corner(6), stroke(C.fg, 0, 2.5) })
+	make("Frame", {
+		Name = "Body",
+		BackgroundColor3 = C.cyan,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 8),
+		Size = UDim2.fromOffset(34, 24),
+		ZIndex = 4,
+		Parent = holder,
+	}, { corner(8) })
+	make("Frame", {
+		Name = "Pocket",
+		BackgroundColor3 = C.cyanDark,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(9, 19),
+		Size = UDim2.fromOffset(16, 7),
+		ZIndex = 5,
+		Parent = holder,
+	}, { corner(3) })
+
+	makeLabel({
+		Name = "Label",
+		Text = "INVENTORY",
+		Font = FONT_HEAVY,
+		TextSize = 10,
+		TextColor3 = C.fg,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -6),
+		Size = UDim2.new(1, -4, 0, 13),
+		ZIndex = 4,
+		Parent = btn,
+	})
+
+	trove:Connect(btn.MouseButton1Down, function()
+		btnScale.Scale = 0.92
+		TweenService:Create(btnScale, POP, { Scale = 1 }):Play()
+	end)
+	trove:Connect(btn.Activated, function()
+		if isOpen then
+			StorageController.close()
+		else
+			StorageController.open()
+		end
+	end)
+
+	sg.Parent = pg
+	return sg
+end
+
+local function refreshInvButton()
+	local show = isAtBase() and DataController.get() ~= nil and not ModalState.isCovered()
+	if not show then
+		if invGui then
+			invGui.Enabled = false
+		end
+		return
+	end
+	local existing = invGui
+	local sg: ScreenGui = if existing and existing.Parent then existing else buildInvButton()
+	invGui = sg
+	sg.Enabled = true
+end
+
 local function refreshChip()
+	refreshInvButton()
 	local data = DataController.get()
 	local count, cap = storageCounts(data)
 	local ratio = count / cap
@@ -579,9 +698,14 @@ end
 local refreshCreatures: () -> ()
 local applyFilteredGrid: (resetScroll: boolean) -> ()
 
+local function locationOf(entry: CreatureEntry): string
+	return if entry.companion then "Buddies" elseif entry.inHabitat then "Aquarium" else "Storage"
+end
+
 local function applyFilterPillStyle(widget: FilterPillWidget)
-	local isAll = widget.rarityId == "All"
-	local active = selectedRarity == widget.rarityId
+	local key = widget.rarityId
+	local isLoc = string.sub(key, 1, #LOC_PREFIX) == LOC_PREFIX
+	local active = if isLoc then selectedLoc == string.sub(key, #LOC_PREFIX + 1) else selectedRarity == key
 	local accent = widget.accent
 	local count = widget.count
 
@@ -591,15 +715,7 @@ local function applyFilterPillStyle(widget: FilterPillWidget)
 	widget.pillStroke.Transparency = if active then 0.05 else 0.55
 	widget.pillStroke.Thickness = if active then 1.8 else 1.1
 	widget.label.Font = if active then FONT_HEAVY else FONT
-	widget.label.TextColor3 = if active then C.cyanDark elseif count > 0 or isAll then C.fg else C.muted
-end
-
-local function refreshFilterStyles()
-	for _, widget in filterPool do
-		if widget.hitBtn.Visible then
-			applyFilterPillStyle(widget)
-		end
-	end
+	widget.label.TextColor3 = if active then C.cyanDark elseif count > 0 or isLoc then C.fg else C.muted
 end
 
 local function createFilterPill(parent: ScrollingFrame, idx: number): FilterPillWidget
@@ -665,11 +781,16 @@ local function createFilterPill(parent: ScrollingFrame, idx: number): FilterPill
 
 	if guiTrove then
 		guiTrove:Connect(hitBtn.Activated, function()
-			if selectedRarity ~= widget.rarityId then
-				selectedRarity = widget.rarityId
-				refreshFilterStyles()
-				applyFilteredGrid(true)
+			local key = widget.rarityId
+			if string.sub(key, 1, #LOC_PREFIX) == LOC_PREFIX then
+				selectedLoc = string.sub(key, #LOC_PREFIX + 1)
+			elseif selectedRarity == key then
+				selectedRarity = "All" -- tapping the active rarity clears it
+			else
+				selectedRarity = key
 			end
+			-- counts and the pill list depend on the location, so rebuild them
+			refreshCreatures()
 		end)
 	end
 
@@ -682,19 +803,31 @@ local function refreshFilters(entries: { CreatureEntry })
 		return
 	end
 
-	local countsByRarity: { [string]: number } = {}
+	local locCounts: { [string]: number } = { All = #entries, Buddies = 0, Aquarium = 0, Storage = 0 }
 	for _, e in entries do
-		countsByRarity[e.rarityId] = (countsByRarity[e.rarityId] or 0) + 1
+		local loc = locationOf(e)
+		locCounts[loc] += 1
 	end
 
-	-- Always include "All", then standard Chapter 1 rarities + any higher owned rarities
-	local rarityOrder: { string } = { "All" }
+	-- rarity counts follow the chosen location, so the two filters work together
+	local countsByRarity: { [string]: number } = {}
+	for _, e in entries do
+		if selectedLoc == "All" or locationOf(e) == selectedLoc then
+			countsByRarity[e.rarityId] = (countsByRarity[e.rarityId] or 0) + 1
+		end
+	end
+
+	-- the four location pills, then standard Chapter 1 rarities + any higher owned rarities
+	local order: { string } = {}
+	for _, loc in LOCATIONS do
+		table.insert(order, LOC_PREFIX .. loc)
+	end
 	local seen: { [string]: boolean } = { All = true }
 	for _, r in Rarities.list do
 		if (r.chapter == 1 and not r.rift and r.rank <= 5) or (countsByRarity[r.id] or 0) > 0 then
 			if not seen[r.id] then
 				seen[r.id] = true
-				table.insert(rarityOrder, r.id)
+				table.insert(order, r.id)
 			end
 		end
 	end
@@ -703,32 +836,38 @@ local function refreshFilters(entries: { CreatureEntry })
 		selectedRarity = "All"
 	end
 
-	for idx, rarId in rarityOrder do
+	for idx, key in order do
 		local widget = filterPool[idx]
 		if not widget then
 			widget = createFilterPill(scroll, idx)
 			filterPool[idx] = widget
 		end
 
-		local isAll = rarId == "All"
-		local rar = if not isAll then Rarities.byId[rarId] else nil
-		local count = if isAll then #entries else countsByRarity[rarId] or 0
+		local isLoc = string.sub(key, 1, #LOC_PREFIX) == LOC_PREFIX
+		local rar = if not isLoc then Rarities.byId[key] else nil
+		local count: number
+		local text: string
 		local accent = if rar then rar.color else C.cyan
-		local text = if isAll
-			then string.format("All (%d)", count)
-			else string.format("%s (%d)", if rar then rar.name else rarId, count)
+		if isLoc then
+			local loc = string.sub(key, #LOC_PREFIX + 1)
+			count = locCounts[loc]
+			text = string.format("%s %d", loc, count)
+		else
+			count = countsByRarity[key] or 0
+			text = string.format("%s (%d)", if rar then rar.name else key, count)
+		end
 
-		widget.rarityId = rarId
+		widget.rarityId = key
 		widget.count = count
 		widget.accent = accent
-		widget.hitBtn.Name = "Filter_" .. rarId
+		widget.hitBtn.Name = "Filter_" .. key
 		widget.hitBtn.LayoutOrder = idx
 		widget.hitBtn.Visible = true
 		widget.label.Text = text
 		applyFilterPillStyle(widget)
 	end
 
-	for i = #rarityOrder + 1, #filterPool do
+	for i = #order + 1, #filterPool do
 		filterPool[i].hitBtn.Visible = false
 	end
 end
@@ -1100,7 +1239,10 @@ end
 applyFilteredGrid = function(resetScroll: boolean)
 	table.clear(filteredEntries)
 	for _, entry in cachedEntries do
-		if selectedRarity == "All" or entry.rarityId == selectedRarity then
+		if
+			(selectedLoc == "All" or locationOf(entry) == selectedLoc)
+			and (selectedRarity == "All" or entry.rarityId == selectedRarity)
+		then
 			table.insert(filteredEntries, entry)
 		end
 	end
@@ -1116,8 +1258,9 @@ applyFilteredGrid = function(resetScroll: boolean)
 			emptyLabel.Visible = true
 		elseif shown == 0 then
 			local rar = Rarities.byId[selectedRarity]
-			local rName = if rar then rar.name else selectedRarity
-			emptyLabel.Text = string.format("No %s creatures in storage.", rName)
+			local what = if rar then rar.name .. " creatures" else "creatures"
+			local where = if selectedLoc == "All" then "here" else "in " .. selectedLoc
+			emptyLabel.Text = string.format("No %s %s.", what, where)
 			emptyLabel.Visible = true
 		else
 			emptyLabel.Visible = false
