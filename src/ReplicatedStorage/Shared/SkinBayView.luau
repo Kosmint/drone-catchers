@@ -42,7 +42,13 @@ export type Card = {
 
 local SkinBayView = {}
 
-local SLOT_ORDER: { Skins.Slot } = { "flame", "beam", "trail", "capture", "sound" }
+local SLOT_ORDER: { Skins.Slot } = {
+	"flame" :: Skins.Slot,
+	"beam" :: Skins.Slot,
+	"trail" :: Skins.Slot,
+	"capture" :: Skins.Slot,
+	"sound" :: Skins.Slot,
+}
 local SLOT_LABELS: { [Skins.Slot]: string } = {
 	flame = "Flame",
 	beam = "Beam",
