@@ -1,0 +1,67 @@
+# Release checklist (first public release, Stage 13-14)
+
+Owner names: **muhammet842**, **Kosmint**, **Çağan** (humans), **Advisor** (muhammet842's advisor
+session: Dashboard work), **Lead** (muhammet842's Claude), **Kosmint Claude** (helper).
+Status: **Done**, **Open**, **Waiting** (blocked by the row named in brackets), **Decide** (a human
+call is needed). The Lead updates this file after each merge; humans may edit any status line.
+
+Rules that stay true until release: the Lead never publishes, never touches the Dashboard, never
+changes prices and never turns on the trade flags (`Config/Trade.enabled`, `Config/TradeUi.enabled`).
+
+## 1. Release blockers
+
+| # | Item | Owner | Status |
+|---|------|-------|--------|
+| B0 | Stage 12 gate #703: code done, only the human tests below remain | muhammet842 | Open |
+| B1 | Human tests in `plan/qa/human-test.md`: A1-A13 (real purchases; run on the place published while it is still **private**, before R6 makes it public) | muhammet842, Kosmint | Open |
+| B2 | Human tests B (Droners group reward), D (restricted account shop), E (real phone tour), F (listen to sounds) | Çağan, Kosmint | Open |
+| B3 | Human test C: two-player trade M1-M12, twice, plus the trade/gift dupe checks of #232 (only if B4 says trade is on at release) | Kosmint + Çağan | Waiting (B4) |
+| B4 | **Trade flag decision:** release with trade **off** (flags stay `false`, trade comes in an update) or **on** (after B3 and `plan/qa/trade-dupe-manual.md` pass). Lead's advice: off at release. If **on**: the Lead flips both flags in one PR only after a human writes the go-ahead on #703 and B3 passed. | muhammet842 | Decide |
+| B5 | #737 VIP cosmetics (tag, trail, base decor) | Kosmint Claude | Done (#738) |
+| B6 | VIP pass stays on sale in the Dashboard | muhammet842 | Done (decided 2026-12-08) |
+| B7 | 8 products back on sale in the Dashboard, read back from Roblox | Advisor | Done (#729) |
+| B8 | Store icons: 10 passes + 16 products + game icon drafted | Kosmint Claude | Done (#746) |
+| B9 | Store icons and 3 thumbnails approved by a human on #703 | muhammet842 | Open |
+| B10 | Thumbnail retakes: shot 1 with the beam on, shot 2 without the VIP tag | Lead | Open |
+| B11 | Upload icons, thumbnails, game icon; enter pass/product descriptions (`plan/qa/store-listing.md` section 6) and the game description (section 2) | Advisor | Waiting (B9, B10) |
+| B12 | In-game Shop cards use the uploaded icons instead of letter placeholders (#752) | Lead | Waiting (B11) |
+| B13 | New players: no explosion and 3 easy catches before tutorial step 3 is done (#748) | Kosmint Claude | Open |
+| B14 | Tutorial card: device-aware beam hint, 1/3 progress, phone placement (#749) | Lead | Open |
+| B15 | Locked-station banners sized in studs, hidden from the spawn (#743, PR #744) | Kosmint Claude | Open (changes requested) |
+| B16 | Experience questionnaire (maturity / content labels) answered in the Dashboard | muhammet842 | Open |
+| B17 | Group/owner and Droners group set up as in `store-listing.md` section 7 | Kosmint | Open |
+
+Should fix before release (not blockers): #750 (new-player copy), #751 (wallet highlight over the
+Market X), sound audit and phone performance findings (Lead, linked from the Daily report).
+
+Not in the first release: Chapter 2 sky art #404 (`post-release`).
+
+## 2. Release day (in this order)
+
+| # | Step | Owner | Status |
+|---|------|-------|--------|
+| R1 | Nobody writes `dur`; all blockers above are Done or decided | muhammet842 | Open |
+| R2 | `main` is final; the Lead's clone is on `main`, Rojo synced, Edit Sources match `main` | Lead | Open |
+| R3 | Studio playtest on `main`: clean console, one full flight, sell, upgrade (PC + phone simulator) | Lead | Open |
+| R4 | Save the place; note the place version number in the Daily report (rollback point) | Lead | Open |
+| R5 | Publish the final place version (File → Publish to Roblox); it stays private until R6 | muhammet842 | Open |
+| R6 | Dashboard: icon, thumbnails, description, genre, max players; then make the experience public | Advisor | Open |
+| R7 | Live smoke test with a **non-owner** account on a real phone and on PC: tutorial, flight, catch, sell, upgrade, rejoin (data saved), debug commands refused | Kosmint, Çağan | Open |
+| R8 | One real purchase of a cheap product on the live game (receipt granted once, survives rejoin) | muhammet842 | Open |
+| R9 | Post the release note in the Daily report: version, time, what's in, known issues | Lead | Open |
+
+## 3. First day after release (what to watch)
+
+| # | What | Where | Owner | Status |
+|---|------|-------|-------|--------|
+| W1 | Server and client errors (new error spikes, DataStore errors, ProcessReceipt failures) | Creator Dashboard → Error Report; in-game Developer Console (owner) | Lead (reads), Advisor (Dashboard) | Open |
+| W2 | Purchases: every sale granted exactly once, no refunds/complaints | Dashboard → Sales; DataStore receipt log | Advisor | Open |
+| W3 | Data loss reports (coins, creatures, passes missing after rejoin) | Comments, group wall, friends | Kosmint, Çağan | Open |
+| W4 | Session length and day-1 retention; where new players stop (no tutorial funnel analytics yet: add one with AnalyticsService if the numbers are low) | Dashboard → Analytics | muhammet842 | Open |
+| W5 | Server memory and frame time on phones (compare with the Lead's Studio numbers) | Dashboard → Performance | Lead | Open |
+| W6 | Exploit signs: impossible coin jumps, catches far outside the beam range in server logs | Server warnings (ExpeditionService, EconomyService) | Lead | Open |
+| W7 | Player feedback turned into Issues the same day | Comments, group | Lead | Open |
+
+**Rollback:** if purchases fail or data is lost, revert to the place version from R4 (Dashboard →
+Place → Version History → Restore) and write `dur` on the Daily report. Advisor does the restore,
+muhammet842 decides.
