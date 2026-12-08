@@ -503,8 +503,7 @@ local list: { Entry } = {
 		perRunMax = 1,
 		onlyWhenBatteryEmpty = true,
 		autoPrompt = false,
-		onSale = false,
-		waitsFor = "MonetizationService + ExpeditionService recharge path (separate Issue)",
+		onSale = true, -- recharge path #647 + offer #658, Studio-tested 2026-12-05
 	},
 	-- special pets (§5d option A: you see the exact pet and buy that pet; no loot boxes). Names decided
 	-- (#609); creature ids are prefixed Pet so they never clash with sky events (Comet Pass).
@@ -518,8 +517,7 @@ local list: { Entry } = {
 		priceConfirmed = true,
 		effects = { { kind = "pet", id = "PetNimbus" } },
 		random = false,
-		onSale = false,
-		waitsFor = "model, then a Config/Creatures entry",
+		onSale = true, -- model + creature entry in (#673, #674)
 	},
 	{
 		key = "Pet2",
@@ -531,8 +529,7 @@ local list: { Entry } = {
 		priceConfirmed = true,
 		effects = { { kind = "pet", id = "PetComet" } },
 		random = false,
-		onSale = false,
-		waitsFor = "model, then a Config/Creatures entry",
+		onSale = true, -- model + creature entry in (#673, #674)
 	},
 	{
 		key = "Pet3",
@@ -544,8 +541,7 @@ local list: { Entry } = {
 		priceConfirmed = true,
 		effects = { { kind = "pet", id = "PetLuna" } },
 		random = false,
-		onSale = false,
-		waitsFor = "model, then a Config/Creatures entry",
+		onSale = true, -- model + creature entry in (#673, #674)
 	},
 	-- premium skins hook: one product per Robux skin in Config/Skins (spec checks the pairing)
 	{

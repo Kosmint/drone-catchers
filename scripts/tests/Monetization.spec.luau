@@ -283,7 +283,7 @@ check(#pets == 3, "exactly 3 special pets")
 local petIds: { [string]: boolean } = {}
 for _, e in pets do
 	check(e.priceProposal == 99 and e.priceConfirmed, `{e.key}: 99 Robux, decided by the humans`)
-	check(not e.onSale and e.waitsFor == "model, then a Config/Creatures entry", `{e.key}: waits for model + creature`)
+	check(e.onSale == true and e.waitsFor == nil, `{e.key}: on sale (model + creature entry are in)`)
 	check(e.random == false, `{e.key}: a direct sale, not random`)
 	local id = e.effects[1].id
 	check(not petIds[id], `{e.key}: its own pet ({id})`)
