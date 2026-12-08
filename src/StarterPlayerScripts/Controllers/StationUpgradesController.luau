@@ -414,7 +414,7 @@ local function refresh(def: StationDef)
 	local unlocked = StationRules.unlocked(data, def.id)
 	local u = upgradeOf(def)
 	local coins = if data and type(data.coins) == "number" then data.coins else 0
-	p.coins.Text = NumberFormat.short(coins) .. " COINS"
+	p.coins.Text = NumberFormat.coins(coins, true)
 
 	local lvl = levelOf(data, def)
 	local nowText, nextText = statTexts(def, data)
@@ -434,7 +434,7 @@ local function refresh(def: StationDef)
 	else
 		p.nextLine.Text = ("Next Lv %d:  %s"):format(lvl + 1, nextText)
 		p.nextLine.TextColor3 = C.fg
-		p.cost.Text = if q then NumberFormat.short(q.cost) .. " COINS" else "-"
+		p.cost.Text = if q then NumberFormat.coins(q.cost, true) else "-"
 		p.cost.TextColor3 = if q and q.reason == "coins" then C.danger else C.amber
 	end
 

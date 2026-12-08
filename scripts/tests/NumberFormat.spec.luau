@@ -73,6 +73,22 @@ do
 	eq(NumberFormat.duration(59.9), "59s", "duration floors fractions")
 end
 
+-- count / coins / bonusPercent
+do
+	eq(NumberFormat.count(1, "creature"), "1 creature", "count singular")
+	eq(NumberFormat.count(0, "creature"), "0 creatures", "count zero plural")
+	eq(NumberFormat.count(2, "creature"), "2 creatures", "count plural")
+	eq(NumberFormat.count(2, "mouse", "mice"), "2 mice", "count custom plural")
+	eq(NumberFormat.coins(1), "1 coin", "coins singular")
+	eq(NumberFormat.coins(1, true), "1 COIN", "coins singular upper")
+	eq(NumberFormat.coins(0, true), "0 COINS", "coins zero upper")
+	eq(NumberFormat.coins(1500), "1.5K coins", "coins short plural")
+	eq(NumberFormat.bonusPercent(1), "+0%", "bonusPercent base")
+	eq(NumberFormat.bonusPercent(1.025), "+2.5%", "bonusPercent 2.5")
+	eq(NumberFormat.bonusPercent(1.08), "+8%", "bonusPercent 8")
+	eq(NumberFormat.bonusPercent(1.6), "+60%", "bonusPercent 60")
+end
+
 if failures > 0 then
 	print(("%d test(s) failed"):format(failures))
 	process.exit(1)

@@ -247,6 +247,20 @@ local function formatStat(v: number, unit: string?): string
 	return num .. " " .. unit
 end
 
+-- Multiplier rows ("x" unit) read as a bonus percent for kids: "+0% -> +2.5% speed";
+-- seconds / studs / slots keep their absolute text ("90s -> 96s").
+local function formatChange(u: any, curVal: number, nextVal: number): string
+	if u.unit == "x" then
+		return string.format(
+			"%s -> %s %s",
+			NumberFormat.bonusPercent(curVal),
+			NumberFormat.bonusPercent(nextVal),
+			string.lower(u.name)
+		)
+	end
+	return string.format("%s -> %s", formatStat(curVal, u.unit), formatStat(nextVal, u.unit))
+end
+
 local function friendlyReason(reason: string?): string
 	if reason == "not_on_plot" then
 		return "Go back to your base to do this!"
@@ -395,7 +409,7 @@ local function refresh()
 	local atBase = isAtBase()
 	local coins = if data and typeof(data.coins) == "number" then data.coins else 0
 	if coinsLabel then
-		coinsLabel.Text = NumberFormat.short(coins) .. " COINS"
+		coinsLabel.Text = NumberFormat.coins(coins, true)
 	end
 
 	local totalLvl = 0
@@ -426,7 +440,11 @@ local function refresh()
 		if isMax then
 			row.levelLabel.Text = string.format("Lv %d / %d  MAX", q.level, q.maxLevel)
 			row.levelLabel.TextColor3 = C.amber
-			row.statLabel.Text = formatStat(curVal, u.unit) .. "  (MAX)"
+			row.statLabel.Text = (
+				if u.unit == "x"
+					then NumberFormat.bonusPercent(curVal) .. " " .. string.lower(u.name)
+					else formatStat(curVal, u.unit)
+			) .. "  (MAX)"
 			row.statLabel.TextColor3 = C.fg
 			row.costLabel.Text = "MAX"
 			row.costLabel.TextColor3 = C.muted
@@ -434,9 +452,9 @@ local function refresh()
 			local nextVal = u.value(q.level + 1)
 			row.levelLabel.Text = string.format("Lv %d / %d", q.level, q.maxLevel)
 			row.levelLabel.TextColor3 = C.cyan
-			row.statLabel.Text = string.format("%s -> %s", formatStat(curVal, u.unit), formatStat(nextVal, u.unit))
+			row.statLabel.Text = formatChange(u, curVal, nextVal)
 			row.statLabel.TextColor3 = C.muted
-			row.costLabel.Text = NumberFormat.short(q.cost) .. " COINS"
+			row.costLabel.Text = NumberFormat.coins(q.cost, true)
 			row.costLabel.TextColor3 = if q.reason == "coins" then C.danger else C.amber
 		end
 

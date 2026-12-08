@@ -654,7 +654,7 @@ local function buildFullScreenCard(
 	if info.value > 0 then
 		label({
 			Name = "Value",
-			Text = "+" .. NumberFormat.short(info.value) .. " coins",
+			Text = "+" .. NumberFormat.coins(info.value),
 			Font = FONT_BODY,
 			TextSize = layout.valueSize,
 			TextColor3 = if inverted then Color3.new(1, 1, 1) else Color3.fromRGB(255, 214, 102),
@@ -1103,7 +1103,7 @@ local function buildCard(info: CatchEvents.CatchInfo, trove: any, onClosed: () -
 	if info.value > 0 then
 		label({
 			Name = "Value",
-			Text = "+" .. NumberFormat.short(info.value) .. " coins",
+			Text = "+" .. NumberFormat.coins(info.value),
 			Font = FONT_BODY,
 			TextSize = 16,
 			TextColor3 = Color3.fromRGB(255, 214, 102),

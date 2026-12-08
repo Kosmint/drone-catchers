@@ -217,7 +217,7 @@ local function nodeStatusText(data: any, id: string, now: number): (string, Colo
 	if busy then
 		return "BUSY", C.muted, false
 	elseif coins < node.cost then
-		return NumberFormat.short(node.cost) .. " COINS", C.danger, false
+		return NumberFormat.coins(node.cost, true), C.danger, false
 	end
 	return "START  " .. NumberFormat.short(node.cost), C.panel, true
 end

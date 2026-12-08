@@ -1491,7 +1491,7 @@ local function refreshCoinsAndCost()
 	local data = DataController.get()
 	local coins = if data and typeof(data.coins) == "number" then data.coins else 0
 	if coinsLabel then
-		coinsLabel.Text = NumberFormat.short(coins) .. " COINS"
+		coinsLabel.Text = NumberFormat.coins(coins, true)
 	end
 	if not data or activeJobOf(data) ~= nil then
 		return
@@ -1518,7 +1518,7 @@ local function refreshCoinsAndCost()
 	local enoughDups = lastDetailEligCount >= quote.duplicates
 	local enoughCoins = coins >= quote.coins
 	if detailCoinsVal then
-		detailCoinsVal.Text = NumberFormat.short(quote.coins) .. " COINS"
+		detailCoinsVal.Text = NumberFormat.coins(quote.coins, true)
 		detailCoinsVal.TextColor3 = if enoughCoins then C.amber else C.danger
 	end
 	if startBtn then
@@ -1904,7 +1904,7 @@ refresh = function()
 	local data = DataController.get()
 	local coins = if data and typeof(data.coins) == "number" then data.coins else 0
 	if coinsLabel then
-		coinsLabel.Text = NumberFormat.short(coins) .. " COINS"
+		coinsLabel.Text = NumberFormat.coins(coins, true)
 	end
 	if not data then
 		return

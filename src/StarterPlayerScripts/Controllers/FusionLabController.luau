@@ -318,7 +318,7 @@ local function createCountChips(parent: Frame)
 			BackgroundColor3 = C.inset,
 			BorderSizePixel = 0,
 			Font = FONT,
-			Text = string.format("%d creatures", n),
+			Text = NumberFormat.count(n, "creature"),
 			TextSize = 15,
 			TextColor3 = C.fg,
 			Parent = parent,
@@ -794,7 +794,7 @@ function refresh()
 			widgets.odds.Text = reason or ""
 		else
 			widgets.odds.Text = oddsText(selCount, maxChapter)
-				.. (if floor then ("\nWorth at least " .. NumberFormat.short(floor) .. " coins") else "")
+				.. (if floor then ("\nWorth at least " .. NumberFormat.coins(floor)) else "")
 				.. (if essence and essence > 0 then ("\n+" .. NumberFormat.short(essence) .. " essence") else "")
 		end
 		layoutOdds()
