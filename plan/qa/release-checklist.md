@@ -42,6 +42,17 @@ and can't show phone memory).
 
 After the blockers, not blocking the release: #772 messages after potion / coin pack / skin purchases and the group gift, #773 rewards outside the shop that are silent or don't say where they went (both done: ★#781 and ★#782, lead Studio test PC + phone; place v689).
 
+Player-test findings (2026-12-08), all before the public release:
+
+| # | Item | Owner | Status |
+|---|------|-------|--------|
+| P1 | Quest card counter / tail / next-quest line, buddy chip on two lines (#784) | Kosmint Claude | Done (#791) |
+| P2 | Fusion panel: nothing behind it, square slots in one row, odds box, fixed status lines; Evolution checked (#786) | Kosmint Claude | Open |
+| P3 | Sky Map spacing, Potions scroll (PC wheel OK with 6 and 9 types; phone drag in human test E), station badge grid (#785) | Kosmint Claude | Done (#790) |
+| P4 | Inventory button in the left column, filters with counts, equip buddies (#787) | Kosmint Claude | Open |
+| P5 | Permanent land plaques removed; For Sale sign says what the land gives (#788) | Lead | Done (#789) |
+| P6 | East Terrace crystals and shrubs, Lab Wing redo (#788; place v693) | Lead | Waiting (muhammet842's approval on #703) |
+
 Not in the first release: Chapter 2 sky art #404 (`post-release`).
 
 ## 2. Release day (in this order)
