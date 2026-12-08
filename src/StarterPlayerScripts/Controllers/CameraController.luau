@@ -142,7 +142,7 @@ local function ascentEyeVector(aim: Vector3, yaw: number, d: number): (Vector3, 
 end
 
 -- distance from `aim` along `dir` (up to `len`) to the first visible base part; `len` if clear
-local function clearDistance(aim: Vector3, dir: Vector3, len: number): number
+local function clearDistance(aim: Vector3, dir: Vector3, len: number, radius: number?): number
 	local params = RaycastParams.new()
 	-- non-collide decor (boards, signs) counts too; only near-invisible parts are skipped below
 	local ignore: { Instance } = {}
@@ -158,7 +158,7 @@ local function clearDistance(aim: Vector3, dir: Vector3, len: number): number
 	for _ = 1, 8 do
 		params.FilterDescendantsInstances = ignore
 		-- fat cast: the near plane can't clip a board edge
-		local hit = workspace:Spherecast(aim, 1.5, dir * len, params)
+		local hit = workspace:Spherecast(aim, radius or 1.5, dir * len, params)
 		if not hit then
 			return len
 		end
@@ -168,6 +168,28 @@ local function clearDistance(aim: Vector3, dir: Vector3, len: number): number
 		table.insert(ignore, hit.Instance) -- see-through part: look past it
 	end
 	return len
+end
+
+-- true if a visible part sits within `radius` of `eye` (a clear neighbourhood, not just a clear line)
+local function eyeCrowded(eye: Vector3, radius: number): boolean
+	local ignore: { Instance } = {}
+	local rocket = ascent.rocket
+	if rocket then
+		table.insert(ignore, rocket.Parent or rocket)
+	end
+	local char = Players.LocalPlayer.Character
+	if char then
+		table.insert(ignore, char)
+	end
+	local params = OverlapParams.new()
+	params.FilterDescendantsInstances = ignore
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	for _, part in workspace:GetPartBoundsInRadius(eye, radius, params) do
+		if part.Transparency < 0.6 then
+			return true
+		end
+	end
+	return false
 end
 
 -- the side-on ascent pose around `look`: one fixed distance and FOV for the whole climb (chosen in
@@ -189,6 +211,7 @@ end
 -- Returns yaw, camD, fov (fov raised when camD < d so the frame height stays the same).
 local CANDIDATE_YAWS = { 0, 20, -20, 40, -40, 60, -60, 90, -90, 120, -120, 180 }
 local CANDIDATE_HEIGHTS = { 0, 10, 20, 40, 80 }
+local FRAMING_RADIUS = 3
 local function chooseFraming(pivot: Vector3, baseYaw: number, frame: number): (number, number, number)
 	local d = (frame / 2) / math.tan(math.rad(ASCENT_END_FOV / 2))
 	local function minClearFor(yaw: number): number
@@ -196,7 +219,12 @@ local function chooseFraming(pivot: Vector3, baseYaw: number, frame: number): (n
 		for _, h in CANDIDATE_HEIGHTS do
 			local aim = ascentAim(pivot + Vector3.yAxis * h, frame)
 			local dir, fullD = ascentEyeVector(aim, yaw, d)
-			minClear = math.min(minClear, clearDistance(aim, dir, fullD) * d / fullD)
+			-- wide probe (r 3), then shorten until the eye has a clear neighbourhood
+			local clear = clearDistance(aim, dir, fullD, FRAMING_RADIUS)
+			while clear > fullD * 0.6 and eyeCrowded(aim + dir * clear, FRAMING_RADIUS) do
+				clear -= 2
+			end
+			minClear = math.min(minClear, clear * d / fullD)
 		end
 		return minClear
 	end
