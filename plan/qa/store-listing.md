@@ -132,9 +132,9 @@ the confirmed ones (#609). Humans enter these by hand; the lead does not touch t
 | CoinPackMedium | Coin Crate | 99 | Get coins equal to 3 hours of your income, right now. |
 | CoinPackLarge | Coin Vault | 299 | Get coins equal to 10 hours of your income, right now. |
 | InstantRecharge | Instant Recharge | 25 | Battery empty mid-flight? Refill it and keep flying. Only offered when your battery runs out. |
-| Pet1 | Nimbus | 99 | Nimbus, a pocket-sized storm cloud that purrs thunder, joins you as a companion and gives +5% coin income. |
-| Pet2 | Comet | 99 | Comet, a cub-sized comet that leaves sparkles wherever it zooms, joins you as a companion and gives +5% luck. |
-| Pet3 | Luna | 99 | Luna, a sleepy moon cub, joins you as a companion and gives +5% battery back on every catch. |
+| Pet1 | Nimbus | 99 | Nimbus, a fluffy cloud cub with a lightning-bolt tail, joins you as a companion and gives +5% coin income. |
+| Pet2 | Comet | 99 | Comet, a golden kitten with a blazing comet tail, joins you as a companion and gives +5% luck. |
+| Pet3 | Luna | 99 | Luna, a sleepy moon bunny, joins you as a companion and gives +5% battery back on every catch. |
 | SkinCometChaser | Comet Chaser Rocket | 99 | A rocket skin with a blue comet flame, a ribbon trail and its own launch sound. |
 | SkinStarlight | Starlight Drone | 99 | A drone skin with a starry beam, a sparkle trail and a sparkling catch. |
 
