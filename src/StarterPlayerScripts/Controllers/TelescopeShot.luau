@@ -27,6 +27,7 @@ local TelescopeShot = {}
 
 local CLOSE_SECONDS, OPEN_SECONDS = 0.7, 0.65 -- seconds (the sky is live from the cut: 1.35 s total)
 local FOV_ENTRY, FOV_SKY = 55, 62
+local STOP_SHORT, CLEARANCE = 3.5, 2 -- studs
 local STAR_SETTLE = 0.8 -- seconds for the quiet star settle
 local STAR_COUNT, BRIGHT_COUNT = 260, 20
 local LENS_MIN = 0.45 -- the closed lens opening, as a share of the shorter screen side
@@ -225,7 +226,22 @@ function TelescopeShot.play(o: Options): (number, () -> ()) -> ()
 	local axis = o.lens.LookVector
 	local back = o.tubeBack or (o.lens.Position - axis * 11)
 	local fromCf, fromFov = cam.CFrame, cam.FieldOfView
-	local entryCf = CFrame.lookAt(back - axis * 2.5, back + axis)
+	-- the camera eases toward the eyepiece, looking AT it (level horizon), and stops short of it and
+	-- of any part on the way (a raycast keeps it >= CLEARANCE studs from geometry)
+	local fromPos = fromCf.Position
+	local toEye = back - fromPos
+	local dist = toEye.Magnitude
+	local dir = if dist > 0.01 then toEye / dist else axis
+	local stopDist = math.max(dist - STOP_SHORT, 0)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local ch = Players.LocalPlayer.Character
+	rp.FilterDescendantsInstances = if ch then { ch } else {}
+	local hit = workspace:Raycast(fromPos, dir * stopDist, rp)
+	if hit then
+		stopDist = math.max(hit.Distance - CLEARANCE, 0)
+	end
+	local entryCf = CFrame.lookAt(fromPos + dir * stopDist, back)
 	local skyCf = o.skyCf
 
 	local rawLens = buildLens(trove, cam)
@@ -282,6 +298,7 @@ function TelescopeShot.play(o: Options): (number, () -> ()) -> ()
 	end
 
 	local skyFired = false
+	local panelFired = false
 	local sinceSky = 0
 	local renderConn: RBXScriptConnection
 	renderConn = trove:Connect(RunService.RenderStepped, function(dt: number)
@@ -291,7 +308,7 @@ function TelescopeShot.play(o: Options): (number, () -> ()) -> ()
 			local u = smooth(t / CLOSE_SECONDS)
 			cam.CFrame = fromCf:Lerp(entryCf, u)
 			cam.FieldOfView = fromFov + (FOV_ENTRY - fromFov) * u
-			lens.set(1 - u, smooth((u - 0.6) / 0.4))
+			lens.set(1 - u, smooth((u - 0.4) / 0.35)) -- fully dark before the camera is close
 			cc.Brightness = -0.1 * u
 			cc.TintColor = Color3.new(1, 1, 1):Lerp(Color3.fromRGB(170, 185, 255), u)
 			return
@@ -302,9 +319,12 @@ function TelescopeShot.play(o: Options): (number, () -> ()) -> ()
 			stars.Enabled = true
 			cam.FieldOfView = FOV_SKY
 			looking = true
-			task.defer(o.onSky) -- builds the panel: not inside this frame
 		end
 		sinceSky = t - CLOSE_SECONDS
+		if not panelFired and sinceSky >= OPEN_SECONDS * 0.2 then
+			panelFired = true -- the panel opens as the sky starts to show, not over black
+			task.defer(o.onSky) -- builds the panel: not inside this frame
+		end
 		-- 2. the lens opens onto the sky
 		local u = smooth(sinceSky / OPEN_SECONDS)
 		lens.set(u, 1 - smooth(sinceSky / (OPEN_SECONDS * 0.7)))
