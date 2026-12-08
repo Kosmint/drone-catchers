@@ -91,9 +91,9 @@ do
 	check(hasKey(potions, "PotionModifier"), "unrestricted potions shows PotionModifier")
 	check(hasKey(potions, "PotionSpeed"), "unrestricted potions shows PotionSpeed")
 	check(hasKey(potions, "ServerLuck"), "unrestricted potions shows ServerLuck")
-	check(not hasKey(potions, "PotionEvolution"), "off-sale PotionEvolution hidden")
-	check(not hasKey(potions, "PotionResearch"), "off-sale PotionResearch hidden")
-	check(#potions == 5, "5 on-sale potions & luck items visible when unrestricted")
+	check(hasKey(potions, "PotionEvolution"), "unrestricted potions shows PotionEvolution")
+	check(hasKey(potions, "PotionResearch"), "unrestricted potions shows PotionResearch")
+	check(#potions == 7, "7 on-sale potions & luck items visible when unrestricted")
 
 	check(hasKey(coins, "CoinPackSmall"), "coins shows CoinPackSmall")
 	check(hasKey(coins, "CoinPackMedium"), "coins shows CoinPackMedium")
@@ -117,7 +117,9 @@ do
 		check(not hasKey(rPotions, "ServerLuck"), `{label}: ServerLuck hidden`)
 		check(not hasKey(rPotions, "PotionModifier"), `{label}: PotionModifier hidden (changes odds)`)
 		check(hasKey(rPotions, "PotionSpeed"), `{label}: PotionSpeed still visible`)
-		check(#rPotions == 1, `{label}: only the Speed Potion visible`)
+		check(hasKey(rPotions, "PotionEvolution"), `{label}: PotionEvolution still visible`)
+		check(hasKey(rPotions, "PotionResearch"), `{label}: PotionResearch still visible`)
+		check(#rPotions == 3, `{label}: only Speed, Evolution and Research potions visible`)
 		for _, e in Monetization.list do
 			check(
 				not (e.showsOdds == true and MonetizationRules.visibleFor(e, flag)),
@@ -200,8 +202,9 @@ do
 					if def then
 						checkContains(desc, def.name, entry.key)
 						checkContains(desc, tostring(fx.count), entry.key)
-						local statWant = if def.stat == "modifierChance" or def.stat == "coin"
-							then formatMult(def.mult)
+						local statWant = if def.once == true
+							then "Halve"
+							elseif def.stat == "modifierChance" or def.stat == "coin" then formatMult(def.mult)
 							else `+{formatPct(def.mult - 1)}`
 						checkContains(desc, statWant, entry.key)
 						if def.seconds then

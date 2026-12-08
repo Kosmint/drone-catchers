@@ -415,13 +415,12 @@ local list: { Entry } = {
 		kind = "product",
 		id = 3741128780,
 		name = "Evolution Potion",
-		blurb = "Speed up an evolution or fusion",
+		blurb = "Halve the remaining evolution time",
 		priceProposal = 29,
 		priceConfirmed = true,
 		effects = { { kind = "potion", id = "Evolution", count = 1 } },
 		random = false,
-		onSale = false,
-		waitsFor = "Config/Potions Evolution is available = false (no use path yet)",
+		onSale = true, -- use path #731 / #733, Studio-tested 2026-12-08
 	},
 	{
 		key = "PotionResearch",
@@ -433,8 +432,7 @@ local list: { Entry } = {
 		priceConfirmed = true,
 		effects = { { kind = "potion", id = "Research", count = 1 } },
 		random = false,
-		onSale = false,
-		waitsFor = "Config/Potions Research is available = false (no use path yet)",
+		onSale = true, -- use path #731 / #733, Studio-tested 2026-12-08
 	},
 	{
 		key = "ServerLuck",
