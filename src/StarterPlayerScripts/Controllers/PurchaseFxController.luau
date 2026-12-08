@@ -21,6 +21,7 @@ local Controllers = script.Parent
 local AudioController = require(Controllers.AudioController)
 local BaseEvents = require(Controllers.BaseEvents)
 local PlotLocator = require(Controllers.PlotLocator)
+local ModalState = require(Controllers.ModalState)
 local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
@@ -811,7 +812,9 @@ local function triggerWalletPulse(wallet: GuiObject)
 	local sg = fxGui
 	local glow = walletGlowFrame
 	local glowStroke = walletGlowStroke
-	if sg and sg.Parent and glow and glowStroke then
+	-- the glow lives in the Popup layer, above station panels: while a window covers the base
+	-- (Market after a sale) it would draw over the panel's X button (#751), so skip it then
+	if sg and sg.Parent and glow and glowStroke and not ModalState.isCovered() then
 		local sz = wallet.AbsoluteSize
 		if sz.X > 0 and sz.Y > 0 then
 			local center = wallet.AbsolutePosition + sz * 0.5 - sg.AbsolutePosition
