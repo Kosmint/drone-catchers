@@ -391,7 +391,15 @@ local function getRefPosition(): Vector3?
 	return if cam then cam.CFrame.Position else nil
 end
 
+-- true once everything is switched off for the idle state (far away / in flight), so the
+-- per-frame loop doesn't re-walk the entries every frame; cleared when the active branch runs
+local highlightsCleared = false
+
 local function disableAllHighlights()
+	if highlightsCleared then
+		return
+	end
+	highlightsCleared = true
 	Quality.reportHighlights("aquarium", NO_DISTS)
 	for _, entry in entryList do
 		if entry.highlight and entry.highlight.Enabled then
@@ -1269,6 +1277,7 @@ function AquariumCreaturesController.start()
 			return
 		end
 
+		highlightsCleared = false
 		AquariumBoids.step(boidList, activeDome, dt)
 
 		local centerPos = center.Position
