@@ -15,6 +15,7 @@ local Drone = require(Shared.Config.Drone)
 local ZoneLighting = require(Shared.Config.ZoneLighting)
 local Quality = require(Shared.Quality)
 local DataController = require(script.Parent.DataController)
+local DroneUpgradeKit = require(script.Parent.DroneUpgradeKit)
 local PostFxController = require(script.Parent.PostFxController)
 local SkinFx = require(script.Parent.SkinFx)
 local SkinFxStyle = require(Shared.SkinFxStyle)
@@ -121,6 +122,7 @@ local DEPLOY_TIME = 0.8
 type NavLight = { part: BasePart, light: PointLight, color: Color3, phase: number, lit: boolean }
 type NavSpec = { part: BasePart?, color: Color3, phase: number }
 local navLights: { NavLight } = {}
+local upgradeKit: DroneUpgradeKit.KitHandle? = nil
 local thrustLight: PointLight? = nil
 local thrustEmitter: ParticleEmitter? = nil
 local thrustRateMult = 1 -- Skin Bay drone trail style (1 for the Default skin)
@@ -358,6 +360,8 @@ local function spawnModel()
 	m.Name = "Drone"
 	root = m.PrimaryPart
 	nozzle = (root :: BasePart):FindFirstChild("Nozzle") :: Attachment?
+	local droneData = if data and typeof(data.drone) == "table" then data.drone :: { [string]: unknown } else nil
+	upgradeKit = DroneUpgradeKit.attachFromLevels(m, DroneUpgradeKit.readLevels(droneData), { anchored = false })
 	table.clear(rotors)
 	local i = 0
 	for _, r in (m:FindFirstChild("Rotors") :: Instance):GetChildren() do
@@ -587,6 +591,9 @@ local function updateModel(dt: number)
 			n.light.Enabled = lit
 		end
 	end
+	if upgradeKit and spinUp > 0.5 then
+		upgradeKit.updateBlink(navT)
+	end
 end
 
 ----------------------------------------------------------------------------
@@ -649,6 +656,7 @@ function FlightController.finish()
 	model, root, nozzle = nil, nil, nil
 	table.clear(rotors)
 	table.clear(navLights)
+	upgradeKit = nil
 	thrustLight, thrustEmitter = nil, nil
 	heatLight, heatEmitter, heatLevel = nil, nil, 0
 	state.reentry = false
