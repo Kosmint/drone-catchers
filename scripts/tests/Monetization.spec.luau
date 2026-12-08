@@ -142,6 +142,11 @@ for i, e in Monetization.list do
 			skinProducts[fx.id] = (skinProducts[fx.id] or 0) + 1
 		elseif fx.kind == "pet" then
 			table.insert(pets, e)
+			-- a companion pet whose bonus is luck sells luck too (#729 security review)
+			local creature = Creatures.byId[fx.id]
+			if creature and creature.boost and creature.boost.stat == "luck" then
+				sellsLuck = true
+			end
 			if e.onSale then
 				check(Creatures.byId[fx.id] ~= nil, `{ftag}: a pet on sale exists in Config/Creatures`)
 			end
@@ -162,6 +167,7 @@ for i, e in Monetization.list do
 	end
 	if sellsLuck then
 		check(e.showsOdds == true, `{tag}: sells luck, so the shop shows the odds`)
+		check(e.hideWhenRestricted == true, `{tag}: sells luck, so it is hidden for restricted accounts`)
 	end
 	local isServerLuck = false
 	for _, fx in e.effects do

@@ -106,6 +106,9 @@ do
 		local rPasses = ShopCopy.visibleEntries("passes", flag)
 		local rPotions = ShopCopy.visibleEntries("potions", flag)
 		local rCoins = ShopCopy.visibleEntries("coins", flag)
+		local rPets = ShopCopy.visibleEntries("pets", flag)
+		check(not hasKey(rPets, "Pet2"), `{label}: Comet (+5% luck pet) hidden`)
+		check(hasKey(rPets, "Pet1") and hasKey(rPets, "Pet3"), `{label}: Nimbus and Luna still visible`)
 
 		check(not hasKey(rPasses, "LuckyDrone"), `{label}: LuckyDrone hidden`)
 		check(not hasKey(rPasses, "SuperLuckyDrone"), `{label}: SuperLuckyDrone hidden`)
@@ -571,7 +574,10 @@ do
 	end
 
 	check(#ShopCopy.visibleEntries("pets", false, sold) == 3, "on-sale pets visible")
-	check(#ShopCopy.visibleEntries("pets", true, sold) == 3, "restricted accounts still see pets")
+	check(
+		#ShopCopy.visibleEntries("pets", true, sold) == 2,
+		"restricted accounts see the pets that do not sell luck (Comet hidden)"
+	)
 	local off = table.clone(sold[1])
 	off.onSale = false
 	check(#ShopCopy.visibleEntries("pets", false, { off }) == 0, "onSale=false pet hidden")

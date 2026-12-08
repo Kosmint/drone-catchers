@@ -527,6 +527,8 @@ local list: { Entry } = {
 		priceConfirmed = true,
 		effects = { { kind = "pet", id = "PetComet" } },
 		random = false,
+		showsOdds = true, -- companion bonus is +5% luck (Config/Creatures PetComet)
+		hideWhenRestricted = true, -- sells luck: hidden for restricted accounts (#609 decision)
 		onSale = true, -- model + creature entry in (#673, #674)
 	},
 	{
