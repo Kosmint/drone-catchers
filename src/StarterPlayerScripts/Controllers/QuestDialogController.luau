@@ -12,6 +12,7 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -46,6 +47,8 @@ local CARD_MAX = Vector2.new(700, 236)
 local CARD_MIN = Vector2.new(320, 200)
 -- on touch screens the card keeps clear of the thumbstick (left) and the jump button (right)
 local TOUCH_SIDE = 230 -- logical px on each side
+-- the tail sits above the NPC name, clear of the 72 px portrait (and its ring)
+local TAIL_X = 130
 local WALK_AWAY_EXTRA = 2 -- studs past the prompt's range before the card closes
 
 local C = {
@@ -101,6 +104,8 @@ local ui: {
 	chain: TextLabel?,
 	fill: Frame?,
 	count: TextLabel?,
+	bar: Frame?,
+	nextQuest: TextLabel?,
 	reward: TextLabel?,
 	claim: TextButton?,
 	status: TextLabel?,
@@ -181,6 +186,63 @@ local function chainText(npcId: string, questId: string): string?
 	return nil
 end
 
+-- after a claim: where the player is in this NPC's chain (the server already bumped it)
+local function claimedChainText(npcId: string, questId: string): { string }?
+	for _, chain in Quests.chains do
+		if chain.npc == npcId then
+			local index = table.find(chain.steps, questId)
+			if index then
+				if index >= #chain.steps then
+					return { "CHAIN COMPLETE" }
+				end
+				return {
+					("Chain %d/%d done · step %d tomorrow"):format(index, #chain.steps, index + 1),
+					("Chain %d/%d done"):format(index, #chain.steps),
+					("Chain %d/%d"):format(index, #chain.steps),
+				}
+			end
+		end
+	end
+	return nil
+end
+
+-- the first candidate that fits the label's width (the last one when none does)
+local function setFitting(l: TextLabel, candidates: { string })
+	-- AbsoluteSize is scaled; GetTextSize is in logical px
+	local g = gui
+	local logical = if g then PanelLayout.logicalSize(g).X else 0
+	local scale = if g and logical > 0 then g.AbsoluteSize.X / logical else 1
+	local width = l.AbsoluteSize.X / math.max(scale, 0.01)
+	local pick = candidates[1]
+	if width > 0 then
+		for _, c in candidates do
+			pick = c
+			if TextService:GetTextSize(c, l.TextSize, l.Font, Vector2.new(1e4, 1e4)).X <= width then
+				break
+			end
+		end
+	end
+	l.Text = pick
+end
+
+-- the counter is as wide as its text; the bar takes what is left, with a fixed gap
+local COUNT_GAP = 10
+local function setCount(text: string)
+	local c, bar = ui.count, ui.bar
+	if not c or not bar then
+		return
+	end
+	c.Text = text
+	local w = math.ceil(TextService:GetTextSize(text, c.TextSize, c.Font, Vector2.new(1e4, 1e4)).X) + 4
+	w = math.max(w, 60)
+	c.Size = UDim2.fromOffset(w, 24)
+	bar.Size = UDim2.new(1, -(w + COUNT_GAP), 0, 14)
+end
+
+local function nextQuestText(): string
+	return "New quest in " .. Stage10View.resetIn(workspace:GetServerTimeNow(), "daily")
+end
+
 local function setStatus(text: string, color: Color3?)
 	local s = ui.status
 	if s then
@@ -196,6 +258,10 @@ local function setClaim(state: "claim" | "progress" | "claimed" | "none")
 		return
 	end
 	btn.Visible = state ~= "none"
+	-- claimed: a shorter button on top, the countdown sits under it
+	btn.AnchorPoint = if state == "claimed" then Vector2.new(1, 0) else Vector2.new(1, 0.5)
+	btn.Position = if state == "claimed" then UDim2.fromScale(1, 0) else UDim2.fromScale(1, 0.5)
+	btn.Size = UDim2.fromOffset(156, if state == "claimed" then 40 else 60)
 	if state == "claim" then
 		btn.Text = "CLAIM"
 		btn.BackgroundColor3 = C.success
@@ -248,8 +314,9 @@ local function refresh()
 		if ui.fill then
 			ui.fill.Size = UDim2.fromScale(0, 1)
 		end
-		if ui.count then
-			ui.count.Text = ""
+		setCount("")
+		if ui.nextQuest then
+			ui.nextQuest.Visible = false
 		end
 		if ui.reward then
 			ui.reward.Text = ""
@@ -262,24 +329,31 @@ local function refresh()
 	if ui.quest then
 		ui.quest.Text = quest.text
 	end
-	local chain = chainText(npcId, offer.questId)
+	local chain = if offer.claimed then nil else chainText(npcId, offer.questId)
+	local claimedChain = if offer.claimed then claimedChainText(npcId, offer.questId) else nil
 	if ui.chain then
-		ui.chain.Text = chain or ""
-		ui.chain.Visible = chain ~= nil
+		if claimedChain then
+			setFitting(ui.chain, claimedChain)
+		else
+			ui.chain.Text = chain or ""
+		end
+		ui.chain.Visible = chain ~= nil or claimedChain ~= nil
+	end
+	if ui.nextQuest then
+		ui.nextQuest.Visible = offer.claimed
+		ui.nextQuest.Text = nextQuestText()
 	end
 	if ui.fill then
 		ui.fill.Size = UDim2.fromScale(if offer.claimed then 1 else fraction, 1)
 		ui.fill.BackgroundColor3 = if offer.claimed or fraction >= 1 then C.success else color
 	end
-	if ui.count then
-		ui.count.Text = text
-	end
+	setCount(text)
 	if ui.reward then
 		ui.reward.Text = "Reward: " .. Stage10View.rewardText(quest.reward)
 	end
 	if offer.claimed then
 		setClaim("claimed")
-		if thanked ~= npcId then
+		if thanked ~= npcId and ui.status and ui.status.Text == "" then
 			setStatus("Done for today. New quest tomorrow!", C.success)
 		end
 	elseif offer.progress >= quest.goal then
@@ -423,7 +497,7 @@ local function buildGui(): ScreenGui
 	make("Frame", {
 		Name = "Tail",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(50, -12),
+		Position = UDim2.fromOffset(TAIL_X, -12),
 		Size = UDim2.fromOffset(18, 18),
 		Rotation = 45,
 		BackgroundColor3 = C.panel,
@@ -435,7 +509,7 @@ local function buildGui(): ScreenGui
 	make("Frame", {
 		Name = "TailJoin",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromOffset(50, -14),
+		Position = UDim2.fromOffset(TAIL_X, -14),
 		Size = UDim2.fromOffset(20, 15),
 		BackgroundColor3 = C.panel,
 		BorderSizePixel = 0,
@@ -538,6 +612,7 @@ local function buildGui(): ScreenGui
 		Font = Enum.Font.GothamBlack,
 		TextColor3 = C.violet,
 		Size = UDim2.new(1, 0, 0, 20),
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		Visible = false,
 		Parent = left,
 	})
@@ -560,6 +635,7 @@ local function buildGui(): ScreenGui
 		Size = UDim2.new(1, -90, 0, 14),
 		Parent = left,
 	}, { corner(7) })
+	ui.bar = bar
 	ui.fill = make("Frame", {
 		Name = "Fill",
 		BackgroundColor3 = C.cyan,
@@ -586,6 +662,20 @@ local function buildGui(): ScreenGui
 		Position = UDim2.fromScale(0, 1),
 		Size = UDim2.new(1, 0, 0, 20),
 		Parent = left,
+	})
+
+	ui.nextQuest = label({
+		Name = "NextQuest",
+		Text = "",
+		TextColor3 = C.muted,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Bottom,
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(156, 36),
+		Visible = false,
+		Parent = box,
 	})
 
 	local claimBtn: TextButton = make("TextButton", {
@@ -771,6 +861,16 @@ function QuestDialogController.start()
 	BaseEvents.StationOpened:Connect(function(stationId: string)
 		if stationId ~= STATION_ID then
 			close()
+		end
+	end)
+	-- the countdown ticks while a claimed card is open
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			local n = ui.nextQuest
+			if openNpc and n and n.Visible then
+				refresh() -- also re-fits the chain line once the card has a real size
+			end
 		end
 	end)
 	DataController.Changed:Connect(function(key: string)
