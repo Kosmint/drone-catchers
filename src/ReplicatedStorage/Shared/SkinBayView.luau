@@ -42,13 +42,7 @@ export type Card = {
 
 local SkinBayView = {}
 
-local SLOT_ORDER: { Skins.Slot } = {
-	"flame" :: Skins.Slot,
-	"beam" :: Skins.Slot,
-	"trail" :: Skins.Slot,
-	"capture" :: Skins.Slot,
-	"sound" :: Skins.Slot,
-}
+local SLOT_ORDER: { string } = { "flame", "beam", "trail", "capture", "sound" }
 local SLOT_LABELS: { [Skins.Slot]: string } = {
 	flame = "Flame",
 	beam = "Beam",
@@ -65,7 +59,8 @@ function SkinBayView.effectChips(skin: Skins.Skin): { EffectChip }
 	local isDefault = skin.id == Skins.DEFAULT_ID
 	local defaults = Skins.DEFAULTS[skin.kind]
 	local out: { EffectChip } = {}
-	for _, slot in SLOT_ORDER do
+	for _, rawSlot in SLOT_ORDER do
+		local slot: Skins.Slot = rawSlot :: any
 		if allowed[slot] then
 			local presetId: string? = nil
 			if isDefault then
