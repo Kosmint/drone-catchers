@@ -99,9 +99,15 @@ do
 		check(not hasKey(rPotions, "PotionLuck1"), `{label}: PotionLuck1 hidden`)
 		check(not hasKey(rPotions, "PotionLuck2"), `{label}: PotionLuck2 hidden`)
 		check(not hasKey(rPotions, "ServerLuck"), `{label}: ServerLuck hidden`)
-		check(hasKey(rPotions, "PotionModifier"), `{label}: PotionModifier still visible`)
+		check(not hasKey(rPotions, "PotionModifier"), `{label}: PotionModifier hidden (changes odds)`)
 		check(hasKey(rPotions, "PotionSpeed"), `{label}: PotionSpeed still visible`)
-		check(#rPotions == 2, `{label}: 2 non-luck potions visible`)
+		check(#rPotions == 1, `{label}: only the Speed Potion visible`)
+		for _, e in Monetization.list do
+			check(
+				not (e.showsOdds == true and MonetizationRules.visibleFor(e, flag)),
+				`{label}: {e.key} shows odds, so hidden`
+			)
+		end
 
 		check(#rCoins == 3, `{label}: coin packs still visible`)
 	end
