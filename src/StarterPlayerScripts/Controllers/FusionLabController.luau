@@ -531,6 +531,7 @@ end
 local SETUP_TOP = 164 -- info text row; the slots row sits under it
 local INFO_H = 40
 local LOCKED_H = 40
+local COMPACT_LOCKED_H = 22
 local FOOTER_H = 52 -- START FUSION + status line
 local MIN_SLOT = 64
 local ODDS_MIN = 72 -- the odds box is never smaller (about 4 lines)
@@ -566,6 +567,72 @@ local function layoutSetup()
 	end
 	local slot1 = fit(1)
 	local slot2 = fit(2)
+	local rarityRow, countRow = widgets.rarityRow, widgets.countRow
+	local countList = if countRow then countRow:FindFirstChildOfClass("UIListLayout") else nil
+	if rarityRow then
+		rarityRow.Position = UDim2.fromOffset(0, 60)
+	end
+	if countRow then
+		countRow.Position = UDim2.fromOffset(0, 112)
+	end
+	if countList then
+		countList.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	end
+	if math.max(slot1, slot2) < MIN_SLOT then
+		-- compact layout (short panels, phones): rarity chips left + count chips right in one row when
+		-- they fit; one-line Locked row; slots on the left (~60%), the odds box on the right.
+		local shown = 0
+		for _, wdg in rarityChipPool do
+			if wdg.button.Visible then
+				shown += 1
+			end
+		end
+		local top = SETUP_TOP
+		if (shown + #countChipPool) * 104 + 16 <= w then
+			if countRow then
+				countRow.Position = UDim2.fromOffset(0, 60)
+			end
+			if countList then
+				countList.HorizontalAlignment = Enum.HorizontalAlignment.Right
+			end
+			top = 60 + 46 + 4
+		end
+		info.Position = UDim2.fromOffset(0, top)
+		info.Size = UDim2.new(1, 0, 0, INFO_H)
+		local areaTop = top + INFO_H + 4
+		local areaBottom = h - FOOTER_H - 6
+		if lockedLbl.Visible then
+			lockedLbl.Position = UDim2.fromOffset(0, areaBottom - COMPACT_LOCKED_H)
+			lockedLbl.Size = UDim2.new(1, 0, 0, COMPACT_LOCKED_H)
+			areaBottom -= COMPACT_LOCKED_H + 4
+		end
+		local areaH = math.max(areaBottom - areaTop, ODDS_MIN)
+		local leftW = math.floor(w * 0.6) - gap // 2
+		local bestSlot = 0
+		for r = 1, 3 do
+			local c = math.ceil(cells / r)
+			local sl = math.clamp(
+				math.min(math.floor((leftW - gap * (c - 1)) / c), math.floor((areaH - (r - 1) * gap) / r)),
+				24,
+				104
+			)
+				bestSlot = sl
+				bestSlot, bestRows = sl, r
+			end
+		end
+		preview.Position = UDim2.fromOffset(0, areaTop)
+		preview.Size = UDim2.fromOffset(leftW, areaH)
+		local cg = cardsFrame:FindFirstChildOfClass("UIGridLayout")
+		if cg then
+			cg.CellPadding = UDim2.fromOffset(gap, gap)
+			cg.CellSize = UDim2.fromOffset(bestSlot, bestSlot)
+		end
+		odds.Position = UDim2.fromOffset(leftW + gap, areaTop)
+		odds.Size = UDim2.fromOffset(w - leftW - gap, areaH)
+		odds.Visible = info.Visible
+		layoutOdds()
+		return
+	end
 	local rows, slot = 1, slot1
 	if slot1 < MIN_SLOT and slot2 > slot1 then
 		rows, slot = 2, slot2
