@@ -554,8 +554,7 @@ local list: { Entry } = {
 		priceConfirmed = true,
 		effects = { { kind = "skin", id = "CometChaser" } },
 		random = false,
-		onSale = false,
-		waitsFor = "skin art (SkinService visuals)",
+		onSale = true, -- Skin Bay buy button (#730, #732), skin effects in SkinFx
 	},
 	{
 		key = "SkinStarlight",
@@ -567,8 +566,7 @@ local list: { Entry } = {
 		priceConfirmed = true,
 		effects = { { kind = "skin", id = "Starlight" } },
 		random = false,
-		onSale = false,
-		waitsFor = "skin art (SkinService visuals)",
+		onSale = true, -- Skin Bay buy button (#730, #732), skin effects in SkinFx
 	},
 }
 
