@@ -352,6 +352,9 @@ local function fillColor(count: number, cap: number): Color3
 	return C.cyan
 end
 
+-- the status label's resting text: what a buddy is (#771); messages replace it for a few seconds
+local DEFAULT_STATUS = "Buddies follow you and boost catches. Tap + BUDDY."
+
 local function setStatus(text: string, color: Color3, resetAfter: number?)
 	local lbl = statusLabel
 	if not lbl then
@@ -364,8 +367,8 @@ local function setStatus(text: string, color: Color3, resetAfter: number?)
 	if resetAfter and resetAfter > 0 then
 		task.delay(resetAfter, function()
 			if statusGen == gen and statusLabel then
-				statusLabel.Text = "Read-only vault · Sell at the Market"
-				statusLabel.TextColor3 = C.muted
+				statusLabel.Text = DEFAULT_STATUS
+				statusLabel.TextColor3 = C.cyan
 			end
 		end)
 	end
@@ -987,7 +990,7 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 				local text = if bonus ~= "" and not wasOn then (msgText .. " " .. bonus) else msgText
 				setStatus(text, C.buddy, 3)
 			else
-				setStatus(if callOk then tostring(msg) else "Could not update companion", C.danger, 3)
+				setStatus(if callOk then tostring(msg) else "Could not update buddy", C.danger, 3)
 			end
 			refreshCreatures()
 		end)
@@ -1702,10 +1705,10 @@ local function buildGui(): ScreenGui
 	})
 	statusLabel = makeLabel({
 		Name = "Status",
-		Text = "Read-only vault · Sell at the Market",
+		Text = DEFAULT_STATUS,
 		Font = FONT_BODY,
 		TextSize = 13,
-		TextColor3 = C.muted,
+		TextColor3 = C.cyan,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Size = UDim2.fromScale(0.55, 1),
 		ZIndex = 4,
