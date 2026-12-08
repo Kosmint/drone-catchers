@@ -1,0 +1,131 @@
+--!strict
+-- PurchaseNoticeController (#769): tells the buyer what a purchase did (a toast, works with the
+-- Shop closed or open). The text comes from Shared/PurchaseNotice; the server fires
+-- PurchaseGranted only after the receipt is recorded.
+-- The toast has its own ScreenGui at UiLayers.Popup: above every panel (Shop, Daily Rewards,
+-- Welcome Back), under the cinematics. The coin and skin notices reuse PurchaseNoticeController.show.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage.Shared
+local Net = require(Shared.Net)
+local PurchaseNotice = require(Shared.PurchaseNotice)
+local UiLayers = require(script.Parent.UiLayers)
+
+local PANEL = Color3.fromRGB(11, 18, 32)
+local FG = Color3.fromRGB(237, 244, 255)
+local CYAN = Color3.fromRGB(57, 213, 255)
+local POP = TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local FADE_OUT = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+local SHOW_SECONDS = 4.5
+local MAX_STACK = 3
+
+local PurchaseNoticeController = {}
+
+local holder: Frame? = nil
+
+local function getHolder(): Frame
+	if holder ~= nil and holder.Parent ~= nil then
+		return holder
+	end
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "PurchaseNotice"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = UiLayers.Popup
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = playerGui
+	local frame = Instance.new("Frame")
+	frame.Name = "Toasts"
+	frame.AnchorPoint = Vector2.new(0.5, 1)
+	frame.Position = UDim2.new(0.5, 0, 1, -90)
+	frame.Size = UDim2.fromScale(0.9, 0)
+	frame.AutomaticSize = Enum.AutomaticSize.Y
+	frame.BackgroundTransparency = 1
+	frame.Parent = gui
+	local list = Instance.new("UIListLayout")
+	list.FillDirection = Enum.FillDirection.Vertical
+	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	list.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	list.Padding = UDim.new(0, 6)
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Parent = frame
+	local limit = Instance.new("UISizeConstraint")
+	limit.MaxSize = Vector2.new(560, math.huge)
+	limit.Parent = frame
+	holder = frame
+	return frame
+end
+
+function PurchaseNoticeController.show(text: string, color: Color3?)
+	local accent = color or CYAN
+	local parent = getHolder()
+	local t = Instance.new("Frame")
+	t.BackgroundColor3 = PANEL
+	t.BackgroundTransparency = 0.08
+	t.BorderSizePixel = 0
+	t.Size = UDim2.fromScale(1, 0)
+	t.AutomaticSize = Enum.AutomaticSize.Y
+	t.Parent = parent
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = t
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = accent
+	stroke.Transparency = 0.35
+	stroke.Thickness = 1.5
+	stroke.Parent = t
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 14)
+	pad.PaddingRight = UDim.new(0, 14)
+	pad.PaddingTop = UDim.new(0, 9)
+	pad.PaddingBottom = UDim.new(0, 9)
+	pad.Parent = t
+	local lbl = Instance.new("TextLabel")
+	lbl.BackgroundTransparency = 1
+	lbl.Size = UDim2.fromScale(1, 0)
+	lbl.AutomaticSize = Enum.AutomaticSize.Y
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 18
+	lbl.TextWrapped = true
+	lbl.Text = text
+	lbl.TextColor3 = accent:Lerp(FG, 0.3)
+	lbl.Parent = t
+	local scale = Instance.new("UIScale")
+	scale.Scale = 0.65
+	scale.Parent = t
+	TweenService:Create(scale, POP, { Scale = 1 }):Play()
+	task.delay(SHOW_SECONDS, function()
+		if t.Parent then
+			TweenService:Create(scale, FADE_OUT, { Scale = 0 }):Play()
+			task.wait(0.45)
+			t:Destroy()
+		end
+	end)
+	local frames: { Instance } = {}
+	for _, c in parent:GetChildren() do
+		if c:IsA("Frame") then
+			table.insert(frames, c)
+		end
+	end
+	if #frames > MAX_STACK then
+		frames[1]:Destroy()
+	end
+end
+
+function PurchaseNoticeController.start()
+	Net.on("PurchaseGranted", function(payload: unknown)
+		if type(payload) ~= "table" then
+			return
+		end
+		local info = payload :: { key: unknown, equipped: unknown }
+		local text = PurchaseNotice.message(info.key, info.equipped)
+		if text ~= nil then
+			PurchaseNoticeController.show(text)
+		end
+	end)
+end
+
+return PurchaseNoticeController

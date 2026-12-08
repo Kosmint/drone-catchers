@@ -534,6 +534,19 @@ local function buildPetCard(
 			Parent = textCol,
 		})
 	end
+	label({
+		Name = "WhereNote",
+		LayoutOrder = 5,
+		Text = ShopCopy.PET_WHERE_NOTE,
+		Font = FONT_BODY,
+		TextSize = TEXT_MIN,
+		TextColor3 = C.muted,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Size = UDim2.new(1, 0, 0, 20),
+		Parent = textCol,
+	})
 
 	-- Right column: (BUY ANOTHER caption), price button, honest note
 	local right: Frame = make("Frame", {

@@ -492,6 +492,7 @@ function ShopCopy.oddsLine(entry: any, ctx: OddsContext?): string?
 end
 
 ShopCopy.PET_NOTE = "Can't be traded, sold or fused."
+ShopCopy.PET_WHERE_NOTE = "Goes to your Storage. Tap + BUDDY there to bring it along."
 
 export type PetInfo = {
 	creatureId: string,

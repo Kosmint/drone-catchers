@@ -302,6 +302,7 @@ end
 -- to fire AFTER the receipt is recorded (an error there must not leave a granted, unrecorded receipt).
 local function applyEffects(player: Player, data: any, entry: Monetization.Entry): { () -> () }
 	local after: { () -> () } = {}
+	local petEquipped: boolean? = nil
 	for _, fx in entry.effects do
 		local kind = fx.kind
 		if kind == "potion" then
@@ -314,7 +315,8 @@ local function applyEffects(player: Player, data: any, entry: Monetization.Entry
 				error("coin pack grant failed")
 			end
 		elseif kind == "pet" then
-			data.creatures[HttpService:GenerateGUID(false)] = {
+			local uid = HttpService:GenerateGUID(false)
+			data.creatures[uid] = {
 				id = fx.id,
 				stage = 1,
 				caughtAt = os.time(),
@@ -323,6 +325,26 @@ local function applyEffects(player: Player, data: any, entry: Monetization.Entry
 				origin = "robux",
 			}
 			DataService.changed(player, "creatures")
+			-- best effort (#769): a free buddy slot takes it; a failure or full slots never stop the grant
+			local equippedOk, equippedNow = pcall(function(): boolean
+				local cs = script.Parent:FindFirstChild("CreatureService")
+				if cs == nil or not cs:IsA("ModuleScript") then
+					return false
+				end
+				return (require(cs) :: any).tryEquipInMemory(player, data, uid) == true
+			end)
+			petEquipped = equippedOk and equippedNow == true
+			if not equippedOk then
+				warn("[MonetizationService] pet auto-equip failed:", equippedNow)
+			end
+			if petEquipped then
+				table.insert(after, function()
+					local cs = script.Parent:FindFirstChild("CreatureService")
+					if cs ~= nil and cs:IsA("ModuleScript") then
+						(require(cs) :: any).refreshCompanions(player)
+					end
+				end)
+			end
 		elseif kind == "skin" then
 			-- SkinRules directly on the profile we hold (not SkinService.grant, which can't tell "no
 			-- data yet" from a permanent refusal): any refusal errors -> NotProcessedYet, never lost
@@ -353,6 +375,10 @@ local function applyEffects(player: Player, data: any, entry: Monetization.Entry
 			end
 		end
 	end
+	-- tell the buyer, after the receipt is recorded (a retried receipt never gets here)
+	table.insert(after, function()
+		Net.fire(player, "PurchaseGranted", { key = entry.key, equipped = petEquipped })
+	end)
 	return after
 end
 
