@@ -7,7 +7,7 @@
 --   Separation -> keep filming the drone until the flight camera takes over (blendToFlight, or
 --   enterFlight after a fade), then clean up. If the flight never starts (aborted launch), the
 --   camera goes back to the character.
--- (#353) The climb is 7 s: the camera pulls back so the island shrinks below; a 3D cloud layer
+-- (#353) The climb is 7 s: the camera holds one close frame on the rocket (#801); a 3D cloud layer
 -- (built per launch from Map.CloudSea's cloud mesh, client only) sits across the rocket's path, so
 -- the rocket is seen entering it and coming out above; the flame, smoke and a small camera shake
 -- grow with the speed. The cloud curtain (CloudTransition) only starts after that.
@@ -652,13 +652,13 @@ local function buildCloudLayer(parent: Instance, base: CFrame, height: number, y
 		if i <= 3 then
 			along, depth = rng:NextNumber(-6, 6), rng:NextNumber(-6, 4) -- on the rocket's line
 		elseif i <= 5 then
-			along, depth = rng:NextNumber(-14, 14), rng:NextNumber(10, 18) -- in front of the rocket
+			along, depth = rng:NextNumber(-14, 14), rng:NextNumber(2, 8) -- in front of the rocket
 		else
 			along, depth = rng:NextNumber(-80, 80), rng:NextNumber(-70, 30)
 		end
 		local y = height * rng:NextNumber(CLOUD_BOTTOM, CLOUD_TOP)
 		local pos = base.Position + side * along + toCam * depth + Vector3.new(0, y, 0)
-		local width = if i <= 5 then rng:NextNumber(26, 40) else rng:NextNumber(30, 70)
+		local width = if i <= 5 then rng:NextNumber(10, 18) else rng:NextNumber(14, 34)
 		local p: BasePart
 		if tpl then
 			p = tpl:Clone()
@@ -729,7 +729,7 @@ local function onAscentStart(given: unknown, secs: unknown)
 	end
 	topSpeed = math.max(1, CLIMB * look.climb * look.power / seconds)
 	-- a Chapter 2+ debris run (AscentDebris) needs a clear view of its rocks at their tuned size: no
-	-- cloud layer across them and no wide pull-back
+	-- cloud layer across them
 	local debrisRun = Players.LocalPlayer:GetAttribute("AscentRunId") ~= nil
 	if not debrisRun then
 		buildCloudLayer(f, startCF, CLIMB * look.climb, yaw)
@@ -748,7 +748,6 @@ local function onAscentStart(given: unknown, secs: unknown)
 	m:PivotTo(startCF)
 	m:SetAttribute("CameraYaw", yaw or 0)
 	m:SetAttribute("AscentSeconds", seconds)
-	m:SetAttribute("AscentWide", not debrisRun)
 	m.Parent = f
 	rocket = m
 	f.Parent = workspace
