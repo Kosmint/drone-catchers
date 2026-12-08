@@ -2091,7 +2091,12 @@ local function buildGui(): ScreenGui
 		ZIndex = 1,
 		Parent = sg,
 	})
-	PanelClose.bind(trove, close)
+	-- Esc/B while Fusion is on top closes only Fusion: this panel is hidden then, so ignore it
+	PanelClose.bind(trove, function()
+		if sg.Enabled then
+			close()
+		end
+	end)
 
 	-- Main panel (820x540 logical px -> fits 750x381 phone at 0.65 scale)
 	local panel: Frame = make("Frame", {
@@ -2198,7 +2203,10 @@ local function buildGui(): ScreenGui
 	}, { corner(8) })
 	trove:Connect(fusionBtn.Activated, function()
 		AudioController.play("Click")
-		FusionLabController.open()
+		-- Fusion shows alone: hide this panel while it is open, bring it back when Fusion closes
+		if FusionLabController.open() and gui then
+			gui.Enabled = false
+		end
 	end)
 
 	local closeBtn: TextButton = make("TextButton", {
@@ -2496,9 +2504,11 @@ local function buildGui(): ScreenGui
 		Name = "Requirements",
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(0, 160),
-		Size = UDim2.new(1, 0, 0, 118),
+		Size = UDim2.new(1, 0, 1, -236), -- 160 top + 68 button + 8 gap: the button keeps its own row
 		ZIndex = 5,
 		Parent = rightPane,
+	}, {
+		make("UISizeConstraint", { MinSize = Vector2.new(0, 64), MaxSize = Vector2.new(math.huge, 118) }),
 	})
 
 	local function makeReqBox(name: string, title: string, xScale: number, widthScale: number, widthOff: number): Frame
@@ -2508,6 +2518,7 @@ local function buildGui(): ScreenGui
 			Size = UDim2.new(widthScale, widthOff, 1, 0),
 			BackgroundColor3 = C.panelBot,
 			BorderSizePixel = 0,
+			ClipsDescendants = true,
 			ZIndex = 5,
 			Parent = reqRow,
 		}, {
@@ -2860,7 +2871,7 @@ function EvolutionLabController.open()
 		end
 		BaseEvents.StationOpened:Fire(STATION_ID)
 	else
-		sg.Enabled = true
+		sg.Enabled = not FusionLabController.isOpen()
 		refresh()
 	end
 end
@@ -2954,6 +2965,14 @@ end
 function EvolutionLabController.start()
 	scanStation()
 	FusionLabController.setClaimHandler(playFusionReveal)
+	FusionLabController.setClosedHandler(function()
+		-- deferred: the same Esc press must not also close this panel
+		task.defer(function()
+			if isOpen and gui and not FusionLabController.isOpen() then
+				gui.Enabled = true
+			end
+		end)
+	end)
 
 	workspace.DescendantAdded:Connect(function(d: Instance)
 		if isLabPromptPart(d) then
