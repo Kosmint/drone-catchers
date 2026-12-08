@@ -1069,17 +1069,22 @@ local function inMyPlot(inst: Instance): boolean
 	return PlotLocator.owns(inst)
 end
 
+local LOCK_BANNER_STUDS = Vector2.new(9, 2.3) -- width, height of the LOCKED sign in studs
+local LOCK_BANNER_MAX_DISTANCE = 45 -- studs: not shown from across the plaza
+
 local function buildBanner(def: StationDef, model: Model, part: BasePart): BillboardGui
 	local station = Base.stationById[def.id]
 	local bb: BillboardGui = make("BillboardGui", {
 		Name = "StationLockBanner",
-		Size = UDim2.fromOffset(244, 62),
+		-- sized in studs (a real sign): it shrinks with distance instead of staying screen-sized
+		Size = UDim2.fromScale(LOCK_BANNER_STUDS.X, LOCK_BANNER_STUDS.Y),
 		ResetOnSpawn = false,
 		Enabled = false,
 		Parent = part,
 	})
 	-- above the station's sign, where the player sees it while walking up (humans 2026-12-01)
 	StationBillboard.place(bb, part, model)
+	bb.MaxDistance = LOCK_BANNER_MAX_DISTANCE
 	local card: Frame = make("Frame", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = C.panel,
@@ -1087,27 +1092,28 @@ local function buildBanner(def: StationDef, model: Model, part: BasePart): Billb
 		BorderSizePixel = 0,
 		Parent = bb,
 	}, {
-		corner(10),
+		corner(18),
 		make("UIGradient", { Rotation = 90, Color = ColorSequence.new(C.panelTop, C.panelBot) }),
-		stroke(C.amber, 0.3, 1.8),
+		stroke(C.amber, 0.3, 3),
 	})
+	-- a studs-sized billboard has a ~50 px/stud canvas: lay the text out in scale
 	label({
 		Text = "LOCKED  //  " .. string.upper(if station then station.name else def.id),
 		Font = FONT_HEAVY,
-		TextSize = 12,
+		TextScaled = true,
 		TextColor3 = C.amber,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(0, 8),
-		Size = UDim2.new(1, 0, 0, 18),
+		Position = UDim2.fromScale(0.04, 0.1),
+		Size = UDim2.fromScale(0.92, 0.36),
 		Parent = card,
 	})
 	label({
 		Text = StationRules.lockedHint(def.id),
 		Font = FONT_BODY,
-		TextSize = 14,
+		TextScaled = true,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(0, 30),
-		Size = UDim2.new(1, 0, 0, 22),
+		Position = UDim2.fromScale(0.04, 0.54),
+		Size = UDim2.fromScale(0.92, 0.34),
 		Parent = card,
 	})
 	return bb
