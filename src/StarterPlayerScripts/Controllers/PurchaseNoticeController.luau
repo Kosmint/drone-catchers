@@ -21,6 +21,7 @@ local POP = TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local FADE_OUT = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 local SHOW_SECONDS = 4.5
 local MAX_STACK = 3
+local CARD_WAIT = 5 -- seconds: CatchCardController auto-close is 4 s
 
 local PurchaseNoticeController = {}
 
@@ -120,10 +121,15 @@ function PurchaseNoticeController.start()
 		if type(payload) ~= "table" then
 			return
 		end
-		local info = payload :: { key: unknown, equipped: unknown }
+		local info = payload :: { key: unknown, equipped: unknown, late: unknown }
 		local text = PurchaseNotice.message(info.key, info.equipped)
 		if text ~= nil then
-			PurchaseNoticeController.show(text)
+			if info.late == true then
+				-- a catch card is up: wait until it has closed (auto-close 4 s + slide out)
+				task.delay(CARD_WAIT, PurchaseNoticeController.show, text)
+			else
+				PurchaseNoticeController.show(text)
+			end
 		end
 	end)
 end

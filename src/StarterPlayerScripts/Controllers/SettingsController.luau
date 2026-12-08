@@ -13,12 +13,15 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Shared
 local Social = require(Shared.Config.Social)
 local PanelClose = require(Shared.Util.PanelClose)
+local PurchaseNotice = require(Shared.PurchaseNotice)
+local Stage10View = require(Shared.Stage10View)
 local Net = require(Shared.Net)
 local Trove = require(Shared.Util.Trove)
 local DataController = require(script.Parent.DataController)
 local FlightController = require(script.Parent.FlightController)
 local ModalState = require(script.Parent.ModalState)
 local PanelLayout = require(script.Parent.PanelLayout)
+local PurchaseNoticeController = require(script.Parent.PurchaseNoticeController)
 local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
@@ -1060,7 +1063,12 @@ local function buildGui()
 		local reply: any = if ok and type(res) == "table" then res else nil
 		if reply and reply.ok == true then
 			codeMsg.TextColor3 = GROUP_GREEN
-			codeMsg.Text = "Code redeemed! Reward added."
+			local named = Stage10View.rewardText(reply.reward)
+			codeMsg.Text = if named ~= "" then `Code redeemed! +{named}` else "Code redeemed! Reward added."
+			local hint = PurchaseNotice.potionHint(reply.reward)
+			if hint ~= nil then
+				PurchaseNoticeController.show(hint)
+			end
 			codeBox.Text = ""
 			return
 		end

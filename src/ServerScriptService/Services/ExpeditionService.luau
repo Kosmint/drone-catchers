@@ -952,7 +952,10 @@ local function onReportCatch(player: Player, runId: unknown, spawnId: unknown): 
 	-- event skins (Aurora Night etc.): only the server's own event info counts
 	if catchSkyEvent then
 		for _, skinId in SkinRules.skinsFromEvent(catchSkyEvent) do
-			SkinService.grant(player, skinId, "event")
+			local _, isNew = SkinService.grant(player, skinId, "event")
+			if isNew then
+				Net.fire(player, "PurchaseGranted", { key = "skin:" .. skinId, late = true }) -- after the catch card
+			end
 		end
 	end
 	-- battery back (#208): the allowance grows by the seconds the client adds to its bar

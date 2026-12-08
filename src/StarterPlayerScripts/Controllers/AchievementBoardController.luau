@@ -21,6 +21,7 @@ local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
 local Config = require(Shared.Config.Achievements)
 local Net = require(Shared.Net)
+local PurchaseNotice = require(Shared.PurchaseNotice)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local ProgressDataRules = require(Shared.ProgressDataRules)
 local Trove = require(Shared.Util.Trove)
@@ -32,6 +33,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PanelLayout = require(Controllers.PanelLayout)
+local PurchaseNoticeController = require(Controllers.PurchaseNoticeController)
 local UiLayers = require(Controllers.UiLayers)
 
 local player = Players.LocalPlayer
@@ -325,6 +327,11 @@ local function requestClaim(track: Track, tierIndex: number, row: GuiObject?)
 				table.insert(texts, "+" .. p.text)
 			end
 			celebrate(row, if #texts > 0 then table.concat(texts, "  ") else "Claimed!")
+			local reward = if tier then tier.reward else nil
+			local hint = PurchaseNotice.potionHint(reward) or PurchaseNotice.titleHint(reward)
+			if hint ~= nil then
+				PurchaseNoticeController.show(hint)
+			end
 			setStatus((track.name or track.id) .. " claimed!", C.success)
 		else
 			setStatus(friendlyReason(if ok and typeof(res) == "table" then res.reason else nil), C.danger)

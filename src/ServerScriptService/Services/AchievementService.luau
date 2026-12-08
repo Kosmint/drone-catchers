@@ -145,7 +145,10 @@ function AchievementService.claim(player: Player, trackId: unknown): Reply
 	end
 	-- skins tied to this tier (idempotent: an owned skin changes nothing)
 	for _, skinId in SkinRules.skinsFromAchievement(track.id, tier) do
-		SkinService.grant(player, skinId, "achievement")
+		local _, isNew = SkinService.grant(player, skinId, "achievement")
+		if isNew then
+			Net.fire(player, "PurchaseGranted", { key = "skin:" .. skinId })
+		end
 	end
 	DataService.changed(player, "achievements")
 	checkReady(player, data, false) -- the next tier may already be met
