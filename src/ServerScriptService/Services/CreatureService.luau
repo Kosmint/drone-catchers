@@ -54,6 +54,7 @@ type Result = { ok: boolean, placed: { string }?, reason: string? }
 type CompanionResult = { ok: boolean, equipped: { string }?, reason: string? }
 
 local ATTRIBUTE = "Companions"
+local VIP_TRAIL_ATTRIBUTE = "VipTrail" -- true on the character while the player owns the VIP pass (#737)
 local TRAIL_ATTRIBUTE = "PetTrail" -- true on the character while the player owns the Pet Trail pass
 
 local function slotsOf(data: any): number
@@ -120,6 +121,11 @@ local function replicate(player: Player)
 	local trail: boolean? = if MonetizationRules.owns(data, "PetTrail") then true else nil
 	if character:GetAttribute(TRAIL_ATTRIBUTE) ~= trail then
 		character:SetAttribute(TRAIL_ATTRIBUTE, trail)
+	end
+	-- VIP trail (cosmetic, #737): same pattern, drawn by VipCosmeticsController at the base only
+	local vipTrail: boolean? = if MonetizationRules.cosmetics(data).VipTrail then true else nil
+	if character:GetAttribute(VIP_TRAIL_ATTRIBUTE) ~= vipTrail then
+		character:SetAttribute(VIP_TRAIL_ATTRIBUTE, vipTrail)
 	end
 end
 

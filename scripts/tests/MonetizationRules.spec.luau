@@ -451,6 +451,17 @@ do
 	check(MonetizationRules.pruneJournal(nil, now, 90, 1) == 0, "prune: nil journal")
 end
 
+do
+	-- cosmeticsFromAttrs (#737): what other clients see from Player attributes
+	local vip = MonetizationRules.cosmeticsFromAttrs({ Pass_VIP = true })
+	check(vip.VipTag == true and vip.VipTrail == true and vip.VipDecor == true, "attrs: VIP shows tag, trail, decor")
+	check(vip.PetTrail == nil, "attrs: VIP has no pet trail")
+	check(countKeys(MonetizationRules.cosmeticsFromAttrs({})) == 0, "attrs: none owned")
+	check(countKeys(MonetizationRules.cosmeticsFromAttrs({ Pass_VIP = "yes" })) == 0, "attrs: only true counts")
+	check(countKeys(MonetizationRules.cosmeticsFromAttrs(nil)) == 0, "attrs: nil")
+	check(MonetizationRules.cosmeticsFromAttrs({ Pass_PetTrail = true }).PetTrail == true, "attrs: pet trail")
+end
+
 print(`MonetizationRules: {passed} passed, {failures} failed`)
 if failures > 0 then
 	process.exit(1)
