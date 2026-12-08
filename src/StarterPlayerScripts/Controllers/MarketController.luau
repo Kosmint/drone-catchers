@@ -1139,7 +1139,7 @@ local function executeSale()
 	refreshAll()
 
 	if totalSold > 0 then
-		AudioController.play("CatchT1")
+		AudioController.play("CoinsIn")
 		playCoinBurst(totalCoins)
 		BaseEvents.CreaturesSold:Fire(totalSold, totalCoins)
 		HUDController.toast(

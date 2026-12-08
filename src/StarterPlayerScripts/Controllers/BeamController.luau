@@ -7,10 +7,12 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
 
 local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
 local Quality = require(Shared.Quality)
+local Audio = require(Shared.Config.Audio)
 local Balance = require(Shared.Config.Balance)
 local Signal = require(Shared.Util.Signal)
 local CreatureSimClient = require(script.Parent.CreatureSimClient)
@@ -520,6 +522,55 @@ CatchEvents.Caught:Connect(function()
 end)
 
 ----------------------------------------------------------------------------
+-- beam hum (#755): a quiet loop (Audio.loops.BeamHum) that fades in while the beam is held in
+-- flight and fades out on release, Recall, explosion or flight end. Empty id = silent.
+----------------------------------------------------------------------------
+local HUM_FADE = 0.2 -- seconds for a full fade in or out
+local humSound: Sound? = nil
+
+local function getHum(def: Audio.Loop): Sound
+	local existing = humSound
+	if existing then
+		return existing
+	end
+	local made = Instance.new("Sound")
+	made.Name = "BeamHum"
+	made.SoundId = def.id
+	made.Looped = true
+	made.Volume = 0
+	local group = SoundService:FindFirstChild("SFX")
+	if group and group:IsA("SoundGroup") then
+		made.SoundGroup = group
+	end
+	made.Parent = SoundService
+	humSound = made
+	return made
+end
+
+local function updateHum(dt: number, on: boolean)
+	local def = Audio.loops.BeamHum
+	if def.id == "" or (not on and not humSound) then
+		return
+	end
+	local snd = getHum(def)
+	local step = def.volume * dt / HUM_FADE
+	local vol = if on then math.min(def.volume, snd.Volume + step) else math.max(0, snd.Volume - step)
+	snd.Volume = vol
+	if on and not snd.IsPlaying then
+		snd:Play()
+	elseif not on and vol <= 0 and snd.IsPlaying then
+		snd:Stop()
+	end
+end
+
+local function stopHum()
+	if humSound then
+		humSound:Destroy()
+		humSound = nil
+	end
+end
+
+----------------------------------------------------------------------------
 -- API
 ----------------------------------------------------------------------------
 function BeamController.begin(r: any, nozzle: Attachment?)
@@ -535,6 +586,7 @@ end
 function BeamController.finish()
 	runToken += 1
 	run = nil
+	stopHum()
 	if folder then
 		folder:Destroy()
 	end
@@ -596,6 +648,7 @@ function BeamController.update(dt: number, held: boolean, aimPoint: Vector3?, fl
 	end
 	local active = wantBeam and not full
 	flight.beaming = active
+	updateHum(dt, active)
 
 	local nx, ny = nozzle.X - ORIGIN.X, nozzle.Y - ORIGIN.Y
 	local droneX: number = flight.x

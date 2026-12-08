@@ -13,6 +13,7 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = game:GetService("ReplicatedStorage").Shared
@@ -32,7 +33,7 @@ local EDGE_MARGIN = 64 -- px from the screen edge; keeps the chevron clear of th
 local CHEVRON_SIZE = 44
 local C_DARK = Color3.fromRGB(11, 18, 32)
 
-type PooledSound = { part: Part, sound: Sound }
+type PooledSound = { part: Part, sound: Sound, cutToken: number }
 
 local rng = Random.new()
 local pool: { PooledSound } = {}
@@ -75,12 +76,20 @@ local function buildPool()
 		sound.RollOffMinDistance = 20
 		sound.RollOffMaxDistance = Soundscape.pan.maxDistance
 		sound.Parent = part
-		table.insert(pool, { part = part, sound = sound })
+		table.insert(pool, { part = part, sound = sound, cutToken = 0 })
 	end
 end
 
 -- Plays an id on a free pooled emitter at `pos`. Empty id or a busy pool = silently nothing.
-local function playAt(id: string, pos: Vector3, volume: number, groupName: string)
+-- `maxDuration`/`fadeOut` (optional): the clip is faded out and stopped at maxDuration (long source clips).
+local function playAt(
+	id: string,
+	pos: Vector3,
+	volume: number,
+	groupName: string,
+	maxDuration: number?,
+	fadeOut: number?
+)
 	if id == "" then
 		return
 	end
@@ -91,6 +100,23 @@ local function playAt(id: string, pos: Vector3, volume: number, groupName: strin
 			p.sound.Volume = volume
 			p.sound.SoundGroup = group(groupName)
 			p.sound:Play()
+			p.cutToken += 1
+			if maxDuration and maxDuration > 0 then
+				local token = p.cutToken
+				local fade = math.min(fadeOut or 0.5, maxDuration * 0.5)
+				task.delay(maxDuration - fade, function()
+					if p.cutToken ~= token or not p.sound.IsPlaying then
+						return
+					end
+					local tween = TweenService:Create(p.sound, TweenInfo.new(fade), { Volume = 0 })
+					tween.Completed:Once(function()
+						if p.cutToken == token then
+							p.sound:Stop()
+						end
+					end)
+					tween:Play()
+				end)
+			end
 			return
 		end
 	end
@@ -219,7 +245,7 @@ local function rareCheck(state: FlightController.State, cam: Camera)
 		cooldownLeft = rc.cooldown
 		chevronTarget = best
 		chevronLeft = rc.chevronTime
-		playAt(rc.id, FlightController.toWorld(best.x, best.y), rc.volume, "SFX")
+		playAt(rc.id, FlightController.toWorld(best.x, best.y), rc.volume, "SFX", rc.maxDuration, rc.fadeOut)
 	end
 end
 

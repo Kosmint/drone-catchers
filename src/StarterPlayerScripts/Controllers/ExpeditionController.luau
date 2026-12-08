@@ -30,6 +30,7 @@ local InputController = require(Controllers.InputController)
 local CameraController = require(Controllers.CameraController)
 local FlightController = require(Controllers.FlightController)
 local CreatureSimClient = require(Controllers.CreatureSimClient)
+local AudioController = require(Controllers.AudioController)
 local BeamController = require(Controllers.BeamController)
 local HUDController = require(Controllers.HUDController)
 local SkyController = require(Controllers.SkyController)
@@ -598,6 +599,9 @@ local function closeRun(reason: string, covered: boolean?)
 	end
 	local riftTier = lastRiftTier
 	lastRiftTier = nil -- one debrief per rift
+	if not results.exploded then
+		AudioController.play("DebriefShow") -- the explosion debrief already had the Explosion sound
+	end
 	HUDController.showResults(results, function()
 		phase = "base"
 		InputController.setMode("base")
@@ -633,6 +637,7 @@ function endRun(reason: string)
 		end)
 	end
 	FlightController.startExit(CameraController.flightFocus())
+	AudioController.play("Recall")
 	local started = os.clock()
 	local function still(): boolean
 		return phaseIs("returning") and run == myRun
