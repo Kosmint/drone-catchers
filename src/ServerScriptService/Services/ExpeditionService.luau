@@ -78,6 +78,7 @@ local Rifts = require(Shared.Config.Rifts)
 local RiftSpawns = require(Shared.RiftSpawns)
 local RiftHazards = require(Shared.RiftHazards)
 local SecretSpawns = require(Shared.SecretSpawns)
+local GentleStart = require(Shared.GentleStart)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local CreatureService = require(script.Parent.CreatureService)
@@ -541,6 +542,9 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 	stats.speed *= PotionRules.mult(fx, "droneSpeed")
 	stats.beamRange *= PotionRules.mult(fx, "beamRange")
 	stats.battery *= PotionRules.mult(fx, "battery")
+	-- new-player safety net (#748): the server reads the profile; more hull, battery, creatures
+	local gentle = GentleStart.isActive(data)
+	local gentleCount = if gentle then GentleStart.apply(stats, 1) else 1
 	local maxAltitude = Stats.maxAltitude(data, chapter)
 	-- sky events (#283): snapshot now, per-zone spawn inputs from the events on at launch
 	local nowUnix = os.time()
@@ -555,6 +559,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 	)
 	local zoneEvents: SpawnGen.ZoneInputs = SkyEventRules.zoneInputs(skyEvents, chapter, nowUnix, luck)
 	local countMult = BoostRules.creaturesPerZoneMult(totals)
+	countMult = math.max(countMult, gentleCount)
 	local plan = SpawnGen.build(seed, chapter, maxAltitude, nil, luck, zoneEvents, countMult)
 	local nextIndex: { [string]: number } = {}
 	for _, zp in plan.zones do
