@@ -134,7 +134,7 @@ local function ascentPose(look: Vector3, dt: number): (CFrame, number)
 	-- never film from inside base geometry: pull the camera in front of the first solid hit
 	local target = d
 	local params = RaycastParams.new()
-	params.RespectCanCollide = true
+	-- non-collide decor (boards, signs) counts too; only near-invisible parts are skipped below
 	local ignore: { Instance } = {}
 	local rocket = ascent.rocket
 	if rocket then
@@ -145,8 +145,17 @@ local function ascentPose(look: Vector3, dt: number): (CFrame, number)
 	if char then
 		table.insert(ignore, char)
 	end
-	params.FilterDescendantsInstances = ignore
-	local hit = workspace:Raycast(aim, dir * d, params)
+	local hit: RaycastResult? = nil
+	for _ = 1, 8 do
+		params.FilterDescendantsInstances = ignore
+		hit = workspace:Raycast(aim, dir * d, params)
+		if hit and hit.Instance.Transparency >= 0.6 then
+			table.insert(ignore, hit.Instance) -- see-through part: look past it
+			hit = nil
+		else
+			break
+		end
+	end
 	if hit then
 		target = math.max(4, hit.Distance - 1)
 	end
