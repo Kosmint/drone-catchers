@@ -131,8 +131,18 @@ local function ascentPose(look: Vector3, dt: number): (CFrame, number)
 	local w = smooth01((look.Y - ascent.padY) / (frame * 0.6))
 	local aim = look - Vector3.yAxis * (frame * ASCENT_AIM_DROP * w)
 	local dir = Vector3.new(math.sin(ascent.yaw), ASCENT_TILT, math.cos(ascent.yaw)).Unit
+	-- the wanted eye, lifted above the pad BEFORE the obstruction test, so the plaza floor is never
+	-- on the cast line and lift-off keeps its distance (no push-in / pull-back)
+	local minY = ascent.padY + 4
+	local wantEye = aim + dir * d
+	if wantEye.Y < minY then
+		wantEye = Vector3.new(wantEye.X, minY, wantEye.Z)
+	end
+	local toEye = wantEye - aim
+	local fullD = toEye.Magnitude
+	dir = toEye / fullD
 	-- never film from inside base geometry: pull the camera in front of the first solid hit
-	local target = d
+	local target = fullD
 	local params = RaycastParams.new()
 	-- non-collide decor (boards, signs) counts too; only near-invisible parts are skipped below
 	local ignore: { Instance } = {}
@@ -149,7 +159,7 @@ local function ascentPose(look: Vector3, dt: number): (CFrame, number)
 	for _ = 1, 8 do
 		params.FilterDescendantsInstances = ignore
 		-- fat cast: the near plane can't clip a board edge
-		hit = workspace:Spherecast(aim, 1.5, dir * d, params)
+		hit = workspace:Spherecast(aim, 1.5, dir * fullD, params)
 		if hit and hit.Instance.Transparency >= 0.6 then
 			table.insert(ignore, hit.Instance) -- see-through part: look past it
 			hit = nil
@@ -165,12 +175,8 @@ local function ascentPose(look: Vector3, dt: number): (CFrame, number)
 	else
 		ascent.camD += (target - ascent.camD) * (1 - math.exp(-3 * dt)) -- ease back out: no pop
 	end
+	ascent.camD = math.min(ascent.camD, fullD)
 	local eye = aim + dir * ascent.camD
-	-- and never below the pad top
-	local minY = ascent.padY + 4
-	if eye.Y < minY then
-		eye = Vector3.new(eye.X, minY, eye.Z)
-	end
 	return CFrame.lookAt(eye, aim), fov
 end
 
