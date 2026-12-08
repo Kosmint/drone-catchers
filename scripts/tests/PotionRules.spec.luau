@@ -40,9 +40,10 @@ local ok, why = PotionRules.use(p, "Luck1", NOW)
 check(not ok and why == "none", "not owned is refused")
 ok, why = PotionRules.use(p, "Nope", NOW)
 check(not ok and why == "unknown", "unknown id is refused")
+check(Potions.byId.Evolution.available and Potions.byId.Research.available, "Evolution + Research are usable (#731)")
 PotionRules.give(p, "Evolution", 1)
 ok, why = PotionRules.use(p, "Evolution", NOW)
-check(not ok and why == "unavailable" and p.owned.Evolution == 1, "unavailable potion is kept")
+check(ok and p.owned.Evolution == nil and next(p.active) == nil, "once potion is spent, no timer")
 check(not PotionRules.give(p, "Nope", 1) and not PotionRules.give(p, "Luck1", 0 / 0), "bad give refused")
 
 -- stacking duration, not strength
