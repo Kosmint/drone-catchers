@@ -19,6 +19,7 @@ local Boosts = require(Shared.Config.Boosts)
 local CreatureLook = require(Shared.CreatureLook)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
+local RarityText = require(Shared.RarityText)
 local Rifts = require(Shared.Config.Rifts)
 local RiftCollectionView = require(Shared.RiftCollectionView)
 local SecretCardView = require(Shared.SecretCardView)
@@ -1262,7 +1263,7 @@ local function buildCreatureCard(
 			Text = "Rarity: " .. rarity.name,
 			Font = FONT,
 			TextSize = 12,
-			TextColor3 = rarity.color,
+			TextColor3 = RarityText.color(rarity),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			Position = UDim2.fromOffset(0, 22),
 			Size = UDim2.new(1, 0, 0, 18),

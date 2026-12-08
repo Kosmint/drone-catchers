@@ -15,6 +15,7 @@ local Balance = require(Shared.Config.Balance)
 local Chapters = require(Shared.Config.Chapters)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
+local RarityText = require(Shared.RarityText)
 local Modifiers = require(Shared.Config.Modifiers)
 local RiftDebriefView = require(Shared.RiftDebriefView)
 local NumberFormat = require(Shared.Util.NumberFormat)
@@ -2241,7 +2242,7 @@ function HUDController.showResults(
 			label({
 				Text = name,
 				TextSize = 16,
-				TextColor3 = if greyed then C.muted else rarity.color,
+				TextColor3 = if greyed then C.muted else RarityText.color(rarity),
 				TextTransparency = if greyed then 0.35 else 0,
 				Position = UDim2.fromOffset(14, 0),
 				Size = UDim2.new(0.72, -14, 1, 0),

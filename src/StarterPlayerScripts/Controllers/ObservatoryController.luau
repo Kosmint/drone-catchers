@@ -30,6 +30,7 @@ local CollectionRules = require(Shared.CollectionRules)
 local CreatureLook = require(Shared.CreatureLook)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
+local RarityText = require(Shared.RarityText)
 local SkyEventArt = require(Shared.Config.SkyEventArt)
 local SkyEvents = require(Shared.Config.SkyEvents)
 local ObservatoryRules = require(Shared.ObservatoryRules)
@@ -1235,7 +1236,7 @@ local function fillRareWall(sgui: SurfaceGui)
 					TextSize = nameSize,
 					TextTruncate = Enum.TextTruncate.None,
 					TextXAlignment = Enum.TextXAlignment.Center,
-					TextColor3 = rarity.color,
+					TextColor3 = RarityText.color(rarity),
 					Position = UDim2.fromScale(0.04, 0.72),
 					Size = UDim2.fromScale(0.92, 0.24),
 					Parent = slot,

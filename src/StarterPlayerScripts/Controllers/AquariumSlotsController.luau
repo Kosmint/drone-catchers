@@ -24,6 +24,7 @@ local ExpansionRules = require(Shared.ExpansionRules)
 local CreatureLook = require(Shared.CreatureLook)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
+local RarityText = require(Shared.RarityText)
 local Net = require(Shared.Net)
 local Types = require(Shared.Types)
 local Trove = require(Shared.Util.Trove)
@@ -895,7 +896,7 @@ local function refreshSlots(creatures: { [string]: Types.OwnedCreature }, placed
 			local displayName = if stage > 1 then string.format("%s (S%d)", def.name, stage) else def.name
 			widget.nameLabel.Text = displayName
 			widget.rarityLabel.Text = string.upper(rarity.name)
-			widget.rarityLabel.TextColor3 = rarity.color
+			widget.rarityLabel.TextColor3 = RarityText.color(rarity)
 			widget.boostLabel.Text = boostText
 			widget.boostLabel.TextColor3 = familyColor
 			updateSlotRemoveButton(widget)
@@ -1311,7 +1312,7 @@ local function bindCandidateSlot(slot: CandidateCardSlot, entry: CandidateEntry,
 		else entry.def.name
 	slot.nameLabel.Text = displayName
 	slot.subLabel.Text = string.format("%s · %s", entry.rarity.name, entry.family)
-	slot.subLabel.TextColor3 = entry.rarity.color
+	slot.subLabel.TextColor3 = RarityText.color(entry.rarity)
 	slot.boostLabel.Text = CollectionRules.familyIcon(entry.family) .. " " .. entry.boostText
 	slot.boostLabel.TextColor3 = entry.familyColor
 	slot.boostLabel.TextTransparency = if entry.boostLive then 0 else 0.5
