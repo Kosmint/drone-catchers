@@ -35,7 +35,7 @@ En ucuz ürünlerle başlayın. Her satın almadan önce cüzdandaki Robux'u ve 
 |---|-----|-----------|--------------------|
 | A1 | **Pass:** Mağaza (SHOP) → Passes → **Pet Trail** (49 R$) → satın al. | Roblox ödeme penceresi açılır; onaydan sonra birkaç saniye içinde pass "OWNED" olur, yanınızdaki pet'lerin arkasında parıltılı iz çıkar. | Para çekildi mi, OWNED oldu mu, iz çıktı mı. Kaç saniye sürdü. |
 | A2 | A1'den sonra oyundan **çıkın ve tekrar girin**. | Pass hâlâ OWNED, iz hâlâ var. Tekrar satın alma düğmesi yok. | Çıkıp girince kaybolan her şey. |
-| A3 | **İksir:** SHOP → Potions → **Speed Potion** (19 R$) → satın al. Sonra iksir menüsünden (sol üstteki şişe) kullanın. | İksir sayısı 1 artar; kullanınca süre sayacı başlar (30 dk), uçuşta drone daha hızlı gider. | Sayı artmadı mı, kullanınca ne oldu, sayaç doğru mu. |
+| A3 | **İksir:** SHOP → Potions & Luck → **Speed Potion** (19 R$) → satın al. Sonra iksir menüsünden (sol üstteki şişe) kullanın. | İksir sayısı 1 artar; kullanınca süre sayacı başlar (30 dk), uçuşta drone daha hızlı gider. | Sayı artmadı mı, kullanınca ne oldu, sayaç doğru mu. |
 | A4 | **Coin paketi:** SHOP → Coins → **Coin Pack** (39 R$). | Coin'ler hemen artar (yaklaşık 1 saatlik geliriniz kadar). | Önceki ve sonraki coin miktarı. |
 | A5 | A3 ve A4'ten sonra **çıkın, tekrar girin**. | İksir sayısı / kalan süre ve coin'ler aynen duruyor. | Eksilen ya da iki kat olan her şey. |
 | A6 | **Pet** (6 ürün Dashboard'da açılıp #729 birleştikten ve oyun yeniden yayınlandıktan sonra): SHOP → Pets → **Nimbus** (99 R$). | Satın alınca Nimbus koleksiyonunuza girer ve yanınızda companion olarak uçar. | Pet geldi mi, yanınızda görünüyor mu, bonus yazısı doğru mu (+%5). |
