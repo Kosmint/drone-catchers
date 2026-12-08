@@ -120,7 +120,9 @@ local function potionName(id: string): string
 end
 
 local function friendlyReason(reason: string?): string
-	if reason == "coins" then
+	if reason == "not_on_plot" then
+		return "Go back to your base to do this!"
+	elseif reason == "coins" then
 		return "Not enough coins"
 	elseif reason == "essence" then
 		return "Not enough essence (sell creatures to get some)"

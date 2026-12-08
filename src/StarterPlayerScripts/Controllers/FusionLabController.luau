@@ -173,6 +173,7 @@ end
 
 local function friendlyReason(reason: string?): string
 	local t: { [string]: string } = {
+		not_on_plot = "Go back to your base to do this!",
 		busy = "Return to base first",
 		bad_count = "Pick 3, 5 or 10 creatures",
 		job_running = "A fusion is already running",
