@@ -193,8 +193,10 @@ do
 						then `+{formatPct(fx.amount)} coins`
 						else `{formatMult(1 + fx.amount)} coins`
 					checkContains(desc, want, entry.key)
-				elseif fx.kind == "boostSlots" or fx.kind == "cargo" or fx.kind == "petSlots" then
+				elseif fx.kind == "boostSlots" or fx.kind == "cargo" then
 					checkContains(desc, `+{fx.amount}`, entry.key)
+				elseif fx.kind == "petSlots" then
+					checkContains(desc, `bring {fx.amount} more`, entry.key)
 				elseif fx.kind == "storage" then
 					checkContains(desc, `+{NumberFormat.commas(fx.amount)}`, entry.key)
 				elseif fx.kind == "launchCooldown" then
@@ -238,8 +240,8 @@ do
 		BiggerStorage = "One-time pass: +100 creature storage space.",
 		FastLaunch = "One-time pass: launch cooldown cut by 50%.",
 		BiggerCargo = "One-time pass: +3 cargo slots on every flight.",
-		PetSlot = "One-time pass: bring +1 extra companion pet along.",
-		PetTrail = "One-time pass: adds a sparkle trail behind your companions.",
+		PetSlot = "One-time pass: bring 1 more buddy along.",
+		PetTrail = "One-time pass: a sparkle trail behind your buddies.",
 		PotionLuck1 = "Adds 1 Luck Potion I (+100% luck for 60 min) to your potions.",
 		PotionLuck2 = "Adds 1 Luck Potion II (+1000% luck for 10 min) to your potions.",
 		PotionModifier = "Adds 1 Modifier Potion (x2 modifier chance for 30 min) to your potions.",
@@ -312,7 +314,7 @@ do
 	)
 	checkDesc(
 		cloneWithEffects("PetSlot", { { kind = "petSlots", amount = 2 } }),
-		"One-time pass: bring +2 extra companion pets along.",
+		"One-time pass: bring 2 more buddies along.",
 		"PetSlot derives count + plural grammar",
 		nil
 	)

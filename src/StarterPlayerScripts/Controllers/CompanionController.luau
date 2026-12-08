@@ -160,10 +160,10 @@ function CompanionController.bonusText(uid: string): string
 end
 
 local REASONS: { [string]: string } = {
-	full = "All companion slots are used. Unequip one first",
-	already = "Already your companion",
+	full = "All buddy slots are used. Unequip one first",
+	already = "Already your buddy",
 	not_owned = "You don't own that creature",
-	not_equipped = "Not your companion",
+	not_equipped = "Not your buddy",
 }
 
 -- Equip if not equipped, else unequip. Returns (ok, message).
@@ -189,7 +189,7 @@ function CompanionController.toggle(uid: string): (boolean, string)
 		data.companions.equipped = r.equipped
 	end
 	CompanionController.Changed:Fire()
-	return true, if equipping then "Companion equipped!" else "Companion unequipped"
+	return true, if equipping then "Buddy equipped!" else "Buddy unequipped"
 end
 
 ----------------------------------------------------------------------------
@@ -781,13 +781,10 @@ local function buildChip()
 
 	local function explain()
 		if #CompanionController.equipped() == 0 then
-			HUDController.toast("Pick a companion on a creature card in the Storage Vault", C.pink)
+			HUDController.toast("Tap + BUDDY on a creature in the Storage Vault to bring a buddy along", C.pink)
 		else
 			local lines = CompanionController.describe()
-			HUDController.toast(
-				"Companion bonus: " .. (if #lines > 0 then table.concat(lines, ", ") else "none"),
-				C.pink
-			)
+			HUDController.toast("Buddy bonus: " .. (if #lines > 0 then table.concat(lines, ", ") else "none"), C.pink)
 		end
 	end
 	chip.Activated:Connect(explain)
