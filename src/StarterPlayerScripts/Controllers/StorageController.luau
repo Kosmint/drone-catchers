@@ -62,6 +62,8 @@ local PANEL_PAD_Y = 28 -- UIPadding top + bottom
 local GRID_PAD = 16 -- the grid container's UIPadding top + bottom
 local ROW_GAP = 8 -- between card rows and columns (VirtualGrid)
 local WIDE_PANEL = 820 -- inner width from which capacity + upgrade sit side by side
+local COMPACT_PANEL = 740 -- a short panel (phone landscape) goes side by side from this inner width
+local STACKED_TOP = 314 -- grid top when capacity and upgrade are stacked (146 + 74 + 2 + 68 + 24)
 
 -- creature cards: a 96 px creature thumbnail left; right of it three text lines (name, rarity +
 -- tags, value) and under them the BUDDY row. The BUDDY hit area is that whole row and nothing else:
@@ -1809,7 +1811,11 @@ local function buildGui(): ScreenGui
 		end
 		local panelW = math.clamp(screen.X / scale * 0.92, PANEL_MIN.X, PANEL_MAX.X)
 		local panelH = math.clamp(screen.Y / scale * 0.92, PANEL_MIN.Y, PANEL_MAX.Y)
-		local wide = panelW - PANEL_PAD_X >= WIDE_PANEL
+		local innerW = panelW - PANEL_PAD_X
+		-- stacked, the grid viewport would be shorter than one card (the BUDDY row cut off on a
+		-- phone): put capacity and upgrade side by side instead, which frees 72 px
+		local stackedGridH = panelH - PANEL_PAD_Y - STACKED_TOP - GRID_PAD
+		local wide = innerW >= WIDE_PANEL or (innerW >= COMPACT_PANEL and stackedGridH < CARD_H)
 		local y: number
 		if wide then
 			capCard.Position = UDim2.fromOffset(0, 72)
