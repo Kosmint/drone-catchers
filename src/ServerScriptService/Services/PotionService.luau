@@ -2,9 +2,9 @@
 -- PotionService (Stage 7, plan/00_GAME_DESIGN.md §11b): owning, using and timing potions.
 --
 -- Remote:
---   UsePotion(id: string) -> { ok, reason?, active? }
---   Reasons: "bad", "no_data", "unknown", "none" (not owned), "unavailable" (Evolution / Research
---   potions work once those systems exist). On success one potion is spent and the buff is
+--   UsePotion(id: string) -> { ok, reason?, active?, remaining? }
+--   Reasons: "bad", "no_data", "unknown", "none" (not owned), "unavailable", "max", and for the
+--   Evolution / Research potions "nothing_running" (potion kept). `remaining` = seconds left after a speed-up. On success one potion is spent and the buff is
 --   extended (stacks duration, never strength). `active` = data.potions.active.
 --
 -- Data: data.potions = { owned = { [id] = count }, active = { [id] = { endsAt?, runsLeft? } } }
