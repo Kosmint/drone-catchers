@@ -607,6 +607,19 @@ local function buildPetCard(
 		Size = UDim2.new(1, 0, 0, 20),
 		Parent = right,
 	})
+	label({
+		Name = "WhereNote",
+		LayoutOrder = 4,
+		Text = ShopCopy.PET_WHERE_NOTE,
+		Font = FONT_BODY,
+		TextSize = TEXT_MIN,
+		TextColor3 = C.muted,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Size = UDim2.new(1, 0, 0, 20),
+		Parent = right,
+	})
 end
 
 local function buildCard(

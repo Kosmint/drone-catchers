@@ -129,6 +129,21 @@ local function replicate(player: Player)
 	end
 end
 
+-- no-yield, best effort (#769): put `uid` into a free buddy slot of the profile we hold. Returns
+-- whether it joined. The caller replicates (CreatureService.refreshCompanions) once it is safe.
+function CreatureService.tryEquipInMemory(player: Player, data: any, uid: string): boolean
+	if type(data.creatures) ~= "table" or not data.creatures[uid] then
+		return false
+	end
+	local equipped = cleanEquipped(data)
+	if table.find(equipped, uid) or #equipped >= companionSlotsOf(data) then
+		return false
+	end
+	table.insert(equipped, uid)
+	DataService.changed(player, "companions")
+	return true
+end
+
 -- after anything that may remove creatures (sell, fuse): drop missing companions and replicate
 function CreatureService.refreshCompanions(player: Player)
 	local data = DataService.get(player)

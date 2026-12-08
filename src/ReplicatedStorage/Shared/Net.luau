@@ -107,6 +107,10 @@ local DEFINITIONS: { [string]: Def } = {
 	-- server -> client only, MonetizationService: someone bought Server Luck in this server
 	--   ServerLuckStarted({ name: string, mult: number, seconds: number, endsAt: number })
 	ServerLuckStarted = { kind = "event" },
+	-- server -> client only, MonetizationService: a purchase was granted AND recorded (not fired for a
+	-- retried receipt). equipped is only set for a pet: true when it joined a free buddy slot.
+	--   PurchaseGranted({ key: string, equipped: boolean? })
+	PurchaseGranted = { kind = "event" },
 	-- server -> client only, ExpeditionService.applyRecharge: a paid Instant Recharge refilled the bar
 	--   BatteryRecharged({ runId: number, battery: number }) -- battery = the full bar (seconds)
 	BatteryRecharged = { kind = "event" },
