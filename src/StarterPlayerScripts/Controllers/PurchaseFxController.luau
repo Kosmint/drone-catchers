@@ -1197,6 +1197,11 @@ end
 ----------------------------------------------------------------------------
 -- Lifecycle
 ----------------------------------------------------------------------------
+-- The same coin burst the Market sale uses, for coins that arrive another way (a coin pack, #772).
+function PurchaseFxController.coinBurst(coins: number)
+	onCreaturesSold(0, coins)
+end
+
 function PurchaseFxController.start()
 	if started then
 		return

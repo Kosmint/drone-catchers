@@ -245,7 +245,7 @@ local function checkGroup(player: Player): (boolean, boolean)
 		return isMember, false
 	end
 	DataService.changed(player, "retention")
-	Net.fire(player, "Notify", "Group gift: 1 Luck Potion I!")
+	Net.fire(player, "Notify", "Group gift: 1 Luck Potion I! Find it under the bottle button (top left).")
 	return isMember, true
 end
 
