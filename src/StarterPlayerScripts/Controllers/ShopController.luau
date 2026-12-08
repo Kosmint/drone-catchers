@@ -19,6 +19,7 @@ local Shared = ReplicatedStorage.Shared
 local Creatures = require(Shared.Config.Creatures)
 local Monetization = require(Shared.Config.Monetization)
 local Potions = require(Shared.Config.Potions)
+local ShopIcons = require(Shared.Config.ShopIcons)
 local Social = require(Shared.Config.Social)
 local BoostRules = require(Shared.BoostRules)
 local EconomyRules = require(Shared.EconomyRules)
@@ -679,20 +680,33 @@ local function buildCard(
 	}, { corner(3) })
 
 	-- Geometric badge icon (coloured bottle for potions, glyph for everything else)
+	local iconId = ShopIcons[entry.key]
 	local badge: Frame = make("Frame", {
 		Name = "Icon",
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 16, 0.5, 0),
 		Size = UDim2.fromOffset(48, 48),
 		BackgroundColor3 = accent,
-		BackgroundTransparency = 0.82,
+		BackgroundTransparency = if iconId ~= nil then 1 else 0.82,
 		BorderSizePixel = 0,
 		Parent = card,
 	}, {
 		corner(12),
-		stroke(accent, 0.3, 1.5),
 	})
-	if glyph ~= nil then
+	if iconId == nil then
+		stroke(accent, 0.3, 1.5).Parent = badge
+	end
+	if iconId ~= nil then
+		-- Uploaded art is a rounded square with its own background: it fills the badge.
+		make("ImageLabel", {
+			Name = "IconImage",
+			BackgroundTransparency = 1,
+			Image = iconId,
+			ScaleType = Enum.ScaleType.Fit,
+			Size = UDim2.fromScale(1, 1),
+			Parent = badge,
+		})
+	elseif glyph ~= nil then
 		label({
 			Text = glyph,
 			Font = FONT_HEAVY,
