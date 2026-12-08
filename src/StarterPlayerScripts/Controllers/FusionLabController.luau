@@ -533,6 +533,7 @@ local INFO_H = 40
 local LOCKED_H = 40
 local FOOTER_H = 52 -- START FUSION + status line
 local MIN_SLOT = 64
+local ODDS_MIN = 72 -- the odds box is never smaller (about 4 lines)
 
 -- Setup view layout in logical px: info text, one centred row of square slots (two rows only when a
 -- single row would make them smaller than MIN_SLOT), the odds box, then fixed rows at the bottom
@@ -548,12 +549,6 @@ local function layoutSetup()
 	local h = math.max(panel.AbsoluteSize.Y / sc - 24, 100)
 	local gap = 8
 	local cells = selCount + 2
-	local cols = cells
-	local rows = 1
-	if (w - gap * (cells - 1)) / cells < MIN_SLOT then
-		cols = math.ceil(cells / 2)
-		rows = 2
-	end
 	local slotsY = SETUP_TOP + INFO_H + 4
 	local bottom = h - FOOTER_H - 6
 	if lockedLbl.Visible then
@@ -561,13 +556,20 @@ local function layoutSetup()
 		lockedLbl.Size = UDim2.new(1, 0, 0, LOCKED_H)
 		bottom -= LOCKED_H + 4
 	end
-	local function fitH(room: number): number
-		return math.floor((room - (rows - 1) * gap) / rows)
+	-- the odds box keeps ODDS_MIN px; the slots shrink first (one row, or two rows if that is bigger)
+	local room = bottom - slotsY - 8 - ODDS_MIN
+	local function fit(r: number): (number, number)
+		local c = math.ceil(cells / r)
+		local byW = math.floor((w - gap * (c - 1)) / c)
+		local byH = math.floor((room - (r - 1) * gap) / r)
+		return math.clamp(math.min(byW, byH), 32, 104), c
 	end
-	local slot = math.clamp(math.floor((w - gap * (cols - 1)) / cols), 40, 104)
-	-- keep room for the odds box if the slots stay >= MIN_SLOT; else the box goes first
-	local withOdds = fitH(bottom - slotsY - 8 - 44)
-	slot = math.max(math.min(slot, if withOdds >= MIN_SLOT then withOdds else fitH(bottom - slotsY)), 40)
+	local slot1 = fit(1)
+	local slot2 = fit(2)
+	local rows, slot = 1, slot1
+	if slot1 < MIN_SLOT and slot2 > slot1 then
+		rows, slot = 2, slot2
+	end
 	local slotsH = rows * slot + (rows - 1) * gap
 	info.Position = UDim2.fromOffset(0, SETUP_TOP)
 	info.Size = UDim2.new(1, 0, 0, INFO_H)
@@ -581,8 +583,8 @@ local function layoutSetup()
 	local oddsY = slotsY + slotsH + 8
 	local oddsH = bottom - oddsY
 	odds.Position = UDim2.fromOffset(0, oddsY)
-	odds.Size = UDim2.new(1, 0, 0, math.max(oddsH, 0))
-	odds.Visible = oddsH >= 36 and info.Visible
+	odds.Size = UDim2.new(1, 0, 0, math.max(oddsH, ODDS_MIN))
+	odds.Visible = info.Visible
 	layoutOdds()
 end
 
@@ -788,9 +790,9 @@ function refresh()
 
 	local out = FusionRules.outputRarity(selRarity) :: string
 	local free, locked, lockedList = candidates(data, selRarity)
-	local lockedParts = {}
-	for why, n in locked do
-		table.insert(lockedParts, string.format("%d %s", n, LOCK_TEXT[why] or why))
+	local lockedCount = 0
+	for _, n in locked do
+		lockedCount += n
 	end
 	local maxChapter = Stats.maxChapter(data)
 	local dur = FusionRules.duration(selRarity) or 0
@@ -801,30 +803,8 @@ function refresh()
 		out,
 		NumberFormat.duration(dur),
 		#free,
-		if #lockedParts > 0 then (" · Locked: " .. table.concat(lockedParts, ", ")) else ""
+		if lockedCount > 0 then string.format(" · Locked: %d", lockedCount) else ""
 	)
-	local counts: { [string]: number } = {}
-	local order: { string } = {}
-	local ownedAll = if typeof(data) == "table" and typeof(data.creatures) == "table" then data.creatures else {}
-	for i = 1, math.min(selCount, #free) do
-		local o = ownedAll[free[i]]
-		local def = if o then Creatures.byId[o.id] else nil
-		if def then
-			local mod = if o.modifier then Modifiers.byId[o.modifier] else nil
-			local nm = if mod then (mod.name .. " " .. def.name) else def.name
-			if not counts[nm] then
-				table.insert(order, nm)
-			end
-			counts[nm] = (counts[nm] or 0) + 1
-		end
-	end
-	local using = {}
-	for _, nm in order do
-		table.insert(using, if counts[nm] > 1 then string.format("%s ×%d", nm, counts[nm]) else nm)
-	end
-	if #using > 0 then
-		text ..= "\nUsing: " .. table.concat(using, ", ")
-	end
 	if widgets.info then
 		widgets.info.TextSize = minLogical(15)
 		widgets.info.Text = text

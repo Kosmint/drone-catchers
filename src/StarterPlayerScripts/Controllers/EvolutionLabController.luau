@@ -2504,9 +2504,11 @@ local function buildGui(): ScreenGui
 		Name = "Requirements",
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(0, 160),
-		Size = UDim2.new(1, 0, 0, 118),
+		Size = UDim2.new(1, 0, 1, -236), -- 160 top + 68 button + 8 gap: the button keeps its own row
 		ZIndex = 5,
 		Parent = rightPane,
+	}, {
+		make("UISizeConstraint", { MinSize = Vector2.new(0, 64), MaxSize = Vector2.new(math.huge, 118) }),
 	})
 
 	local function makeReqBox(name: string, title: string, xScale: number, widthScale: number, widthOff: number): Frame
@@ -2516,6 +2518,7 @@ local function buildGui(): ScreenGui
 			Size = UDim2.new(widthScale, widthOff, 1, 0),
 			BackgroundColor3 = C.panelBot,
 			BorderSizePixel = 0,
+			ClipsDescendants = true,
 			ZIndex = 5,
 			Parent = reqRow,
 		}, {
