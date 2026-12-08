@@ -148,7 +148,8 @@ local function ascentPose(look: Vector3, dt: number): (CFrame, number)
 	local hit: RaycastResult? = nil
 	for _ = 1, 8 do
 		params.FilterDescendantsInstances = ignore
-		hit = workspace:Raycast(aim, dir * d, params)
+		-- fat cast: the near plane can't clip a board edge
+		hit = workspace:Spherecast(aim, 1.5, dir * d, params)
 		if hit and hit.Instance.Transparency >= 0.6 then
 			table.insert(ignore, hit.Instance) -- see-through part: look past it
 			hit = nil
@@ -157,10 +158,13 @@ local function ascentPose(look: Vector3, dt: number): (CFrame, number)
 		end
 	end
 	if hit then
-		target = math.max(4, hit.Distance - 1)
+		target = math.max(4, hit.Distance - 0.5)
 	end
-	local rate = if target < ascent.camD then 12 else 3 -- in fast, out slowly: no pop
-	ascent.camD += (target - ascent.camD) * (1 - math.exp(-rate * dt))
+	if target < ascent.camD then
+		ascent.camD = target -- pull in at once: the eye never stays behind a hit
+	else
+		ascent.camD += (target - ascent.camD) * (1 - math.exp(-3 * dt)) -- ease back out: no pop
+	end
 	local eye = aim + dir * ascent.camD
 	-- and never below the pad top
 	local minY = ascent.padY + 4
