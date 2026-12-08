@@ -40,10 +40,13 @@ for _, r in Brewery.recipes do
 	check(def ~= nil and def.available, r.potionId .. " is an available potion")
 	check(r.coins > 0 and r.essence > 0 and r.seconds > 0, r.potionId .. " has positive cost and time")
 end
-check(Brewery.byId.Evolution == nil and Brewery.byId.Research == nil, "no recipe for unavailable potions")
+check(
+	Brewery.byId.Evolution == nil and Brewery.byId.Research == nil,
+	"no recipe yet for the one-shot potions (recipes: a later Issue)"
+)
 check(#Brewery.recipes == 7, "seven recipes")
 for _, d in Potions.list do
-	if d.available then
+	if d.available and not d.once then
 		check(Brewery.byId[d.id] ~= nil, d.id .. " has a recipe")
 	end
 end

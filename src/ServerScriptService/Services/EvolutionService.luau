@@ -224,6 +224,28 @@ local function onClaimEvolution(player: Player): ClaimResult
 	}
 end
 
+-- Evolution potion hook: remove `fraction` of the remaining time of every running evolution.
+-- Returns the latest new endsAt, or nil when nothing is running (nothing changed).
+function EvolutionService.speedUp(player: Player, fraction: number): number?
+	local data = DataService.get(player)
+	if not data then
+		return nil
+	end
+	EvolutionRules.reconcileLab(data)
+	local changes = EvolutionRules.speedUp(data, os.time(), fraction)
+	if #changes == 0 then
+		return nil
+	end
+	local latest = 0
+	for _, c in changes do
+		local endsAt = math.floor(c.endsAt)
+		data.lab.evolutions[c.index].endsAt = endsAt
+		latest = math.max(latest, endsAt)
+	end
+	DataService.changed(player, "lab")
+	return latest
+end
+
 local function onLoaded(player: Player, data: any)
 	if EvolutionRules.reconcileLab(data) then
 		DataService.changed(player, "lab")

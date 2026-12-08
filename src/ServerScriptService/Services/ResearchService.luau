@@ -106,8 +106,16 @@ function ResearchService.speedUp(player: Player, fraction: number): number?
 	if not data then
 		return nil
 	end
-	local jobs = ResearchRules.speedUp(data, os.time(), fraction)
-	if #jobs == 0 then
+	local now = os.time()
+	local jobs = ResearchRules.speedUp(data, now, fraction)
+	-- only a job that is still running counts: if every one is already done, nothing changes
+	local running = false
+	for _, j in ResearchRules.jobs(data) do
+		if j.endsAt > now then
+			running = true
+		end
+	end
+	if not running then
 		return nil
 	end
 	local latest = 0
