@@ -370,15 +370,19 @@ local function run(): string
 					end
 				end
 			end
-			local small = maxX - minX <= SMALL_MAX.X and maxZ - minZ <= SMALL_MAX.Y
+			-- no visible part leaves the extents at +/-inf: never "small" then
+			local small = maxX >= minX and maxX - minX <= SMALL_MAX.X and maxZ - minZ <= SMALL_MAX.Y
 			local box = if small then SMALL_BOX else BOX
 			if small then
-				notes[("%s: small station (%.1f x %.1f), 6 x 8 x 6 entrance box"):format(
+				local note = ("%s: small station (%.1f x %.1f), %d x %d x %d entrance box"):format(
 					st.Name,
 					maxX - minX,
-					maxZ - minZ
-				)] =
-					true
+					maxZ - minZ,
+					SMALL_BOX.X,
+					SMALL_BOX.Y,
+					SMALL_BOX.Z
+				)
+				notes[note] = true
 			end
 			local cf = frame * CFrame.new(0, 0.6 + box.Y / 2, -box.Z / 2)
 			local params = blockerParams(withLocked(st, { st, paths, plateau }))
