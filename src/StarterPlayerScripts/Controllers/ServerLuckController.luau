@@ -3,8 +3,8 @@
 --   * ServerLuckStarted (fired to all): a big toast "<name> gave everyone 2x Luck for 15 min!"
 --     (HUDController.toast, so it works with the Shop closed, at the base and in flight);
 --   * a small chip "2x Luck 14:32" while ReplicatedStorage ServerLuckEndsAt > now. It follows the
---     attributes, so a player who joins later sees it too. Left edge, vertically centred: the top
---     centre holds the sky-event chip, the top left the buttons and wallet, the top right the credits.
+--     attributes, so a player who joins later sees it too. Top centre just below the sky-event chip
+--     (same place at the base and in flight; the left side holds the buttons and the altimeter).
 -- The payload is display only (ServerLuckFormat clamps it). Not clickable. Pure logic:
 -- Shared/ServerLuckFormat (spec: scripts/tests/ServerLuckFormat.spec.luau).
 
@@ -46,8 +46,8 @@ local function ensureChip()
 
 	local f = Instance.new("Frame")
 	f.Name = "Chip"
-	f.AnchorPoint = Vector2.new(0, 0.5)
-	f.Position = UDim2.new(0, 8, 0.5, 0)
+	f.AnchorPoint = Vector2.new(0.5, 0)
+	f.Position = UDim2.new(0.5, 0, 0, 56)
 	f.Size = UDim2.fromOffset(0, 30)
 	f.AutomaticSize = Enum.AutomaticSize.X
 	f.BackgroundColor3 = PANEL
