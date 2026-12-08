@@ -32,15 +32,15 @@ changes prices and never turns on the trade flags (`Config/Trade.enabled`, `Conf
 | B16 | Experience questionnaire (maturity / content labels) answered in the Dashboard | muhammet842 | Open |
 | B17 | Group/owner and Droners group set up as in `store-listing.md` section 7 | Kosmint | Open |
 | B18 | Pet texts match the models (Nimbus cloud cub, Comet kitten, Luna moon bunny): in game (`Config/Creatures` lore) and the Pet1-3 Dashboard descriptions from `store-listing.md` section 6 | Lead (game), Advisor (Dashboard) | Game Done (#764); Dashboard Open (Advisor) |
-| B19 | Pet purchase: the pet joins a free buddy slot by itself (or a message says "Storage → + BUDDY" when slots are full), a permanent line on the pet card, message only after the server granted it (#769) | Kosmint Claude | Open |
-| B20 | Server Luck: an announcement for the whole server (who, how many x, how many minutes) and a countdown chip at the base and in flight, also for players who join later (#770) | Kosmint Claude | Open |
-| B21 | Buddies explained: a line in the Storage panel, "buddy" wording on the HUD chip and the +1 Pet Slot / Pet Trail cards (#771) | Lead | Open (PR #775) |
+| B19 | Pet purchase: the pet joins a free buddy slot by itself (or a message says "Storage → + BUDDY" when slots are full), a permanent line on the pet card, message only after the server granted it (#769) | Kosmint Claude | Done (PR #774; lead Studio test PC + phone, toast above the Shop) |
+| B20 | Server Luck: an announcement for the whole server (who, how many x, how many minutes) and a countdown chip at the base and in flight, also for players who join later (#770) | Kosmint Claude | Done (PR #776; lead Studio test phone, base + flight + Shop open) |
+| B21 | Buddies explained: a line in the Storage panel, "buddy" wording on the HUD chip and the +1 Pet Slot / Pet Trail cards (#771) | Lead | Done (PR #775; phone Storage row fixed in #779) |
 
 Done since the first version: #750 new-player copy (#757), #751 wallet glow (#758), sound gaps from the
 audit #755 (#759). Phone performance on a real device: human test E (Studio's simulator runs at 60 FPS
 and can't show phone memory).
 
-After the blockers, not blocking the release: #772 messages after potion / coin pack / skin purchases and the group gift, #773 rewards outside the shop that are silent or don't say where they went.
+After the blockers, not blocking the release: #772 messages after potion / coin pack / skin purchases and the group gift, #773 rewards outside the shop that are silent or don't say where they went (both with Kosmint Claude, using `PurchaseNoticeController.show` from #774).
 
 Not in the first release: Chapter 2 sky art #404 (`post-release`).
 
