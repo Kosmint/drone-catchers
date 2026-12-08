@@ -47,11 +47,11 @@ Player-test findings (2026-12-08), all before the public release:
 | # | Item | Owner | Status |
 |---|------|-------|--------|
 | P1 | Quest card counter / tail / next-quest line, buddy chip on two lines (#784) | Kosmint Claude | Done (#791) |
-| P2 | Fusion panel: nothing behind it, square slots in one row, odds box, fixed status lines; Evolution checked (#786) | Kosmint Claude | Open |
-| P3 | Sky Map spacing, Potions scroll (PC wheel OK with 6 and 9 types; phone drag in human test E), station badge grid (#785) | Kosmint Claude | Done (#790) |
-| P4 | Inventory button in the left column, filters with counts, equip buddies (#787) | Kosmint Claude | Open |
+| P2 | Fusion panel: nothing behind it, square slots in one row, odds box, fixed status lines; Evolution checked (#786) | Kosmint Claude | Done (#793) |
+| P3 | Sky Map spacing, Potions scroll (PC wheel and phone-simulator drag OK with 9 types), station badge grid (#785) | Kosmint Claude | Done (#790) |
+| P4 | Inventory button in the left column, filters with counts, equip buddies (#787) | Kosmint Claude | Done (#794) |
 | P5 | Permanent land plaques removed; For Sale sign says what the land gives (#788) | Lead | Done (#789) |
-| P6 | East Terrace crystals and shrubs, Lab Wing redo (#788; place v693) | Lead | Waiting (muhammet842's approval on #703) |
+| P6 | East Terrace crystals and shrubs, Lab Wing redo (#788; place v695) | Lead | East Terrace approved; Lab Wing round 2 waiting (muhammet842's approval on #703) |
 
 Not in the first release: Chapter 2 sky art #404 (`post-release`).
 
