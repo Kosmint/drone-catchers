@@ -97,6 +97,9 @@ local ascent = {
 	t = 0, -- s since enterAscent
 	duration = Rocket.ascentSeconds, -- ascent length (frame/FOV ramps)
 	yaw = 0, -- rad: side the camera films from (0 = +Z, like the flight camera)
+	padY = 0, -- pad top Y (rocket base at lift-off)
+	rocket = nil :: Model?,
+	camD = 60, -- smoothed camera distance (pulled in by the base geometry ray)
 	frame0 = 40, -- studs framed vertically at lift-off (from the rocket's height)
 	fromCF = CFrame.identity, -- base camera at enterAscent
 	fromFov = 70,
@@ -120,14 +123,42 @@ end
 
 -- the side-on ascent pose around `look`: the same close frame, tilt and FOV for the whole climb
 -- (the intro eases in from the base camera, the blend carries it into the flight scene)
-local function ascentPose(look: Vector3): (CFrame, number)
+local function ascentPose(look: Vector3, dt: number): (CFrame, number)
 	local fov = ASCENT_END_FOV
 	local frame = ascent.frame0
 	local d = (frame / 2) / math.tan(math.rad(fov / 2))
-	-- aim a bit below the rocket so it sits in the upper part with the flame and smoke under it
-	local aim = look - Vector3.yAxis * (frame * ASCENT_AIM_DROP)
+	-- the aim drop eases in as the rocket clears the pad, so lift-off never starts below the plaza
+	local w = smooth01((look.Y - ascent.padY) / (frame * 0.6))
+	local aim = look - Vector3.yAxis * (frame * ASCENT_AIM_DROP * w)
 	local dir = Vector3.new(math.sin(ascent.yaw), ASCENT_TILT, math.cos(ascent.yaw)).Unit
-	return CFrame.lookAt(aim + dir * d, aim), fov
+	-- never film from inside base geometry: pull the camera in front of the first solid hit
+	local target = d
+	local params = RaycastParams.new()
+	params.RespectCanCollide = true
+	local ignore: { Instance } = {}
+	local rocket = ascent.rocket
+	if rocket then
+		-- the rocket's folder also holds its effects and the cloud layer
+		table.insert(ignore, rocket.Parent or rocket)
+	end
+	local char = Players.LocalPlayer.Character
+	if char then
+		table.insert(ignore, char)
+	end
+	params.FilterDescendantsInstances = ignore
+	local hit = workspace:Raycast(aim, dir * d, params)
+	if hit then
+		target = math.max(4, hit.Distance - 1)
+	end
+	local rate = if target < ascent.camD then 12 else 3 -- in fast, out slowly: no pop
+	ascent.camD += (target - ascent.camD) * (1 - math.exp(-rate * dt))
+	local eye = aim + dir * ascent.camD
+	-- and never below the pad top
+	local minY = ascent.padY + 4
+	if eye.Y < minY then
+		eye = Vector3.new(eye.X, minY, eye.Z)
+	end
+	return CFrame.lookAt(eye, aim), fov
 end
 
 function CameraController.enterAscent(rocket: Model?)
@@ -143,7 +174,10 @@ function CameraController.enterAscent(rocket: Model?)
 	ascent.fromFov = cam.FieldOfView
 	ascent.frame0 = 40
 	ascent.yaw = 0
+	ascent.rocket = rocket
+	ascent.padY = -1e9
 	if rocket then
+		ascent.padY = rocket:GetPivot().Position.Y - rocket:GetExtentsSize().Y / 2
 		ascent.frame0 = math.clamp(rocket:GetExtentsSize().Y * 2.2, 24, 90)
 		local yaw = rocket:GetAttribute("CameraYaw")
 		if typeof(yaw) == "number" then
@@ -154,6 +188,7 @@ function CameraController.enterAscent(rocket: Model?)
 			ascent.duration = secs
 		end
 		ascent.focus = rocket:GetPivot().Position
+		ascent.camD = (ascent.frame0 / 2) / math.tan(math.rad(ASCENT_END_FOV / 2))
 	else
 		ascent.focus = cam.Focus.Position
 	end
@@ -191,7 +226,7 @@ function CameraController.updateAscent(dt: number, target: Vector3)
 	ascent.raw = target
 	local k = 1 - math.exp(-ASCENT_FOLLOW * dt)
 	ascent.focus = ascent.focus:Lerp(target, k)
-	local shot, fov = ascentPose(ascent.focus)
+	local shot, fov = ascentPose(ascent.focus, dt)
 	local intro = smooth01(ascent.t / ASCENT_INTRO)
 	if intro < 1 then
 		-- ease out of the base camera (position, rotation and FOV) so lift-off never pops
