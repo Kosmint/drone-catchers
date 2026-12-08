@@ -18,6 +18,7 @@ local Balance = require(Shared.Config.Balance)
 local Expansions = require(Shared.Config.Expansions)
 local ExpansionRules = require(Shared.ExpansionRules)
 local NumberFormat = require(Shared.Util.NumberFormat)
+local WelcomeBackRules = require(Shared.WelcomeBackRules)
 
 local Controllers = script.Parent
 local AudioController = require(Controllers.AudioController)
@@ -428,7 +429,15 @@ function WelcomeBackController.init()
 		local away = if type(seconds) == "number" and seconds == seconds then math.max(0, seconds) else 0
 		-- give the HUD a moment to appear so the card isn't the first thing drawn on a blank screen
 		local capSeconds = if type(cap) == "number" and cap == cap and cap > 0 and cap < math.huge then cap else nil
-		task.delay(1.5, showWelcome, coins, away, capSeconds)
+		if WelcomeBackRules.shouldShowCard(away) then
+			task.delay(1.5, showWelcome, coins, away, capSeconds)
+		else
+			-- short absence (reconnect, server hop): a small toast, never the modal over LAUNCH
+			local n = WelcomeBackRules.toastCoins(coins)
+			if n then
+				task.delay(1.5, showToast, string.format("+%s coins while you were away", NumberFormat.short(n)))
+			end
+		end
 	end)
 	Net.on("Notify", function(text: unknown)
 		if type(text) == "string" and #text > 0 then
