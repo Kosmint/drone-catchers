@@ -22,6 +22,7 @@ local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
+local AudioController = require(Controllers.AudioController)
 local BaseEvents = require(Controllers.BaseEvents)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
@@ -554,6 +555,7 @@ local function onBuyClicked(row: RowWidgets, amount: (number | string)?)
 			if r.ok then
 				local newLevel = r.level or 1
 				flashRow(row)
+				AudioController.play("UpgradeBought")
 				if (r.bought or 1) > 1 then
 					setStatus(
 						string.format(

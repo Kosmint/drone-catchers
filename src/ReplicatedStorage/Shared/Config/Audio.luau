@@ -73,7 +73,9 @@ Audio.loops = {
 	-- Sky Events (SkyEventFx, #284): a soft layer while an event is on in the zone you fly in. Which
 	-- event uses which key: Fx's LOOP_FOR. "" = nothing yet, a human picks it by ear on #118.
 	SkyEventStorm = { id = "rbxassetid://9119414091", volume = 0.1 }, -- Spaceship Interior Rocket Engine (the lightning rumble), 36 s, very low
-	SkyEventHum = { id = "", volume = 0.12 }, -- none yet: a soft airy shimmer for the calm events
+	SkyEventHum = { id = "rbxassetid://9119392620", volume = 0.12 }, -- Space Presence 2, 46.7 s (soft airy shimmer for the calm events)
+	-- the beam while it is held in flight (BeamController): fades in on press, out on release / recall / end
+	BeamHum = { id = "rbxassetid://9125566994", volume = 0.15 }, -- Force Field Sci Fi Constant Deep Pulsing Hum 1, 27 s
 } :: { [string]: Loop }
 
 -- one-shots, keyed by event (hazard modules and controllers play these by key)
@@ -111,13 +113,20 @@ Audio.sfx = {
 	-- launch sequence (LaunchFx, Stage 4 #152)
 	LaunchCountdown = { id = "rbxassetid://9125530803", volume = 0.6, maxDuration = 0.6, fadeOut = 0.1 }, -- Electronic Blips Crystalline, 0.56 s
 	LaunchIgnition = { id = "rbxassetid://9119379409", volume = 0.9, maxDuration = 2, fadeOut = 0.6 }, -- Solar Whoosh Short 2, 4.5 s
-	LaunchRumble = { id = "", maxDuration = 2, fadeOut = 0.6 }, -- none yet: a short rumble only
+	LaunchRumble = { id = "rbxassetid://9119409849", volume = 0.5, maxDuration = 2, fadeOut = 0.6 }, -- Space Ship Constant Airy Rattling Presence 1, 46.9 s, cut at 2 s
 	-- a Sky Event starts while you fly in its zone (SkyEventFx, #284); reuses the sparkle burst
 	SkyEventStart = { id = "rbxassetid://9126072452", volume = 0.5, maxDuration = 1.6, fadeOut = 0.4 }, -- Synth Sparkle Bell Burst 8, 1.6 s
 	-- Skin Bay sound accents (#656): own keys (reused clips) so SfxLimiter never mixes them with the launch or catch sounds
 	SkinAccentWhoosh = { id = "rbxassetid://9119380378", volume = 0.5, maxDuration = 1.2, fadeOut = 0.4 }, -- Solar Whoosh Short 3
 	SkinAccentHum = { id = "rbxassetid://9119392328", volume = 0.4, maxDuration = 1.2, fadeOut = 0.4 }, -- Space Presence 1 (airy, hollow, soft), cut at 1.2 s
 	SkinAccentChime = { id = "rbxassetid://9126072453", volume = 0.5, maxDuration = 1, fadeOut = 0.3 }, -- Synth Sparkle Bell Burst 7
+	-- coming home and the debrief (#755)
+	Recall = { id = "rbxassetid://9114374049", maxDuration = 1.5, fadeOut = 0.4 }, -- Fast Pass By Airy Whooshes Windy 8, 2.2 s
+	DebriefShow = { id = "rbxassetid://9125635430", volume = 0.7, maxDuration = 1.6, fadeOut = 0.4 }, -- Magical Exit Sparkling Pass Bys Clinking Chimes 5, 3.5 s
+	-- coins arrive: Market sale, Daily reward (#755)
+	CoinsIn = { id = "rbxassetid://9113849492", maxDuration = 1.2, fadeOut = 0.3 }, -- Coins Or Keys Jingle 6, 2.0 s
+	-- a Hangar upgrade was bought (server confirmed, #755)
+	UpgradeBought = { id = "rbxassetid://9116409842", volume = 0.7, maxDuration = 1.2, fadeOut = 0.4 }, -- Magic Swirling Tone 1, 5.0 s
 	-- UI
 	Click = { id = "rbxassetid://88442833509532", volume = 0.5, maxDuration = 0.3, fadeOut = 0.05 }, -- ui-simple-button-click, 0.03 s
 	Warning = { id = "rbxassetid://98180814011947", volume = 0.6, maxDuration = 1.5, fadeOut = 0.3 }, -- ui warning alert beep, 2.0 s

@@ -17,6 +17,7 @@ local MockShared = require("./lib/MockShared")
 -- Intentional asset-id reuses across Audio.music / ambience / loops / sfx.
 -- Keys are sorted alphabetically as "tableA.keyA|tableB.keyB" -> one-line reason.
 local ALLOWED_SHARED: { [string]: string } = {
+	["ambience.MoonApproach|loops.SkyEventHum"] = "SkyEventHum is the same quiet Space Presence 2 clip as the Moon Approach ambience (#755)",
 	["ambience.LowOrbit|sfx.SkinAccentHum"] = "Skin Bay hum accent reuses LowOrbit space presence (#656)",
 	["loops.SkyEventStorm|sfx.LightningRumble"] = "SkyEventStorm loops the lightning rumble clip (#284)",
 	["sfx.CatchT0|sfx.CatchT1"] = "CatchT1 intentionally reuses CatchT0 a touch louder",
@@ -32,6 +33,7 @@ local Audio = mock.require(Shared.Config.Audio)
 local Celebrations = mock.require(Shared.Config.Celebrations)
 local Chapters = mock.require(Shared.Config.Chapters)
 local Expansions = mock.require(Shared.Config.Expansions)
+local Soundscape = mock.require(Shared.Config.Soundscape)
 local SkinFxStyle = mock.require(Shared.SkinFxStyle)
 
 local failures, passed = 0, 0
@@ -168,6 +170,23 @@ end
 local glide = Audio.loops.ZeroGGlide
 check(glide ~= nil and glide.id ~= "", "loops.ZeroGGlide is set")
 check(glide ~= nil and glide.volume > 0 and glide.volume <= 0.25, "loops.ZeroGGlide is quiet (<= 0.25)")
+
+-- 6b. the sound gaps filled in #755: every key is set, quiet loops stay quiet, the rare call is cut
+for _, key in { "CoinsIn", "UpgradeBought", "Recall", "DebriefShow", "LaunchRumble" } do
+	check(Audio.sfx[key] ~= nil and Audio.sfx[key].id ~= "", "sfx." .. key .. " has an id")
+	check(Audio.celebrations[key] == nil, "sfx." .. key .. " is an effect (<= 2 s)")
+end
+for _, key in { "BeamHum", "SkyEventHum" } do
+	check(Audio.loops[key] ~= nil and Audio.loops[key].id ~= "", "loops." .. key .. " has an id")
+	check(Audio.loops[key].volume <= 0.2, "loops." .. key .. " is quiet (<= 0.2)")
+end
+local rare = Soundscape.rareCall
+check(isValidAssetId(rare.id), "Soundscape.rareCall.id is set")
+check(type(rare.maxDuration) == "number" and rare.maxDuration <= 2.5, "Soundscape.rareCall is cut at 2.5 s or less")
+check(
+	type(rare.fadeOut) == "number" and rare.fadeOut > 0 and rare.fadeOut < rare.maxDuration,
+	"Soundscape.rareCall has a fadeOut shorter than its maxDuration"
+)
 
 -- 7. no two keys share an asset id unless explicitly listed in ALLOWED_SHARED (#688)
 local keysByAssetId: { [string]: { string } } = {}

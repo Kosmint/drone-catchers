@@ -36,8 +36,10 @@ Soundscape.pan = { minOffset = 60, maxOffset = 90, volume = 0.5, maxDistance = 2
 
 -- rare creature call: an off-screen Epic-or-rarer creature within `range` studs
 Soundscape.rareCall = {
-	id = "", -- PLACEHOLDER
+	id = "rbxassetid://9125927601", -- Shakuhachi Japanese Flute Long Drawn Out Tones 7, 13.2 s, cut at maxDuration
 	volume = 0.8,
+	maxDuration = 2.5, -- the clip is cut here with a fade (audio rules: a one-shot never runs on)
+	fadeOut = 0.7,
 	minRarity = "Epic",
 	cooldown = 25, -- seconds between calls (at most one chevron at a time)
 	range = 60, -- studs from the drone

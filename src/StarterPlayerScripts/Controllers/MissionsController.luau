@@ -28,6 +28,7 @@ local StreakRules = require(Shared.StreakRules)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
+local AudioController = require(Controllers.AudioController)
 local BaseEvents = require(Controllers.BaseEvents)
 local DataController = require(Controllers.DataController)
 local ExpeditionController = require(Controllers.ExpeditionController)
@@ -358,6 +359,9 @@ local function request(
 		end
 		if ok and typeof(res) == "table" and res.ok then
 			local paid = if rewardOf then rewardOf(res) or reward else reward
+			if remote == "ClaimDailyReward" then
+				AudioController.play("CoinsIn")
+			end
 			celebrate(rect, "+" .. Stage10View.rewardText(paid))
 			setStatus(okText, C.success)
 		else
