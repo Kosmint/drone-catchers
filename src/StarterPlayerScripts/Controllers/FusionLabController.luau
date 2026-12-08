@@ -29,6 +29,7 @@ local Net = require(Shared.Net)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local PanelClose = require(Shared.Util.PanelClose)
 local Rarities = require(Shared.Config.Rarities)
+local RarityText = require(Shared.RarityText)
 local Stats = require(Shared.Stats)
 local Trove = require(Shared.Util.Trove)
 
@@ -445,7 +446,7 @@ local function buildCard(
 			Text = "?",
 			Font = FONT_HEAVY,
 			TextScaled = true,
-			TextColor3 = rarity.color,
+			TextColor3 = RarityText.color(rarity),
 			TextTransparency = if dim then 0.6 else 0,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextYAlignment = Enum.TextYAlignment.Center,

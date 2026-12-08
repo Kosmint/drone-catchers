@@ -24,6 +24,7 @@ local CreatureIdleRunner = require(script.Parent.CreatureIdleRunner)
 local Creatures = require(Shared.Config.Creatures)
 local Modifiers = require(Shared.Config.Modifiers)
 local Rarities = require(Shared.Config.Rarities)
+local RarityText = require(Shared.RarityText)
 local EconomyRules = require(Shared.EconomyRules)
 local Net = require(Shared.Net)
 local Quality = require(Shared.Quality)
@@ -676,7 +677,7 @@ local function openCard(uid: string)
 		Font = FONT,
 		Text = string.upper(rarity.name),
 		TextSize = 12,
-		TextColor3 = rarity.color,
+		TextColor3 = RarityText.color(rarity),
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Size = UDim2.new(1, 0, 0, 15),
 		LayoutOrder = 2,
