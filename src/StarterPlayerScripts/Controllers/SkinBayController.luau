@@ -4,12 +4,14 @@
 -- station; this only finds it, it builds no scenery; if it does not exist yet nothing happens).
 --   * two tabs, Rockets and Drones; one card per skin (Shared/SkinBayView): owned / equipped,
 --     buy with coins (BuySkin), equip (EquipSkin), or the source hint for achievement / event skins
---   * Robux skins show their price and a disabled COMING SOON while the product id in
---     Config/Monetization is 0 (MonetizationService adds the prompt later): no fake buy buttons
+--   * Robux skins show their price and a disabled COMING SOON while their Config/Monetization
+--     product is off sale or id 0 (no fake buy buttons); on sale, R$ N BUY opens the Roblox checkout
+--     on a tap only (#730) and MonetizationService grants the skin (the card redraws from "skins")
 --   * the server decides; every reply reason is shown as a readable line (SkinBayView.reasonText)
 --   * the cards redraw live from DataController ("skins", "coins")
 -- Closes via X / Esc / B only (PanelClose). The effects themselves are SkinFx's.
 
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -19,6 +21,7 @@ local PanelClose = require(Shared.Util.PanelClose)
 local Trove = require(Shared.Util.Trove)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local SkinBayView = require(Shared.SkinBayView)
+local Skins = require(Shared.Config.Skins)
 
 local Controllers = script.Parent
 local BaseEvents = require(Controllers.BaseEvents)
@@ -52,6 +55,7 @@ local gui: ScreenGui? = nil
 local guiTrove: any = nil
 local isOpen = false
 local isBusy = false
+local pendingProduct: number? = nil -- the Robux skin product whose checkout is open (#730)
 local tab = "rocket"
 local hooked: { [ProximityPrompt]: boolean } = {}
 
@@ -123,6 +127,25 @@ local function request(remote: string, message: string, ...: any)
 			SkinBayController.refresh()
 		end
 	end)
+end
+
+-- Robux skin: open the Roblox checkout on a tap (never automatically); the grant comes from
+-- MonetizationService's ProcessReceipt and the card redraws from DataController "skins"
+local function promptRobux(skinId: string)
+	local skin = Skins.byId[skinId]
+	local productId = if skin then SkinBayView.productId(skin) else nil
+	if not productId then
+		return
+	end
+	pendingProduct = productId
+	local ok, err = pcall(function()
+		MarketplaceService:PromptProductPurchase(player, productId)
+	end)
+	if not ok then
+		pendingProduct = nil
+		warn("[SkinBayController] purchase prompt failed: " .. tostring(err))
+		setStatus("Could not open Roblox checkout. Try again.", C.danger)
+	end
 end
 
 local function buildChip(chip: SkinBayView.EffectChip, order: number, parent: Instance): Frame
@@ -341,7 +364,7 @@ local function buildCard(card: SkinBayView.Card, order: number, parent: Instance
 		Size = UDim2.fromOffset(136, 44),
 		BackgroundColor3 = if card.equipped
 			then C.panel
-			elseif active then (if card.action == "buy" then C.amber else C.green)
+			elseif active then (if card.action == "buy" or card.action == "robux" then C.amber else C.green)
 			else C.disabled,
 		BorderSizePixel = 0,
 		AutoButtonColor = active,
@@ -358,6 +381,8 @@ local function buildCard(card: SkinBayView.Card, order: number, parent: Instance
 				request("EquipSkin", card.name .. " equipped!", card.kind, card.id)
 			elseif card.action == "buy" then
 				request("BuySkin", card.name .. " is yours!", card.id)
+			elseif card.action == "robux" then
+				promptRobux(card.id)
 			end
 		end)
 	end
@@ -585,6 +610,20 @@ local function hookPrompt(inst: Instance)
 end
 
 function SkinBayController.start()
+	MarketplaceService.PromptProductPurchaseFinished:Connect(
+		function(userId: number, productId: number, isPurchased: boolean)
+			if userId ~= player.UserId or productId ~= pendingProduct then
+				return
+			end
+			pendingProduct = nil
+			if isPurchased then
+				setStatus("Thanks! Your skin is on its way.", C.green)
+			else
+				setStatus("", C.muted)
+			end
+		end
+	)
+
 	for _, d in workspace:GetDescendants() do
 		hookPrompt(d)
 	end

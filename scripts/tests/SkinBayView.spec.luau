@@ -49,7 +49,7 @@ check(find(SkinBayView.cards(data(25000), "rocket"), "SunsetStripes").enabled, "
 local comet = find(rockets, "CometChaser")
 check(comet.state == "soon" and comet.enabled == false and comet.action == "none", "Robux skin: COMING SOON, no action")
 check(comet.label:find("COMING SOON") ~= nil, "label says COMING SOON")
--- a Robux skin with a real id but off sale stays COMING SOON; once on sale it shows as premium
+-- a Robux skin with a real id but off sale stays COMING SOON; once on sale it can be bought (#730)
 do
 	local Monetization = mock.require(Shared.Config.Monetization)
 	local key = Skins.byId.CometChaser.source.product
@@ -58,8 +58,14 @@ do
 	local saved = entry.onSale
 	entry.onSale = true
 	local onSale = find(SkinBayView.cards(data(0), "rocket"), "CometChaser")
-	check(onSale.state == "robux" and onSale.label:find("PREMIUM") ~= nil, "on-sale Robux skin: PREMIUM")
+	check(onSale.state == "robux" and onSale.label:find("BUY") ~= nil, "on-sale Robux skin: BUY")
+	check(onSale.action == "robux" and onSale.enabled == true, "on-sale Robux skin: robux action, enabled")
+	check(SkinBayView.productId(Skins.byId.CometChaser) == entry.id, "productId of an on-sale skin")
+	local owned = find(SkinBayView.cards(data(0, { CometChaser = true }), "rocket"), "CometChaser")
+	check(owned.action == "equip", "owned Robux skin: equip, not buy again")
 	entry.onSale = saved
+	check(SkinBayView.productId(Skins.byId.CometChaser) == nil, "no productId while off sale")
+	check(SkinBayView.productId(Skins.byId.SunsetStripes) == nil, "no productId for a coin skin")
 end
 local nw = find(rockets, "NullWalker")
 check(nw.state == "locked" and nw.action == "none" and nw.hint:find("Achievement") ~= nil, "achievement hint")
