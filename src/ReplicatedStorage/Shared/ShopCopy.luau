@@ -21,6 +21,7 @@ export type TabId = "passes" | "pets" | "potions" | "coins"
 export type TabDef = {
 	id: TabId,
 	label: string,
+	restrictedLabel: string?,
 }
 
 export type OddsContext = {
@@ -50,9 +51,25 @@ local ShopCopy = {}
 ShopCopy.TABS = {
 	{ id = "passes", label = "Passes" },
 	{ id = "pets", label = "Pets" },
-	{ id = "potions", label = "Potions & Luck" },
+	{ id = "potions", label = "Potions & Luck", restrictedLabel = "Potions" },
 	{ id = "coins", label = "Coins" },
 } :: { TabDef }
+
+-- Display label for a shop tab. When `paidRandomRestricted ~= false` (nil fails closed, same rule
+-- as MonetizationRules.visibleFor), uses `restrictedLabel` if defined (e.g. "Potions" instead of
+-- "Potions & Luck" when all luck items are hidden).
+function ShopCopy.tabLabel(tabId: TabId, paidRandomRestricted: boolean?): string
+	local restricted = paidRandomRestricted ~= false
+	for _, tab in ShopCopy.TABS do
+		if tab.id == tabId then
+			if restricted and tab.restrictedLabel ~= nil then
+				return tab.restrictedLabel
+			end
+			return tab.label
+		end
+	end
+	return ""
+end
 
 ShopCopy.FOOTER_NOTE = "Everything in Drone Catchers can be reached for free. Purchases are optional."
 

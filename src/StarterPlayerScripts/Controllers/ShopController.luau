@@ -373,10 +373,12 @@ end
 -- Panel refresh
 ----------------------------------------------------------------------------
 local function updateTabs()
+	local restricted = isRestricted()
 	for _, tab in ShopCopy.TABS do
 		local btn = tabButtons[tab.id]
 		if btn then
 			local active = currentTab == tab.id
+			btn.Text = ShopCopy.tabLabel(tab.id, restricted)
 			btn.BackgroundColor3 = if active then C.cyan else C.inset
 			btn.TextColor3 = if active then C.cyanDark else C.fg
 		end
@@ -1106,6 +1108,7 @@ local function buildPanel(): ScreenGui
 		}),
 	})
 
+	local restricted = isRestricted()
 	local tabCount = #ShopCopy.TABS
 	local totalPad = (tabCount - 1) * 8
 	for i, tab in ShopCopy.TABS do
@@ -1116,7 +1119,7 @@ local function buildPanel(): ScreenGui
 			BackgroundColor3 = C.inset,
 			BorderSizePixel = 0,
 			Font = FONT_HEAVY,
-			Text = tab.label,
+			Text = ShopCopy.tabLabel(tab.id, restricted),
 			TextColor3 = C.fg,
 			TextSize = 18,
 			Parent = tabsFrame,

@@ -48,6 +48,22 @@ do
 	check(ShopCopy.TABS[3].id == "potions" and ShopCopy.TABS[3].label == "Potions & Luck", "tab 3 Potions & Luck")
 	check(ShopCopy.TABS[4].id == "coins" and ShopCopy.TABS[4].label == "Coins", "tab 4 Coins")
 
+	-- Tab labels: unrestricted vs restricted (nil fails closed like MonetizationRules.visibleFor)
+	check(ShopCopy.tabLabel("passes", false) == "Passes", "unrestricted passes tab label")
+	check(ShopCopy.tabLabel("pets", false) == "Pets", "unrestricted pets tab label")
+	check(ShopCopy.tabLabel("potions", false) == "Potions & Luck", "unrestricted potions tab label")
+	check(ShopCopy.tabLabel("coins", false) == "Coins", "unrestricted coins tab label")
+
+	check(ShopCopy.tabLabel("potions", true) == "Potions", "restricted=true: potions tab reads Potions")
+	check(ShopCopy.tabLabel("passes", true) == "Passes", "restricted=true: passes tab unchanged")
+	check(ShopCopy.tabLabel("pets", true) == "Pets", "restricted=true: pets tab unchanged")
+	check(ShopCopy.tabLabel("coins", true) == "Coins", "restricted=true: coins tab unchanged")
+
+	check(ShopCopy.tabLabel("potions", nil) == "Potions", "restricted=nil: potions tab reads Potions")
+	check(ShopCopy.tabLabel("passes", nil) == "Passes", "restricted=nil: passes tab unchanged")
+	check(ShopCopy.tabLabel("pets", nil) == "Pets", "restricted=nil: pets tab unchanged")
+	check(ShopCopy.tabLabel("coins", nil) == "Coins", "restricted=nil: coins tab unchanged")
+
 	-- Instant Recharge must NEVER appear in any shop tab, even if onSale becomes true (#650)
 	local instantRecharge = table.clone(Monetization.byKey.InstantRecharge)
 	instantRecharge.onSale = true
@@ -487,6 +503,9 @@ do
 	local samples: { string } = { ShopCopy.FOOTER_NOTE }
 	for _, tab in ShopCopy.TABS do
 		table.insert(samples, tab.label)
+		if tab.restrictedLabel then
+			table.insert(samples, tab.restrictedLabel)
+		end
 		table.insert(samples, ShopCopy.emptyText(tab.id))
 	end
 	for _, entry in Monetization.list do
