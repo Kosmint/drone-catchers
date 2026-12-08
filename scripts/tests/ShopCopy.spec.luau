@@ -42,10 +42,27 @@ end
 -- Tabs & filtering (onSale, id=0, restricted, Instant Recharge excluded)
 ----------------------------------------------------------------------------
 do
-	check(#ShopCopy.TABS == 3, "three shop tabs")
+	check(#ShopCopy.TABS == 4, "four shop tabs")
 	check(ShopCopy.TABS[1].id == "passes" and ShopCopy.TABS[1].label == "Passes", "tab 1 Passes")
-	check(ShopCopy.TABS[2].id == "potions" and ShopCopy.TABS[2].label == "Potions & Luck", "tab 2 Potions & Luck")
-	check(ShopCopy.TABS[3].id == "coins" and ShopCopy.TABS[3].label == "Coins", "tab 3 Coins")
+	check(ShopCopy.TABS[2].id == "pets" and ShopCopy.TABS[2].label == "Pets", "tab 2 Pets (between Passes and Potions)")
+	check(ShopCopy.TABS[3].id == "potions" and ShopCopy.TABS[3].label == "Potions & Luck", "tab 3 Potions & Luck")
+	check(ShopCopy.TABS[4].id == "coins" and ShopCopy.TABS[4].label == "Coins", "tab 4 Coins")
+
+	-- Tab labels: unrestricted vs restricted (nil fails closed like MonetizationRules.visibleFor)
+	check(ShopCopy.tabLabel("passes", false) == "Passes", "unrestricted passes tab label")
+	check(ShopCopy.tabLabel("pets", false) == "Pets", "unrestricted pets tab label")
+	check(ShopCopy.tabLabel("potions", false) == "Potions & Luck", "unrestricted potions tab label")
+	check(ShopCopy.tabLabel("coins", false) == "Coins", "unrestricted coins tab label")
+
+	check(ShopCopy.tabLabel("potions", true) == "Potions", "restricted=true: potions tab reads Potions")
+	check(ShopCopy.tabLabel("passes", true) == "Passes", "restricted=true: passes tab unchanged")
+	check(ShopCopy.tabLabel("pets", true) == "Pets", "restricted=true: pets tab unchanged")
+	check(ShopCopy.tabLabel("coins", true) == "Coins", "restricted=true: coins tab unchanged")
+
+	check(ShopCopy.tabLabel("potions", nil) == "Potions", "restricted=nil: potions tab reads Potions")
+	check(ShopCopy.tabLabel("passes", nil) == "Passes", "restricted=nil: passes tab unchanged")
+	check(ShopCopy.tabLabel("pets", nil) == "Pets", "restricted=nil: pets tab unchanged")
+	check(ShopCopy.tabLabel("coins", nil) == "Coins", "restricted=nil: coins tab unchanged")
 
 	-- Instant Recharge must NEVER appear in any shop tab, even if onSale becomes true (#650)
 	local instantRecharge = table.clone(Monetization.byKey.InstantRecharge)
@@ -98,9 +115,15 @@ do
 		check(not hasKey(rPotions, "PotionLuck1"), `{label}: PotionLuck1 hidden`)
 		check(not hasKey(rPotions, "PotionLuck2"), `{label}: PotionLuck2 hidden`)
 		check(not hasKey(rPotions, "ServerLuck"), `{label}: ServerLuck hidden`)
-		check(hasKey(rPotions, "PotionModifier"), `{label}: PotionModifier still visible`)
+		check(not hasKey(rPotions, "PotionModifier"), `{label}: PotionModifier hidden (changes odds)`)
 		check(hasKey(rPotions, "PotionSpeed"), `{label}: PotionSpeed still visible`)
-		check(#rPotions == 2, `{label}: 2 non-luck potions visible`)
+		check(#rPotions == 1, `{label}: only the Speed Potion visible`)
+		for _, e in Monetization.list do
+			check(
+				not (e.showsOdds == true and MonetizationRules.visibleFor(e, flag)),
+				`{label}: {e.key} shows odds, so hidden`
+			)
+		end
 
 		check(#rCoins == 3, `{label}: coin packs still visible`)
 	end
@@ -215,7 +238,7 @@ do
 		PotionLuck2 = "Adds 1 Luck Potion II (+1000% luck for 10 min) to your potions.",
 		PotionModifier = "Adds 1 Modifier Potion (x2 modifier chance for 30 min) to your potions.",
 		PotionSpeed = "Adds 1 Speed Potion (+30% drone speed for 30 min) to your potions.",
-		ServerLuck = "x2 luck for everyone in this server for 15 min (stacks up to 2h; ends when this server closes).",
+		ServerLuck = "x2 luck for everyone in this server for 15 min (stacks up to 2h, ends when this server closes).",
 	}
 	for key, want in EXPECTED_COPY do
 		local got = ShopCopy.description(Monetization.byKey[key])
@@ -315,7 +338,7 @@ do
 		cloneWithEffects("ServerLuck", {
 			{ kind = "serverLuck", mult = 3, seconds = 20 * 60, maxSeconds = 3 * 3600 },
 		}),
-		"x3 luck for everyone in this server for 20 min (stacks up to 3h; ends when this server closes).",
+		"x3 luck for everyone in this server for 20 min (stacks up to 3h, ends when this server closes).",
 		"ServerLuck derives mult, seconds, and maxSeconds from effects",
 		nil
 	)
@@ -480,6 +503,9 @@ do
 	local samples: { string } = { ShopCopy.FOOTER_NOTE }
 	for _, tab in ShopCopy.TABS do
 		table.insert(samples, tab.label)
+		if tab.restrictedLabel then
+			table.insert(samples, tab.restrictedLabel)
+		end
 		table.insert(samples, ShopCopy.emptyText(tab.id))
 	end
 	for _, entry in Monetization.list do
@@ -503,6 +529,86 @@ do
 			check(string.find(low, bad, 1, true) == nil, `no pressure phrase "{bad}" in "{text}"`)
 		end
 	end
+end
+
+----------------------------------------------------------------------------
+-- PETS tab (#678): exact pet, bonus from the real rule, owned counter
+----------------------------------------------------------------------------
+do
+	local Companions = mock.require(Shared.Config.Companions)
+	local Creatures = mock.require(Shared.Config.Creatures)
+	local function formatPct(frac: number): string
+		return tostring(math.floor(frac * 100 + 0.5))
+	end
+	local petKeys = { "Pet1", "Pet2", "Pet3" }
+
+	local sold: { any } = {}
+	for _, key in petKeys do
+		local entry = Monetization.byKey[key]
+		check(entry ~= nil and ShopCopy.tabOf(entry) == "pets", `{key} is on the pets tab`)
+		local live = table.clone(entry)
+		live.onSale = true
+		table.insert(sold, live)
+
+		local info = ShopCopy.petInfo(entry)
+		check(info ~= nil, `{key} petInfo exists`)
+		if info then
+			local def = Creatures.byId[info.creatureId]
+			check(def ~= nil and info.name == def.name, `{key} name comes from Config/Creatures`)
+			check(def ~= nil and info.lore == def.lore and #info.lore > 0, `{key} lore comes from Config/Creatures`)
+			local stat, amount = BoostRules.companionBonusOf({ id = info.creatureId, origin = "robux" } :: any)
+			check(stat ~= nil and amount == Companions.robuxBonus, `{key} bonus is the robux companion bonus`)
+			local want = BoostRules.describe({ [stat :: string] = amount })[1]
+			check(info.bonusText == want and #want > 0, `{key} bonus text from the real rule ("{info.bonusText}")`)
+			check(
+				string.find(info.bonusText, formatPct(Companions.robuxBonus) .. "%", 1, true) ~= nil,
+				`{key} bonus text carries the configured percent`
+			)
+		end
+	end
+
+	check(#ShopCopy.visibleEntries("pets", false, sold) == 3, "on-sale pets visible")
+	check(#ShopCopy.visibleEntries("pets", true, sold) == 3, "restricted accounts still see pets")
+	local off = table.clone(sold[1])
+	off.onSale = false
+	check(#ShopCopy.visibleEntries("pets", false, { off }) == 0, "onSale=false pet hidden")
+	local noId = table.clone(sold[1])
+	noId.id = 0
+	check(#ShopCopy.visibleEntries("pets", false, { noId }) == 0, "id 0 pet hidden")
+	for _, tabId in { "passes", "potions", "coins" } do
+		check(#ShopCopy.visibleEntries(tabId :: any, false, sold) == 0, `pets never show in {tabId}`)
+	end
+
+	-- existing products keep their tab
+	for _, entry in Monetization.list do
+		local isPet = false
+		for _, fx in entry.effects do
+			if fx.kind == "pet" then
+				isPet = true
+			end
+		end
+		if not isPet and entry.kind == "pass" then
+			check(ShopCopy.tabOf(entry) == "passes", `{entry.key} still on passes`)
+		end
+	end
+	check(ShopCopy.tabOf(Monetization.byKey.PotionLuck1) == "potions", "PotionLuck1 still on potions")
+	check(ShopCopy.tabOf(Monetization.byKey.ServerLuck) == "potions", "ServerLuck still on potions")
+
+	check(ShopCopy.petInfo(Monetization.byKey.LuckyDrone) == nil, "petInfo nil for a pass")
+	check(ShopCopy.petInfo(nil) == nil, "petInfo nil for nil")
+
+	local creatures = {
+		a = { id = "PetNimbus", origin = "robux" },
+		b = { id = "PetNimbus", origin = "robux" },
+		c = { id = "PetNimbus" },
+		d = { id = "PetNimbus", origin = "caught" },
+		e = { id = "PetComet", origin = "robux" },
+	}
+	check(ShopCopy.petsOwned(creatures, "PetNimbus") == 2, "owned counts only origin=robux copies")
+	check(ShopCopy.petsOwned(creatures, "PetComet") == 1, "owned counts other pet")
+	check(ShopCopy.petsOwned(creatures, "PetLuna") == 0, "owned zero when none")
+	check(ShopCopy.petsOwned(nil, "PetLuna") == 0, "owned zero for nil data")
+	check(string.find(ShopCopy.PET_NOTE, "traded", 1, true) ~= nil, "pet note says it can't be traded")
 end
 
 print(string.format("ShopCopy.spec: %d passed, %d failed", passed, failures))

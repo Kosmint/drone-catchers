@@ -48,6 +48,7 @@ local SkyEventFx = require(Controllers.SkyEventFx)
 local PlotLocator = require(Controllers.PlotLocator)
 local TechUnlockController = require(Controllers.TechUnlockController)
 local ModalState = require(Controllers.ModalState)
+local RechargeOfferController = require(Controllers.RechargeOfferController)
 local RiftClientController = require(Controllers.RiftClientController)
 local RiftHazardController = require(Controllers.RiftHazardController)
 
@@ -59,8 +60,8 @@ local DANGER = Color3.fromRGB(255, 90, 110)
 
 local ExpeditionController = {}
 
--- base | launching (countdown, minigame, ascent: Stage 4 #150) | flight | returning | exploding |
--- closing | results
+-- base | launching (countdown, minigame, ascent: Stage 4 #150) | flight | rechargeOffer |
+-- returning | exploding | closing | results
 local phase = "base"
 local run: any = nil
 local cargoColors: { Color3 } = {}
@@ -68,6 +69,7 @@ local loopConn: RBXScriptConnection? = nil
 local cooldownUntil = 0
 local hudTimer = 0
 local lowBatteryWarned = false
+local rechargesThisRun = 0
 local forcedResults: any = nil
 -- rift (#505): RiftOpened can arrive just before this client's deploy; it waits here until then
 local pendingRift: { runId: number, info: any, at: number }? = nil
@@ -176,7 +178,7 @@ local function stepFlight(rawDt: number)
 		HUDController.updateFlight(fs, os.clock())
 		if not lowBatteryWarned and fs.battery / fs.batteryMax < Balance.battery.lowThreshold and not fs.diving then
 			lowBatteryWarned = true
-			HUDController.toast("Battery low: recall soon", DANGER, true)
+			HUDController.toast("Battery low: Recall soon", DANGER, true)
 		end
 	end
 
@@ -496,6 +498,7 @@ local function launch(chapterId: number?)
 	run = res
 	forcedResults = nil
 	lowBatteryWarned = false
+	rechargesThisRun = 0
 	cargoColors = {}
 	-- the server's cooldown for this launch (aquarium launchCooldown boost, #208)
 	local cd = tonumber(res.cooldown)
@@ -525,6 +528,7 @@ end
 function finishFlight()
 	-- first: an error in a finish() below must never leave the player frozen without touch controls
 	setCharacterControls(true)
+	RechargeOfferController.hide()
 	leaveRift()
 	if loopConn then
 		loopConn:Disconnect()
@@ -602,9 +606,10 @@ local function closeRun(reason: string, covered: boolean?)
 end
 
 function endRun(reason: string)
-	if not phaseIs("flight") then
+	if not (phaseIs("flight") or phaseIs("rechargeOffer")) then
 		return
 	end
+	RechargeOfferController.hide()
 	phase = "returning"
 	-- Recall or an empty battery (#357): the drone dives out of the frame while the camera holds,
 	-- the launch clouds cover the screen, the world swaps back behind them and they part on the base.
@@ -614,7 +619,7 @@ function endRun(reason: string)
 	InputController.setMode("none")
 	HazardClient.stopAll()
 	if reason == "battery" then
-		HUDController.toast("Battery empty: emergency tow", DANGER, true)
+		HUDController.toast("Battery empty: Emergency Tow", DANGER, true)
 	else
 		task.spawn(function()
 			-- the server stops the battery clock here; retry once if the call failed
@@ -648,12 +653,36 @@ function endRun(reason: string)
 	closeRun(reason, CloudTransition.isCovered())
 end
 
+-- Empty battery (#650): offer Instant Recharge next to the free Emergency Tow once per flight
+-- when visible; otherwise start the tow immediately.
+local function onBatteryEmpty()
+	if not phaseIs("flight") then
+		return
+	end
+	if not RechargeOfferController.canOffer(rechargesThisRun) then
+		endRun("battery")
+		return
+	end
+	local myRun = run
+	phase = "rechargeOffer"
+	InputController.setMode("none")
+	local fs = FlightController.state
+	fs.locked = true
+	fs.beaming = false
+	RechargeOfferController.show(function()
+		if run == myRun and phaseIs("rechargeOffer") then
+			task.spawn(endRun, "battery")
+		end
+	end)
+end
+
 -- Hull 0 (server-confirmed through HazardEvents.HullChanged): controls off, the drone pops
 -- and the emergency capsule streaks home; the server decides what the capsule saved.
 local function explode()
-	if not (phaseIs("flight") or phaseIs("returning")) then
+	if not (phaseIs("flight") or phaseIs("rechargeOffer") or phaseIs("returning")) then
 		return
 	end
+	RechargeOfferController.hide()
 	phase = "exploding" -- not "flight": the beam switches off, Recall/battery are ignored
 	InputController.setMode("none")
 	local fs = FlightController.state
@@ -672,7 +701,7 @@ end
 -- A caught creature reached the drone: fill the cargo slot and bounce the drone.
 -- The toast, shake and celebration are CelebrationController's (CatchEvents.Landed).
 local function onLanded(info: CatchEvents.CatchInfo)
-	if info.isTest or not run or not (phaseIs("flight") or phaseIs("returning")) then
+	if info.isTest or not run or not (phaseIs("flight") or phaseIs("rechargeOffer") or phaseIs("returning")) then
 		return
 	end
 	table.insert(cargoColors, info.rarity.color)
@@ -681,7 +710,7 @@ local function onLanded(info: CatchEvents.CatchInfo)
 
 	if cargoColors[run.stats.cargo] then
 		HUDController.toast(
-			if InputController.hasTouchControls() then "Cargo full: tap RECALL" else "Cargo full: press R to recall",
+			if InputController.hasTouchControls() then "Cargo full: tap RECALL" else "Cargo full: press R to Recall",
 			PEACH
 		)
 	end
@@ -713,7 +742,7 @@ function ExpeditionController.init()
 		task.spawn(endRun, "recall")
 	end)
 	FlightController.BatteryEmpty:Connect(function()
-		task.spawn(endRun, "battery")
+		task.spawn(onBatteryEmpty)
 	end)
 	FlightController.ZoneChanged:Connect(function(zone, first)
 		if first then
@@ -741,7 +770,7 @@ function ExpeditionController.init()
 	end)
 	BeamController.CargoFull:Connect(function()
 		HUDController.toast(
-			if InputController.hasTouchControls() then "Cargo full: tap RECALL" else "Cargo full: press R to recall",
+			if InputController.hasTouchControls() then "Cargo full: tap RECALL" else "Cargo full: press R to Recall",
 			PEACH
 		)
 	end)
@@ -749,9 +778,40 @@ function ExpeditionController.init()
 		CameraController.shake(0.08)
 	end)
 	HazardEvents.HullChanged:Connect(function(hull: number)
-		if hull <= 0 and (phaseIs("flight") or phaseIs("returning")) then
+		if hull <= 0 and (phaseIs("flight") or phaseIs("rechargeOffer") or phaseIs("returning")) then
 			task.spawn(explode)
 		end
+	end)
+	-- Instant Recharge (#650): server grants a full battery bar; refill and continue the flight.
+	Net.on("BatteryRecharged", function(payload: unknown)
+		if typeof(payload) ~= "table" or not run then
+			return
+		end
+		if not (phaseIs("flight") or phaseIs("rechargeOffer")) then
+			return
+		end
+		local p = payload :: { runId: unknown, battery: unknown }
+		if p.runId ~= run.runId then
+			return
+		end
+		local battery = p.battery
+		if typeof(battery) ~= "number" or battery ~= battery or battery <= 0 or battery == math.huge then
+			return
+		end
+		rechargesThisRun += 1
+		local fs = FlightController.state
+		fs.batteryMax = math.max(fs.batteryMax, battery)
+		fs.battery = math.min(fs.batteryMax, battery)
+		fs.batteryFired = false
+		lowBatteryWarned = false
+		if phaseIs("rechargeOffer") then
+			RechargeOfferController.hide()
+			phase = "flight"
+			fs.locked = false
+			InputController.setMode("flight")
+		end
+		HUDController.updateFlight(fs, os.clock())
+		HUDController.toast("Battery recharged!", CYAN, true)
 	end)
 	Net.on("RiftOpened", function(runId: unknown, info: unknown)
 		if not run or runId ~= run.runId or inRift then

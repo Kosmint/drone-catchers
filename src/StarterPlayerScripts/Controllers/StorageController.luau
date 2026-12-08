@@ -987,7 +987,7 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 				local text = if bonus ~= "" and not wasOn then (msgText .. " " .. bonus) else msgText
 				setStatus(text, C.buddy, 3)
 			else
-				setStatus(if callOk then tostring(msg) else "Could not update buddy", C.danger, 3)
+				setStatus(if callOk then tostring(msg) else "Could not update companion", C.danger, 3)
 			end
 			refreshCreatures()
 		end)
@@ -1321,7 +1321,7 @@ local function onUpgradeClicked()
 				setStatus(msg, if r.reason == "coins" or r.reason == "busy" then C.danger else C.amber, 3)
 			end
 		else
-			setStatus("Upgrade failed, try again", C.danger, 3)
+			setStatus("Upgrade failed. Try again.", C.danger, 3)
 		end
 		refreshChip()
 		refreshCapacity()

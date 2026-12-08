@@ -14,13 +14,14 @@
 --   EquipCompanion(uid: string)   -> { ok, equipped?, reason? }   equipped = the new list of uids
 --   UnequipCompanion(uid: string) -> { ok, equipped?, reason? }
 --   Reasons: "bad", "no_data", "not_owned", "already", "full", "not_equipped".
---   Slots: BoostRules.companionSlots (1, +1 with the Chapter 1 book complete, max 3), saved in
+--   Slots: BoostRules.companionSlots (1, +1 with the Chapter 1 book complete, +1 with the PetSlot pass, max 3), saved in
 --   data.companions.slots. A creature may be placed in the aquarium AND be a companion (the same
 --   creature); EconomyService refuses to sell an equipped one. The bonus adds into the aquarium
 --   totals under the same caps (BoostRules.totalsWith): income live, runs snapshot at launch.
 --   Replication: character attribute "Companions" = comma-separated "<creatureId>:<stage>"
 --   (e.g. "DuskManta:1,CloudPuff:3"), so every client renders everyone's companions with their
---   stage look (CreatureLook) without a remote.
+--   stage look (CreatureLook) without a remote. Character attribute "PetTrail" = true while the
+--   player owns the Pet Trail pass (#682); the client draws the trail.
 --
 -- API: CreatureService.totals(player) -> BoostRules.Totals   (aquarium + companions right now)
 --      CreatureService.equipped(player) -> { string }          equipped uids (cleaned)
@@ -41,6 +42,7 @@ local Companions = require(Shared.Config.Companions)
 local ExpansionRules = require(Shared.ExpansionRules)
 local Creatures = require(Shared.Config.Creatures)
 local CreatureLook = require(Shared.CreatureLook)
+local MonetizationRules = require(Shared.MonetizationRules)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local TradeLocks = require(script.Parent.TradeLocks)
@@ -52,6 +54,7 @@ type Result = { ok: boolean, placed: { string }?, reason: string? }
 type CompanionResult = { ok: boolean, equipped: { string }?, reason: string? }
 
 local ATTRIBUTE = "Companions"
+local TRAIL_ATTRIBUTE = "PetTrail" -- true on the character while the player owns the Pet Trail pass
 
 local function slotsOf(data: any): number
 	return ExpansionRules.slotsFor(data) -- habitat.slots + base expansion bonus (#270)
@@ -67,7 +70,7 @@ end
 
 -- companion slots from the collection (saved so the client can show them)
 local function companionSlotsOf(data: any): number
-	return BoostRules.companionSlots(data.collection)
+	return BoostRules.companionSlotsOf(data)
 end
 
 -- data.companions, created if missing, the equipped list cleaned of uids that no longer exist and
@@ -112,6 +115,11 @@ local function replicate(player: Player)
 	local value = table.concat(ids, ",")
 	if character:GetAttribute(ATTRIBUTE) ~= value then
 		character:SetAttribute(ATTRIBUTE, value)
+	end
+	-- Pet Trail pass (cosmetic, #682): the server decides, every client draws it
+	local trail: boolean? = if MonetizationRules.owns(data, "PetTrail") then true else nil
+	if character:GetAttribute(TRAIL_ATTRIBUTE) ~= trail then
+		character:SetAttribute(TRAIL_ATTRIBUTE, trail)
 	end
 end
 
@@ -291,6 +299,9 @@ local function registerDebug()
 		if not id or not Creatures.byId[id] then
 			return "unknown creature"
 		end
+		if (Creatures.byId[id] :: any).pet then
+			return "robux pet: use `receipt Pet1..3`"
+		end
 		local n = math.clamp(tonumber(count) or 1, 1, 100)
 		local st = math.clamp(tonumber(stage) or 1, 1, #Boosts.stageMult)
 		local now = os.time()
@@ -343,6 +354,11 @@ function CreatureService.init()
 	Net.on("EquipCompanion", onEquip)
 	Net.on("UnequipCompanion", onUnequip)
 	DataService.Loaded:Connect(onLoaded)
+	DataService.Changed:Connect(function(player: Player, key: string)
+		if key == "passes" then
+			CreatureService.refreshCompanions(player) -- slots + trail follow a pass bought mid-session
+		end
+	end)
 	Players.PlayerAdded:Connect(watchPlayer)
 	for _, player in Players:GetPlayers() do
 		watchPlayer(player)

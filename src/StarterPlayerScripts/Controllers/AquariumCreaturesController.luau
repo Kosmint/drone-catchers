@@ -24,6 +24,7 @@ local CreatureIdleRunner = require(script.Parent.CreatureIdleRunner)
 local Creatures = require(Shared.Config.Creatures)
 local Modifiers = require(Shared.Config.Modifiers)
 local Rarities = require(Shared.Config.Rarities)
+local RarityText = require(Shared.RarityText)
 local EconomyRules = require(Shared.EconomyRules)
 local Net = require(Shared.Net)
 local Quality = require(Shared.Quality)
@@ -391,7 +392,15 @@ local function getRefPosition(): Vector3?
 	return if cam then cam.CFrame.Position else nil
 end
 
+-- true once everything is switched off for the idle state (far away / in flight), so the
+-- per-frame loop doesn't re-walk the entries every frame; cleared when the active branch runs
+local highlightsCleared = false
+
 local function disableAllHighlights()
+	if highlightsCleared then
+		return
+	end
+	highlightsCleared = true
 	Quality.reportHighlights("aquarium", NO_DISTS)
 	for _, entry in entryList do
 		if entry.highlight and entry.highlight.Enabled then
@@ -668,7 +677,7 @@ local function openCard(uid: string)
 		Font = FONT,
 		Text = string.upper(rarity.name),
 		TextSize = 12,
-		TextColor3 = rarity.color,
+		TextColor3 = RarityText.color(rarity),
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Size = UDim2.new(1, 0, 0, 15),
 		LayoutOrder = 2,
@@ -1269,6 +1278,7 @@ function AquariumCreaturesController.start()
 			return
 		end
 
+		highlightsCleared = false
 		AquariumBoids.step(boidList, activeDome, dt)
 
 		local centerPos = center.Position

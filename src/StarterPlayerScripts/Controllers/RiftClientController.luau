@@ -44,7 +44,7 @@ local SKY_FADE_OUT = 2 -- seconds before the rift closes, it turns back
 -- the goal card (#580): the reward, how to catch, then the rule. Long enough to read (a 3 s card
 -- was gone before the playtester could read it); no ring starts while it is fully up (show's
 -- onEntered gets the seconds to hold the rings back)
-local GOAL_LINE_1 = "Rare rift creatures! Catch them before time runs out!"
+local GOAL_LINE_1 = "Rare Rift creatures! Catch them before time runs out!"
 local GOAL_LINE_2 = "Rings cost a hit. Lose them all and you're out."
 local GOAL_FADE_IN = 0.25
 local GOAL_HOLD = 6

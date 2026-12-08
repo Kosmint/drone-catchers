@@ -19,6 +19,7 @@ local Boosts = require(Shared.Config.Boosts)
 local CreatureLook = require(Shared.CreatureLook)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
+local RarityText = require(Shared.RarityText)
 local Rifts = require(Shared.Config.Rifts)
 local RiftCollectionView = require(Shared.RiftCollectionView)
 local SecretCardView = require(Shared.SecretCardView)
@@ -1262,7 +1263,7 @@ local function buildCreatureCard(
 			Text = "Rarity: " .. rarity.name,
 			Font = FONT,
 			TextSize = 12,
-			TextColor3 = rarity.color,
+			TextColor3 = RarityText.color(rarity),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			Position = UDim2.fromOffset(0, 22),
 			Size = UDim2.new(1, 0, 0, 18),
@@ -1499,7 +1500,7 @@ local function refreshOpenPanel()
 			zoneHeaderLabel.Text = riftSummary
 		end
 		if zoneHintLabel then
-			zoneHintLabel.Text = "Rolled rifts only; a forced rift is not counted"
+			zoneHintLabel.Text = "Rolled Rifts only. A forced Rift is not counted."
 			zoneHintLabel.TextColor3 = C.muted
 		end
 	end
@@ -2101,7 +2102,7 @@ local function open()
 		local titleLbl = trackText(
 			makeLabel({
 				Name = "ZoneName",
-				Text = "RIFTS",
+				Text = "Rifts",
 				Font = FONT_HEAVY,
 				TextSize = 14,
 				TextColor3 = C.muted,
@@ -2345,7 +2346,7 @@ local function open()
 		local lockLbl = trackText(
 			makeLabel({
 				Name = "Locked",
-				Text = "Find this rift to unlock",
+				Text = "Find this Rift to unlock",
 				Font = FONT_BODY,
 				TextSize = 12,
 				TextColor3 = C.amber,

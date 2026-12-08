@@ -6,6 +6,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
 
 local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
@@ -15,6 +16,8 @@ local ZoneLighting = require(Shared.Config.ZoneLighting)
 local Quality = require(Shared.Quality)
 local DataController = require(script.Parent.DataController)
 local PostFxController = require(script.Parent.PostFxController)
+local SkinFx = require(script.Parent.SkinFx)
+local SkinFxStyle = require(Shared.SkinFxStyle)
 local Signal = require(Shared.Util.Signal)
 local CatchEvents = require(script.Parent.CatchEvents)
 
@@ -120,6 +123,7 @@ type NavSpec = { part: BasePart?, color: Color3, phase: number }
 local navLights: { NavLight } = {}
 local thrustLight: PointLight? = nil
 local thrustEmitter: ParticleEmitter? = nil
+local thrustRateMult = 1 -- Skin Bay drone trail style (1 for the Default skin)
 local heatLight: PointLight? = nil
 local heatEmitter: ParticleEmitter? = nil
 local heatLevel = 0 -- 0..1 smoothed re-entry glow
@@ -405,6 +409,21 @@ local function spawnModel()
 	te.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 1) })
 	te.Rate = 0
 	te.Parent = ta
+	-- Skin Bay (#656): the equipped drone skin's trail restyles the steering thruster (Default: untouched)
+	thrustRateMult = 1
+	local trailPreset = SkinFx.presets(Players.LocalPlayer, "drone").trail
+	if trailPreset and not SkinFx.isDefault("trail", trailPreset) then
+		local look = SkinFxStyle.trail(trailPreset.style)
+		te.Color = ColorSequence.new(trailPreset.color, trailPreset.accent)
+		te.Lifetime = NumberRange.new(look.lifeMin, look.lifeMax)
+		te.SpreadAngle = Vector2.new(look.spread, look.spread)
+		te.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1.4 * look.sizeMult),
+			NumberSequenceKeypoint.new(1, 0.2),
+		})
+		tl.Color = trailPreset.color
+		thrustRateMult = look.rateMult
+	end
 	thrustLight, thrustEmitter = tl, te
 
 	-- re-entry glow (#67): soft orange light + sparks streaming up from the underside
@@ -534,7 +553,7 @@ local function updateModel(dt: number)
 		if on and math.abs(thrustLight.Brightness - b) > 0.05 then
 			thrustLight.Brightness = b
 		end
-		thrustEmitter.Rate = Quality.particleRate(6 + 54 * power)
+		thrustEmitter.Rate = Quality.particleRate((6 + 54 * power) * thrustRateMult)
 	end
 	-- re-entry glow: follows the exit dive (full at heatPeak of it), whatever the altitude (#357)
 	if heatLight and heatEmitter then

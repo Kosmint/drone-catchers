@@ -26,6 +26,7 @@ local FlightController = require(Controllers.FlightController)
 local AudioController = require(Controllers.AudioController)
 local ModalState = require(script.Parent.ModalState)
 local PanelLayout = require(script.Parent.PanelLayout)
+local PotionIcon = require(script.Parent.PotionIcon)
 local UiLayers = require(script.Parent.UiLayers)
 
 local PotionsController = {}
@@ -420,34 +421,7 @@ local function build()
 	make("UIStroke", { Color = C.cyan, Transparency = 0.35, Thickness = 1.8 }, btn)
 	button = btn
 	-- a little flask from frames: neck + round body with green liquid
-	local neck = make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromOffset(35, 14),
-		Size = UDim2.fromOffset(12, 14),
-		BackgroundColor3 = C.fg,
-		BorderSizePixel = 0,
-		ZIndex = 3,
-	}, btn)
-	corner(neck, 3)
-	local body = make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromOffset(35, 24),
-		Size = UDim2.fromOffset(34, 32),
-		BackgroundColor3 = C.fg,
-		BackgroundTransparency = 0.25,
-		BorderSizePixel = 0,
-		ZIndex = 3,
-	}, btn)
-	corner(body, 14)
-	local liquid = make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -3),
-		Size = UDim2.new(1, -6, 0, 17),
-		BackgroundColor3 = Color3.fromRGB(94, 214, 120),
-		BorderSizePixel = 0,
-		ZIndex = 4,
-	}, body)
-	corner(liquid, 10)
+	PotionIcon.build(btn, Color3.fromRGB(94, 214, 120), 42)
 	local badgeLabel: TextLabel = make("TextLabel", {
 		Name = "Badge",
 		AnchorPoint = Vector2.new(1, 0),

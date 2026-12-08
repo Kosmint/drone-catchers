@@ -448,9 +448,9 @@ local function refresh(def: StationDef)
 	if not q or buying[def.id] then
 		setBtn("...", C.disabled, C.muted, false)
 	elseif not unlocked then
-		setBtn("Locked", C.disabled, C.amber, false)
+		setBtn("LOCKED", C.disabled, C.amber, false)
 	elseif not isAtBase() then
-		setBtn("Land first", C.disabled, C.amber, false)
+		setBtn("LAND FIRST", C.disabled, C.amber, false)
 	elseif isMax then
 		setBtn("MAX", C.disabled, C.muted, false)
 	elseif not q.ok then
@@ -512,7 +512,7 @@ local function onBuy(def: StationDef)
 				setStatus(def, friendlyReason(def, r.reason), if r.reason == "coins" then C.danger else C.amber, 3)
 			end
 		else
-			setStatus(def, "Upgrade failed, try again", C.danger, 3)
+			setStatus(def, "Upgrade failed. Try again.", C.danger, 3)
 		end
 		refresh(def)
 	end)

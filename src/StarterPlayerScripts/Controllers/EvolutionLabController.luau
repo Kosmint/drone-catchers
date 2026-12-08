@@ -36,6 +36,7 @@ local Modifiers = require(Shared.Config.Modifiers)
 local Net = require(Shared.Net)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local Rarities = require(Shared.Config.Rarities)
+local RarityText = require(Shared.RarityText)
 local Trove = require(Shared.Util.Trove)
 local Types = require(Shared.Types)
 
@@ -1462,7 +1463,7 @@ local function refreshActiveView(job: Types.EvolutionJob)
 	if activeStageLine then
 		local rarityName = if rarity then string.upper(rarity.name) .. "  |  " else ""
 		activeStageLine.Text = string.format("%sSTAGE %d  ->  STAGE %d", rarityName, job.fromStage, job.toStage)
-		activeStageLine.TextColor3 = if rarity then rarity.color else C.cyan
+		activeStageLine.TextColor3 = if rarity then RarityText.color(rarity) else C.cyan
 	end
 	if activeModLine then
 		local modText, modCol = formatModifierText(job.keepModifiers)
@@ -1632,7 +1633,7 @@ local function refreshPickerDetail(data: any, entry: PickerEntry?)
 	end
 	if detailRarity then
 		detailRarity.Text = string.upper(rarity.name)
-		detailRarity.TextColor3 = rarity.color
+		detailRarity.TextColor3 = RarityText.color(rarity)
 	end
 	if detailStageLine then
 		detailStageLine.Text = if entry.isMax
@@ -1719,7 +1720,7 @@ local function refreshPickerDetail(data: any, entry: PickerEntry?)
 	if detailDupsHint then
 		local hints: { string } = {}
 		if skippedComp > 0 then
-			table.insert(hints, string.format("%d buddy excluded", skippedComp))
+			table.insert(hints, string.format("%d companion excluded", skippedComp))
 		end
 		detailDupsHint.Text = table.concat(hints, " · ")
 		detailDupsHint.TextColor3 = if skippedComp > 0 then C.amber else C.muted

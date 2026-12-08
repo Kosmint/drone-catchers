@@ -15,6 +15,7 @@ local Balance = require(Shared.Config.Balance)
 local Chapters = require(Shared.Config.Chapters)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
+local RarityText = require(Shared.RarityText)
 local Modifiers = require(Shared.Config.Modifiers)
 local RiftDebriefView = require(Shared.RiftDebriefView)
 local NumberFormat = require(Shared.Util.NumberFormat)
@@ -925,7 +926,7 @@ local function buildBase()
 	}, C.cyan, true)
 	refs.wallet = wallet
 	label({
-		Text = "CREDITS",
+		Text = "WALLET",
 		TextSize = 16,
 		TextColor3 = C.muted,
 		Position = UDim2.fromOffset(14, 10),
@@ -2086,10 +2087,7 @@ function HUDController.showResults(
 	local kept = results.cargo or {}
 	local lost = if exploded then results.lost or {} else {}
 	local titleLbl = refs.resTitle :: TextLabel
-	titleLbl.Text = if exploded
-		then "Emergency capsule!"
-		elseif results.towed then "EMERGENCY TOW"
-		else "DRONE RECOVERED"
+	titleLbl.Text = if exploded then "EMERGENCY CAPSULE" elseif results.towed then "EMERGENCY TOW" else "DRONE RECOVERED"
 	titleLbl.TextColor3 = if exploded or results.towed then C.amber else C.fg
 
 	local order = 0
@@ -2241,7 +2239,7 @@ function HUDController.showResults(
 			label({
 				Text = name,
 				TextSize = 16,
-				TextColor3 = if greyed then C.muted else rarity.color,
+				TextColor3 = if greyed then C.muted else RarityText.color(rarity),
 				TextTransparency = if greyed then 0.35 else 0,
 				Position = UDim2.fromOffset(14, 0),
 				Size = UDim2.new(0.72, -14, 1, 0),
@@ -2510,12 +2508,12 @@ function HUDController.showResults(
 	(refs.resTotal :: TextLabel).Text = if exploded
 		then string.format("Cargo value: %s. Upgrade your Hull to survive more hits!", NumberFormat.short(total))
 		elseif results.towed and fee > 0 then string.format(
-			"Tow fee %s coins. You keep every creature. Cargo value: %s",
+			"Emergency Tow fee: %s coins. You keep every creature. Cargo value: %s",
 			NumberFormat.short(fee),
 			NumberFormat.short(total)
 		)
 		elseif results.towed then string.format(
-			"The tow was free this time. You keep every creature. Cargo value: %s",
+			"The Emergency Tow was free this time. You keep every creature. Cargo value: %s",
 			NumberFormat.short(total)
 		)
 		else string.format("Cargo value: %s. Your creatures are now at the base.", NumberFormat.short(total))

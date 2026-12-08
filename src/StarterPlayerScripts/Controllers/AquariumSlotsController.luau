@@ -24,6 +24,7 @@ local ExpansionRules = require(Shared.ExpansionRules)
 local CreatureLook = require(Shared.CreatureLook)
 local Creatures = require(Shared.Config.Creatures)
 local Rarities = require(Shared.Config.Rarities)
+local RarityText = require(Shared.RarityText)
 local Net = require(Shared.Net)
 local Types = require(Shared.Types)
 local Trove = require(Shared.Util.Trove)
@@ -895,7 +896,7 @@ local function refreshSlots(creatures: { [string]: Types.OwnedCreature }, placed
 			local displayName = if stage > 1 then string.format("%s (S%d)", def.name, stage) else def.name
 			widget.nameLabel.Text = displayName
 			widget.rarityLabel.Text = string.upper(rarity.name)
-			widget.rarityLabel.TextColor3 = rarity.color
+			widget.rarityLabel.TextColor3 = RarityText.color(rarity)
 			widget.boostLabel.Text = boostText
 			widget.boostLabel.TextColor3 = familyColor
 			updateSlotRemoveButton(widget)
@@ -1311,14 +1312,14 @@ local function bindCandidateSlot(slot: CandidateCardSlot, entry: CandidateEntry,
 		else entry.def.name
 	slot.nameLabel.Text = displayName
 	slot.subLabel.Text = string.format("%s · %s", entry.rarity.name, entry.family)
-	slot.subLabel.TextColor3 = entry.rarity.color
+	slot.subLabel.TextColor3 = RarityText.color(entry.rarity)
 	slot.boostLabel.Text = CollectionRules.familyIcon(entry.family) .. " " .. entry.boostText
 	slot.boostLabel.TextColor3 = entry.familyColor
 	slot.boostLabel.TextTransparency = if entry.boostLive then 0 else 0.5
 
 	local canPlace = not currentSlotsFull and not busy
 	slot.placeBtn.BackgroundColor3 = if canPlace then C.cyan else C.disabled
-	slot.placeBtn.Text = if currentSlotsFull then "Slots full" elseif busy then "..." else "PLACE"
+	slot.placeBtn.Text = if currentSlotsFull then "SLOTS FULL" elseif busy then "..." else "PLACE"
 	slot.placeBtn.TextSize = fs(if currentSlotsFull then 11 else 13)
 	slot.placeBtn.TextColor3 = if canPlace then C.cyanDark else C.muted
 	slot.placeBtn.AutoButtonColor = canPlace
@@ -1576,6 +1577,7 @@ local function buildPanel(): ScreenGui
 	})
 	trove:Connect(closeBtn.Activated, close)
 	trove:Connect(closeBtn.MouseButton1Click, close)
+	PanelLayout.padHit(closeBtn, close) -- a 44 px touch area on phones (compact headerH is 52), look unchanged
 
 	-- Top section: Active Boost Slots (horizontal scroll, y = 72, height = 136)
 	local sScroll: ScrollingFrame = make("ScrollingFrame", {
@@ -1679,7 +1681,7 @@ local function buildPanel(): ScreenGui
 
 	totalsEmptyLabel = makeLabel({
 		Name = "TotalsEmpty",
-		Text = "No active boosts yet — place a creature in a slot above!",
+		Text = "No active boosts yet. Place a creature in a slot above!",
 		Font = FONT_BODY,
 		TextSize = fs(12),
 		TextColor3 = C.muted,

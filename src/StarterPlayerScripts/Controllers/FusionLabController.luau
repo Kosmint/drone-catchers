@@ -29,6 +29,7 @@ local Net = require(Shared.Net)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local PanelClose = require(Shared.Util.PanelClose)
 local Rarities = require(Shared.Config.Rarities)
+local RarityText = require(Shared.RarityText)
 local Stats = require(Shared.Stats)
 local Trove = require(Shared.Util.Trove)
 
@@ -76,7 +77,7 @@ for _, c in Fusion.counts do
 end
 
 local LOCK_TEXT: { [string]: string } = {
-	companion = "buddy",
+	companion = "companion",
 	habitat = "aquarium",
 	evolving = "evolving",
 	cargo = "cargo",
@@ -173,6 +174,7 @@ end
 
 local function friendlyReason(reason: string?): string
 	local t: { [string]: string } = {
+		not_on_plot = "Go back to your base to do this!",
 		busy = "Return to base first",
 		bad_count = "Pick 3, 5 or 10 creatures",
 		job_running = "A fusion is already running",
@@ -182,7 +184,7 @@ local function friendlyReason(reason: string?): string
 		no_species = "No creature of the next rarity exists yet",
 		not_owned = "A creature is no longer in storage",
 		in_cargo = "A creature is still in cargo",
-		companion_equipped = "Unequip the buddy first",
+		companion_equipped = "Unequip the companion first",
 		in_aquarium = "Take it out of the aquarium first",
 		evolving = "A creature is in the Evolution Lab",
 		not_ready = "Fusion is still running",
@@ -444,7 +446,7 @@ local function buildCard(
 			Text = "?",
 			Font = FONT_HEAVY,
 			TextScaled = true,
-			TextColor3 = rarity.color,
+			TextColor3 = RarityText.color(rarity),
 			TextTransparency = if dim then 0.6 else 0,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextYAlignment = Enum.TextYAlignment.Center,

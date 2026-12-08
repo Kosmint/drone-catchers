@@ -29,6 +29,7 @@ local Market = require(Shared.Config.Market)
 local Modifiers = require(Shared.Config.Modifiers)
 local Rarities = require(Shared.Config.Rarities)
 local EconomyRules = require(Shared.EconomyRules)
+local MonetizationRules = require(Shared.MonetizationRules)
 local Net = require(Shared.Net)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
@@ -320,15 +321,15 @@ local function friendlyReason(reason: string?): string
 	elseif reason == "not_owned" then
 		return "Some creatures were already sold"
 	elseif reason == "no_data" then
-		return "Profile still loading, try again"
+		return "Profile still loading. Try again."
 	elseif reason == "evolving" then
 		return "A creature is evolving in the Lab"
 	elseif reason == "equipped" then
-		return "Unequip your buddy first"
+		return "Unequip your companion first"
 	elseif reason == "in_habitat" then
 		return "Take it out of the Aquarium first"
 	end
-	return "Couldn't complete sale, try again"
+	return "Couldn't complete sale. Try again."
 end
 
 local function resolveDemandDisplay(entry: EconomyRules.DemandEntry): (string, string, Color3)
@@ -411,13 +412,15 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 		buddies[uid] = true
 	end
 
-	-- what the server pays: aquarium x research x Coin potion, capped. A creature that sits in the
-	-- aquarium doesn't boost its own sale, so each placed one gets its own multiplier (#291).
+	-- what the server pays: aquarium x research x Coin potion, capped, then paid coin pass on top.
+	-- A creature that sits in the aquarium doesn't boost its own sale, so each placed one gets its
+	-- own multiplier (#291, #654).
 	local now = math.floor(workspace:GetServerTimeNow())
 	local baseMult = EconomyRules.sellMultFor(data, nil, now)
+	local passMult = MonetizationRules.coinMult(data)
 
 	for uid, owned in data.creatures do
-		if type(uid) == "string" and type(owned) == "table" and not evolving[uid] then
+		if type(uid) == "string" and type(owned) == "table" and not evolving[uid] and owned.origin ~= "robux" then -- Robux pets are never sold (#668)
 			local def = Creatures.byId[owned.id]
 			if def then
 				local rarity = Rarities.byId[def.rarity]
@@ -440,7 +443,7 @@ local function buildEntries(board: { EconomyRules.DemandEntry })
 
 				local bonus = EconomyRules.demandBonus(owned, board)
 				local mult = if inHabitat[uid] then EconomyRules.sellMultFor(data, { [uid] = true }, now) else baseMult
-				local price = EconomyRules.sellPrice(owned, board, mult)
+				local price = EconomyRules.sellPrice(owned, board, mult, passMult)
 
 				local boostText, boostFamily, boostLive = CollectionRules.boostLine(def.boost)
 				if boostText ~= "" then
@@ -505,16 +508,18 @@ local function selectionSummary(): (number, number, number, { string })
 	local epicNames: { string } = {}
 	-- the sale excludes every selected creature from the aquarium bonus, exactly like the server
 	local data = DataController.get()
+	local creatures = if data and type(data.creatures) == "table" then data.creatures else nil
 	local sellMult = 1
-	if data and type(data.creatures) == "table" and next(selected) then
+	local passMult = MonetizationRules.coinMult(data)
+	if creatures and next(selected) then
 		sellMult = EconomyRules.sellMultFor(data, selected, math.floor(workspace:GetServerTimeNow()))
 	end
 	for uid in selected do
 		local item = entryByUid[uid]
 		if item then
 			count += 1
-			local owned = if data then data.creatures[uid] else nil
-			totalCoins += if owned then EconomyRules.sellPrice(owned, currentBoard, sellMult) else item.price
+			local owned = if creatures then creatures[uid] else nil
+			totalCoins += if owned then EconomyRules.sellPrice(owned, currentBoard, sellMult, passMult) else item.price
 			if item.rarityRank >= Market.confirmFromRank then
 				epicCount += 1
 				if #epicNames < 3 then
@@ -580,7 +585,7 @@ local function applyCardWidget(card: CardSlotWidgets, item: CreatureItem?)
 	card.boostLabel.TextTransparency = if not item.boostLive then 0.5 elseif locked then 0.45 else 0
 	card.rarityBar.BackgroundTransparency = if locked then 0.6 else 0
 
-	card.priceLabel.Text = NumberFormat.short(item.price) .. " c"
+	card.priceLabel.Text = NumberFormat.short(item.price) .. " coins"
 	card.priceLabel.TextColor3 = if item.demandBonus > 0 then C.gold else C.amber
 end
 
@@ -766,7 +771,7 @@ local function createCardSlot(parent: Frame, colIndex: number): CardSlotWidgets
 
 	local priceLbl = makeLabel({
 		Name = "Price",
-		Text = "0 c",
+		Text = "0 coins",
 		Font = FONT_HEAVY,
 		TextSize = 16,
 		TextColor3 = C.amber,
@@ -1109,7 +1114,7 @@ local function executeSale()
 
 			local okInvoke, rawReply = pcall(Net.invoke, "SellCreatures", chunk)
 			if not okInvoke or type(rawReply) ~= "table" then
-				failMessage = "Too fast — please try again"
+				failMessage = "Too fast, please try again"
 				break
 			end
 			local reply = rawReply :: SellResult
@@ -1561,9 +1566,9 @@ local function buildGui(): ScreenGui
 		PanelLayout.padHit(b, onClick)
 		table.insert(toolButtons, { button = b, x = xOffset, width = width, wideX = wideX, wideW = wideW })
 	end
-	toolButton("SelectCommon", "Select Common /\nUncommon", 0, 190, selectCommonUncommon, 0, 250)
-	toolButton("SelectAll", "Select All", 198, 120, selectAll, 256, 110)
-	toolButton("Clear", "Clear", 326, 92, clearSelection, 372, 90)
+	toolButton("SelectCommon", "SELECT COMMON /\nUNCOMMON", 0, 190, selectCommonUncommon, 0, 250)
+	toolButton("SelectAll", "SELECT ALL", 198, 120, selectAll, 256, 110)
+	toolButton("Clear", "CLEAR", 326, 92, clearSelection, 372, 90)
 
 	countLabel = makeLabel({
 		Name = "SelectedCount",
@@ -1647,7 +1652,7 @@ local function buildGui(): ScreenGui
 			tb.button.Size = UDim2.fromOffset(if compact then tb.wideW else tb.width, toolH)
 			tb.button.TextSize = if compact then 16 else 14
 			if tb.button.Name == "SelectCommon" then
-				tb.button.Text = if compact then "Select Common / Uncommon" else "Select Common /\nUncommon"
+				tb.button.Text = if compact then "SELECT COMMON / UNCOMMON" else "SELECT COMMON /\nUNCOMMON"
 			end
 		end
 		local countX = if compact then 470 else 426
@@ -1981,6 +1986,7 @@ function MarketController.start()
 				or key == "companions"
 				or key == "research"
 				or key == "potions"
+				or key == "passes"
 			)
 		then
 			refreshAll()
