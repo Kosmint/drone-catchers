@@ -572,6 +572,8 @@ local function rootOf(p: Player): BasePart?
 	return if r and r:IsA("BasePart") then r else nil
 end
 
+local playerList: { Player } = {} -- kept by PlayerAdded / PlayerRemoving (no GetPlayers() per frame)
+
 local hlDists: { number } = {} -- reused: base pets' squared distances for Quality's outline budget
 local petDistSq: { [Pet]: number } = {} -- reused: outline candidates this frame (-1 = always on)
 
@@ -597,7 +599,7 @@ local function step(dt: number)
 	table.clear(hlDists)
 	table.clear(petDistSq)
 
-	for _, p in Players:GetPlayers() do
+	for _, p in playerList do
 		local rec = records[p]
 		if not rec then
 			rec = { sig = "", trail = false, pets = {} }
@@ -605,6 +607,9 @@ local function step(dt: number)
 		end
 		local char = p.Character
 		local value = if char then char:GetAttribute(ATTRIBUTE) else nil
+		if (type(value) ~= "string" or value == "") and #rec.pets == 0 then
+			continue -- no pets equipped and none shown: nothing to do for this player
+		end
 		local root = rootOf(p)
 		local show: boolean
 		if p == player then
@@ -677,7 +682,17 @@ local function step(dt: number)
 	end
 end
 
+local function onPlayerAdded(p: Player)
+	if not table.find(playerList, p) then
+		table.insert(playerList, p)
+	end
+end
+
 local function onPlayerRemoving(p: Player)
+	local i = table.find(playerList, p)
+	if i then
+		table.remove(playerList, i)
+	end
 	local rec = records[p]
 	if rec then
 		clearRec(rec)
@@ -827,6 +842,10 @@ function CompanionController.init()
 		Quality.markDataLoaded()
 	end
 	CompanionController.Changed:Connect(refreshChip)
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	for _, p in Players:GetPlayers() do
+		onPlayerAdded(p)
+	end
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
 	Quality.Changed:Connect(function()
 		local allowLights = Quality.allowOptionalLights()

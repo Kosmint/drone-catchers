@@ -1257,7 +1257,16 @@ function SettingsController.start()
 	if not lifecycleTrove then
 		lifecycleTrove = Trove.new()
 	end
-	lifecycleTrove:Connect(RunService.Heartbeat, updateVisibility)
+	-- no per-frame work: window changes update at once, flight start/end (no signal) within 0.25 s
+	lifecycleTrove:Connect(ModalState.Changed, updateVisibility)
+	local acc = 0
+	lifecycleTrove:Connect(RunService.Heartbeat, function(dt: number)
+		acc += dt
+		if acc >= 0.25 then
+			acc = 0
+			updateVisibility()
+		end
+	end)
 end
 
 return SettingsController
