@@ -40,7 +40,7 @@ Done since the first version: #750 new-player copy (#757), #751 wallet glow (#75
 audit #755 (#759). Phone performance on a real device: human test E (Studio's simulator runs at 60 FPS
 and can't show phone memory).
 
-After the blockers, not blocking the release: #772 messages after potion / coin pack / skin purchases and the group gift, #773 rewards outside the shop that are silent or don't say where they went (both with Kosmint Claude, using `PurchaseNoticeController.show` from #774).
+After the blockers, not blocking the release: #772 messages after potion / coin pack / skin purchases and the group gift, #773 rewards outside the shop that are silent or don't say where they went (both done: ★#781 and ★#782, lead Studio test PC + phone; place v689).
 
 Not in the first release: Chapter 2 sky art #404 (`post-release`).
 
