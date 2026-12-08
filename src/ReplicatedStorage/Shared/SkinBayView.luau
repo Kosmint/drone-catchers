@@ -2,11 +2,13 @@
 -- SkinBayView (Stage 12 #622): pure card model for the Skin Bay panel. No instances.
 --   cards(data, kind)        -> { Card } in display order: Default first, then owned, then the rest
 --   Card.state               "equipped" | "owned" | "buy" | "locked" | "robux" | "soon"
---   Card.action              what the button does: "none" | "equip" | "buy"
+--   Card.action              what the button does: "none" | "equip" | "buy" | "robux"
 --   Card.label / hint        button text and the small source line (readable, never an id)
 --   reasonText(reason)       readable message for every EquipSkin / BuySkin reply reason
 -- Robux skins stay "soon" (disabled COMING SOON) while their Config/Monetization product is off sale
--- (`onSale ~= true`) or has id 0.
+-- (`onSale ~= true`) or has id 0; on sale they get action "robux" (R$ N BUY, #730): the controller
+-- opens the Roblox checkout on a tap, MonetizationService grants the skin.
+--   productId(skin)          the Roblox product id of a ready Robux skin, else nil
 
 local Shared = script.Parent
 local Skins = require(Shared.Config.Skins)
@@ -133,6 +135,15 @@ function SkinBayView.robuxReady(skin: Skins.Skin): boolean
 	return entry ~= nil and entry.onSale == true and type(entry.id) == "number" and entry.id > 0
 end
 
+function SkinBayView.productId(skin: Skins.Skin): number?
+	if not SkinBayView.robuxReady(skin) then
+		return nil
+	end
+	local key = skin.source.product
+	local entry = if key then Monetization.byKey[key] else nil
+	return if entry then entry.id else nil
+end
+
 local function robuxPrice(skin: Skins.Skin): number?
 	local key = skin.source.product
 	local entry = if key then Monetization.byKey[key] else nil
@@ -178,8 +189,8 @@ function SkinBayView.card(data: any, skin: Skins.Skin): Card
 		local price = robuxPrice(skin)
 		local priceText = if price then string.format("R$ %d  ", price) else ""
 		if SkinBayView.robuxReady(skin) then
-			-- MonetizationService (#647) adds the purchase prompt; until it does there is no buy button
-			c.state, c.label = "robux", priceText .. "PREMIUM"
+			-- a tap opens the Roblox checkout (SkinBayController); MonetizationService grants the skin
+			c.state, c.action, c.label, c.enabled = "robux", "robux", priceText .. "BUY", true
 		else
 			c.state, c.label = "soon", priceText .. "COMING SOON"
 		end
