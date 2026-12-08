@@ -1069,15 +1069,16 @@ local function inMyPlot(inst: Instance): boolean
 	return PlotLocator.owns(inst)
 end
 
-local LOCK_BANNER_STUDS = Vector2.new(9, 2.3) -- width, height of the LOCKED sign in studs
+-- LOCKED sign size: scale part is studs (grows as you walk up), offset part is pixels (keeps it
+-- readable from 30-45 studs on a phone, never fills the screen)
+local LOCK_BANNER_SIZE = UDim2.new(8, 90, 2, 28)
 local LOCK_BANNER_MAX_DISTANCE = 45 -- studs: not shown from across the plaza
 
 local function buildBanner(def: StationDef, model: Model, part: BasePart): BillboardGui
 	local station = Base.stationById[def.id]
 	local bb: BillboardGui = make("BillboardGui", {
 		Name = "StationLockBanner",
-		-- sized in studs (a real sign): it shrinks with distance instead of staying screen-sized
-		Size = UDim2.fromScale(LOCK_BANNER_STUDS.X, LOCK_BANNER_STUDS.Y),
+		Size = LOCK_BANNER_SIZE,
 		ResetOnSpawn = false,
 		Enabled = false,
 		Parent = part,
@@ -1096,7 +1097,7 @@ local function buildBanner(def: StationDef, model: Model, part: BasePart): Billb
 		make("UIGradient", { Rotation = 90, Color = ColorSequence.new(C.panelTop, C.panelBot) }),
 		stroke(C.amber, 0.3, 3),
 	})
-	-- a studs-sized billboard has a ~50 px/stud canvas: lay the text out in scale
+	-- text is laid out in scale of the card so it follows the banner size
 	label({
 		Text = "LOCKED  //  " .. string.upper(if station then station.name else def.id),
 		Font = FONT_HEAVY,
