@@ -238,16 +238,27 @@ local function layoutOdds()
 	if not odds or not scroll then
 		return
 	end
-	local sc = if panelScale then panelScale.Scale else 1
+	-- one scale for every abs <-> logical conversion: the panel scale, else any UIScale on the ScreenGui
+	local oddsGui = scroll:FindFirstAncestorWhichIsA("ScreenGui")
+	local guiScale = if oddsGui then oddsGui:FindFirstChildWhichIsA("UIScale") else nil
+	local sc = if panelScale then panelScale.Scale elseif guiScale then guiScale.Scale else 1
 	local w = math.max(scroll.AbsoluteSize.X / sc - 8 - 6, 20)
 	local plain = string.gsub(odds.Text, "<[^>]+>", "")
 	local h = TextService:GetTextSize(plain, odds.TextSize, odds.Font, Vector2.new(w, 10000)).Y
+	local _, newlines = string.gsub(plain, "\n", "")
+	local lineCount = newlines + 1
+	-- the real rendered line height, measured from the label (rich text can differ from GetTextSize)
+	local lineH = TextService:GetTextSize("Ag", odds.TextSize, odds.Font, Vector2.new(1000, 10000)).Y
+	if odds.TextBounds.Y > 0 and sc > 0 then
+		lineH = odds.TextBounds.Y / sc / lineCount
+		h = math.max(h, odds.TextBounds.Y / sc)
+	end
+	lineH = math.max(lineH, 1)
 	odds.Size = UDim2.new(1, -8, 0, h)
 	scroll.CanvasSize = UDim2.fromOffset(0, h)
 	-- show whole lines only: snap the visible height down to a multiple of one line
 	local box = widgets.oddsBox
 	if box and box.AbsoluteSize.Y > 0 then
-		local lineH = math.max(TextService:GetTextSize("Ag", odds.TextSize, odds.Font, Vector2.new(1000, 10000)).Y, 1)
 		local avail = box.AbsoluteSize.Y / sc - 12
 		local visible = avail
 		if h > avail then
@@ -1165,7 +1176,9 @@ local function build(): ScreenGui
 		CanvasSize = UDim2.new(),
 		AutomaticCanvasSize = Enum.AutomaticSize.None,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
-		ScrollBarThickness = 8,
+		ScrollBarThickness = 12,
+		VerticalScrollBarInset = Enum.ScrollBarInset.Always,
+		VerticalScrollBarPosition = Enum.VerticalScrollBarPosition.Right,
 		ScrollBarImageColor3 = C.violet,
 		ScrollBarImageTransparency = 0,
 		Parent = oddsBox,
@@ -1175,11 +1188,11 @@ local function build(): ScreenGui
 		Name = "MoreHint",
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.new(1, -12, 1, -2),
-		Size = UDim2.fromOffset(64, 16),
+		Size = UDim2.fromOffset(84, 16),
 		BackgroundColor3 = C.inset,
 		BackgroundTransparency = 0.1,
 		BorderSizePixel = 0,
-		Text = "▼ more",
+		Text = "more below",
 		TextSize = 12,
 		Font = Enum.Font.GothamBold,
 		TextColor3 = C.fg,
@@ -1201,6 +1214,7 @@ local function build(): ScreenGui
 		TextColor3 = C.muted,
 		Parent = oddsScroll,
 	})
+	trove:Connect((widgets.odds :: TextLabel):GetPropertyChangedSignal("TextBounds"), layoutOdds)
 	-- setup preview: one centred row of square slots: inputs, arrow, result
 	local preview: Frame = make("Frame", {
 		Name = "Preview",
