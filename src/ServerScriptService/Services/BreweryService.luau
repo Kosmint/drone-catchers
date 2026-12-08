@@ -20,6 +20,7 @@ local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
 local Guard = require(Shared.Util.Guard)
 local BreweryRules = require(Shared.BreweryRules)
+local BaseService = require(script.Parent.BaseService)
 local DataService = require(script.Parent.DataService)
 local DebugService = require(script.Parent.DebugService)
 local ExpeditionService = require(script.Parent.ExpeditionService)
@@ -40,6 +41,9 @@ local function onStart(player: Player, potionId: unknown): StartReply
 	end
 	if ExpeditionService.hasRun(player) then
 		return { ok = false, reason = "inrun" }
+	end
+	if not BaseService.onOwnPlot(player) then
+		return { ok = false, reason = "not_on_plot" } -- #687: the Brewery only works at home
 	end
 	BreweryRules.reconcile(data)
 	local now = os.time()
