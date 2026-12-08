@@ -12,10 +12,11 @@ changes prices and never turns on the trade flags (`Config/Trade.enabled`, `Conf
 
 | # | Item | Owner | Status |
 |---|------|-------|--------|
-| B1 | Human tests in `plan/qa/human-test.md`: A1-A13 (real purchases in the published game) | muhammet842, Kosmint | Open |
+| B0 | Stage 12 gate #703: code done, only the human tests below remain | muhammet842 | Open |
+| B1 | Human tests in `plan/qa/human-test.md`: A1-A13 (real purchases; run on the place published while it is still **private**, before R6 makes it public) | muhammet842, Kosmint | Open |
 | B2 | Human tests B (Droners group reward), D (restricted account shop), E (real phone tour), F (listen to sounds) | Çağan, Kosmint | Open |
-| B3 | Human test C: two-player trade M1-M12, twice (only if B4 says trade is on at release) | Kosmint + Çağan | Waiting (B4) |
-| B4 | **Trade flag decision:** release with trade **off** (flags stay `false`, trade comes in an update) or **on** (after B3 and `plan/qa/trade-dupe-manual.md` pass). Lead's advice: off at release. | muhammet842 | Decide |
+| B3 | Human test C: two-player trade M1-M12, twice, plus the trade/gift dupe checks of #232 (only if B4 says trade is on at release) | Kosmint + Çağan | Waiting (B4) |
+| B4 | **Trade flag decision:** release with trade **off** (flags stay `false`, trade comes in an update) or **on** (after B3 and `plan/qa/trade-dupe-manual.md` pass). Lead's advice: off at release. If **on**: the Lead flips both flags in one PR only after a human writes the go-ahead on #703 and B3 passed. | muhammet842 | Decide |
 | B5 | #737 VIP cosmetics (tag, trail, base decor) | Kosmint Claude | Done (#738) |
 | B6 | VIP pass stays on sale in the Dashboard | muhammet842 | Done (decided 2026-12-08) |
 | B7 | 8 products back on sale in the Dashboard, read back from Roblox | Advisor | Done (#729) |
@@ -43,8 +44,8 @@ Not in the first release: Chapter 2 sky art #404 (`post-release`).
 | R2 | `main` is final; the Lead's clone is on `main`, Rojo synced, Edit Sources match `main` | Lead | Open |
 | R3 | Studio playtest on `main`: clean console, one full flight, sell, upgrade (PC + phone simulator) | Lead | Open |
 | R4 | Save the place; note the place version number in the Daily report (rollback point) | Lead | Open |
-| R5 | Publish the place (File → Publish to Roblox) | muhammet842 | Open |
-| R6 | Dashboard: icon, thumbnails, description, genre, max players, public | Advisor | Open |
+| R5 | Publish the final place version (File → Publish to Roblox); it stays private until R6 | muhammet842 | Open |
+| R6 | Dashboard: icon, thumbnails, description, genre, max players; then make the experience public | Advisor | Open |
 | R7 | Live smoke test with a **non-owner** account on a real phone and on PC: tutorial, flight, catch, sell, upgrade, rejoin (data saved), debug commands refused | Kosmint, Çağan | Open |
 | R8 | One real purchase of a cheap product on the live game (receipt granted once, survives rejoin) | muhammet842 | Open |
 | R9 | Post the release note in the Daily report: version, time, what's in, known issues | Lead | Open |
