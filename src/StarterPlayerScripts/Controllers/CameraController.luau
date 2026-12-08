@@ -191,22 +191,54 @@ local CANDIDATE_YAWS = { 0, 20, -20, 40, -40, 60, -60, 90, -90, 120, -120, 180 }
 local CANDIDATE_HEIGHTS = { 0, 10, 20, 40, 80 }
 local function chooseFraming(pivot: Vector3, baseYaw: number, frame: number): (number, number, number)
 	local d = (frame / 2) / math.tan(math.rad(ASCENT_END_FOV / 2))
-	local bestYaw, bestMin = baseYaw, -1.0
-	for _, off in CANDIDATE_YAWS do
-		local yaw = baseYaw + math.rad(off)
+	local function minClearFor(yaw: number): number
 		local minClear = d
 		for _, h in CANDIDATE_HEIGHTS do
 			local aim = ascentAim(pivot + Vector3.yAxis * h, frame)
 			local dir, fullD = ascentEyeVector(aim, yaw, d)
 			minClear = math.min(minClear, clearDistance(aim, dir, fullD) * d / fullD)
 		end
-		if minClear > bestMin + 0.01 then
-			bestYaw, bestMin = yaw, minClear
+		return minClear
+	end
+	-- the default yaw wins unless it is blocked (a small yaw keeps blendToFlight smooth)
+	local bestYaw, bestMin = baseYaw, minClearFor(baseYaw)
+	if bestMin < d * 0.9 then
+		for _, off in CANDIDATE_YAWS do
+			if off ~= 0 then
+				local yaw = baseYaw + math.rad(off)
+				local minClear = minClearFor(yaw)
+				if minClear > bestMin + 0.01 then
+					bestYaw, bestMin = yaw, minClear
+				end
+			end
 		end
 	end
-	local camD = math.clamp(bestMin - 0.5, 4, d)
+	-- never closer than 0.6 d; the per-frame safety cast handles the rest
+	local camD = math.clamp(bestMin - 0.5, d * 0.6, d)
 	local fov = math.clamp(math.deg(2 * math.atan((frame / 2) / camD)), ASCENT_END_FOV, 70)
 	return bestYaw, camD, fov
+end
+
+-- pad top (the models' pivots sit at the base, so use the bounding-box bottom) and lift-off frame
+local function rocketGeometry(rocket: Model): (number, number)
+	local cf, size = rocket:GetBoundingBox()
+	return cf.Position.Y - size.Y / 2, math.clamp(size.Y * 2.2, 24, 90)
+end
+
+type Chosen = { rocket: Model, yaw: number, camD: number, fov: number }
+local chosen: Chosen? = nil
+
+-- Pick the framing for a rocket standing on its pad, before anything reads the camera side
+-- (cloud layer, debris). Writes the rocket's CameraYaw attribute (degrees) and returns it.
+function CameraController.chooseAscentFraming(rocket: Model): number
+	ascent.rocket = rocket
+	ascent.padY, ascent.frame0 = rocketGeometry(rocket)
+	local base = rocket:GetAttribute("CameraYaw")
+	local baseYaw = math.rad(if typeof(base) == "number" then base else 0)
+	local yaw, camD, fov = chooseFraming(rocket:GetPivot().Position, baseYaw, ascent.frame0)
+	chosen = { rocket = rocket, yaw = yaw, camD = camD, fov = fov }
+	rocket:SetAttribute("CameraYaw", math.deg(yaw))
+	return math.deg(yaw)
 end
 
 -- (#803) hide the local character while the ascent camera is close to it (otherwise the head
@@ -258,20 +290,18 @@ function CameraController.enterAscent(rocket: Model?)
 	ascent.rocket = rocket
 	ascent.padY = -1e9
 	if rocket then
-		ascent.padY = rocket:GetPivot().Position.Y - rocket:GetExtentsSize().Y / 2
-		ascent.frame0 = math.clamp(rocket:GetExtentsSize().Y * 2.2, 24, 90)
-		local yaw = rocket:GetAttribute("CameraYaw")
-		if typeof(yaw) == "number" then
-			ascent.yaw = math.rad(yaw)
+		-- AscentController picks the framing before building the clouds; pick here if it didn't
+		if not (chosen and chosen.rocket == rocket) then
+			CameraController.chooseAscentFraming(rocket)
 		end
+		local c = chosen :: Chosen
+		ascent.padY, ascent.frame0 = rocketGeometry(rocket)
+		ascent.yaw, ascent.camD, ascent.fov = c.yaw, c.camD, c.fov
 		local secs = rocket:GetAttribute("AscentSeconds")
 		if typeof(secs) == "number" and secs > 0 then
 			ascent.duration = secs
 		end
 		ascent.focus = rocket:GetPivot().Position
-		ascent.yaw, ascent.camD, ascent.fov = chooseFraming(rocket:GetPivot().Position, ascent.yaw, ascent.frame0)
-		-- the debris/hull profile reads the camera side from this attribute
-		rocket:SetAttribute("CameraYaw", math.deg(ascent.yaw))
 	else
 		ascent.focus = cam.Focus.Position
 	end

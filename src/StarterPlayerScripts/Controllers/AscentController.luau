@@ -752,10 +752,6 @@ local function onAscentStart(given: unknown, secs: unknown)
 	topSpeed = math.max(1, CLIMB * look.climb * look.power / seconds)
 	-- a Chapter 2+ debris run (AscentDebris) needs a clear view of its rocks at their tuned size: no
 	-- cloud layer across them
-	local debrisRun = Players.LocalPlayer:GetAttribute("AscentRunId") ~= nil
-	if not debrisRun then
-		buildCloudLayer(f, startCF, CLIMB * look.climb, yaw)
-	end
 	local primary = m.PrimaryPart :: BasePart
 	local bay = m:FindFirstChild("DroneBay", true)
 	local pivot = m:GetPivot()
@@ -770,6 +766,11 @@ local function onAscentStart(given: unknown, secs: unknown)
 	m:PivotTo(startCF)
 	m:SetAttribute("CameraYaw", yaw or 0)
 	m:SetAttribute("AscentSeconds", seconds)
+	-- pick the camera side once, before the cloud layer and the debris read it
+	local camYaw = CameraController.chooseAscentFraming(m)
+	if Players.LocalPlayer:GetAttribute("AscentRunId") == nil then
+		buildCloudLayer(f, startCF, CLIMB * look.climb, camYaw)
+	end
 	m.Parent = f
 	rocket = m
 	f.Parent = workspace
