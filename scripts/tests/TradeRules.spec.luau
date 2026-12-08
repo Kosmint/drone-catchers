@@ -337,6 +337,17 @@ check(TradeRules.applyTrade(RA, RB, "r1", { "rb" }, { "b" }, 1, 1, 2) == false, 
 check(TradeRules.applyTrade(RA, RB, "r2", { "rb" }, {}, 1, 1, 2) == false, "robux gift refused at commit")
 check(RA.creatures.rb ~= nil and RB.creatures.rb == nil, "robux creature stays with its owner")
 
+-- server kill switch: off refuses every action but TradeCancel; on changes nothing
+for _, action in { "TradeRequest", "TradeRespond", "TradeSetOffer", "TradeConfirm", "GiftOffer", "GiftRespond" } do
+	check(TradeRules.gateReason(false, action) == "disabled", "gate off refuses " .. action)
+	check(TradeRules.gateReason(nil, action) == "disabled", "gate unset refuses " .. action)
+	check(TradeRules.gateReason("yes", action) == "disabled", "gate non-boolean refuses " .. action)
+	check(TradeRules.gateReason(true, action) == nil, "gate on allows " .. action)
+end
+check(TradeRules.gateReason(false, "TradeCancel") == nil, "TradeCancel allowed while off")
+check(TradeRules.gateReason(true, "TradeCancel") == nil, "TradeCancel allowed while on")
+check(Trade.enabled == false, "Trade.enabled ships off")
+
 if failures > 0 then
 	print(("TradeRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)
