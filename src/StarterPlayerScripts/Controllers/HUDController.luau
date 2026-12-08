@@ -2087,10 +2087,7 @@ function HUDController.showResults(
 	local kept = results.cargo or {}
 	local lost = if exploded then results.lost or {} else {}
 	local titleLbl = refs.resTitle :: TextLabel
-	titleLbl.Text = if exploded
-		then "EMERGENCY CAPSULE"
-		elseif results.towed then "EMERGENCY TOW"
-		else "DRONE RECOVERED"
+	titleLbl.Text = if exploded then "EMERGENCY CAPSULE" elseif results.towed then "EMERGENCY TOW" else "DRONE RECOVERED"
 	titleLbl.TextColor3 = if exploded or results.towed then C.amber else C.fg
 
 	local order = 0
