@@ -478,7 +478,7 @@ local function floorY(pos: Vector3): number
 	return if hit then hit.Position.Y else pos.Y
 end
 
-local function addFace(board: Part, face: Enum.NormalId, title: string, unlocks: string?)
+local function addFace(board: Part, face: Enum.NormalId, title: string, gives: string?)
 	local sg = make("SurfaceGui", {
 		Face = face,
 		SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud,
@@ -495,22 +495,23 @@ local function addFace(board: Part, face: Enum.NormalId, title: string, unlocks:
 			Size = UDim2.fromScale(0.9, h),
 			Font = font,
 			TextScaled = true,
+			TextWrapped = true,
 			TextColor3 = color,
 			Text = text,
 		}, f)
 		make("UITextSizeConstraint", { MaxTextSize = max }, l)
 	end
-	if unlocks then
-		label(0.06, 0.26, FONT, C.amber, 56, "FOR SALE")
-		label(0.34, 0.32, FONT, C.fg, 64, title)
-		label(0.68, 0.24, FONT_BODY, C.fg, 40, unlocks)
+	if gives then
+		label(0.05, 0.2, FONT, C.amber, 50, "FOR SALE")
+		label(0.27, 0.27, FONT, C.fg, 60, title)
+		label(0.57, 0.38, FONT_BODY, C.fg, 36, gives)
 	else
 		label(0.1, 0.34, FONT, C.amber, 56, "FOR SALE")
 		label(0.46, 0.4, FONT, C.fg, 64, title)
 	end
 end
 
-local function buildSign(title: string, unlocks: string?, pos: Vector3): Model
+local function buildSign(title: string, gives: string?, pos: Vector3): Model
 	local base = Vector3.new(pos.X, floorY(pos), pos.Z)
 	-- face the plot centre (horizontal only); the front (-Z) is what the player reads
 	local root = PlotLocator.root()
@@ -520,7 +521,7 @@ local function buildSign(title: string, unlocks: string?, pos: Vector3): Model
 		look = Vector3.new(0, 0, -1)
 	end
 	local frame = CFrame.lookAt(base, base + look.Unit)
-	local boardH = if unlocks then 4.2 else 3
+	local boardH = if gives then 4.8 else 3
 	local function solid(name: string, size: Vector3, cf: CFrame, color: Color3): Part
 		return make("Part", {
 			Name = name,
@@ -545,8 +546,8 @@ local function buildSign(title: string, unlocks: string?, pos: Vector3): Model
 		C.panelTop
 	)
 	board.Parent = m
-	addFace(board, Enum.NormalId.Front, title, unlocks)
-	addFace(board, Enum.NormalId.Back, title, unlocks)
+	addFace(board, Enum.NormalId.Front, title, gives)
+	addFace(board, Enum.NormalId.Back, title, gives)
 	return m
 end
 
@@ -587,9 +588,10 @@ local function updateDeed()
 		Size = Vector3.new(2, 2, 2),
 		Position = pos,
 	}, workspace)
-	-- a station on this land is named on the sign, so players know what the land unlocks
-	local unlocks = if e.unlocks then "Unlocks: " .. e.unlocks else nil
-	local sign = buildSign(e.name, unlocks, pos)
+	-- the sign says what the land gives (#788: the only place besides the deed card; there is no
+	-- plaque after the purchase any more)
+	local gives = e.blurb
+	local sign = buildSign(e.name, gives, pos)
 	sign.Parent = part
 	signModel = sign
 	local pp = make("ProximityPrompt", {
