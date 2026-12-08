@@ -1576,6 +1576,7 @@ local function buildPanel(): ScreenGui
 	})
 	trove:Connect(closeBtn.Activated, close)
 	trove:Connect(closeBtn.MouseButton1Click, close)
+	PanelLayout.padHit(closeBtn, close) -- a 44 px touch area on phones (compact headerH is 52), look unchanged
 
 	-- Top section: Active Boost Slots (horizontal scroll, y = 72, height = 136)
 	local sScroll: ScrollingFrame = make("ScrollingFrame", {
