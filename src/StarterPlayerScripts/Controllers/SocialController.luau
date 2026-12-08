@@ -31,6 +31,7 @@ local ExpeditionController = require(Controllers.ExpeditionController)
 local FlightController = require(Controllers.FlightController)
 local HUDController = require(Controllers.HUDController)
 local LaunchEvents = require(Controllers.LaunchEvents)
+local TradeController = require(Controllers.TradeController)
 local PanelLayout = require(script.Parent.PanelLayout)
 local UiLayers = require(script.Parent.UiLayers)
 
@@ -355,6 +356,34 @@ local function buildRow(target: Player, order: number, parent: Instance, trove: 
 	popOnPress(trove, visitBtn)
 	trove:Connect(visitBtn.Activated, function()
 		task.spawn(visit, target)
+	end)
+
+	-- Trade / Gift (#671): only while TradeController says the feature is on for this player
+	local tradeBtn = actionButton({
+		Name = "TradeGift",
+		Text = "TRADE / GIFT",
+		TextSize = 14,
+		BackgroundColor3 = C.amber,
+		TextColor3 = C.cyanDark,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -244 - 150 - 8, 0.5, 0),
+		Size = UDim2.fromOffset(110, 70),
+		Parent = frame,
+	}, C.amber)
+	popOnPress(trove, tradeBtn)
+	local nameLabel = frame:FindFirstChild("Name") :: TextLabel?
+	local function applyTradeAvailability(on: boolean)
+		tradeBtn.Visible = on
+		if nameLabel then
+			nameLabel.Size = UDim2.new(1, if on then -540 else -420, 0, 24)
+		end
+	end
+	applyTradeAvailability(TradeController.isAvailable())
+	trove:Connect(TradeController.AvailabilityChanged, applyTradeAvailability)
+	trove:Connect(tradeBtn.Activated, function()
+		if TradeController.isAvailable() then
+			TradeController.openMenu(target)
+		end
 	end)
 
 	for i, r in Social.reactions do
