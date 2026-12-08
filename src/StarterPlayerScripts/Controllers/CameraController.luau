@@ -91,7 +91,6 @@ local ASCENT_TILT = -0.16 -- view direction Y for the whole climb (camera low, l
 -- the rocket sits in the upper part of the frame with its flame and smoke trail below it
 local ASCENT_AIM_DROP = 0.16 -- fraction of the frame the aim point sits below the rocket
 local ASCENT_NOSE_MARGIN = 0.08 -- fraction of the visible height kept free above the rocket's nose
-local ROCKET_FOCUS_LIFT = 8 -- AscentController focuses this far above the rocket pivot
 
 local ascent = {
 	active = false,
@@ -105,7 +104,7 @@ local ascent = {
 	fov = 40, -- FOV that keeps the frame height at camD
 	frame0 = 40, -- studs framed vertically at lift-off (from the rocket's height)
 	vis = 40, -- studs really visible vertically with the chosen camD and FOV
-	noseOff = 0, -- rocket nose height above the camera focus while the rocket is the target
+	noseFromPivot = 0, -- rocket nose height above its pivot
 	fromCF = CFrame.identity, -- base camera at enterAscent
 	fromFov = 70,
 	baseFov = 70, -- restored by exitAscent / exitFlight
@@ -127,12 +126,13 @@ local function smooth01(x: number): number
 end
 
 -- aim point for a target at `look`; the aim drop eases in as it clears the pad
-local function ascentAim(look: Vector3, frame: number, noseOff: number?): Vector3
+local function ascentAim(look: Vector3, frame: number, noseY: number?): Vector3
 	local w = smooth01((look.Y - ascent.padY) / (frame * 0.6))
 	local drop = frame * ASCENT_AIM_DROP * w
-	if noseOff then
-		-- keep the nose at least ASCENT_NOSE_MARGIN of the frame below the top edge
-		drop = math.min(drop, math.max(0, (0.5 - ASCENT_NOSE_MARGIN) * frame - noseOff))
+	if noseY then
+		-- noseY is the rocket's real nose height (follow lag included); keep it at least
+		-- ASCENT_NOSE_MARGIN of the frame below the top edge (the aim may rise above `look`)
+		drop = math.min(drop, (0.5 - ASCENT_NOSE_MARGIN) * frame - (noseY - look.Y))
 	end
 	return look - Vector3.yAxis * drop
 end
@@ -208,7 +208,9 @@ end
 -- the side-on ascent pose around `look`: one fixed distance and FOV for the whole climb (chosen in
 -- enterAscent). The per-frame cast is only a safety net: it pulls in at once, never eases out.
 local function ascentPose(look: Vector3): (CFrame, number)
-	local aim = ascentAim(look, ascent.vis, ascent.noseOff)
+	local rk = ascent.rocket
+	local noseY = if rk and rk.Parent then rk:GetPivot().Position.Y + ascent.noseFromPivot else nil
+	local aim = ascentAim(look, ascent.vis, noseY)
 	local dir, fullD = ascentEyeVector(aim, ascent.yaw, ascent.camD)
 	local clear = clearDistance(aim, dir, fullD)
 	if clear < fullD then
@@ -342,7 +344,7 @@ function CameraController.enterAscent(rocket: Model?)
 	ascent.fromFov = cam.FieldOfView
 	ascent.frame0 = 40
 	ascent.vis = 40
-	ascent.noseOff = 0
+	ascent.noseFromPivot = 0
 	ascent.camD, ascent.fov = 60, ASCENT_END_FOV
 	ascent.yaw = 0
 	ascent.rocket = rocket
@@ -353,12 +355,12 @@ function CameraController.enterAscent(rocket: Model?)
 			CameraController.chooseAscentFraming(rocket)
 		end
 		local c = chosen :: Chosen
-		local rocketH: number
-		ascent.padY, ascent.frame0, rocketH = rocketGeometry(rocket)
+		ascent.padY, ascent.frame0 = rocketGeometry(rocket)
 		ascent.yaw, ascent.camD, ascent.fov = c.yaw, c.camD, c.fov
 		-- the real visible height at the chosen framing (camD < d with the FOV capped at 70)
 		ascent.vis = visibleHeight(c.camD, c.fov)
-		ascent.noseOff = math.max(0, rocketH - ROCKET_FOCUS_LIFT)
+		local bbCF, bbSize = rocket:GetBoundingBox()
+		ascent.noseFromPivot = bbCF.Position.Y + bbSize.Y / 2 - rocket:GetPivot().Position.Y
 		local secs = rocket:GetAttribute("AscentSeconds")
 		if typeof(secs) == "number" and secs > 0 then
 			ascent.duration = secs
