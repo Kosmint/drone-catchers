@@ -25,14 +25,16 @@ changes prices and never turns on the trade flags (`Config/Trade.enabled`, `Conf
 | B10 | Thumbnail retakes: shot 1 with the beam on, shot 2 without the VIP tag | Lead | Open |
 | B11 | Upload icons, thumbnails, game icon; enter pass/product descriptions (`plan/qa/store-listing.md` section 6) and the game description (section 2) | Advisor | Waiting (B9, B10) |
 | B12 | In-game Shop cards use the uploaded icons instead of letter placeholders (#752) | Lead | Waiting (B11) |
-| B13 | New players: no explosion and 3 easy catches before tutorial step 3 is done (#748) | Kosmint Claude | Open |
-| B14 | Tutorial card: device-aware beam hint, 1/3 progress, phone placement (#749) | Lead | Open |
-| B15 | Locked-station banners sized in studs, hidden from the spawn (#743, PR #744) | Kosmint Claude | Open (changes requested) |
+| B13 | New players: no explosion and 3 easy catches before tutorial step 3 is done (#748) | Kosmint Claude | Done (#754) |
+| B14 | Tutorial card: device-aware beam hint, 1/3 progress, phone placement (#749) | Kosmint Claude | Open (PR #756, changes requested) |
+| B14b | Daily Rewards panel must not auto-open over LAUNCH during the tutorial (#760) | Kosmint Claude | Open |
+| B15 | Locked-station banners sized in studs, hidden from the spawn (#743, PR #744) | Kosmint Claude | Done (#744) |
 | B16 | Experience questionnaire (maturity / content labels) answered in the Dashboard | muhammet842 | Open |
 | B17 | Group/owner and Droners group set up as in `store-listing.md` section 7 | Kosmint | Open |
 
-Should fix before release (not blockers): #750 (new-player copy), #751 (wallet highlight over the
-Market X), sound audit and phone performance findings (Lead, linked from the Daily report).
+Done since the first version: #750 new-player copy (#757), #751 wallet glow (#758), sound gaps from the
+audit #755 (#759). Phone performance on a real device: human test E (Studio's simulator runs at 60 FPS
+and can't show phone memory).
 
 Not in the first release: Chapter 2 sky art #404 (`post-release`).
 
