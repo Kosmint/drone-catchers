@@ -29,7 +29,8 @@
 --   * leaving (DataService.Releasing, which also covers BindToClose) cancels anything not committing
 --   * policy: IsPaidItemTradingAllowed for both players (TradeRules.policyAllows), read on load for
 --     canTrade and again right before commit. Errors fail closed.
--- QA: debug commands `tradestate` (this player's trade state), `tradepolicy <on|off|real>` (Studio
+-- Kill switch: Config/Trade.enabled (default false) refuses every remote below except TradeCancel.
+-- QA: debug commands `tradeenable <on|off|real>` (Studio), `tradestate` (this player's trade state), `tradepolicy <on|off|real>` (Studio
 -- override for the policy, to test the policy-false path) and `tradefailed [userId]` (trade sides
 -- recovery refused, from the journal's failed_<userId> list).
 
@@ -99,6 +100,15 @@ local function offerOf(s: Session, p: Player): { string }
 end
 local canTrade: { [Player]: boolean } = {}
 local policyOverride: { [Player]: boolean } = {} -- debug `tradepolicy` (Studio / owner only)
+local enabledOverride: boolean? = nil -- debug `tradeenable` (Studio only); live servers use Trade.enabled
+
+-- kill switch: Config/Trade.enabled, or the Studio-only override
+local function isEnabled(): boolean
+	if enabledOverride ~= nil then
+		return enabledOverride
+	end
+	return Trade.enabled == true
+end
 
 local function serverNow(): number
 	return workspace:GetServerTimeNow()
@@ -112,6 +122,15 @@ end
 local function refuse(player: Player, what: string, reason: string, waitSeconds: number?): Reply
 	print(("[TradeService] %s refused for %s: %s"):format(what, player.Name, reason))
 	return { ok = false, reason = reason, wait = waitSeconds }
+end
+
+-- the reason to refuse `action` while the kill switch is off, else nil; checked before any state is read
+local function gate(player: Player, action: string): Reply?
+	local why = TradeRules.gateReason(isEnabled(), action)
+	if why then
+		return refuse(player, action, why)
+	end
+	return nil
 end
 
 -- another player on this server, from a client-sent UserId
@@ -195,7 +214,7 @@ end
 local function viewFor(player: Player, notice: string?): { [string]: any }
 	local data = DataService.get(player)
 	local view: { [string]: any } = {
-		canTrade = canTrade[player] == true,
+		canTrade = isEnabled() and canTrade[player] == true,
 		giftsLeft = if data then TradeRules.giftsLeft(data, os.time()) else 0,
 		kind = "none",
 		notice = notice,
@@ -550,6 +569,10 @@ local function pairCheck(player: Player, targetUserId: unknown): (Player?, strin
 end
 
 local function onTradeRequest(player: Player, targetUserId: unknown): Reply
+	local off = gate(player, "TradeRequest")
+	if off then
+		return off
+	end
 	local target, why, waitSeconds = pairCheck(player, targetUserId)
 	if not target then
 		return refuse(player, "TradeRequest", why or "invalid", waitSeconds)
@@ -571,6 +594,10 @@ local function onTradeRequest(player: Player, targetUserId: unknown): Reply
 end
 
 local function onTradeRespond(player: Player, requestId: unknown, accept: unknown): Reply
+	local off = gate(player, "TradeRespond")
+	if off then
+		return off
+	end
 	if not Guard.string(requestId, MAX_UID) or not Guard.boolean(accept) then
 		return refuse(player, "TradeRespond", "invalid")
 	end
@@ -606,6 +633,10 @@ local function onTradeRespond(player: Player, requestId: unknown, accept: unknow
 end
 
 local function onTradeSetOffer(player: Player, tradeId: unknown, uids: unknown): Reply
+	local off = gate(player, "TradeSetOffer")
+	if off then
+		return off
+	end
 	local s = sessionFor(player, tradeId)
 	if not s then
 		return refuse(player, "TradeSetOffer", "no_trade")
@@ -633,6 +664,10 @@ local function onTradeSetOffer(player: Player, tradeId: unknown, uids: unknown):
 end
 
 local function onTradeConfirm(player: Player, tradeId: unknown): Reply
+	local off = gate(player, "TradeConfirm")
+	if off then
+		return off
+	end
 	local s = sessionFor(player, tradeId)
 	if not s then
 		return refuse(player, "TradeConfirm", "no_trade")
@@ -674,6 +709,10 @@ local function onTradeCancel(player: Player, id: unknown): Reply
 end
 
 local function onGiftOffer(player: Player, targetUserId: unknown, uid: unknown): Reply
+	local off = gate(player, "GiftOffer")
+	if off then
+		return off
+	end
 	if not validUid(uid) then
 		return refuse(player, "GiftOffer", "bad_offer")
 	end
@@ -716,6 +755,10 @@ local function onGiftOffer(player: Player, targetUserId: unknown, uid: unknown):
 end
 
 local function onGiftRespond(player: Player, giftId: unknown, accept: unknown): Reply
+	local off = gate(player, "GiftRespond")
+	if off then
+		return off
+	end
 	if not Guard.string(giftId, MAX_UID) or not Guard.boolean(accept) then
 		return refuse(player, "GiftRespond", "invalid")
 	end
@@ -915,6 +958,28 @@ function TradeService.init()
 		end
 		push(player)
 		return "canTrade = " .. tostring(allowed)
+	end
+	DebugService.commands.tradeenable = function(_player: Player, arg: any): string
+		if not RunService:IsStudio() then
+			return "tradeenable works in Studio only (live servers always use Config/Trade.enabled)"
+		end
+		if arg ~= "on" and arg ~= "off" and arg ~= "real" then
+			return 'usage: tradeenable "<on|off|real>"'
+		end
+		if arg == "real" then
+			enabledOverride = nil
+		else
+			enabledOverride = arg == "on"
+		end
+		if not isEnabled() then
+			for p in activityOf do
+				cancelFor(p, "not_allowed")
+			end
+		end
+		for _, p in Players:GetPlayers() do
+			push(p)
+		end
+		return "trade enabled = " .. tostring(isEnabled())
 	end
 	DebugService.commands.tradefailed = function(player: Player, arg: any): string
 		return tradeFailedText(player, arg)
