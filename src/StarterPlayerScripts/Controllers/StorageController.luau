@@ -360,7 +360,7 @@ local function fillColor(count: number, cap: number): Color3
 end
 
 -- the status label's resting text: what a buddy is (#771); messages replace it for a few seconds
-local DEFAULT_STATUS = "Buddies follow you and boost catches. Tap + BUDDY."
+local DEFAULT_STATUS = "Buddies follow you and give their bonus (on the card). Tap + BUDDY."
 
 local function setStatus(text: string, color: Color3, resetAfter: number?)
 	local lbl = statusLabel
@@ -719,11 +719,20 @@ local function applyFilterPillStyle(widget: FilterPillWidget)
 	local accent = widget.accent
 	local count = widget.count
 
-	widget.pill.BackgroundColor3 = if active then accent else C.inset
-	widget.pill.BackgroundTransparency = if active then 0.12 else 0
-	widget.pillStroke.Color = accent
-	widget.pillStroke.Transparency = if active then 0.05 else 0.55
-	widget.pillStroke.Thickness = if active then 1.8 else 1.1
+	if isLoc then
+		-- location pills: filled style (no outline when idle), clearly unlike the outlined rarity pills
+		widget.pill.BackgroundColor3 = if active then accent else C.track
+		widget.pill.BackgroundTransparency = 0
+		widget.pillStroke.Color = accent
+		widget.pillStroke.Transparency = if active then 0.05 else 1
+		widget.pillStroke.Thickness = 1.1
+	else
+		widget.pill.BackgroundColor3 = if active then accent else C.inset
+		widget.pill.BackgroundTransparency = if active then 0.12 else 0
+		widget.pillStroke.Color = accent
+		widget.pillStroke.Transparency = if active then 0.05 else 0.55
+		widget.pillStroke.Thickness = if active then 1.8 else 1.1
+	end
 	widget.label.Font = if active then FONT_HEAVY else FONT
 	widget.label.TextColor3 = if active then C.cyanDark elseif count > 0 or isLoc then C.fg else C.muted
 end
@@ -742,6 +751,21 @@ local function createFilterPill(parent: ScrollingFrame, idx: number): FilterPill
 		ZIndex = 5,
 		Parent = parent,
 	})
+	if idx == #LOCATIONS + 1 then
+		-- first rarity pill: extra space and a thin vertical divider after the location group
+		make("UIPadding", { PaddingLeft = UDim.new(0, 26), Parent = hitBtn })
+		make("Frame", {
+			Name = "GroupDivider",
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, -14, 0.5, 0),
+			Size = UDim2.fromOffset(2, 30),
+			BackgroundColor3 = C.muted,
+			BackgroundTransparency = 0.4,
+			BorderSizePixel = 0,
+			ZIndex = 5,
+			Parent = hitBtn,
+		})
+	end
 
 	local pill: Frame = make("Frame", {
 		Name = "Pill",
