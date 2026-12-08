@@ -20,9 +20,12 @@ sonucu siz yazarsınız.
 - **Gerçek satın alma yalnızca yayınlanmış oyunda olur.** Studio'daki satın almalar sahtedir (para
   çekilmez). Bu yüzden A bölümü, oyunu bir insan yayınladıktan sonra yapılır. Oyunu yapay zekâ yayınlamaz.
 - **Satışta olmayan 8 ürün** (#655): Evolution Potion, Research Potion, Instant Recharge, Nimbus, Comet,
-  Luna, Comet Chaser, Starlight. Bunlardan 6'sı oyunda hazır: Dashboard'da satışa açıp lidere yazdığınızda
-  lider PR #729'u birleştirir, ardından oyun yeniden yayınlanınca satın alınabilirler. Evolution ve Research
-  iksirleri hâlâ yapılıyor (#731), onları test etmeyin.
+  Luna, Comet Chaser, Starlight. **Sekizi de oyunda hazır** (iksirlerin kullanım yolu #733 ile bitti).
+  Dashboard'da satışa açıp lidere yazdığınızda lider PR #729'u birleştirir; oyun yeniden yayınlanınca
+  satın alınabilirler.
+- **VIP pass satışta kalıyor** (insan kararı, 2026-12-08). Etiket, iz ve arsa süsü henüz yok (#737); bu bir
+  **yayın engeli**. A12'yi #737 birleşip oyun yayınlandıktan sonra yapın.
+- **Fast Launch** düzeltmesi (#736) yalnızca bir sonraki yayından sonra canlıdadır (A13).
 - **Takas şu an sunucuda kapalı** (#728). C bölümü Studio'da, takası yerelde açarak yapılır (aşağıda nasıl
   yapılacağı yazıyor). Canlı oyunda takas düğmesi görünmemeli.
 
@@ -38,11 +41,14 @@ En ucuz ürünlerle başlayın. Her satın almadan önce cüzdandaki Robux'u ve 
 | A3 | **İksir:** SHOP → Potions & Luck → **Speed Potion** (19 R$) → satın al. Sonra iksir menüsünden (sol üstteki şişe) kullanın. | İksir sayısı 1 artar; kullanınca süre sayacı başlar (30 dk), uçuşta drone daha hızlı gider. | Sayı artmadı mı, kullanınca ne oldu, sayaç doğru mu. |
 | A4 | **Coin paketi:** SHOP → Coins → **Coin Pack** (39 R$). | Coin'ler hemen artar (yaklaşık 1 saatlik geliriniz kadar). | Önceki ve sonraki coin miktarı. |
 | A5 | A3 ve A4'ten sonra **çıkın, tekrar girin**. | İksir sayısı / kalan süre ve coin'ler aynen duruyor. | Eksilen ya da iki kat olan her şey. |
-| A6 | **Pet** (6 ürün Dashboard'da açılıp #729 birleştikten ve oyun yeniden yayınlandıktan sonra): SHOP → Pets → **Nimbus** (99 R$). | Satın alınca Nimbus koleksiyonunuza girer ve yanınızda companion olarak uçar. | Pet geldi mi, yanınızda görünüyor mu, bonus yazısı doğru mu (+%5). |
+| A6 | **Pet** (8 ürün Dashboard'da açılıp #729 birleştikten ve oyun yeniden yayınlandıktan sonra): SHOP → Pets → **Nimbus** (99 R$). | Satın alınca Nimbus koleksiyonunuza girer ve yanınızda companion olarak uçar. | Pet geldi mi, yanınızda görünüyor mu, bonus yazısı doğru mu (+%5). |
 | A7 | A6'dan sonra **çıkın, tekrar girin**. | Nimbus hâlâ sizde, hâlâ companion. | Kaybolursa hemen yazın (yayın engeli). |
-| A8 | **Robux skin** (yine #729 + yayından sonra): Skin Bay → ROCKETS → **Comet Chaser** → `R$ 99 BUY`. | Ödeme penceresi açılır; satın alınca kart EQUIP olur; takınca roket alevi mavi, iz kurdeleli olur. | Düğme ödeme penceresini açtı mı, kart değişti mi. Bu adımı lider göremedi (fare tıklaması test aracından gitmiyor). |
+| A8 | **Robux skin** (yine #729 + yayından sonra): Skin Bay → ROCKETS → **Comet Chaser** → `R$ 99 BUY`. | Ödeme penceresi açılır; satın alınca kart EQUIP olur; takınca roket alevi mavi, iz kurdeleli olur. | Düğme ödeme penceresini açtı mı, kart değişti mi. Lider Studio'da düğmenin ödeme çağrısını yaptığını gördü; pencere ürün Dashboard'da kapalı olduğu için açılmadı, onu siz görün. |
 | A9 | **Instant Recharge** (yine #729 + yayından sonra): pil bitene kadar uçun. | Pil bitince "BATTERY EMPTY" kartı: ücretsiz çekici (TOW) geri sayımı ve **RECHARGE · 25 R** düğmesi. RECHARGE'a basıp satın alınca pil dolar, uçuş devam eder. Kendiliğinden ödeme penceresi **açılmaz**. | Pil doldu mu, uçuş devam etti mi, ikinci kez aynı uçuşta teklif geldi mi (gelmemeli). |
 | A10 | Satın alma penceresini açıp **iptal** edin (herhangi bir ürün). | Hiçbir şey değişmez, para çekilmez, hata mesajı çıkmaz. | Çıkan her mesaj. |
+| A11 | **Evolution / Research Potion** (#729 + yayından sonra): SHOP → Potions & Luck → **Evolution Potion** al. Bir evrim başlatın (Evolution Lab), sonra iksir menüsünden iksiri kullanın. Aynısını **Research Potion** ve Research Station'da bir araştırmayla yapın. | Kalan süre **yarıya** iner, iksir sayısı 1 azalır. Hiçbir evrim / araştırma yokken kullanmaya çalışınca iksir **harcanmaz** ve "Nothing is running to speed up…" uyarısı çıkar. | Önceki ve sonraki kalan süre, iksir sayısı. Boşta kullanınca iksir gittiyse hemen yazın. |
+| A12 | **VIP pass** (#737 birleşip oyun yayınlandıktan sonra): SHOP → Passes → **VIP** (199 R$). | Adınızın üstünde altın "VIP" etiketi, üssünüzde yürürken arkanızda iz (uçuşta yok), arsanızda Hangar ile Launch Pad yolları arasında altın taçlı kaide; coin gelirinde +%10. İkinci bir oyuncu etiketi ve izi görür. Çıkıp girince hepsi duruyor. | Eksik olan parça (etiket / iz / taç / +%10), ikinci oyuncunun ne gördüğü. |
+| A13 | **Fast Launch** pass'i olan biriyle (bir sonraki yayından sonra): bir uçuş yapıp üsse dönün. | Kalkış bekleme süresi pass'siz hâline göre yarıya iner (Studio'da 20 sn → 10 sn). | Bekleme süresi pass'le ve pass'siz kaç saniye. |
 
 ## B. Droners grubuna katılma ödülü
 Grupta **olmayan** bir hesapla yapın.
