@@ -15,6 +15,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
 
 local Shared = ReplicatedStorage.Shared
 local BoostRules = require(Shared.BoostRules)
@@ -704,6 +705,8 @@ end
 -- base HUD chip
 ----------------------------------------------------------------------------
 local chipGui: ScreenGui? = nil
+local CHIP_SIZE = Vector2.new(236, 44)
+local CHIP_LABEL_INSET = 40 -- icon (32) + right margin (8)
 local chipLabel: TextLabel? = nil
 local chipStroke: UIStroke? = nil
 
@@ -736,7 +739,7 @@ local function buildChip()
 	chip.Name = "CompanionChip"
 	chip.AnchorPoint = Vector2.new(1, 0)
 	chip.Position = UDim2.new(1, -16, 0, 156)
-	chip.Size = UDim2.fromOffset(236, 44)
+	chip.Size = UDim2.fromOffset(CHIP_SIZE.X, CHIP_SIZE.Y)
 	chip.BackgroundColor3 = C.panel
 	chip.BackgroundTransparency = 0.14
 	chip.BorderSizePixel = 0
@@ -760,7 +763,7 @@ local function buildChip()
 	local icon = Instance.new("TextLabel")
 	icon.BackgroundTransparency = 1
 	icon.Position = UDim2.fromOffset(8, 0)
-	icon.Size = UDim2.fromOffset(24, 44)
+	icon.Size = UDim2.new(0, 24, 1, 0)
 	icon.Font = Enum.Font.GothamBlack
 	icon.TextSize = 20
 	icon.TextColor3 = C.pink
@@ -770,12 +773,12 @@ local function buildChip()
 	local lbl = Instance.new("TextLabel")
 	lbl.BackgroundTransparency = 1
 	lbl.Position = UDim2.fromOffset(32, 0)
-	lbl.Size = UDim2.new(1, -40, 1, 0)
+	lbl.Size = UDim2.new(1, -CHIP_LABEL_INSET, 1, 0)
 	lbl.Font = Enum.Font.GothamBold
 	lbl.TextSize = 16
 	lbl.TextColor3 = C.fg
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+	lbl.TextWrapped = true
 	lbl.Text = "Buddy 0/1"
 	lbl.Parent = chip
 
@@ -813,9 +816,16 @@ local function refreshChip()
 	local n, slots = #CompanionController.equipped(), CompanionController.slots()
 	local lines = CompanionController.describe()
 	if chipLabel then
-		chipLabel.Text = if n > 0
-			then string.format("Buddy %d/%d · %s", n, slots, table.concat(lines, ", "))
-			else string.format("Buddy %d/%d · pick one!", n, slots)
+		-- "Buddy 2/2" on the first line, every bonus below it; the chip grows with the text
+		local text = if n == 0
+			then string.format("Buddy %d/%d · pick one!", n, slots)
+			elseif #lines > 0 then string.format("Buddy %d/%d\n%s", n, slots, table.concat(lines, ", "))
+			else string.format("Buddy %d/%d", n, slots)
+		chipLabel.Text = text
+		local chip = chipLabel.Parent :: GuiObject
+		local width = CHIP_SIZE.X - CHIP_LABEL_INSET
+		local fit = TextService:GetTextSize(text, chipLabel.TextSize, chipLabel.Font, Vector2.new(width, 1e4))
+		chip.Size = UDim2.fromOffset(CHIP_SIZE.X, math.max(CHIP_SIZE.Y, math.ceil(fit.Y) + 14))
 	end
 	if chipStroke then
 		chipStroke.Color = if n > 0 then C.pink else C.muted
