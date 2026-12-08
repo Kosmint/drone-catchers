@@ -109,7 +109,10 @@ local DEFINITIONS: { [string]: Def } = {
 	ServerLuckStarted = { kind = "event" },
 	-- server -> client only, MonetizationService: a purchase was granted AND recorded (not fired for a
 	-- retried receipt). equipped is only set for a pet: true when it joined a free buddy slot.
-	--   PurchaseGranted({ key: string, equipped: boolean? })
+	-- coins is only set when coins were granted (coin pack, recharge fallback): the amount really added.
+	--   PurchaseGranted({ key: string, equipped: boolean?, coins: number?, late: boolean? })
+	--   key is a product key or "skin:<id>" (skin unlocked outside the shop); late = a catch card
+	--   is up, so the client holds the toast until the cards are closed
 	PurchaseGranted = { kind = "event" },
 	-- server -> client only, ExpeditionService.applyRecharge: a paid Instant Recharge refilled the bar
 	--   BatteryRecharged({ runId: number, battery: number }) -- battery = the full bar (seconds)

@@ -611,16 +611,13 @@ end
 
 function SkinBayController.start()
 	MarketplaceService.PromptProductPurchaseFinished:Connect(
-		function(userId: number, productId: number, isPurchased: boolean)
+		function(userId: number, productId: number, _isPurchased: boolean)
 			if userId ~= player.UserId or productId ~= pendingProduct then
 				return
 			end
 			pendingProduct = nil
-			if isPurchased then
-				setStatus("Thanks! Your skin is on its way.", C.green)
-			else
-				setStatus("", C.muted)
-			end
+			-- the "skin is yours" notice comes from PurchaseGranted, after the server's grant (#772)
+			setStatus("", C.muted)
 		end
 	)
 

@@ -12,6 +12,8 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Shared
 local Net = require(Shared.Net)
 local PurchaseNotice = require(Shared.PurchaseNotice)
+local PurchaseFxController = require(script.Parent.PurchaseFxController)
+local CatchCardController = require(script.Parent.CatchCardController)
 local UiLayers = require(script.Parent.UiLayers)
 
 local PANEL = Color3.fromRGB(11, 18, 32)
@@ -21,7 +23,9 @@ local POP = TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local FADE_OUT = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 local SHOW_SECONDS = 4.5
 local MAX_STACK = 3
-local CARD_WAIT = 5 -- seconds: CatchCardController auto-close is 4 s
+local CARD_MIN_WAIT = 0.6 -- seconds: lets the catch card request arrive first
+local CARD_POLL = 0.4
+local CARD_MAX_WAIT = 20 -- never hold a toast longer than this
 
 local PurchaseNoticeController = {}
 
@@ -121,15 +125,27 @@ function PurchaseNoticeController.start()
 		if type(payload) ~= "table" then
 			return
 		end
-		local info = payload :: { key: unknown, equipped: unknown, late: unknown }
-		local text = PurchaseNotice.message(info.key, info.equipped)
+		local info = payload :: { key: unknown, equipped: unknown, coins: unknown, late: unknown }
+		local text = PurchaseNotice.message(info.key, info.equipped, info.coins)
 		if text ~= nil then
 			if info.late == true then
-				-- a catch card is up: wait until it has closed (auto-close 4 s + slide out)
-				task.delay(CARD_WAIT, PurchaseNoticeController.show, text)
+				-- catch cards queue: wait until none is open or queued (with a timeout)
+				task.spawn(function()
+					task.wait(CARD_MIN_WAIT)
+					local waited = CARD_MIN_WAIT
+					while CatchCardController.isBusy() and waited < CARD_MAX_WAIT do
+						task.wait(CARD_POLL)
+						waited += CARD_POLL
+					end
+					PurchaseNoticeController.show(text)
+				end)
 			else
 				PurchaseNoticeController.show(text)
 			end
+		end
+		local coins = PurchaseNotice.coinAmount(info.coins)
+		if coins ~= nil then
+			PurchaseFxController.coinBurst(coins)
 		end
 	end)
 end

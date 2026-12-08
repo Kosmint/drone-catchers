@@ -303,6 +303,7 @@ end
 local function applyEffects(player: Player, data: any, entry: Monetization.Entry): { () -> () }
 	local after: { () -> () } = {}
 	local petEquipped: boolean? = nil
+	local coinsGranted: number? = nil
 	for _, fx in entry.effects do
 		local kind = fx.kind
 		if kind == "potion" then
@@ -314,6 +315,7 @@ local function applyEffects(player: Player, data: any, entry: Monetization.Entry
 			if not DataService.addPurchasedCoins(player, coins) then
 				error("coin pack grant failed")
 			end
+			coinsGranted = coins
 		elseif kind == "pet" then
 			local uid = HttpService:GenerateGUID(false)
 			data.creatures[uid] = {
@@ -372,12 +374,13 @@ local function applyEffects(player: Player, data: any, entry: Monetization.Entry
 				if coins <= 0 or not DataService.addPurchasedCoins(player, coins) then
 					error("recharge fallback grant failed")
 				end
+				coinsGranted = coins
 			end
 		end
 	end
 	-- tell the buyer, after the receipt is recorded (a retried receipt never gets here)
 	table.insert(after, function()
-		Net.fire(player, "PurchaseGranted", { key = entry.key, equipped = petEquipped })
+		Net.fire(player, "PurchaseGranted", { key = entry.key, equipped = petEquipped, coins = coinsGranted })
 	end)
 	return after
 end
