@@ -62,6 +62,9 @@ local PANEL_PAD_Y = 28 -- UIPadding top + bottom
 local GRID_PAD = 16 -- the grid container's UIPadding top + bottom
 local ROW_GAP = 8 -- between card rows and columns (VirtualGrid)
 local WIDE_PANEL = 820 -- inner width from which capacity + upgrade sit side by side
+local COMPACT_PANEL = 740 -- a short panel (phone landscape) goes side by side from this inner width
+local STACKED_TOP = 314 -- grid top when capacity and upgrade are stacked (146 + 74 + 2 + 68 + 24)
+local PANEL_EDGE = 8 -- logical px kept free above and below a full-height panel (short screens)
 
 -- creature cards: a 96 px creature thumbnail left; right of it three text lines (name, rarity +
 -- tags, value) and under them the BUDDY row. The BUDDY hit area is that whole row and nothing else:
@@ -352,6 +355,9 @@ local function fillColor(count: number, cap: number): Color3
 	return C.cyan
 end
 
+-- the status label's resting text: what a buddy is (#771); messages replace it for a few seconds
+local DEFAULT_STATUS = "Buddies follow you and boost catches. Tap + BUDDY."
+
 local function setStatus(text: string, color: Color3, resetAfter: number?)
 	local lbl = statusLabel
 	if not lbl then
@@ -364,8 +370,8 @@ local function setStatus(text: string, color: Color3, resetAfter: number?)
 	if resetAfter and resetAfter > 0 then
 		task.delay(resetAfter, function()
 			if statusGen == gen and statusLabel then
-				statusLabel.Text = "Read-only vault · Sell at the Market"
-				statusLabel.TextColor3 = C.muted
+				statusLabel.Text = DEFAULT_STATUS
+				statusLabel.TextColor3 = C.cyan
 			end
 		end)
 	end
@@ -987,7 +993,7 @@ local function createCreatureSlot(parent: Frame): CreatureCardSlot
 				local text = if bonus ~= "" and not wasOn then (msgText .. " " .. bonus) else msgText
 				setStatus(text, C.buddy, 3)
 			else
-				setStatus(if callOk then tostring(msg) else "Could not update companion", C.danger, 3)
+				setStatus(if callOk then tostring(msg) else "Could not update buddy", C.danger, 3)
 			end
 			refreshCreatures()
 		end)
@@ -1702,10 +1708,10 @@ local function buildGui(): ScreenGui
 	})
 	statusLabel = makeLabel({
 		Name = "Status",
-		Text = "Read-only vault · Sell at the Market",
+		Text = DEFAULT_STATUS,
 		Font = FONT_BODY,
 		TextSize = 13,
-		TextColor3 = C.muted,
+		TextColor3 = C.cyan,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Size = UDim2.fromScale(0.55, 1),
 		ZIndex = 4,
@@ -1806,7 +1812,11 @@ local function buildGui(): ScreenGui
 		end
 		local panelW = math.clamp(screen.X / scale * 0.92, PANEL_MIN.X, PANEL_MAX.X)
 		local panelH = math.clamp(screen.Y / scale * 0.92, PANEL_MIN.Y, PANEL_MAX.Y)
-		local wide = panelW - PANEL_PAD_X >= WIDE_PANEL
+		local innerW = panelW - PANEL_PAD_X
+		-- stacked, the grid viewport would be shorter than one card (the BUDDY row cut off on a
+		-- phone): put capacity and upgrade side by side instead, which frees 72 px
+		local stackedGridH = panelH - PANEL_PAD_Y - STACKED_TOP - GRID_PAD
+		local wide = innerW >= WIDE_PANEL or (innerW >= COMPACT_PANEL and stackedGridH < CARD_H)
 		local y: number
 		if wide then
 			capCard.Position = UDim2.fromOffset(0, 72)
@@ -1827,6 +1837,15 @@ local function buildGui(): ScreenGui
 		y += 24
 		gridWrap.Position = UDim2.fromOffset(0, y)
 		gridWrap.Size = UDim2.new(1, 0, 1, -y)
+		-- still no whole card row at 92 % height (a phone: 375 px minus the 58 px top bar): let the
+		-- panel use the full height but a small margin, so the BUDDY row is never cut off at rest
+		local oneRowH = PANEL_PAD_Y + y + GRID_PAD + CARD_H
+		if panelH < oneRowH then
+			panel.Size = UDim2.new(0.92, 0, 1, -PANEL_EDGE)
+			panelH = math.min(screen.Y / scale - PANEL_EDGE, PANEL_MAX.Y)
+		else
+			panel.Size = UDim2.fromScale(0.92, 0.92)
+		end
 		-- whole rows: panel padding + sections (y) + grid padding + rows of CARD_H with gaps between
 		local stride = CARD_H + ROW_GAP
 		local rows = math.max(1, math.floor((panelH - PANEL_PAD_Y - y - GRID_PAD + ROW_GAP) / stride))

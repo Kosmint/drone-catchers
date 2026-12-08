@@ -114,8 +114,8 @@ the confirmed ones (#609). Humans enter these by hand; the lead does not touch t
 | BiggerStorage | Bigger Storage | 99 | Keep 100 more creatures in your storage vault. |
 | FastLaunch | Fast Launch | 99 | Your rocket is ready to launch again in half the time. **Hold this text until #736 is merged and published: the pass had no effect before (#735).** |
 | BiggerCargo | Bigger Cargo | 149 | Three more cargo slots, so your drone brings more creatures home per flight. |
-| PetSlot | +1 Pet Slot | 199 | Bring one more companion creature along with you. |
-| PetTrail | Pet Trail | 49 | A sparkly trail follows your companion creatures wherever they fly. |
+| PetSlot | +1 Pet Slot | 199 | Bring one more buddy along with you. |
+| PetTrail | Pet Trail | 49 | A sparkly trail follows your buddies wherever they fly. |
 
 ### Developer products (16)
 
