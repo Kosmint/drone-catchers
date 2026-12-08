@@ -15,7 +15,7 @@
 --     "claimed", "not_ready", "failed" (reward refused; nothing changed).
 --   ClaimDailyReward() -> { ok, day?, reason? }   day = reward slot 1..7
 --     Reasons: "no_data", "claimed" (already taken today), "failed".
---   RedeemCode(code) -> { ok, reason? } (Stage 12 #623, plan/01_ARCHITECTURE.md §4d)
+--   RedeemCode(code) -> { ok, reason?, reward? } (Stage 12 #623, plan/01_ARCHITECTURE.md §4d)
 --     Reasons: "bad", "unknown", "expired", "used", "slow_down" (5 failed tries in a minute),
 --     "no_data", "failed". The list is the server-only CodeList; mark redeemedCodes[CODE], then
 --     Rewards.grant, no yield in between; a refused grant undoes the mark.
