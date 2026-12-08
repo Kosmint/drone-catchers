@@ -302,7 +302,7 @@ local function describeServerLuck(serverFx: { [string]: any }): string?
 	local dur = formatMinutes(seconds)
 	local ceiling = formatCeiling(maxSeconds)
 	local head = `{formatMult(mult)} luck for everyone in this server for {dur}`
-	return `{head} (stacks up to {ceiling}; ends when this server closes).`
+	return `{head} (stacks up to {ceiling}, ends when this server closes).`
 end
 
 -- Which shop tab an entry belongs to, or nil if it is never sold in the Shop UI

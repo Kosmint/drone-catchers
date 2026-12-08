@@ -77,7 +77,7 @@ for _, c in Fusion.counts do
 end
 
 local LOCK_TEXT: { [string]: string } = {
-	companion = "buddy",
+	companion = "companion",
 	habitat = "aquarium",
 	evolving = "evolving",
 	cargo = "cargo",
@@ -184,7 +184,7 @@ local function friendlyReason(reason: string?): string
 		no_species = "No creature of the next rarity exists yet",
 		not_owned = "A creature is no longer in storage",
 		in_cargo = "A creature is still in cargo",
-		companion_equipped = "Unequip the buddy first",
+		companion_equipped = "Unequip the companion first",
 		in_aquarium = "Take it out of the aquarium first",
 		evolving = "A creature is in the Evolution Lab",
 		not_ready = "Fusion is still running",

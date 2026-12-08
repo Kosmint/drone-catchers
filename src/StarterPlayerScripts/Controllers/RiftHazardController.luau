@@ -486,7 +486,7 @@ local function buildEject()
 	label.Size = UDim2.new(0.6, 0, 0, 52)
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.GothamBlack
-	label.Text = "The rift threw you out!"
+	label.Text = "The Rift threw you out!"
 	label.TextScaled = true
 	label.TextColor3 = WHITE
 	label.TextTransparency = 1

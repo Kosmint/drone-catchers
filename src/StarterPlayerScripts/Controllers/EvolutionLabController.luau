@@ -1720,7 +1720,7 @@ local function refreshPickerDetail(data: any, entry: PickerEntry?)
 	if detailDupsHint then
 		local hints: { string } = {}
 		if skippedComp > 0 then
-			table.insert(hints, string.format("%d buddy excluded", skippedComp))
+			table.insert(hints, string.format("%d companion excluded", skippedComp))
 		end
 		detailDupsHint.Text = table.concat(hints, " · ")
 		detailDupsHint.TextColor3 = if skippedComp > 0 then C.amber else C.muted

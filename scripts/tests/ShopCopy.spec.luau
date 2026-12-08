@@ -238,7 +238,7 @@ do
 		PotionLuck2 = "Adds 1 Luck Potion II (+1000% luck for 10 min) to your potions.",
 		PotionModifier = "Adds 1 Modifier Potion (x2 modifier chance for 30 min) to your potions.",
 		PotionSpeed = "Adds 1 Speed Potion (+30% drone speed for 30 min) to your potions.",
-		ServerLuck = "x2 luck for everyone in this server for 15 min (stacks up to 2h; ends when this server closes).",
+		ServerLuck = "x2 luck for everyone in this server for 15 min (stacks up to 2h, ends when this server closes).",
 	}
 	for key, want in EXPECTED_COPY do
 		local got = ShopCopy.description(Monetization.byKey[key])
@@ -338,7 +338,7 @@ do
 		cloneWithEffects("ServerLuck", {
 			{ kind = "serverLuck", mult = 3, seconds = 20 * 60, maxSeconds = 3 * 3600 },
 		}),
-		"x3 luck for everyone in this server for 20 min (stacks up to 3h; ends when this server closes).",
+		"x3 luck for everyone in this server for 20 min (stacks up to 3h, ends when this server closes).",
 		"ServerLuck derives mult, seconds, and maxSeconds from effects",
 		nil
 	)

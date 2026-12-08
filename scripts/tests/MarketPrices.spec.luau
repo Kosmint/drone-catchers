@@ -589,7 +589,7 @@ local function checkAllCardPrices(tag: string)
 	for _, p in pairsToCheck do
 		local serverPrice = EconomyService.sellValue(serverPlayer, p.uid)
 		check(serverPrice ~= nil, tag .. ": server sellValue exists for " .. p.uid)
-		local want = NumberFormat.short(serverPrice :: number) .. " c"
+		local want = NumberFormat.short(serverPrice :: number) .. " coins"
 		local got = tostring(shown[p.name])
 		local msg = string.format("%s: %s price matches server (want %s, got %s)", tag, p.uid, want, got)
 		check(shown[p.name] == want, msg)

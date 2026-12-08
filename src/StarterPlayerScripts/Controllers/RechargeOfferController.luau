@@ -379,7 +379,7 @@ function RechargeOfferController.show(onTow: () -> ())
 		AutoButtonColor = true,
 		BorderSizePixel = 0,
 		Font = FONT_HEAVY,
-		Text = "EMERGENCY TOW (free)",
+		Text = "EMERGENCY TOW (FREE)",
 		TextSize = 16,
 		TextColor3 = C.fg,
 		TextWrapped = true,
