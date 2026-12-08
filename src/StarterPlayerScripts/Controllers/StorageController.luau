@@ -510,7 +510,8 @@ local function buildInvButton(): ScreenGui
 	})
 	local btnScale: UIScale = make("UIScale", { Scale = 1, Parent = btn })
 
-	-- bag icon from frames (no image asset): handle ring over a rounded body
+	-- backpack icon from frames (no image asset): wide top handle, rounded body,
+	-- flap line across the top third, front pocket low on the body
 	local holder: Frame = make("Frame", {
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -522,8 +523,8 @@ local function buildInvButton(): ScreenGui
 	make("Frame", {
 		Name = "Handle",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(10, 0),
-		Size = UDim2.fromOffset(14, 12),
+		Position = UDim2.fromOffset(7, 0),
+		Size = UDim2.fromOffset(20, 12),
 		ZIndex = 3,
 		Parent = holder,
 	}, { corner(6), stroke(C.fg, 0, 2.5) })
@@ -531,17 +532,26 @@ local function buildInvButton(): ScreenGui
 		Name = "Body",
 		BackgroundColor3 = C.cyan,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(0, 8),
-		Size = UDim2.fromOffset(34, 24),
+		Position = UDim2.fromOffset(0, 7),
+		Size = UDim2.fromOffset(34, 25),
 		ZIndex = 4,
 		Parent = holder,
-	}, { corner(8) })
+	}, { corner(11) })
+	make("Frame", {
+		Name = "FlapLine",
+		BackgroundColor3 = C.cyanDark,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(2, 16),
+		Size = UDim2.fromOffset(30, 2),
+		ZIndex = 5,
+		Parent = holder,
+	}, { corner(1) })
 	make("Frame", {
 		Name = "Pocket",
 		BackgroundColor3 = C.cyanDark,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(9, 19),
-		Size = UDim2.fromOffset(16, 7),
+		Position = UDim2.fromOffset(8, 21),
+		Size = UDim2.fromOffset(18, 8),
 		ZIndex = 5,
 		Parent = holder,
 	}, { corner(3) })
