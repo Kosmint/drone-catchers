@@ -536,6 +536,26 @@ local function separate(now: CFrame)
 	droneVel = rocketVel * 0.7 + slideDir * SLIDE_SPEED
 end
 
+-- (#803) the rocket goes through the cloud layer, the camera never does: a puff fades out as the
+-- camera gets within its radius, so no frame is ever filled by a single puff
+local function fadeCloudsNearCamera()
+	local f = folder
+	local layer = f and f:FindFirstChild("CloudLayer")
+	if not layer then
+		return
+	end
+	local camPos = workspace.CurrentCamera.CFrame.Position
+	for _, c in layer:GetChildren() do
+		if c:IsA("BasePart") then
+			local r = math.max(c.Size.X, c.Size.Z) / 2
+			local dist = (c.Position - camPos).Magnitude
+			-- opaque beyond r + 12, gone inside r + 3
+			local a = math.clamp((dist - (r + 3)) / 9, 0, 1)
+			c.Transparency = 1 - a
+		end
+	end
+end
+
 local function step(rawDt: number)
 	local dt = math.min(rawDt, 1 / 20) -- smoothing only; the sequence runs on the wall clock
 	t = os.clock() - t0 -- like ExpeditionController's ascent timer, so a low frame rate can't lag it
@@ -632,6 +652,7 @@ local function step(rawDt: number)
 	else
 		CameraController.updateAscent(rawDt, focus)
 	end
+	fadeCloudsNearCamera()
 end
 
 -- the cloud layer across the rocket's path: puffs around it, a few right on its line (so it is

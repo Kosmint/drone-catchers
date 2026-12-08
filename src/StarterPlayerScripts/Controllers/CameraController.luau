@@ -161,6 +161,38 @@ local function ascentPose(look: Vector3, dt: number): (CFrame, number)
 	return CFrame.lookAt(eye, aim), fov
 end
 
+-- (#803) hide the local character while the ascent camera is close to it (otherwise the head
+-- fills the screen); fully hidden within 4 studs, fully shown beyond 8
+local hiddenChar: Model? = nil
+local function setCharHidden(amount: number)
+	local char = Players.LocalPlayer.Character
+	if hiddenChar and hiddenChar ~= char then
+		for _, d in hiddenChar:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.LocalTransparencyModifier = 0
+			end
+		end
+		hiddenChar = nil
+	end
+	if not char or (amount == 0 and hiddenChar == nil) then
+		return
+	end
+	hiddenChar = if amount > 0 then char else nil
+	for _, d in char:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.LocalTransparencyModifier = amount
+		end
+	end
+end
+
+local function hideCharNearCamera(eye: Vector3)
+	local char = Players.LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		setCharHidden(1 - math.clamp(((root.Position - eye).Magnitude - 4) / 4, 0, 1))
+	end
+end
+
 function CameraController.enterAscent(rocket: Model?)
 	local cam = workspace.CurrentCamera
 	if not ascent.active then
@@ -236,6 +268,7 @@ function CameraController.updateAscent(dt: number, target: Vector3)
 		cam.CFrame = shot
 		cam.FieldOfView = fov
 	end
+	hideCharNearCamera(cam.CFrame.Position)
 	-- shake (ignition, a coughing engine): a small camera-space jitter that fades out
 	if shakeAmount > 0 then
 		if shakeEnabled() then
@@ -250,6 +283,7 @@ end
 -- drone keeps its spot on screen when the camera moves from the launch pad sky to the flight
 -- plane; AscentController keeps calling updateAscent(dt, flight target) until it is done.
 function CameraController.blendToFlight(seconds: number, flightTarget: Vector3)
+	setCharHidden(0)
 	if not ascent.active or seconds <= 0 then
 		local cam = workspace.CurrentCamera
 		if ascent.active then
@@ -283,6 +317,7 @@ end
 -- The ascent is over. In flight: make sure exitFlight restores the base FOV (not the ascent
 -- one). Otherwise (the launch was aborted): hand the camera back to the character.
 function CameraController.exitAscent()
+	setCharHidden(0)
 	if not ascent.active and not inFlight then
 		return
 	end
