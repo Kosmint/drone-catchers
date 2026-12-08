@@ -616,9 +616,7 @@ local function layoutSetup()
 				24,
 				104
 			)
-				bestSlot = sl
-				bestSlot, bestRows = sl, r
-			end
+			bestSlot = math.max(bestSlot, sl)
 		end
 		preview.Position = UDim2.fromOffset(0, areaTop)
 		preview.Size = UDim2.fromOffset(leftW, areaH)
