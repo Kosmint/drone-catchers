@@ -243,6 +243,7 @@ local function ensureScreen(): ScreenGui
 	g.Name = "Mood"
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
+	g.ScreenInsets = Enum.ScreenInsets.None
 	g.DisplayOrder = UiLayers.MoodVignette
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	gui = g

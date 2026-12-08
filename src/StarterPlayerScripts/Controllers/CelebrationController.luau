@@ -151,6 +151,7 @@ local function ensureScreen(): ScreenGui
 	g.Name = "Celebration"
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
+	g.ScreenInsets = Enum.ScreenInsets.None
 	g.DisplayOrder = UiLayers.Celebration
 	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	gui = g

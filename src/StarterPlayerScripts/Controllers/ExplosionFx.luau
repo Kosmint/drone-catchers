@@ -63,6 +63,7 @@ local function screenFlash()
 	local sg = Instance.new("ScreenGui")
 	sg.Name = "ExplosionFlash"
 	sg.IgnoreGuiInset = true
+	sg.ScreenInsets = Enum.ScreenInsets.None
 	sg.DisplayOrder = UiLayers.CinematicTop
 	sg.ResetOnSpawn = false
 	local f = Instance.new("Frame")

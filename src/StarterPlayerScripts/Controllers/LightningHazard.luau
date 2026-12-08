@@ -194,6 +194,7 @@ local function ensureGui()
 	local sg = Instance.new("ScreenGui")
 	sg.Name = "LightningFlash"
 	sg.IgnoreGuiInset = true
+	sg.ScreenInsets = Enum.ScreenInsets.None
 	sg.ResetOnSpawn = false
 	sg.DisplayOrder = UiLayers.WorldFx
 	local fr = Instance.new("Frame")

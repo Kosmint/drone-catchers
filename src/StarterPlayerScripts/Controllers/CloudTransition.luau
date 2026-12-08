@@ -101,6 +101,7 @@ local function build(captureLight: boolean)
 	local sg = Instance.new("ScreenGui")
 	sg.Name = "LaunchClouds"
 	sg.IgnoreGuiInset = true
+	sg.ScreenInsets = Enum.ScreenInsets.None
 	sg.ResetOnSpawn = false
 	sg.DisplayOrder = DISPLAY_ORDER
 	-- the Low Sky cloud tint at the deploy altitude, like SkyController: mix(white, sky bottom, .28)
