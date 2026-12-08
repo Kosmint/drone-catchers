@@ -52,7 +52,7 @@ local function applyTag(p: Player)
 	gui.Name = TAG_NAME
 	gui.Adornee = head
 	gui.Size = UDim2.fromOffset(52, 24)
-	gui.StudsOffsetWorldSpace = Vector3.new(0, 3.1, 0) -- above the default name plate
+	gui.StudsOffsetWorldSpace = Vector3.new(0, 2.0, 0) -- just above the head
 	gui.AlwaysOnTop = false
 	gui.MaxDistance = 70
 	gui.ResetOnSpawn = false
