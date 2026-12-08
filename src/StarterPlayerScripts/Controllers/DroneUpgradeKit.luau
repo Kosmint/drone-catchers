@@ -9,6 +9,12 @@
 --   BodyBottom, Nozzle                       : underside of the egg + beam origin (preserved)
 --   Arm1Mid .. Arm4Mid                       : top of each arm halfway out (symmetric)
 --
+-- Optional per-tier override Attachments on Root (e.g. Tier2, to clear OrbitalKit):
+--   CargoLeft, CargoRight                    : exact cargo pod centres (LookVector outward);
+--                                              replaces SideLeft/SideRight with no extra offset
+--   ArmorFront, ArmorRight, ArmorLeft,       : exact armor plate centres (LookVector outward);
+--   ArmorBack                                  replaces Side* with no extra offset (tilt stays)
+--
 -- Every assembly embeds >= 0.04 stud into the base model (egg / arm / antenna) so nothing floats,
 -- and sub-parts overlap their parent housing. Uses simple Part/WedgePart primitives with shadows,
 -- collisions and queries off to stay light on phones.
@@ -25,7 +31,7 @@ DroneUpgradeKit.THRESHOLDS = {
 	beam = { 1, 10, 20 }, -- max(beamStrength, beamRange) -> 1 / 2 / 3 tapered cyan emitter rings
 	scanner = { 1, 10, 20 }, -- decorates the model's own antenna tip; blinks from tier 2 (lvl 10+)
 	armor = { 4, 10, 20 }, -- contoured 4-way upper-belt armor plates; ribs at 10, cyan trim at 20
-	cargo = { 10, 20 }, -- lower-side saddle canisters on SideLeft/SideRight; lit band at 20
+	cargo = { 10, 20 }, -- saddle canisters on CargoLeft/CargoRight (or SideLeft/SideRight); lit band at 20
 	speed = { 10, 20 }, -- symmetric aero fairings on Arm1Mid..Arm4Mid; cyan speed strips at 20
 }
 
@@ -47,9 +53,9 @@ local BATTERY_CELL_COLORS = {
 
 local CYL_Y = CFrame.Angles(0, 0, math.rad(90))
 
-local SIDE_ALL = { "SideFront", "SideRight", "SideLeft", "SideBack" }
+local ARMOR_SIDES = { "Front", "Right", "Left", "Back" }
 local SIDE_BATTERY = { "SideFront", "SideBack" }
-local SIDE_CARGO = { "SideLeft", "SideRight" }
+local CARGO_SIDES = { "Left", "Right" }
 local ARM_MOUNTS = { "Arm1Mid", "Arm2Mid", "Arm3Mid", "Arm4Mid" }
 
 export type DroneLevels = {
@@ -212,10 +218,18 @@ local function buildPalette(model: Model): Palette
 	}
 end
 
-local function findMount(root: BasePart, name: string): Attachment?
+local function findOptionalMount(root: BasePart, name: string): Attachment?
 	local inst = root:FindFirstChild(name)
 	if inst and inst:IsA("Attachment") then
 		return inst
+	end
+	return nil
+end
+
+local function findMount(root: BasePart, name: string): Attachment?
+	local att = findOptionalMount(root, name)
+	if att then
+		return att
 	end
 	if not warnedMissing[name] then
 		warnedMissing[name] = true
@@ -547,7 +561,7 @@ local function buildBattery(ctx: BuildCtx, tier: number)
 	end
 end
 
--- 4. Armor (SideFront, SideRight, SideLeft, SideBack, upper belt):
+-- 4. Armor (Armor* if present, else Side* upper belt):
 --    4 contoured armor segments tilted +12 deg inward to hug the egg's upper curve with zero gaps.
 local function buildArmor(ctx: BuildCtx, tier: number)
 	if tier <= 0 then
@@ -558,15 +572,20 @@ local function buildArmor(ctx: BuildCtx, tier: number)
 	local h = 0.30 + (tier - 1) * 0.04
 	local thick = 0.12 + (tier - 1) * 0.025
 
-	for idx, mountName in SIDE_ALL do
-		local att = findMount(ctx.root, mountName)
+	for idx, side in ARMOR_SIDES do
+		local overrideAtt = findOptionalMount(ctx.root, "Armor" .. side)
+		local att = overrideAtt or findMount(ctx.root, "Side" .. side)
 		if not att then
 			continue
 		end
 		local tag = tostring(idx)
-		-- Upper belt (dy = +0.26 -> y ~ -0.04), centered on the egg surface (z = +0.04) and tilted
-		-- +12 deg so the top leans inward matching the egg's profile; all 4 corners embed cleanly.
-		local plateCF = sideBasis(ctx.rootCF, att) * CFrame.new(0, 0.26, 0.04) * CFrame.Angles(math.rad(12), 0, 0)
+		-- Optional Armor* mounts sit directly at the plate centre; Side* mounts shift up to the
+		-- upper belt (dy = +0.26, z = +0.04). Tilt +12 deg so the top leans inward with the hull.
+		local plateCF = sideBasis(ctx.rootCF, att)
+		if not overrideAtt then
+			plateCF *= CFrame.new(0, 0.26, 0.04)
+		end
+		plateCF *= CFrame.Angles(math.rad(12), 0, 0)
 
 		-- Dark armored backing frame embedded into the hull.
 		makePart(ctx, "ArmorBack" .. tag, Vector3.new(w, h, thick), plateCF, pal.dark)
@@ -606,7 +625,8 @@ local function buildArmor(ctx: BuildCtx, tier: number)
 	end
 end
 
--- 5. Cargo (SideLeft + SideRight, lower hull): saddle-mounted canisters hugging the lower egg sides.
+-- 5. Cargo (CargoLeft/CargoRight if present, else SideLeft/SideRight lower hull):
+--    saddle-mounted canisters hugging the egg sides.
 local function buildCargo(ctx: BuildCtx, tier: number)
 	if tier <= 0 then
 		return
@@ -615,13 +635,18 @@ local function buildCargo(ctx: BuildCtx, tier: number)
 	local diam = 0.24 + (tier - 1) * 0.06
 	local length = 0.48 + (tier - 1) * 0.14
 
-	for idx, mountName in SIDE_CARGO do
-		local att = findMount(ctx.root, mountName)
+	for idx, side in CARGO_SIDES do
+		local overrideAtt = findOptionalMount(ctx.root, "Cargo" .. side)
+		local att = overrideAtt or findMount(ctx.root, "Side" .. side)
 		if not att then
 			continue
 		end
 		local tag = if idx == 1 then "L" else "R"
-		local baseCF = sideBasis(ctx.rootCF, att) * CFrame.new(0, -0.28, 0.02) * CFrame.Angles(math.rad(-11), 0, 0)
+		local baseCF = sideBasis(ctx.rootCF, att)
+		if not overrideAtt then
+			baseCF *= CFrame.new(0, -0.28, 0.02)
+		end
+		baseCF *= CFrame.Angles(math.rad(-11), 0, 0)
 
 		-- Sturdy mounting cradle embedded 0.10 stud into the egg.
 		makePart(ctx, "CargoMount" .. tag, Vector3.new(0.36, 0.16, 0.24), baseCF, pal.dark)
