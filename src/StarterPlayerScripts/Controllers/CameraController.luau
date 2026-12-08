@@ -447,7 +447,9 @@ function CameraController.blendToFlight(seconds: number, flightTarget: Vector3)
 	ascent.blendAnchor = flightTarget
 	ascent.blendEye = cam.CFrame.Position + shift
 	ascent.blendLook = ascent.focus + shift
-	ascent.blendFov = cam.FieldOfView
+	-- the teleport into flight space happens under the cloud deck: start at most at the end FOV,
+	-- a wider view would show past the edges of the flight backdrop
+	ascent.blendFov = math.min(cam.FieldOfView, ASCENT_END_FOV)
 	CameraController.updateAscent(0, flightTarget)
 end
 

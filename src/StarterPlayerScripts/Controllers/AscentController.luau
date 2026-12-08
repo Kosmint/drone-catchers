@@ -42,6 +42,8 @@ local CLOUD_COLOR = Color3.fromRGB(242, 238, 248)
 local SHAKE_MIN, SHAKE_MAX = 0.02, 0.09 -- camera shake while climbing, by speed
 local SEPARATE_AT = 0.85 -- ascent alpha of the separation
 local SLIDE_SPEED = 14 -- studs/s the drone leaves the bay with
+local LEAD_MAX = 6 -- studs the focus leads the climbing rocket
+local LEAD_EASE_OUT = 0.4 -- s to remove the lead after the release
 local FOCUS_TO_DRONE = 0.55 -- s for the camera focus to move from the rocket to the drone
 local HANDOVER_WAIT = 2.5 -- s after Separation without a flight camera = aborted launch
 local ROTOR_MAX = 38 -- rad/s once spun up
@@ -91,6 +93,7 @@ local seconds = Rocket.ascentSeconds
 local t = 0
 local t0 = 0 -- os.clock() at AscentStart
 local separatedAt = -1 -- t of the separation, -1 = not yet
+local leadStuds = 0 -- how far the focus leads the rocket (studs); eased out after the release
 local grade = "Good" -- the grade of the ascent in progress
 local pendingGrade = "Good" -- from MinigameResult; taken by the next AscentStart, then reset
 local look: GradeLook = GRADE_LOOK.Good
@@ -634,12 +637,16 @@ local function step(rawDt: number)
 		for _, r in rotors do
 			r.motor.C0 = r.base * CFrame.fromAxisAngle(r.axis, rotorAngle * r.dir)
 		end
+		-- ease the climb lead out so the focus doesn't jump when the release starts
+		leadStuds = math.max(0, leadStuds - (LEAD_MAX / LEAD_EASE_OUT) * dt)
+		focus += now.UpVector * leadStuds
 		local f = math.clamp(since / FOCUS_TO_DRONE, 0, 1)
 		focus = focus:Lerp(dronePos, f * f * (3 - 2 * f))
 	elseif t > 0 then
 		-- lead the rocket slightly so it sits a bit above centre as it accelerates
 		local speed = climbSpeed(t)
-		focus += now.UpVector * math.min(6, speed * 0.04)
+		leadStuds = math.min(LEAD_MAX, speed * 0.04)
+		focus += now.UpVector * leadStuds
 		-- the engine roars harder as it speeds up: more flame and smoke, a growing rumble
 		local sp = math.clamp(speed / topSpeed, 0, 1)
 		for _, fl in flames do
@@ -711,6 +718,7 @@ local function onAscentStart(given: unknown, secs: unknown)
 	look = GRADE_LOOK[grade]
 	seconds = if typeof(secs) == "number" and secs > 0 then secs else Rocket.ascentSeconds
 	t, separatedAt, separationSignalAt = 0, -1, -1
+	leadStuds = 0
 	t0 = os.clock()
 	rotorAngle = 0
 	upperVel, droneVel = Vector3.zero, Vector3.zero
