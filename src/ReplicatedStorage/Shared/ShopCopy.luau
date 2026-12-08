@@ -238,11 +238,11 @@ local function describePass(entry: any): string?
 	local petSlotsFx = findEffect(entry, "petSlots")
 	if petSlotsFx ~= nil then
 		local count = math.floor(nonNegNumber(petSlotsFx.amount))
-		return `One-time pass: bring +{count} extra companion {plural(count, "pet", "pets")} along.`
+		return `One-time pass: bring {count} more {plural(count, "buddy", "buddies")} along.`
 	end
 
 	if hasPetTrail then
-		return "One-time pass: adds a sparkle trail behind your companions."
+		return "One-time pass: a sparkle trail behind your buddies."
 	end
 
 	return nil

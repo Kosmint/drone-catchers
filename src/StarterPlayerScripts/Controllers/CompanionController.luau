@@ -781,13 +781,10 @@ local function buildChip()
 
 	local function explain()
 		if #CompanionController.equipped() == 0 then
-			HUDController.toast("Pick a companion on a creature card in the Storage Vault", C.pink)
+			HUDController.toast("Tap + BUDDY on a creature in the Storage Vault to bring a buddy along", C.pink)
 		else
 			local lines = CompanionController.describe()
-			HUDController.toast(
-				"Companion bonus: " .. (if #lines > 0 then table.concat(lines, ", ") else "none"),
-				C.pink
-			)
+			HUDController.toast("Buddy bonus: " .. (if #lines > 0 then table.concat(lines, ", ") else "none"), C.pink)
 		end
 	end
 	chip.Activated:Connect(explain)

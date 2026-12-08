@@ -1725,6 +1725,19 @@ local function buildGui(): ScreenGui
 		Parent = metaRow,
 	})
 
+	-- Permanent buddy explainer (#771), a line under the meta row (placed by layoutPanel; height 16)
+	local buddyLine: TextLabel = makeLabel({
+		Name = "BuddyLine",
+		Text = "Buddies follow you and boost your catches. Tap + BUDDY on a creature.",
+		Font = FONT_BODY,
+		TextSize = 13,
+		TextColor3 = C.cyan,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Size = UDim2.new(1, 0, 0, 16),
+		ZIndex = 4,
+		Parent = panel,
+	})
+
 	-- Read-only Creature Browse Grid (placed by layoutPanel: from below the meta row to the bottom)
 	local gridWrap: Frame = make("Frame", {
 		Name = "GridContainer",
@@ -1825,6 +1838,8 @@ local function buildGui(): ScreenGui
 		y += 68
 		metaRow.Position = UDim2.fromOffset(0, y)
 		y += 24
+		buddyLine.Position = UDim2.fromOffset(0, y - 2)
+		y += 16
 		gridWrap.Position = UDim2.fromOffset(0, y)
 		gridWrap.Size = UDim2.new(1, 0, 1, -y)
 		-- whole rows: panel padding + sections (y) + grid padding + rows of CARD_H with gaps between
