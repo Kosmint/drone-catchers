@@ -90,7 +90,7 @@ def main() -> None:
     th = round(tw * 9 / 16)
     sheet = Image.new("RGB", (tw * 3 + 40, th + 40), (28, 32, 56))
     for i, t in enumerate(thumbs):
-        sheet.paste(t.crop((0, 0, tw, th)) if t.size == (tw, th) else t.resize((tw, th)), (10 + i * (tw + 10), 20))
+        sheet.paste(t.resize((tw, th), Image.LANCZOS), (10 + i * (tw + 10), 20))
     sheet.save(os.path.join(OUT, "_sheet.png"))
 
 
