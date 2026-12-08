@@ -3,6 +3,7 @@
 -- only works in Studio, or for the game's owner in a live server.
 -- Usage from the client (dev console / debug UI): Net.invoke("DebugCommand", "coins", 1000)
 
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -26,8 +27,16 @@ end
 
 -- commands that don't change progress: running them doesn't mark the profile as debug-touched
 -- (lbremove changes the boards, not the caller's profile)
-local READ_ONLY: { [string]: boolean } =
-	{ help = true, dump = true, habitat = true, save = true, setting = true, lbremove = true, announce = true }
+local READ_ONLY: { [string]: boolean } = {
+	help = true,
+	mem = true,
+	dump = true,
+	habitat = true,
+	save = true,
+	setting = true,
+	lbremove = true,
+	announce = true,
+}
 
 -- Each command: (player, arg) -> string result
 local commands: { [string]: (Player, any) -> string } = {}
@@ -40,6 +49,27 @@ commands.help = function()
 	end
 	table.sort(names)
 	return "commands: " .. table.concat(names, ", ")
+end
+
+commands.mem = function()
+	local Stats = game:GetService("Stats")
+	local function mb(n: number): string
+		return ("%.1f"):format(n)
+	end
+	local function tag(t: Enum.DeveloperMemoryTag): string
+		return mb(Stats:GetMemoryUsageMbForTag(t))
+	end
+	return ("mem: total=%sMB inst=%d heap=%dKB players=%d ws=%d script=%s instances=%s signals=%s luaheap=%s"):format(
+		mb(Stats:GetTotalMemoryUsageMb()),
+		Stats.InstanceCount,
+		gcinfo(),
+		#Players:GetPlayers(),
+		#workspace:GetDescendants(),
+		tag(Enum.DeveloperMemoryTag.Script),
+		tag(Enum.DeveloperMemoryTag.Instances),
+		tag(Enum.DeveloperMemoryTag.Signals),
+		tag(Enum.DeveloperMemoryTag.LuaHeap)
+	)
 end
 
 commands.coins = function(player, amount)
