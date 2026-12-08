@@ -142,9 +142,11 @@ for i, e in Monetization.list do
 			skinProducts[fx.id] = (skinProducts[fx.id] or 0) + 1
 		elseif fx.kind == "pet" then
 			table.insert(pets, e)
-			-- a companion pet whose bonus is luck sells luck too (#729 security review)
+			-- a companion pet whose bonus is luck sells luck too (#729 security review). The game picks
+			-- the bonus stat from the boost family (BoostRules.companionBonusOf), so check that.
 			local creature = Creatures.byId[fx.id]
-			if creature and creature.boost and creature.boost.stat == "luck" then
+			local family = creature and creature.boost and creature.boost.family
+			if family ~= nil and Companions.statByFamily[family] == "luck" then
 				sellsLuck = true
 			end
 			if e.onSale then
