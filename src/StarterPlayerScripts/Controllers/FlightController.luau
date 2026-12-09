@@ -7,6 +7,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
@@ -745,9 +746,27 @@ function FlightController.startExit(focus: Vector3?)
 	table.clear(pushes)
 end
 
+-- Studio QA (#812): the workspace attribute "DebugFlightTo" = Vector2(x, y) (studs right of the
+-- flight origin, studs up) puts the drone there once, then clears itself. Sky layers are checked at
+-- set altitudes and sideways offsets this way. Ignored outside Studio.
+local IS_STUDIO = RunService:IsStudio()
+local function debugTeleport()
+	local to = workspace:GetAttribute("DebugFlightTo")
+	if typeof(to) ~= "Vector2" then
+		return
+	end
+	workspace:SetAttribute("DebugFlightTo", nil)
+	state.x = math.clamp(to.X, -F.halfWidth, F.halfWidth)
+	state.y = math.clamp(to.Y, 0, state.maxAltitude)
+	state.vx, state.vy, state.pvx, state.pvy = 0, 0, 0, 0
+end
+
 function FlightController.update(dt: number, input: Vector2, batteryDt: number?)
 	if not state.active then
 		return
+	end
+	if IS_STUDIO then
+		debugTeleport()
 	end
 	state.t += dt
 	local ix, iy = input.X, input.Y
