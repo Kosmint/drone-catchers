@@ -755,7 +755,10 @@ local function debugTeleport()
 	if typeof(to) ~= "Vector2" then
 		return
 	end
-	workspace:SetAttribute("DebugFlightTo", nil)
+	workspace:SetAttribute("DebugFlightTo", nil) -- set it from the Client context: a server value stays
+	if to.X ~= to.X or to.Y ~= to.Y then
+		return -- NaN
+	end
 	state.x = math.clamp(to.X, -F.halfWidth, F.halfWidth)
 	state.y = math.clamp(to.Y, 0, state.maxAltitude)
 	state.vx, state.vy, state.pvx, state.pvy = 0, 0, 0, 0
