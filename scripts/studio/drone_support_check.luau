@@ -8,17 +8,20 @@
 --     part of the model: exact triangles for MeshParts (EditableMesh), workspace:Raycast for
 --     primitive parts (their collision shape is exact);
 --   * RESTS    centre sample supported, or at least half of the samples supported;
---   * OVERHANG some samples supported but not the centre and fewer than half, and no other part
---              holds it: it sits on an edge with most of it in the air -> FAIL;
---   * ASSEMBLY partly supported, and it touches another non-body part that holds it (a segment
---              of a hoop): fine;
---   * SIDE     nothing under it, but it touches or overlaps another non-body part (blades on a
---              hub, side-mounted kit parts): fine, listed for information;
---   * FLOAT    nothing under it and touching nothing but the body (or nothing) -> FAIL.
+--   * OVERHANG some samples supported but not the centre and fewer than half, and no chain of
+--              touching parts holds it: it sits on an edge with most of it in the air -> FAIL;
+--   * ASSEMBLY partly supported, held through a chain of touching parts that reaches a part that
+--              RESTS, the body or the root (a segment of a hoop): fine;
+--   * SIDE     nothing under it, held the same way (blades on a hub, side-mounted kit parts): fine;
+--   * FLOAT    nothing under it and no such chain: a floating part or a floating group -> FAIL.
+-- "Touching" uses GetPartsInPart with a probe TOL larger than the part: exact for primitives, the
+-- convex decomposition for meshes.
 -- Rotors get one more rule (ROTOR): each Rotors.RotorN.Hub must sit centred on its motor socket on
 -- the arms mesh: hub centre within ALIGN studs of the socket boss (the highest arm vertices near the
 -- hub) and the hub's base within TOL of the socket's top face. A hub can touch the arm beside its
--- socket and still "rest" by the generic rule; this rule catches that (the #816 bug).
+-- socket and still "rest" by the generic rule; this rule catches that (the #816 bug). Its radii
+-- (0.6 search, 0.14-0.3 pad ring) fit the Tier1/Tier2 arms at scale 1: re-check them for a new mesh.
+-- The lead runs this check (helpers have no Studio), also after a DroneUpgradeKit change.
 -- The body meshes (`body` model) are the base and are not checked themselves.
 --
 -- Usage (MCP): execute_luau, datamodel Edit, code = this file's text followed by
@@ -94,9 +97,7 @@ local function rayTri(o, d, a, b, c)
 end
 
 -- the model is cloned into a scratch folder in workspace so primitive raycasts work
-local function check(model, withKit)
-	local scratch = Instance.new("Folder")
-	scratch.Name = "__SupportCheck"
+local function run(model, withKit, scratch)
 	local m = model:Clone()
 	m.Parent = scratch
 	scratch.Parent = workspace
@@ -150,7 +151,34 @@ local function check(model, withKit)
 		return best
 	end
 
-	local report, fails = {}, 0
+	-- parts touching p (precise for primitives, convex decomposition for meshes), p excluded
+	local probe = Instance.new("Part")
+	probe.Anchored, probe.CanCollide, probe.CanQuery, probe.Transparency = true, false, false, 1
+	probe.Parent = scratch
+	local function touching(p)
+		probe.Size = p.Size + Vector3.one * (2 * TOL)
+		probe.CFrame = p.CFrame
+		local op = OverlapParams.new()
+		op.FilterType = Enum.RaycastFilterType.Include
+		op.FilterDescendantsInstances = { m }
+		local out = {}
+		for _, q in workspace:GetPartsInPart(probe, op) do
+			if q ~= p then
+				table.insert(out, q)
+			end
+		end
+		return out
+	end
+
+	local entries = {}
+	local grounded = { [root] = true }
+	if body then
+		for _, d in body:GetDescendants() do
+			if d:IsA("BasePart") then
+				grounded[d] = true
+			end
+		end
+	end
 	for _, p in parts do
 		if p == root or (body and p:IsDescendantOf(body)) or p.Transparency >= 1 then
 			continue
@@ -186,21 +214,41 @@ local function check(model, withKit)
 				end
 			end
 		end
-		local verdict
-		if centre or hits >= 5 then
-			verdict = "RESTS"
-		else
-			-- touching another part that is not the body: part of an assembly (a hoop of segments,
-			-- blades on a hub) held by its neighbours
-			local op = OverlapParams.new()
-			op.FilterType = Enum.RaycastFilterType.Exclude
-			op.FilterDescendantsInstances = if body then { p, body } else { p }
-			local inAssembly = #workspace:GetPartBoundsInBox(cf, p.Size + Vector3.one * (2 * TOL), op) > 0
-			if hits > 0 then
-				verdict = if inAssembly then "ASSEMBLY" else "OVERHANG"
-			else
-				verdict = if inAssembly then "SIDE" else "FLOAT"
+		local rests = centre or hits >= 5
+		if rests then
+			grounded[p] = true
+		end
+		table.insert(
+			entries,
+			{ p = p, hits = hits, centre = centre, rests = rests, near = if rests then {} else touching(p) }
+		)
+	end
+	-- a part that does not rest itself passes only through a chain of contacts that reaches a part that
+	-- rests, the body or the root: a floating group cannot hold itself up
+	local changed = true
+	while changed do
+		changed = false
+		for _, e in entries do
+			if not grounded[e.p] then
+				for _, q in e.near do
+					if grounded[q] then
+						grounded[e.p] = true
+						changed = true
+						break
+					end
+				end
 			end
+		end
+	end
+	local report, fails = {}, 0
+	for _, e in entries do
+		local verdict
+		if e.rests then
+			verdict = "RESTS"
+		elseif grounded[e.p] then
+			verdict = if e.hits > 0 then "ASSEMBLY" else "SIDE"
+		else
+			verdict = if e.hits > 0 then "OVERHANG" else "FLOAT"
 		end
 		if verdict == "OVERHANG" or verdict == "FLOAT" then
 			fails += 1
@@ -210,9 +258,9 @@ local function check(model, withKit)
 			string.format(
 				"%-8s %s  under %d/9%s",
 				verdict,
-				p:GetFullName():gsub("^Workspace%.__SupportCheck%.", ""),
-				hits,
-				if centre then " (centre)" else ""
+				e.p:GetFullName():gsub("^Workspace%.__SupportCheck%.", ""),
+				e.hits,
+				if e.centre then " (centre)" else ""
 			)
 		)
 	end
@@ -271,9 +319,20 @@ local function check(model, withKit)
 			)
 		end
 	end
-	scratch:Destroy()
 	table.sort(report)
 	return string.format("%s: %d parts checked, %d FAIL\n", model.Name, #report, fails) .. table.concat(report, "\n")
+end
+
+-- runs the check and always removes the scratch clone, also when it fails
+local function check(model, withKit)
+	local scratch = Instance.new("Folder")
+	scratch.Name = "__SupportCheck"
+	local ok, res = xpcall(run, debug.traceback, model, withKit, scratch)
+	scratch:Destroy()
+	if not ok then
+		error(res, 0)
+	end
+	return res
 end
 
 -- selene: allow(global_usage)

@@ -62,11 +62,12 @@ Player-test findings (2026-12-09, v734), all before the public release:
 | P9 | Launch: 3D cloud layer removed, framing and CloudTransition kept (#813) | Kosmint Claude | Open |
 | P10 | Aurora: smooth one-piece ribbon art, one-piece telescope strip (#814) | Lead | Open (#818) |
 | P11 | Giant silhouettes: altitude parallax + zone band (#815) | Lead | Open |
-| P12 | Drone rotors centred on their motor sockets (Tier1 + Tier2, place v740); `scripts/studio/drone_support_check.luau` passes for both tiers at kit levels 0/10/25 (#816) | Lead | Done |
+| P12 | Drone rotors centred on their motor sockets (Tier1 + Tier2, place v740); `scripts/studio/drone_support_check.luau` passes for both tiers at kit levels 0/10/25 (#816) | Lead | Done (#821) |
 
 **Drone model rule:** after every change to `ReplicatedStorage.Assets.Drones` or `DroneUpgradeKit`, run
 `scripts/studio/drone_support_check.luau` in Studio (execute_luau, Edit). It must report 0 FAIL for
 every tier at kit levels 0, 10 and 25. An overlap test alone cannot see a part hanging in the air.
+The Lead runs it (helpers have no Studio), also when a helper PR changes `DroneUpgradeKit`.
 
 Not in the first release: Chapter 2 sky art #404 (`post-release`).
 
