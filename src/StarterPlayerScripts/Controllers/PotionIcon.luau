@@ -3,6 +3,9 @@
 -- (plus an optional effect glyph) scaled to `size` px and centred inside `parent`. Shared by the HUD flask button
 -- (PotionsController) and shop potion rows (ShopController).
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Potions = require(ReplicatedStorage.Shared.Config.Potions)
+
 local PotionIcon = {}
 
 local BASE_H = 42
@@ -27,8 +30,30 @@ local GLYPHS: { [string]: string } = {
 	research = "?",
 }
 
+local TIER_TEXT = { "I", "II", "III", "IV", "V" }
+
+-- Tier (1 = weakest) of a potion among the potions sharing its stat, or nil when it has no
+-- stronger/weaker sibling (Luck I = 1, Luck II = 2; Speed = nil).
+function PotionIcon.tierOf(potionId: string): number?
+	local def = Potions.byId[potionId]
+	if not def then
+		return nil
+	end
+	local rank, siblings = 1, 1
+	for _, other in Potions.list do
+		if other.id ~= def.id and other.stat == def.stat then
+			siblings += 1
+			if other.mult < def.mult then
+				rank += 1
+			end
+		end
+	end
+	return if siblings > 1 then rank else nil
+end
+
 -- `stat` (Potions.Def.stat) is optional: without it the bottle has no glyph (HUD flask button).
-function PotionIcon.build(parent: GuiObject, color: Color3, size: number, stat: string?): Frame
+-- `tier` (PotionIcon.tierOf) is optional: when set, a small roman-numeral badge marks the strength.
+function PotionIcon.build(parent: GuiObject, color: Color3, size: number, stat: string?, tier: number?): Frame
 	local scale = math.max(size, 1) / BASE_H
 	local function px(n: number): number
 		return math.max(1, math.round(n * scale))
@@ -104,6 +129,29 @@ function PotionIcon.build(parent: GuiObject, color: Color3, size: number, stat: 
 		label.TextSize = math.max(8, px(17))
 		label.ZIndex = 5
 		label.Parent = body
+	end
+
+	local tierText = if tier then TIER_TEXT[tier] else nil
+	if tierText then
+		local textSize = math.max(12, px(15))
+		local badge = Instance.new("TextLabel")
+		badge.Name = "Tier"
+		badge.AnchorPoint = Vector2.new(0, 1)
+		badge.Position = UDim2.new(0, -px(2), 1, px(2))
+		badge.Size = UDim2.fromOffset(math.round(#tierText * textSize * 0.65) + 8, textSize + 4)
+		badge.BackgroundColor3 = HIGHLIGHT
+		badge.BorderSizePixel = 0
+		badge.Font = Enum.Font.GothamBlack
+		badge.Text = tierText
+		badge.TextColor3 = Color3.fromRGB(11, 18, 32)
+		badge.TextSize = textSize
+		badge.ZIndex = 6
+		badge.Parent = root
+		addCorner(badge, math.floor((textSize + 4) / 2))
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = color
+		stroke.Thickness = 2
+		stroke.Parent = badge
 	end
 
 	return root

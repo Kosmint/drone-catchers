@@ -695,10 +695,12 @@ local function buildCard(
 	-- Geometric badge icon (coloured bottle for potions, glyph for everything else)
 	local isPotion = false
 	local stat: string? = nil
+	local tier: number? = nil
 	for _, fx in entry.effects do
 		if fx.kind == "potion" and type(fx.id) == "string" and Potions.byId[fx.id] then
 			isPotion = true
 			stat = Potions.byId[fx.id].stat
+			tier = PotionIcon.tierOf(fx.id)
 		end
 	end
 	-- Potions always use the generated bottle icon; passes, pets and coins keep uploaded art.
@@ -739,7 +741,7 @@ local function buildCard(
 			Parent = badge,
 		})
 	else
-		PotionIcon.build(badge, accent, 36, stat)
+		PotionIcon.build(badge, accent, 36, stat, tier)
 	end
 
 	-- Text column (left of the action button)

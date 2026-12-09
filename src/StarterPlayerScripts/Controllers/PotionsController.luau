@@ -147,7 +147,7 @@ local function refreshChips()
 				Size = UDim2.fromOffset(28, 28),
 				BackgroundTransparency = 1,
 			}, frame)
-			PotionIcon.build(iconSlot, def.color, 26, def.stat)
+			PotionIcon.build(iconSlot, def.color, 26, def.stat, PotionIcon.tierOf(def.id))
 			make("TextLabel", {
 				BackgroundTransparency = 1,
 				Position = UDim2.fromOffset(31, 2),
@@ -390,7 +390,7 @@ local function refreshPanel()
 			Size = UDim2.fromOffset(46, 46),
 			BackgroundTransparency = 1,
 		}, row)
-		PotionIcon.build(iconSlot, def.color, 44, def.stat)
+		PotionIcon.build(iconSlot, def.color, 44, def.stat, PotionIcon.tierOf(def.id))
 		make("TextLabel", {
 			BackgroundTransparency = 1,
 			Position = UDim2.fromOffset(60, 8),
