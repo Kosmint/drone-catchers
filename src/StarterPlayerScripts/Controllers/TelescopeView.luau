@@ -20,6 +20,16 @@ local SkyEvents = require(Shared.Config.SkyEvents)
 
 local TelescopeView = {}
 
+-- events drawn behind the zone's landmarks, as in flight (#814): the aurora behind the moon and planet,
+-- the nebula / flare / comet / eclipse behind the Earth, big Moon and station
+local BEHIND_LANDMARKS: { [string]: boolean } = {
+	AuroraNight = true,
+	NebulaBloom = true,
+	SolarFlare = true,
+	CometPass = true,
+	Eclipse = true,
+}
+
 export type View = {
 	frame: Frame,
 	show: (chapter: number, zoneId: string, eventId: string?) -> (),
@@ -404,7 +414,8 @@ function TelescopeView.new(parent: Instance): View
 					make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, star)
 				end
 			end
-			local layer: Frame = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, s)
+			local layer: Frame =
+				make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2 }, s)
 			landmarks(layer, zoneId, movers, rng)
 			local flash: Frame = make("Frame", {
 				Name = "Flash",
@@ -412,11 +423,14 @@ function TelescopeView.new(parent: Instance): View
 				BackgroundColor3 = Color3.new(1, 1, 1),
 				BackgroundTransparency = 1,
 				BorderSizePixel = 0,
-				ZIndex = 3,
+				ZIndex = 4,
 			}, s)
 			if eventId then
+				-- same order as the flight (SkyEventFx OFFSET vs SkyController DEPTH): far events behind the
+				-- landmarks (moon, planet, Earth, station), near ones in front of them
+				local z = if BEHIND_LANDMARKS[eventId] then 1 else 3
 				local ev: Frame =
-					make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2 }, s)
+					make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = z }, s)
 				eventLayer(ev, eventId, movers, rng, flash)
 			end
 			local zName = if zone then zone.name else zoneId
