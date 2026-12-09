@@ -791,7 +791,7 @@ end
 
 -- SOLAR FLARE: a flare starburst in the upper right corner, turning slowly and pulsing, a warm
 -- wash. #429 B2: smaller, softer and further into the corner, so creatures flying past it still read.
-local FLARE_X = 0.86
+local FLARE_X = 0.80
 local function buildSolarFlare(s: Scene)
 	local art = SkyEventArt.sprites.flare
 	local size = 260
@@ -799,7 +799,7 @@ local function buildSolarFlare(s: Scene)
 		s,
 		newCard(s, "Flare", OFFSET.flare, Vector2.new(art.pxW, art.pxH), {
 			sx = wUnits * FLARE_X,
-			sy = VIEW_UNITS * 0.17,
+			sy = VIEW_UNITS * 0.22,
 			w = size,
 			h = size,
 		}, true)

@@ -19,7 +19,7 @@ SkyEventPlace.EVENTS = {
 	WhaleMigration = { bandFrom = 0, bandTo = 1, sy = VIEW_UNITS / 2, rate = 0.02 },
 	RiftStorm = { bandFrom = 0, bandTo = 1, sy = VIEW_UNITS * 0.22, rate = 0.02 },
 	NebulaBloom = { bandFrom = 0, bandTo = 1, sy = VIEW_UNITS / 2, rate = 0.015 },
-	SolarFlare = { bandFrom = 0, bandTo = 1, sy = VIEW_UNITS * 0.17, rate = 0.02 },
+	SolarFlare = { bandFrom = 0, bandTo = 1, sy = VIEW_UNITS * 0.22, rate = 0.02 },
 	CometPass = { bandFrom = 0, bandTo = 1, sy = VIEW_UNITS / 2, rate = 0.02 },
 	Eclipse = { bandFrom = 0, bandTo = 1, sy = VIEW_UNITS * 0.24, rate = 0.02 },
 } :: { [string]: Spec }
@@ -43,11 +43,24 @@ function SkyEventPlace.place(
 	local hi = zFrom + span * bandTo
 	local inside = math.clamp(alt, lo, hi)
 	local sy = baseSy + (inside - lo) * SkyEventPlace.UNITS_PER_STUD * rate
-	if alt <= lo or alt >= hi then
+	-- an edge on the zone border does not fade (the scene fade covers the zone change); only edges
+	-- inside the zone do
+	local fadeLo = bandFrom > 0
+	local fadeHi = bandTo < 1
+	if alt < zFrom or alt > zTo then
+		return sy, 0
+	end
+	if (fadeLo and alt <= lo) or (fadeHi and alt >= hi) then
 		return sy, 0
 	end
 	local fade = math.min(SkyEventPlace.FADE_STUDS, (hi - lo) / 2)
-	local alpha = math.min((alt - lo) / fade, (hi - alt) / fade, 1)
+	local alpha = 1.0
+	if fadeLo then
+		alpha = math.min(alpha, (alt - lo) / fade)
+	end
+	if fadeHi then
+		alpha = math.min(alpha, (hi - alt) / fade)
+	end
 	return sy, math.max(alpha, 0)
 end
 

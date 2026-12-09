@@ -37,9 +37,9 @@ do
 	_, a = aurora(550)
 	check(a == 1, "inside: 1")
 	_, a = aurora(596)
-	check(near(a, 0.5), "top fade: 0.5")
+	check(a == 1, "top edge is the zone top: no fade")
 	_, a = aurora(600)
-	check(a == 0, "band top: 0")
+	check(a == 1, "flight ceiling (zone top): 1")
 	_, a = aurora(650)
 	check(a == 0, "above the band: 0")
 end
@@ -64,6 +64,16 @@ do
 	check(worst <= P.VIEW_UNITS * 0.35, "aurora bottom edge <= 35% of the view (" .. worst .. ")")
 	-- with the 2 % sway of the card height
 	check(worst + (e.h :: number) * 0.02 <= P.VIEW_UNITS * 0.35, "with the sway too")
+end
+
+do
+	local e = P.EVENTS.WhaleMigration
+	local _, a = P.place(0, 0, 200, e.bandFrom, e.bandTo, e.sy, e.rate)
+	check(a == 1, "band 0-1: alpha 1 at the zone floor")
+	_, a = P.place(200, 0, 200, e.bandFrom, e.bandTo, e.sy, e.rate)
+	check(a == 1, "band 0-1: alpha 1 at the zone top")
+	_, a = P.place(201, 0, 200, e.bandFrom, e.bandTo, e.sy, e.rate)
+	check(a == 0, "outside the zone: 0")
 end
 
 -- every event: a sane band, positive rate, alpha in 0..1
