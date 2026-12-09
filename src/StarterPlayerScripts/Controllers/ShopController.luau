@@ -693,7 +693,16 @@ local function buildCard(
 	}, { corner(3) })
 
 	-- Geometric badge icon (coloured bottle for potions, glyph for everything else)
-	local iconId = ShopIcons[entry.key]
+	local isPotion = false
+	local stat: string? = nil
+	for _, fx in entry.effects do
+		if fx.kind == "potion" and type(fx.id) == "string" and Potions.byId[fx.id] then
+			isPotion = true
+			stat = Potions.byId[fx.id].stat
+		end
+	end
+	-- Potions always use the generated bottle icon; passes, pets and coins keep uploaded art.
+	local iconId = if isPotion then nil else ShopIcons[entry.key]
 	local badge: Frame = make("Frame", {
 		Name = "Icon",
 		AnchorPoint = Vector2.new(0, 0.5),
@@ -730,12 +739,6 @@ local function buildCard(
 			Parent = badge,
 		})
 	else
-		local stat: string? = nil
-		for _, fx in entry.effects do
-			if fx.kind == "potion" and type(fx.id) == "string" and Potions.byId[fx.id] then
-				stat = Potions.byId[fx.id].stat
-			end
-		end
 		PotionIcon.build(badge, accent, 36, stat)
 	end
 

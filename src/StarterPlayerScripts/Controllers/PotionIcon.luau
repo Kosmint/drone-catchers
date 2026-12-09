@@ -18,7 +18,7 @@ end
 -- One glyph per effect (def.stat) on the bottle, so potions never differ by colour alone.
 local GLYPHS: { [string]: string } = {
 	luck = "★",
-	modifierChance = "✦",
+	modifierChance = "◆",
 	droneSpeed = "»",
 	battery = "⚡",
 	beamRange = "◎",
