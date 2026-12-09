@@ -75,6 +75,23 @@ g.dir = -1
 local xr = SilhouettePlan.at(g, 10, W, V)
 check(xr ~= nil and (xr :: number) > W, "right-to-left starts off the right edge")
 
+-- altitude parallax: slides down with the climb, gone outside its zone, no fade on zone borders
+local rate = S.altRate
+local y0, f0 = SilhouettePlan.place(250, 250, 200, 400, 150, rate)
+check(y0 == 150 and f0 == 1, "unchanged at the start altitude")
+local y1, f1 = SilhouettePlan.place(350, 250, 200, 400, 150, rate)
+check(math.abs(y1 - (150 + 100 * S.unitsPerStud * rate)) < 1e-9 and f1 == 1, "climbing moves it down the screen")
+local y2 = SilhouettePlan.place(200, 250, 200, 400, 150, rate)
+check(y2 < 150, "descending moves it up")
+local _, fb = SilhouettePlan.place(200, 250, 200, 400, 150, rate)
+check(fb == 1, "full alpha right on the bottom zone border (no fade)")
+local _, ft = SilhouettePlan.place(399.9, 250, 200, 400, 150, rate)
+check(ft == 1, "full alpha just below the top zone border (no fade)")
+local _, fa = SilhouettePlan.place(400, 250, 200, 400, 150, rate)
+check(fa == 0, "gone once the drone leaves the zone upward")
+local _, fz = SilhouettePlan.place(199, 250, 200, 400, 150, rate)
+check(fz == 0, "gone once the drone leaves the zone downward")
+
 if failures > 0 then
 	print(("SilhouettePlan: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)

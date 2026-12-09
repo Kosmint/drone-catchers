@@ -25,6 +25,11 @@ Silhouettes.bob = { units = 10, period = 9 } -- slow up/down drift while gliding
 Silhouettes.fadeSeconds = 3 -- fade in at the start, out at the end
 Silhouettes.parallax = 0.04 -- how much the drone's sideways travel shifts them (far away = small)
 
+-- altitude parallax (#815): screen units a giant slides down per demo unit the drone climbs
+-- (the moon uses 0.015), and demo units per stud (0.1 studs = 1 demo unit)
+Silhouettes.altRate = 0.02
+Silhouettes.unitsPerStud = 10
+
 -- tint: dark navy at low alpha in the day sky, pale lavender up in space (navy is invisible on black)
 Silhouettes.tintLow = Color3.fromRGB(28, 40, 92)
 Silhouettes.alphaLow = 0.18

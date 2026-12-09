@@ -13,7 +13,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
 local Silhouettes = require(Shared.Config.Silhouettes)
+local Chapters = require(Shared.Config.Chapters)
 local SilhouettePlan = require(Shared.SilhouettePlan)
+local FlightController = require(script.Parent.FlightController)
 
 local F = Balance.flight
 local ORIGIN = F.origin
@@ -27,7 +29,17 @@ local FADE_SECONDS = 0.6 -- rift suppress fade duration (#582)
 
 local SilhouetteController = {}
 
-type Card = { part: Part, gui: SurfaceGui, label: ImageLabel, lastW: number, lastH: number }
+type Card = {
+	part: Part,
+	gui: SurfaceGui,
+	label: ImageLabel,
+	lastW: number,
+	lastH: number,
+	started: boolean, -- altitude and zone recorded (#815)
+	startAlt: number,
+	zFrom: number,
+	zTo: number,
+}
 
 local folder: Folder? = nil
 local cards: { Card } = {}
@@ -61,7 +73,7 @@ local function newCard(parent: Instance): Card
 	l.Size = UDim2.fromScale(1, 1)
 	l.ScaleType = Enum.ScaleType.Stretch
 	l.Parent = g
-	return { part = p, gui = g, label = l, lastW = -1, lastH = -1 }
+	return { part = p, gui = g, label = l, lastW = -1, lastH = -1, started = false, startAlt = 0, zFrom = 0, zTo = 0 }
 end
 
 local function ensurePool(): Folder
@@ -111,6 +123,7 @@ function SilhouetteController.begin(seed: number)
 	for i, g in plan do
 		local c = cards[i]
 		if c then
+			c.started = false
 			dress(c, g)
 		end
 	end
@@ -159,6 +172,8 @@ function SilhouetteController.update(dt: number)
 	local k = math.clamp((alt - S.tintAltStart) / (S.tintAltEnd - S.tintAltStart), 0, 1)
 	local tint = S.tintLow:Lerp(S.tintHigh, k)
 	local alpha = S.alphaLow + (S.alphaHigh - S.alphaLow) * k
+	local st = FlightController.state
+	local altStuds = st.y
 	local unit = 2 * TAN * DEPTH / VIEW_UNITS -- studs per screen unit at the card's depth
 
 	for i, g in plan do
@@ -174,6 +189,19 @@ function SilhouetteController.update(dt: number)
 			end
 			continue
 		end
+		if not c.started then
+			-- first frame of the glide: remember the altitude and the zone it appears in (#815)
+			local z = Chapters.zoneAt(st.chapter or 1, altStuds)
+			c.started, c.startAlt, c.zFrom, c.zTo = true, altStuds, z.from, z.to
+		end
+		local py, band = SilhouettePlan.place(altStuds, c.startAlt, c.zFrom, c.zTo, y, S.altRate)
+		if band <= 0 then
+			if c.gui.Enabled then
+				c.label.ImageTransparency = 1
+				c.gui.Enabled = false
+			end
+			continue
+		end
 		if not c.gui.Enabled then
 			c.gui.Enabled = true
 		end
@@ -183,9 +211,9 @@ function SilhouetteController.update(dt: number)
 			c.part.Size = Vector3.new(sw, sh, 0.05)
 			c.lastW, c.lastH = sw, sh
 		end
-		c.part.CFrame = camCF * CFrame.new((sx - wUnits / 2) * unit, (VIEW_UNITS / 2 - y) * unit, -DEPTH)
+		c.part.CFrame = camCF * CFrame.new((sx - wUnits / 2) * unit, (VIEW_UNITS / 2 - py) * unit, -DEPTH)
 		c.label.ImageColor3 = tint
-		c.label.ImageTransparency = 1 - alpha * a * visibility
+		c.label.ImageTransparency = 1 - alpha * a * band * visibility
 	end
 end
 

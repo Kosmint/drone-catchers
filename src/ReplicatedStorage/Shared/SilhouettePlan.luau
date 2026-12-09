@@ -66,4 +66,25 @@ function SilhouettePlan.at(
 	return x, y, w, h, a
 end
 
+-- Altitude parallax (#815, same rule as the sky events, #812): a giant stays in the zone it appeared
+-- in. alt / startAlt / zFrom / zTo are flight altitudes in studs; baseY is the planned screen y
+-- (demo units from the top). Climbing moves it down the screen at `rate` demo units per demo unit of
+-- altitude (0.1 studs = 1 demo unit). Returns the screen y and an alpha factor: 0 once the drone is
+-- outside the zone. The band is the whole zone, so both of its edges lie on the zone border and do
+-- not fade (the scene change covers it).
+function SilhouettePlan.place(
+	alt: number,
+	startAlt: number,
+	zFrom: number,
+	zTo: number,
+	baseY: number,
+	rate: number
+): (number, number)
+	local y = baseY + (alt - startAlt) * Silhouettes.unitsPerStud * rate
+	if alt < zFrom or alt >= zTo then
+		return y, 0
+	end
+	return y, 1
+end
+
 return SilhouettePlan
