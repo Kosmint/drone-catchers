@@ -68,6 +68,9 @@ end
 -- distance offsets behind the mountains (SkyController DEPTH: gradient +23, stars +19, sun +16,
 -- dust +15, moon +13, bigMoon +12, planet +10, earth +5, riftLand +5.5, station +4.7). Smaller =
 -- nearer the camera = drawn in front. No two cards share a plane; storm clouds sit at +4.
+-- One rule (#825): ATMOSPHERE events (aurora, storm, crystal hail, whales) are in front of every space
+-- body (satellite +4.4 and everything behind it); SPACE events (comet, nebula, flare, eclipse, rift,
+-- blood moon) stay on the far layer. The aurora is semi-transparent, so the moon and planet show through.
 local OFFSET = {
 	flash = 1,
 	tint = 2,
@@ -79,7 +82,7 @@ local OFFSET = {
 	comet = 11,
 	eclipse = 12.5, -- between bigMoon (12) and moon (13)
 	nebula = 14, -- Chapter 2: behind the big Moon (12), in front of the dust band (15) and stars (19)
-	aurora = 14.5, -- behind the moon (13) and planet (10) art
+	aurora = 4.2, -- atmosphere: in front of the satellite (4.4), moon (13), planet (10), stars; behind the whales (3.5)
 }
 
 -- which Audio.loops key an event plays while it is on
