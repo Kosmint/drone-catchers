@@ -3,7 +3,7 @@
 --
 -- Remote:
 --   UsePotion(id: string) -> { ok, reason?, active?, remaining? }
---   Reasons: "bad", "no_data", "unknown", "none" (not owned), "unavailable", "max", and for the
+--   Reasons: "bad", "no_data", "unknown", "none" (not owned), "unavailable", "max", "otherRunning" (same effect already running; `other` = that potion id), and for the
 --   Evolution / Research potions "nothing_running" (potion kept). `remaining` = seconds left after a speed-up. On success one potion is spent and the buff is
 --   extended (stacks duration, never strength). `active` = data.potions.active.
 --
@@ -38,6 +38,7 @@ type Result = {
 	ok: boolean,
 	reason: string?,
 	active: { [string]: PotionRules.Active }?,
+	other: string?, -- reason "otherRunning": the id of the potion that is running
 	remaining: number?, -- once potions: seconds left on the longest job that was sped up
 }
 
@@ -97,7 +98,11 @@ local function onUse(player: Player, id: unknown): Result
 	end
 	local ok, reason = PotionRules.use(p, potionId, os.time())
 	if not ok then
-		return { ok = false, reason = reason }
+		return {
+			ok = false,
+			reason = reason,
+			other = if reason == "otherRunning" then PotionRules.otherRunning(p, potionId, os.time()) else nil,
+		}
 	end
 	DataService.changed(player, "potions")
 	return { ok = true, active = p.active, remaining = remaining }

@@ -730,7 +730,13 @@ local function buildCard(
 			Parent = badge,
 		})
 	else
-		PotionIcon.build(badge, accent, 30)
+		local stat: string? = nil
+		for _, fx in entry.effects do
+			if fx.kind == "potion" and type(fx.id) == "string" and Potions.byId[fx.id] then
+				stat = Potions.byId[fx.id].stat
+			end
+		end
+		PotionIcon.build(badge, accent, 36, stat)
 	end
 
 	-- Text column (left of the action button)

@@ -57,8 +57,8 @@ check(PotionRules.effects(p, NOW + 20).luck == 2, "two Luck I = x2, not x3")
 check(not PotionRules.use(p, "Luck1", NOW), "no third use")
 
 -- Luck II beats Luck I (strongest counts, no addition)
-PotionRules.give(p, "Luck2", 1)
-PotionRules.use(p, "Luck2", NOW)
+-- (use now refuses it while Luck I runs, so the state is set directly: old saves can hold both)
+p.active.Luck2 = { endsAt = NOW + 600 }
 check(PotionRules.effects(p, NOW).luck == 11, "strongest luck potion counts")
 
 -- expiry
@@ -209,6 +209,35 @@ do
 	PotionRules.normalizeInPlace(raw, NOW)
 	check(raw.active[timeDef.id].endsAt == NOW + Potions.maxStackSeconds, "normalize clamps time")
 	check(raw.active[runDef.id].runsLeft == Potions.maxRuns, "normalize clamps runs")
+end
+
+-- otherRunning: a second potion of one stat never burns out unused
+do
+	local q = fresh()
+	PotionRules.give(q, "Luck1", 3)
+	PotionRules.give(q, "Luck2", 3)
+	check(PotionRules.use(q, "Luck2", NOW), "Luck2 starts")
+	local okA, whyA = PotionRules.use(q, "Luck1", NOW)
+	check(not okA and whyA == "otherRunning" and q.owned.Luck1 == 3, "Luck1 blocked while Luck2 runs, nothing spent")
+	check(PotionRules.otherRunning(q, "Luck1", NOW) == "Luck2", "otherRunning names Luck2")
+	local before = q.active.Luck2.endsAt
+	check(PotionRules.use(q, "Luck2", NOW), "same id still extends")
+	check(q.active.Luck2.endsAt == before + Potions.byId.Luck2.seconds, "extend adds time")
+	local later = NOW + 3 * Potions.byId.Luck2.seconds
+	check(PotionRules.use(q, "Luck1", later), "Luck1 works after Luck2 expired")
+	local okB, whyB = PotionRules.use(q, "Luck2", later)
+	check(not okB and whyB == "otherRunning" and q.owned.Luck2 == 1, "Luck2 blocked while Luck1 runs, nothing spent")
+	-- max unchanged
+	local m = fresh()
+	PotionRules.give(m, "Luck1", 100)
+	local uses = 0
+	while PotionRules.use(m, "Luck1", NOW) do
+		uses += 1
+	end
+	local _, whyM = PotionRules.use(m, "Luck1", NOW)
+	check(uses > 0 and whyM == "max" and m.owned.Luck1 == 100 - uses, "max unchanged")
+	-- give is not affected
+	check(PotionRules.give(q, "Luck1", 1), "give ignores running potions")
 end
 
 if failures > 0 then

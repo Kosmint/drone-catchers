@@ -141,14 +141,13 @@ local function refreshChips()
 			}, row)
 			corner(frame, 9)
 			make("UIStroke", { Color = def.color, Thickness = 1.5, Transparency = 0.2 }, frame)
-			local dot = make("Frame", {
+			local iconSlot = make("Frame", {
 				AnchorPoint = Vector2.new(0, 0.5),
-				Position = UDim2.new(0, 7, 0.5, 0),
-				Size = UDim2.fromOffset(18, 18),
-				BackgroundColor3 = def.color,
-				BorderSizePixel = 0,
+				Position = UDim2.new(0, 3, 0.5, 0),
+				Size = UDim2.fromOffset(28, 28),
+				BackgroundTransparency = 1,
 			}, frame)
-			corner(dot, 9)
+			PotionIcon.build(iconSlot, def.color, 26, def.stat)
 			make("TextLabel", {
 				BackgroundTransparency = 1,
 				Position = UDim2.fromOffset(31, 2),
@@ -216,7 +215,7 @@ end
 ----------------------------------------------------------------------------
 -- shown when there is no error: the stacking ceiling (#288)
 local HINT = string.format(
-	"Max %s of one potion, max %d runs.",
+	"Max %s / %d runs. One potion per effect at a time.",
 	if Potions.maxStackSeconds % 3600 == 0
 		then string.format("%d h", Potions.maxStackSeconds // 3600)
 		else string.format("%d min", Potions.maxStackSeconds // 60),
@@ -235,6 +234,7 @@ local REASONS: { [string]: string } = {
 	unavailable = "This potion can't be used yet.",
 	nothing_running = "Nothing is running to speed up. Start it first, then use the potion!",
 	max = "That potion is already at its maximum. Wait a bit and use it later!",
+	otherRunning = "Another potion of this effect is running. Use this one when it ends.",
 	unknown = "Unknown potion.",
 	bad = "Something went wrong.",
 	no_data = "Still loading...",
@@ -264,7 +264,72 @@ local function usePotion(id: string)
 			setNote("")
 		end
 	else
-		setNote(REASONS[reply.reason or ""] or "Could not use it.")
+		local other = if type(reply.other) == "string" then Potions.byId[reply.other] else nil
+		if reply.reason == "otherRunning" and other then
+			setNote(("%s is running. Use this one when it ends."):format(other.name))
+		else
+			setNote(REASONS[reply.reason or ""] or "Could not use it.")
+		end
+	end
+end
+
+-- the next use, as short button text: +1h / +30m / +5 runs
+local function nextUseText(def: Potions.Def): string
+	if def.seconds then
+		if def.seconds % 3600 == 0 then
+			return ("+%dh"):format(def.seconds // 3600)
+		end
+		return ("+%dm"):format(math.max(1, def.seconds // 60))
+	elseif def.runs then
+		return ("+%d runs"):format(def.runs)
+	end
+	return "USE"
+end
+
+type RowRef = { def: Potions.Def, status: TextLabel, button: TextButton }
+local rowRefs: { RowRef } = {}
+
+-- Live part of each row: running state + countdown, the next-use button, blocked / MAX look.
+local function updateRows()
+	local data = potionsData()
+	local now = math.floor(serverNow())
+	local running: { [string]: PotionRules.Entry } = {}
+	for _, e in PotionRules.entries(data, now) do
+		running[e.id] = e
+	end
+	for _, r in rowRefs do
+		local def = r.def
+		local e = running[def.id]
+		local block = if def.available then PotionRules.blockReason(data, def.id, now) else nil
+		local text, color = "", C.muted
+		if e then
+			color = def.color
+			if e.secondsLeft then
+				text = "Active · " .. NumberFormat.duration(e.secondsLeft) .. " left"
+			else
+				local n = e.runsLeft or 0
+				text = ("Active · %d %s left"):format(n, if n == 1 then "run" else "runs")
+			end
+		elseif block == "otherRunning" then
+			local o = PotionRules.otherRunning(data, def.id, now)
+			text = "Waits: " .. (if o then Potions.byId[o].name else "same effect") .. " is running"
+			color = C.warn
+		else
+			local dur = if def.seconds
+				then NumberFormat.duration(def.seconds)
+				elseif def.runs then (def.runs .. " runs")
+				else "one use"
+			text = def.blurb .. " - " .. dur
+		end
+		if block == "max" then
+			text ..= " · at the maximum"
+		end
+		r.status.Text = text
+		r.status.TextColor3 = color
+		local off = not def.available or block ~= nil
+		r.button.Text = if block == "max" then "MAX" else nextUseText(def)
+		r.button.BackgroundColor3 = if off then C.disabled else C.cyan
+		r.button.TextColor3 = if off then C.muted else C.cyanDark
 	end
 end
 
@@ -288,6 +353,7 @@ local function refreshPanel()
 			child:Destroy()
 		end
 	end
+	table.clear(rowRefs)
 	if #owned == 0 then
 		make("TextLabel", {
 			BackgroundTransparency = 1,
@@ -314,14 +380,13 @@ local function refreshPanel()
 			LayoutOrder = i,
 		}, lf)
 		corner(row, 10)
-		local dot = make("Frame", {
+		local iconSlot = make("Frame", {
 			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 12, 0.5, 0),
-			Size = UDim2.fromOffset(36, 36),
-			BackgroundColor3 = def.color,
-			BorderSizePixel = 0,
+			Position = UDim2.new(0, 8, 0.5, 0),
+			Size = UDim2.fromOffset(46, 46),
+			BackgroundTransparency = 1,
 		}, row)
-		corner(dot, 18)
+		PotionIcon.build(iconSlot, def.color, 44, def.stat)
 		make("TextLabel", {
 			BackgroundTransparency = 1,
 			Position = UDim2.fromOffset(60, 8),
@@ -333,16 +398,12 @@ local function refreshPanel()
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, row)
-		local dur = if def.seconds
-			then NumberFormat.duration(def.seconds)
-			elseif def.runs then (def.runs .. " runs")
-			else "one use"
-		make("TextLabel", {
+		local statusLabel = make("TextLabel", {
 			BackgroundTransparency = 1,
 			Position = UDim2.fromOffset(60, 31),
 			Size = UDim2.new(1, -170, 0, 20),
 			Font = FONT_BODY,
-			Text = def.blurb .. " - " .. dur,
+			Text = "",
 			TextColor3 = C.muted,
 			TextSize = 14,
 			TextXAlignment = Enum.TextXAlignment.Left,
@@ -353,23 +414,27 @@ local function refreshPanel()
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.new(1, -10, 0.5, 0),
 			Size = UDim2.fromOffset(92, 52),
-			BackgroundColor3 = if def.available then C.cyan else C.disabled,
+			BackgroundColor3 = C.cyan,
 			BorderSizePixel = 0,
 			Font = FONT_HEAVY,
 			Text = "USE",
-			TextColor3 = if def.available then C.cyanDark else C.muted,
+			TextColor3 = C.cyanDark,
 			TextSize = 20,
-			AutoButtonColor = def.available,
-			Active = def.available,
+			TextScaled = true,
+			AutoButtonColor = false,
 		}, row)
 		corner(useBtn, 10)
+		make("UITextSizeConstraint", { MaxTextSize = 20, MinTextSize = 10 }, useBtn)
+		table.insert(rowRefs, { def = def, status = statusLabel, button = useBtn })
 		useBtn.Activated:Connect(function()
 			if not def.available then
 				return
 			end
+			-- a greyed (blocked / MAX) button still answers: the server's reason shows in the note
 			usePotion(o.id)
 		end)
 	end
+	updateRows()
 	lf.CanvasSize = UDim2.fromOffset(0, #owned * ROW_H)
 	if cardFrame then
 		local h = math.clamp(CARD_TOP + #owned * ROW_H + CARD_FOOT, CARD_TOP + EMPTY_LIST_H + CARD_FOOT, CARD_MAX_H)
@@ -631,6 +696,9 @@ function PotionsController.start()
 		if acc >= 0.5 then
 			acc = 0
 			refreshChips()
+			if panelOpen then
+				updateRows()
+			end
 		end
 	end)
 end
