@@ -1,6 +1,6 @@
 --!strict
 -- PotionIcon: draws a small potion bottle from Frames (neck, body, coloured liquid, highlight)
--- scaled to `size` px and centred inside `parent`. Shared by the HUD flask button
+-- (plus an optional effect glyph) scaled to `size` px and centred inside `parent`. Shared by the HUD flask button
 -- (PotionsController) and shop potion rows (ShopController).
 
 local PotionIcon = {}
@@ -15,7 +15,20 @@ local function addCorner(parent: Instance, radius: number)
 	c.Parent = parent
 end
 
-function PotionIcon.build(parent: GuiObject, color: Color3, size: number): Frame
+-- One glyph per effect (def.stat) on the bottle, so potions never differ by colour alone.
+local GLYPHS: { [string]: string } = {
+	luck = "★",
+	modifierChance = "◆",
+	droneSpeed = "»",
+	battery = "⚡",
+	beamRange = "◎",
+	coin = "$",
+	evolution = "▲",
+	research = "?",
+}
+
+-- `stat` (Potions.Def.stat) is optional: without it the bottle has no glyph (HUD flask button).
+function PotionIcon.build(parent: GuiObject, color: Color3, size: number, stat: string?): Frame
 	local scale = math.max(size, 1) / BASE_H
 	local function px(n: number): number
 		return math.max(1, math.round(n * scale))
@@ -76,6 +89,22 @@ function PotionIcon.build(parent: GuiObject, color: Color3, size: number): Frame
 	highlight.ZIndex = 4
 	highlight.Parent = body
 	addCorner(highlight, px(3))
+
+	local glyph = if stat then GLYPHS[stat] else nil
+	if glyph then
+		local label = Instance.new("TextLabel")
+		label.Name = "Glyph"
+		label.BackgroundTransparency = 1
+		label.AnchorPoint = Vector2.new(0.5, 0.5)
+		label.Position = UDim2.new(0.5, 0, 0.5, px(2))
+		label.Size = UDim2.fromOffset(px(26), px(22))
+		label.Font = Enum.Font.GothamBlack
+		label.Text = glyph
+		label.TextColor3 = Color3.fromRGB(11, 18, 32)
+		label.TextSize = math.max(8, px(17))
+		label.ZIndex = 5
+		label.Parent = body
+	end
 
 	return root
 end

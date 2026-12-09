@@ -110,9 +110,54 @@ function PotionRules.prune(potions: PotionData, now: number): boolean
 	return changed
 end
 
+-- The id of a running potion with the same stat as `id` but a different id (nil when none).
+-- Only that other potion would count; the new one would burn out for nothing.
+function PotionRules.otherRunning(potions: PotionData, id: string, now: number): string?
+	local def = Potions.byId[id]
+	if not def or def.once then
+		return nil
+	end
+	for _, o in Potions.list do
+		if o.id ~= id and o.stat == def.stat and not o.once and o.available then
+			local a = potions.active[o.id]
+			if a and not expired(o, a, now) then
+				return o.id
+			end
+		end
+	end
+	return nil
+end
+
+-- Why using `id` now would be refused (ignores stock): "otherRunning", "max" or nil. Changes nothing,
+-- so the panel can grey a button with the same answer the server will give.
+function PotionRules.blockReason(potions: PotionData, id: string, now: number): string?
+	local def = Potions.byId[id]
+	if not def then
+		return nil
+	end
+	if PotionRules.otherRunning(potions, id, now) then
+		return "otherRunning"
+	end
+	local cur0: Active? = potions.active[id]
+	if cur0 and expired(def, cur0, now) then
+		cur0 = nil
+	end
+	if def.seconds then
+		local base = if cur0 and cur0.endsAt and cur0.endsAt > now then cur0.endsAt else now
+		if base + def.seconds - now > maxSecondsOf(def) then
+			return "max"
+		end
+	elseif def.runs then
+		if ((cur0 and cur0.runsLeft) or 0) + def.runs > maxRunsOf(def) then
+			return "max"
+		end
+	end
+	return nil
+end
+
 -- Use one owned potion: (true) or (false, reason). Reasons: "unknown", "none", "unavailable",
--- "max" (would pass the stacking ceiling: nothing is spent).
--- Nothing changes on a refusal.
+-- "otherRunning" (another potion of the same stat is running), "max" (would pass the stacking
+-- ceiling: nothing is spent). Nothing changes on a refusal.
 function PotionRules.use(potions: PotionData, id: string, now: number): (boolean, string?)
 	local def = Potions.byId[id]
 	if not def then
@@ -125,16 +170,9 @@ function PotionRules.use(potions: PotionData, id: string, now: number): (boolean
 		return false, "unavailable"
 	end
 	PotionRules.prune(potions, now)
-	local cur0 = potions.active[id]
-	if def.seconds then
-		local base = if cur0 and cur0.endsAt and cur0.endsAt > now then cur0.endsAt else now
-		if base + def.seconds - now > maxSecondsOf(def) then
-			return false, "max"
-		end
-	elseif def.runs then
-		if ((cur0 and cur0.runsLeft) or 0) + def.runs > maxRunsOf(def) then
-			return false, "max"
-		end
+	local blocked = PotionRules.blockReason(potions, id, now)
+	if blocked then
+		return false, blocked
 	end
 	local left = (potions.owned[id] or 0) - 1
 	if left > 0 then
