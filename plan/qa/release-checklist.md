@@ -58,10 +58,10 @@ Player-test findings (2026-12-09, v734), all before the public release:
 
 | # | Item | Owner | Status |
 |---|------|-------|--------|
-| P8 | Sky events on the right layer (pre-#804 depth order), altitude parallax + zone band, no edges at x = -170/0/+170, aurora in the upper half of Edge of Space (#812) | Kosmint Claude | Open |
-| P9 | Launch: 3D cloud layer removed, framing and CloudTransition kept (#813) | Kosmint Claude | Open |
-| P10 | Aurora: smooth one-piece ribbon art, one-piece telescope strip (#814) | Lead | Open (#818) |
-| P11 | Giant silhouettes: altitude parallax + zone band (#815) | Lead | Open |
+| P8 | Sky events on the right layer (pre-#804 depth order), altitude parallax + zone band, no edges at x = -170/0/+170, aurora in the upper half of Edge of Space (#812) | Kosmint Claude | Done (#819; PC + phone, all 7 events, place v746) |
+| P9 | Launch: 3D cloud layer removed, framing and CloudTransition kept (#813) | Kosmint Claude | Done (#817) |
+| P10 | Aurora: smooth one-piece ribbon art, one-piece telescope strip (#814) | Lead | Done (#818; telescope draws far events behind the landmarks) |
+| P11 | Giant silhouettes: altitude parallax + zone band (#815) | Kosmint Claude | Open |
 | P12 | Drone rotors centred on their motor sockets (Tier1 + Tier2, place v740); `scripts/studio/drone_support_check.luau` passes for both tiers at kit levels 0/10/25 (#816) | Lead | Done (#821) |
 
 **Drone model rule:** after every change to `ReplicatedStorage.Assets.Drones` or `DroneUpgradeKit`, run
