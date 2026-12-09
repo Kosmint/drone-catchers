@@ -5,7 +5,7 @@
 --
 -- Suggested use per event (the controller decides the details):
 --   StarShower     streaks fall diagonally across the sky layer + sparkle particles (Edge of Space)
---   AuroraNight    the aurora ribbon tiles across the upper sky layer, slow horizontal drift
+--   AuroraNight    the northern-lights curtain tiles across the upper sky layer, slow horizontal drift
 --   CrystalHail    ice shards as particles falling past the drone (Edge of Space)
 --   Thunderstorm   storm clouds darken the Sunset Heights sky; a bolt + white screen flash now and then
 --   WhaleMigration one or two whales glide slowly across the far sky layer (any zone)
@@ -23,7 +23,7 @@ local SkyEventArt = {}
 SkyEventArt.sprites = {
 	starStreak = sprite("95139349436978", 320, 64), -- head on the right
 	starSpark = sprite("130033040782226", 48, 48),
-	aurora = sprite("86438544115371", 1024, 256), -- tiles horizontally; smooth ribbons (#814)
+	aurora = sprite("104998638184636", 1024, 256), -- tiles horizontally; northern-lights curtain (#826)
 	iceShard = sprite("117769018864888", 64, 128),
 	stormCloud = sprite("86038782805471", 512, 256),
 	bolt = sprite("136330937348670", 96, 256),
@@ -45,7 +45,7 @@ SkyEventArt.sprites = {
 -- 128 px round badges for the HUD "EVENT ACTIVE" chip and the Observatory, keyed by Config/SkyEvents id
 SkyEventArt.icons = {
 	StarShower = "rbxassetid://84376664763755",
-	AuroraNight = "rbxassetid://121572876730937",
+	AuroraNight = "rbxassetid://80998299829691",
 	CrystalHail = "rbxassetid://112341153337427",
 	Thunderstorm = "rbxassetid://123379360628438",
 	WhaleMigration = "rbxassetid://136050897153765",

@@ -3,7 +3,8 @@
 Sprites (transparent PNG, art/out/sky_events/):
   star_streak.png   shooting star (Star Shower), head on the right
   star_spark.png    4-point sparkle (Star Shower particles, Rift Storm)
-  aurora.png        three smooth aurora ribbons (Aurora Night), tiles horizontally
+  aurora.png        northern-lights curtain: green rays over a bright wavy lower edge, purple-pink top
+                    (Aurora Night), tiles horizontally
   ice_shard.png     faceted crystal shard (Crystal Hail particles)
   storm_cloud.png   dark faceted storm cloud (Thunderstorm, Sunset Heights)
   bolt.png          lightning bolt (Thunderstorm flashes)
@@ -23,6 +24,7 @@ import math
 import os
 import random
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out", "sky_events")
@@ -103,49 +105,54 @@ def star_spark():
 
 # ------------------------------------------------------------------------ Aurora Night
 def aurora():
-    """Three smooth aurora ribbons (#814): each band is one continuous curtain, a bright upper rim
-    fading softly downward, one colour per band with a gentle hue drift along it. Every wave has a
-    whole number of periods across the width, so the image tiles seamlessly."""
+    """Northern-lights curtain (#826): two curtains of vertical light rays hanging up from a bright,
+    wavy lower edge, green at the bottom fading upward through blue to a purple-pink top, the back
+    curtain higher and fainter. Soft edges in the flat sky style (no photo texture). Every wave and
+    every ray has a whole number of periods across the width, so the image tiles seamlessly."""
     W, H = 1024, 256
-    bands = [
-        # top colour, bottom colour, mid y, thickness, amplitude, phase
-        ("#b4ffe0", "#4fd9a8", 72, 46, 20, 0.0),
-        ("#9af2ea", "#2fb3b0", 122, 40, 18, 1.7),
-        ("#d2c2ff", "#8a6cf0", 170, 36, 16, 3.1),
-    ]
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    px = img.load()
-    acc = [[(0.0, 0.0, 0.0, 0.0)] * H for _ in range(W)]
-    for top_hex, bot_hex, y0, thick, amp, ph in bands:
-        ct, cb = hexc(top_hex), hexc(bot_hex)
-        for x in range(W):
-            u = 2 * math.pi * x / W
-            top = y0 + amp * math.sin(2 * u + ph) + amp * 0.35 * math.sin(5 * u + ph * 1.3)
-            t = thick * (1 + 0.22 * math.sin(3 * u + ph * 0.7))
-            glow = 0.85 + 0.15 * math.sin(4 * u + ph * 2.1)  # gentle brightness drift along the band
-            col = acc[x]
-            for y in range(max(0, int(top - 6)), min(H, int(top + t + 2))):
-                v = (y + 0.5 - top) / t
-                if v < 0:
-                    a = max(0.0, 1 + v * t / 4.0)  # 4 px soft rim above the curtain
-                else:
-                    a = max(0.0, 1 - v) ** 1.35
-                a *= 0.96 * glow
-                if a <= 0:
-                    continue
-                k = min(1.0, max(0.0, v))
-                c = tuple(ct[i] + (cb[i] - ct[i]) * k for i in range(3))
-                r0, g0, b0, a0 = col[y]
-                na = a + a0 * (1 - a)
-                mix = lambda cn, co: (cn * a + co * a0 * (1 - a)) / na
-                col[y] = (mix(c[0], r0), mix(c[1], g0), mix(c[2], b0), na)
-    for x in range(W):
-        for y in range(H):
-            r, g, b, a = acc[x][y]
-            if a > 0:
-                px[x, y] = (int(r + 0.5), int(g + 0.5), int(b + 0.5), int(a * 255 + 0.5))
-    img.save(os.path.join(OUT, "aurora.png"))
-    return img.size
+
+    def hexf(h):
+        return np.array(hexc(h)[:3], dtype=float)
+
+    def curtain(base, amps, height, ph, gain, top_hex):
+        u = 2 * np.pi * (np.arange(W) + 0.5) / W
+        yb = base + amps[0] * np.sin(2 * u + ph) + amps[1] * np.sin(3 * u + 1.7 * ph) + amps[2] * np.sin(7 * u + 2.3 * ph)
+        ray = np.zeros(W)
+        for k, wk, p in ((11, 0.35, 0.3), (17, 0.3, 1.9), (26, 0.2, 4.1), (41, 0.15, 2.7)):
+            ray += wk * (0.5 + 0.5 * np.cos(k * u + p + ph)) ** 3
+        ray = ray / ray.max()
+        length = height * (1 + 0.18 * np.sin(4 * u + 0.6 * ph)) * (0.45 + 0.55 * ray)
+        d = yb[None, :] - (np.arange(H)[:, None] + 0.5)  # > 0 above the lower edge
+        v = np.clip(d / length[None, :], 0, None)
+        body = np.where(d >= 0, np.clip(1 - v, 0, 1) ** 0.9, 0) * (0.4 + 0.6 * ray[None, :])
+        rim = np.where(d >= 0, np.exp(-d / 7.0), np.exp(d / 1.6))  # bright lower edge, soft below
+        inten = np.clip(1.15 * body + 0.8 * rim * (0.75 + 0.25 * ray[None, :]), 0, 1) * gain
+        stops = [(0.0, "#b8ffd6"), (0.06, "#5dffa2"), (0.35, "#2ee88c"), (0.52, "#7aa8e0"), (0.66, "#b07cff"), (1.0, top_hex)]
+        col = np.zeros((H, W, 3))
+        vv = np.clip(v, 0, 1)
+        for (a0, c0), (a1, c1) in zip(stops, stops[1:]):
+            m = (vv >= a0) & (vv <= a1)
+            t = ((vv - a0) / (a1 - a0))[..., None]
+            col = np.where(m[..., None], hexf(c0) + (hexf(c1) - hexf(c0)) * t, col)
+        return col, inten
+
+    acc_c = np.zeros((H, W, 3))
+    acc_a = np.zeros((H, W))
+    for base, amps, height, ph, gain, top in (
+        (170, (14, 8, 4), 150, 2.2, 0.6, "#d07cff"),  # back curtain: higher, fainter
+        (228, (18, 10, 5), 205, 0.0, 1.0, "#ff7ad6"),  # front curtain
+    ):
+        c, a = curtain(base, amps, height, ph, gain, top)
+        na = a + acc_a * (1 - a)
+        acc_c = np.where(
+            na[..., None] > 0,
+            (c * a[..., None] + acc_c * (acc_a * (1 - a))[..., None]) / np.maximum(na, 1e-6)[..., None],
+            0,
+        )
+        acc_a = na
+    rgba = np.dstack([acc_c, acc_a * 255]).clip(0, 255).round().astype(np.uint8)
+    Image.fromarray(rgba, "RGBA").save(os.path.join(OUT, "aurora.png"))
+    return (W, H)
 
 
 # ------------------------------------------------------------------------ Crystal Hail
@@ -269,10 +276,18 @@ def icons():
     ))
 
     def aur(d):
-        for k, col in enumerate(("#7cf5c8", "#46d6c8", "#a98bff")):
-            y = 46 + k * 16
-            pts = [(22, y), (44, y - 10), (64, y), (86, y - 10), (106, y), (106, y + 9), (86, y - 1), (64, y + 9), (44, y - 1), (22, y + 9)]
-            poly(d, pts, hexc(col))
+        # a small curtain: green rays rising from a bright wavy edge, purple-pink tips (#826)
+        def edge_y(x):
+            return 80 + 5 * math.sin((x - 24) / 80 * 2 * math.pi * 1.5)
+        for i in range(8):
+            x0, x1 = 26 + i * 10, 36 + i * 10
+            ln = (30, 40, 34, 44, 36, 42, 32, 38)[i]
+            y0, y1 = edge_y(x0), edge_y(x1)
+            mid0, mid1 = y0 - ln * 0.6, y1 - ln * 0.6
+            poly(d, [(x0, y0), (x1, y1), (x1, mid1), (x0, mid0)], hexc("#2ee88c" if i % 2 else "#4ff5a5", 240))
+            poly(d, [(x0, mid0), (x1, mid1), (x1 - 2, y1 - ln), (x0 + 2, y0 - ln)], hexc("#b07cff" if i % 2 else "#ff7ad6", 230))
+        pts = [(x, edge_y(x)) for x in range(24, 107, 4)]
+        poly(d, pts + [(x, y + 6) for x, y in reversed(pts)], hexc("#c8ffe0"))
     badge("icon_AuroraNight.png", aur)
     badge("icon_CrystalHail.png", lambda d: (
         poly(d, [(64, 18), (40, 60), (64, 110)], hexc("#bfefff")),
