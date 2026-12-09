@@ -133,23 +133,24 @@ function PotionIcon.build(parent: GuiObject, color: Color3, size: number, stat: 
 
 	local tierText = if tier then TIER_TEXT[tier] else nil
 	if tierText then
+		local textSize = math.max(12, px(15))
 		local badge = Instance.new("TextLabel")
 		badge.Name = "Tier"
-		badge.AnchorPoint = Vector2.new(1, 1)
-		badge.Position = UDim2.new(1, px(3), 1, px(2))
-		badge.Size = UDim2.fromOffset(px(#tierText * 7 + 8), px(14))
-		badge.BackgroundColor3 = Color3.fromRGB(11, 18, 32)
+		badge.AnchorPoint = Vector2.new(1, 0)
+		badge.Position = UDim2.new(1, px(5), 0, -px(4))
+		badge.Size = UDim2.fromOffset(math.round(#tierText * textSize * 0.65) + 8, textSize + 4)
+		badge.BackgroundColor3 = HIGHLIGHT
 		badge.BorderSizePixel = 0
 		badge.Font = Enum.Font.GothamBlack
 		badge.Text = tierText
-		badge.TextColor3 = HIGHLIGHT
-		badge.TextSize = math.max(8, px(11))
+		badge.TextColor3 = Color3.fromRGB(11, 18, 32)
+		badge.TextSize = textSize
 		badge.ZIndex = 6
 		badge.Parent = root
-		addCorner(badge, px(6))
+		addCorner(badge, math.floor((textSize + 4) / 2))
 		local stroke = Instance.new("UIStroke")
 		stroke.Color = color
-		stroke.Thickness = 1
+		stroke.Thickness = 2
 		stroke.Parent = badge
 	end
 
