@@ -18,6 +18,11 @@ Sprites (transparent PNG, art/out/sky_events/):
   icon_<EventId>.png  128 px round HUD / Observatory badges, one per Config/SkyEvents id
 Rendered at 4x and downsampled, like demo_sky.py.
 
+Reproducibility: every RNG is a seeded random.Random(n) (no numpy.random, no global random), so two runs give
+identical pixels. Checked with Python 3.14.4, numpy 2.5.5, Pillow 13.0.0: all 24 PNGs match the committed
+ones pixel for pixel (RGBA, max difference 0). The PNG file bytes can still differ between Pillow/zlib builds
+(deflate output), so compare decoded pixels, not file hashes, and don't commit a re-encode of unchanged art.
+
 Usage: python art/sky_events.py
 """
 import math
