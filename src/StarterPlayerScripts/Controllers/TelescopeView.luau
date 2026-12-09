@@ -20,10 +20,9 @@ local SkyEvents = require(Shared.Config.SkyEvents)
 
 local TelescopeView = {}
 
--- events drawn behind the zone's landmarks, as in flight (#814): the aurora behind the moon and planet,
--- the nebula / flare / comet / eclipse behind the Earth, big Moon and station
+-- space events drawn behind the zone's landmarks, as in flight (#814): the nebula / flare / comet /
+-- eclipse behind the Earth, big Moon and station. Atmosphere events (aurora, #825) are in front.
 local BEHIND_LANDMARKS: { [string]: boolean } = {
-	AuroraNight = true,
 	NebulaBloom = true,
 	SolarFlare = true,
 	CometPass = true,
