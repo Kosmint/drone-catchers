@@ -136,8 +136,8 @@ function PotionIcon.build(parent: GuiObject, color: Color3, size: number, stat: 
 		local textSize = math.max(12, px(15))
 		local badge = Instance.new("TextLabel")
 		badge.Name = "Tier"
-		badge.AnchorPoint = Vector2.new(1, 0)
-		badge.Position = UDim2.new(1, px(5), 0, -px(4))
+		badge.AnchorPoint = Vector2.new(0, 1)
+		badge.Position = UDim2.new(0, -px(2), 1, px(2))
 		badge.Size = UDim2.fromOffset(math.round(#tierText * textSize * 0.65) + 8, textSize + 4)
 		badge.BackgroundColor3 = HIGHLIGHT
 		badge.BorderSizePixel = 0
