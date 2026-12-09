@@ -856,6 +856,8 @@ local function refreshFilters(entries: { CreatureEntry })
 	for _, loc in LOCATIONS do
 		table.insert(order, LOC_PREFIX .. loc)
 	end
+	-- rarity group starts with a counted "All" pill (selected when no rarity filter is on)
+	table.insert(order, "All")
 	local seen: { [string]: boolean } = { All = true }
 	for _, r in Rarities.list do
 		if (r.chapter == 1 and not r.rift and r.rank <= 5) or (countsByRarity[r.id] or 0) > 0 then
@@ -886,6 +888,12 @@ local function refreshFilters(entries: { CreatureEntry })
 			local loc = string.sub(key, #LOC_PREFIX + 1)
 			count = locCounts[loc]
 			text = string.format("%s %d", loc, count)
+		elseif key == "All" then
+			count = 0
+			for _, n in countsByRarity do
+				count += n
+			end
+			text = string.format("All (%d)", count)
 		else
 			count = countsByRarity[key] or 0
 			text = string.format("%s (%d)", if rar then rar.name else key, count)
