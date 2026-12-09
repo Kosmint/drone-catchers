@@ -161,7 +161,7 @@ local function clearDistance(aim: Vector3, dir: Vector3, len: number, radius: nu
 	local ignore: { Instance } = {}
 	local rocket = ascent.rocket
 	if rocket then
-		-- the rocket's folder also holds its effects and the cloud layer
+		-- the rocket's folder also holds its effects
 		table.insert(ignore, rocket.Parent or rocket)
 	end
 	local char = Players.LocalPlayer.Character
@@ -287,7 +287,7 @@ type Chosen = { rocket: Model, yaw: number, camD: number, fov: number }
 local chosen: Chosen? = nil
 
 -- Pick the framing for a rocket standing on its pad, before anything reads the camera side
--- (cloud layer, debris). Writes the rocket's CameraYaw attribute (degrees) and returns it.
+-- (the debris). Writes the rocket's CameraYaw attribute (degrees) and returns it.
 function CameraController.chooseAscentFraming(rocket: Model): number
 	ascent.rocket = rocket
 	ascent.padY, ascent.frame0 = rocketGeometry(rocket)
@@ -350,7 +350,7 @@ function CameraController.enterAscent(rocket: Model?)
 	ascent.rocket = rocket
 	ascent.padY = -1e9
 	if rocket then
-		-- AscentController picks the framing before building the clouds; pick here if it didn't
+		-- AscentController picks the framing before the debris reads it; pick here if it didn't
 		if not (chosen and chosen.rocket == rocket) then
 			CameraController.chooseAscentFraming(rocket)
 		end
@@ -447,7 +447,7 @@ function CameraController.blendToFlight(seconds: number, flightTarget: Vector3)
 	ascent.blendAnchor = flightTarget
 	ascent.blendEye = cam.CFrame.Position + shift
 	ascent.blendLook = ascent.focus + shift
-	-- the teleport into flight space happens under the cloud deck: start at most at the end FOV,
+	-- the teleport into flight space happens under the cloud curtain: start at most at the end FOV,
 	-- a wider view would show past the edges of the flight backdrop
 	ascent.blendFov = math.min(cam.FieldOfView, ASCENT_END_FOV)
 	CameraController.updateAscent(0, flightTarget)
