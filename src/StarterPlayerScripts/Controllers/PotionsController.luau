@@ -273,7 +273,7 @@ local function usePotion(id: string)
 	end
 end
 
--- the next use, as short button text: +1h / +30m / +5 runs
+-- the next use while this potion runs, as short button text: +1h / +30m / +5 runs
 local function nextUseText(def: Potions.Def): string
 	if def.seconds then
 		if def.seconds % 3600 == 0 then
@@ -327,7 +327,11 @@ local function updateRows()
 		r.status.Text = text
 		r.status.TextColor3 = color
 		local off = not def.available or block ~= nil
-		r.button.Text = if block == "max" then "MAX" else nextUseText(def)
+		r.button.Text = if block == "max"
+			then "MAX"
+			elseif block == "otherRunning" then "WAIT"
+			elseif e then nextUseText(def)
+			else "USE"
 		r.button.BackgroundColor3 = if off then C.disabled else C.cyan
 		r.button.TextColor3 = if off then C.muted else C.cyanDark
 	end
