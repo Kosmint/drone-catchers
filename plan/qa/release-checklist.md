@@ -54,6 +54,21 @@ Player-test findings (2026-12-08), all before the public release:
 | P6 | East Terrace crystals and shrubs, Lab Wing redo (#788; place v695) | Lead | Done: both approved by muhammet842, backups deleted (place v699) |
 | P7 | Plaza fixes from muhammet842's playtest: VIP crown off the path crossing to the plaza edge with its own sign; Skin Bay / Shop / Achievements console boxes removed, E prompt on the sign (place v704); #797 Fusion odds whole lines + Storage filter groups + buddy status line; #799 Thunderstorm clouds world-anchored, none in Edge of Space | Lead + Kosmint's Claude | Done: Studio-tested PC + phone; full flight + catch + sell + upgrade test, console clean; place **v707** (not published) |
 
+Player-test findings (2026-12-09, v734), all before the public release:
+
+| # | Item | Owner | Status |
+|---|------|-------|--------|
+| P8 | Sky events on the right layer (pre-#804 depth order), altitude parallax + zone band, no edges at x = -170/0/+170, aurora in the upper half of Edge of Space (#812) | Kosmint Claude | Open |
+| P9 | Launch: 3D cloud layer removed, framing and CloudTransition kept (#813) | Kosmint Claude | Open |
+| P10 | Aurora: smooth one-piece ribbon art, one-piece telescope strip (#814) | Lead | Open (#818) |
+| P11 | Giant silhouettes: altitude parallax + zone band (#815) | Lead | Open |
+| P12 | Drone rotors centred on their motor sockets (Tier1 + Tier2, place v740); `scripts/studio/drone_support_check.luau` passes for both tiers at kit levels 0/10/25 (#816) | Lead | Done (#821) |
+
+**Drone model rule:** after every change to `ReplicatedStorage.Assets.Drones` or `DroneUpgradeKit`, run
+`scripts/studio/drone_support_check.luau` in Studio (execute_luau, Edit). It must report 0 FAIL for
+every tier at kit levels 0, 10 and 25. An overlap test alone cannot see a part hanging in the air.
+The Lead runs it (helpers have no Studio), also when a helper PR changes `DroneUpgradeKit`.
+
 Not in the first release: Chapter 2 sky art #404 (`post-release`).
 
 ## 2. Release day (in this order)
