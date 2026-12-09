@@ -40,8 +40,8 @@ do
 	check(a == 1, "top edge is the zone top: no fade")
 	_, a = aurora(600)
 	check(a == 1, "flight ceiling (zone top): 1")
-	_, a = aurora(650)
-	check(a == 0, "above the band: 0")
+	_, a = aurora(600.05)
+	check(a == 1, "ceiling overshoot: still 1")
 end
 
 do
@@ -72,8 +72,10 @@ do
 	check(a == 1, "band 0-1: alpha 1 at the zone floor")
 	_, a = P.place(200, 0, 200, e.bandFrom, e.bandTo, e.sy, e.rate)
 	check(a == 1, "band 0-1: alpha 1 at the zone top")
-	_, a = P.place(201, 0, 200, e.bandFrom, e.bandTo, e.sy, e.rate)
-	check(a == 0, "outside the zone: 0")
+	_, a = P.place(200.05, 0, 200, e.bandFrom, e.bandTo, e.sy, e.rate)
+	check(a == 1, "band 0-1: overshoot above the zone top: 1")
+	_, a = P.place(-0.05, 0, 200, e.bandFrom, e.bandTo, e.sy, e.rate)
+	check(a == 1, "band 0-1: overshoot below the zone floor: 1")
 end
 
 -- every event: a sane band, positive rate, alpha in 0..1

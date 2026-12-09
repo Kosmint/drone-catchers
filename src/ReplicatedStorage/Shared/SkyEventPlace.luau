@@ -47,9 +47,8 @@ function SkyEventPlace.place(
 	-- inside the zone do
 	local fadeLo = bandFrom > 0
 	local fadeHi = bandTo < 1
-	if alt < zFrom or alt > zTo then
-		return sy, 0
-	end
+	-- no zone check here: the scene only runs inside the event's zone, and the drone overshoots the
+	-- zone border by a hair at the ceiling
 	if (fadeLo and alt <= lo) or (fadeHi and alt >= hi) then
 		return sy, 0
 	end
