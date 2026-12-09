@@ -20,6 +20,16 @@ local SkyEvents = require(Shared.Config.SkyEvents)
 
 local TelescopeView = {}
 
+-- events drawn behind the zone's landmarks, as in flight (#814): the aurora behind the moon and planet,
+-- the nebula / flare / comet / eclipse behind the Earth, big Moon and station
+local BEHIND_LANDMARKS: { [string]: boolean } = {
+	AuroraNight = true,
+	NebulaBloom = true,
+	SolarFlare = true,
+	CometPass = true,
+	Eclipse = true,
+}
+
 export type View = {
 	frame: Frame,
 	show: (chapter: number, zoneId: string, eventId: string?) -> (),
@@ -183,15 +193,27 @@ local function eventLayer(layer: Frame, eventId: string, movers: { Mover }, rng:
 			end)
 		end
 	elseif eventId == "AuroraNight" then
+		-- one ribbon (#814): both tiles sit in one container that carries the sway, and share one
+		-- brightness, so the seam never breaks; the tiles only scroll sideways (seamless wrap)
 		local img, aspect = sprite("aurora")
+		local strip = make("Frame", {
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(1, 1),
+		}, layer) :: Frame
+		local tiles = {}
 		for i = 1, 2 do
-			local a = image(layer, img, 0, 0.32, 1.3, aspect)
-			table.insert(movers, function(t: number)
-				a.Position =
-					UDim2.fromScale(((i - 1) * 1.3 + t * 0.03) % 2.6 - 0.65, 0.32 + math.sin(t * 0.6 + i) * 0.02)
-				a.ImageTransparency = 0.15 + 0.2 * (0.5 + 0.5 * math.sin(t * 1.3 + i * 2))
-			end)
+			tiles[i] = image(strip, img, 0, 0.32, 1.3, aspect)
 		end
+		table.insert(movers, function(t: number)
+			strip.Position = UDim2.fromScale(0.5, 0.5 + math.sin(t * 0.6) * 0.02)
+			local glow = 0.15 + 0.2 * (0.5 + 0.5 * math.sin(t * 1.3))
+			for i, a in tiles do
+				a.Position = UDim2.fromScale(((i - 1) * 1.3 + t * 0.03) % 2.6 - 0.65, 0.32)
+				a.ImageTransparency = glow
+			end
+		end)
 	elseif eventId == "CrystalHail" then
 		local img, aspect = sprite("iceShard")
 		for _ = 1, 9 do
@@ -392,7 +414,8 @@ function TelescopeView.new(parent: Instance): View
 					make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, star)
 				end
 			end
-			local layer: Frame = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, s)
+			local layer: Frame =
+				make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2 }, s)
 			landmarks(layer, zoneId, movers, rng)
 			local flash: Frame = make("Frame", {
 				Name = "Flash",
@@ -400,11 +423,14 @@ function TelescopeView.new(parent: Instance): View
 				BackgroundColor3 = Color3.new(1, 1, 1),
 				BackgroundTransparency = 1,
 				BorderSizePixel = 0,
-				ZIndex = 3,
+				ZIndex = 4,
 			}, s)
 			if eventId then
+				-- same order as the flight (SkyEventFx OFFSET vs SkyController DEPTH): far events behind the
+				-- landmarks (moon, planet, Earth, station), near ones in front of them
+				local z = if BEHIND_LANDMARKS[eventId] then 1 else 3
 				local ev: Frame =
-					make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2 }, s)
+					make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = z }, s)
 				eventLayer(ev, eventId, movers, rng, flash)
 			end
 			local zName = if zone then zone.name else zoneId
