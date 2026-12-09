@@ -25,6 +25,14 @@ Silhouettes.bob = { units = 10, period = 9 } -- slow up/down drift while gliding
 Silhouettes.fadeSeconds = 3 -- fade in at the start, out at the end
 Silhouettes.parallax = 0.04 -- how much the drone's sideways travel shifts them (far away = small)
 
+-- altitude (#815, same rule as the sky events): a giant lives in the zone it started in. Climbing
+-- slides it down the screen by `altRate` demo units per unit of altitude, and it fades out over
+-- `edgeFade` units at a zone border (not at the ground or the flight ceiling, which are not exits).
+Silhouettes.zoneUnits = 2000 -- zone height in demo units (200 studs)
+Silhouettes.zoneCount = 3 -- zones per chapter: the ceiling is zoneUnits * zoneCount
+Silhouettes.altRate = 0.02
+Silhouettes.edgeFade = 80 -- 8 studs
+
 -- tint: dark navy at low alpha in the day sky, pale lavender up in space (navy is invisible on black)
 Silhouettes.tintLow = Color3.fromRGB(28, 40, 92)
 Silhouettes.alphaLow = 0.18

@@ -75,6 +75,34 @@ g.dir = -1
 local xr = SilhouettePlan.at(g, 10, W, V)
 check(xr ~= nil and (xr :: number) > W, "right-to-left starts off the right edge")
 
+-- altitude parallax and zone band (#815)
+do
+	local Z, F = S.zoneUnits, S.edgeFade
+	local dy, a = SilhouettePlan.altitude(Z + 500, Z + 500)
+	check(dy == 0 and a == 1, "no shift at the start altitude")
+	dy = SilhouettePlan.altitude(Z + 500, Z + 1500)
+	check(math.abs(dy - 1000 * S.altRate) < 1e-9 and dy > 0, "climbing moves it down the screen")
+	dy = SilhouettePlan.altitude(Z + 500, Z + 100)
+	check(dy < 0, "descending moves it up")
+	local _, aTop = SilhouettePlan.altitude(Z + 500, 2 * Z - F / 2)
+	check(math.abs(aTop - 0.5) < 1e-9, "fades at the zone's upper border")
+	local _, aOut = SilhouettePlan.altitude(Z + 500, 2 * Z + 1)
+	check(aOut == 0, "gone above its zone")
+	local _, aBelow = SilhouettePlan.altitude(Z + 500, Z - 1)
+	check(aBelow == 0, "gone below its zone")
+	local _, aLow = SilhouettePlan.altitude(Z + 500, Z + F / 4)
+	check(math.abs(aLow - 0.25) < 1e-9, "fades in at the zone's lower border")
+	local _, aGround = SilhouettePlan.altitude(300, 0)
+	check(aGround == 1, "no fade at the ground")
+	local ceiling = Z * S.zoneCount
+	local _, aCeil = SilhouettePlan.altitude(ceiling - 300, ceiling)
+	check(aCeil == 1, "no fade at the flight ceiling")
+	local _, aLast = SilhouettePlan.altitude(ceiling - 300, ceiling - Z - 1)
+	check(aLast == 0, "last zone still ends at its lower border")
+	local _, aOn = SilhouettePlan.altitude(ceiling, ceiling - 100)
+	check(aOn == 1, "start on the ceiling counts as the last zone")
+end
+
 if failures > 0 then
 	print(("SilhouettePlan: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)

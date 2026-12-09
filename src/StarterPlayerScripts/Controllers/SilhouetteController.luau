@@ -32,6 +32,7 @@ type Card = { part: Part, gui: SurfaceGui, label: ImageLabel, lastW: number, las
 local folder: Folder? = nil
 local cards: { Card } = {}
 local plan: { SilhouettePlan.Giant } = {}
+local startAlts: { [number]: number } = {} -- camera altitude when each giant appeared (#815)
 local clock = 0
 local running = false
 local suppressed = false
@@ -114,6 +115,7 @@ function SilhouetteController.begin(seed: number)
 			dress(c, g)
 		end
 	end
+	table.clear(startAlts)
 	clock = 0
 	running = true
 	suppressed = false
@@ -176,6 +178,19 @@ function SilhouetteController.update(dt: number)
 		end
 		if not c.gui.Enabled then
 			c.gui.Enabled = true
+		end
+		local startAlt = startAlts[i]
+		if startAlt == nil then
+			startAlt = alt
+			startAlts[i] = alt
+		end
+		local dy, zoneA = SilhouettePlan.altitude(startAlt, alt)
+		y += dy
+		a *= zoneA
+		if a <= 0 then
+			c.label.ImageTransparency = 1
+			c.gui.Enabled = false
+			continue
 		end
 		local sx = x - cx * S.parallax
 		local sw, sh = math.min(w * unit, 2040), math.min(h * unit, 2040)

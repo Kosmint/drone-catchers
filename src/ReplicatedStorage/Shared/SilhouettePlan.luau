@@ -66,4 +66,25 @@ function SilhouettePlan.at(
 	return x, y, w, h, a
 end
 
+-- Altitude placement (#815). startAlt = camera altitude (demo units) when the giant appeared,
+-- alt = now. Returns the screen-y shift (units, positive = down) and an alpha factor 0..1: the
+-- giant belongs to the zone it started in, slides down as the drone climbs, and fades over
+-- edgeFade units at the zone borders. The ground and the flight ceiling are not borders.
+function SilhouettePlan.altitude(startAlt: number, alt: number): (number, number)
+	local S = Silhouettes
+	local zoneIdx = math.clamp(math.floor(startAlt / S.zoneUnits), 0, S.zoneCount - 1)
+	local from = zoneIdx * S.zoneUnits
+	local to = from + S.zoneUnits
+	local a = 1
+	if alt < from then
+		a = 0
+	elseif zoneIdx > 0 then
+		a = math.min(a, (alt - from) / S.edgeFade)
+	end
+	if zoneIdx < S.zoneCount - 1 then
+		a = math.min(a, (to - alt) / S.edgeFade)
+	end
+	return (alt - startAlt) * S.altRate, math.clamp(a, 0, 1)
+end
+
 return SilhouettePlan
