@@ -4,8 +4,10 @@
 --   * VipTrail : trail behind the character, at the base only (character attribute VipTrail, set by
 --                CreatureService; off while the local player flies)
 --   * VipDecor : clone of ReplicatedStorage.Assets.Decor.VipDecor (Model with a PrimaryPart) parented
---                into the VIP owner's plot, pivoted to the plot's VipDecorSpot part (pivot = ground
---                centre of the model). Missing model = nothing placed, one warn. Dies with the plot.
+--                into the VIP owner's plot, pivoted to the plot's VipDecorSpot part (pivot = bottom
+--                centre of the model). Since #834 the spot sits on top of the Drone Hangar sign and the
+--                model is a small gold crown with two VIP pennants (no ground object). Missing model =
+--                nothing placed, one warn. Dies with the plot.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -25,6 +27,8 @@ local GOLD_DARK = Color3.fromRGB(120, 70, 0)
 local player = Players.LocalPlayer
 local warnedDecor = false
 local warnedSpot = false
+local waitingSpot: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local SPOT_WAIT = 15 -- a plot added after start can arrive before its parts
 
 local VipCosmeticsController = {}
 
@@ -149,7 +153,24 @@ local function applyDecor(plot: Instance)
 		return
 	end
 	local spot = plot:FindFirstChild(SPOT_NAME, true)
-	if not (spot and spot:IsA("BasePart")) then
+	if not spot then
+		-- a plot added after start (a player who joins later) can arrive before its parts: wait once
+		if not waitingSpot[plot] then
+			waitingSpot[plot] = true
+			task.spawn(function()
+				local found = plot:WaitForChild(SPOT_NAME, SPOT_WAIT)
+				waitingSpot[plot] = nil
+				if found and plot.Parent then
+					applyDecor(plot)
+				elseif not found and plot.Parent and not warnedSpot then
+					warnedSpot = true
+					warn("[VipCosmeticsController] plot has no VipDecorSpot part: no VIP decor")
+				end
+			end)
+		end
+		return
+	end
+	if not spot:IsA("BasePart") then
 		if not warnedSpot then
 			warnedSpot = true
 			warn("[VipCosmeticsController] plot has no VipDecorSpot part: no VIP decor")
