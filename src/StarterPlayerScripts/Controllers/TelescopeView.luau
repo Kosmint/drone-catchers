@@ -183,15 +183,27 @@ local function eventLayer(layer: Frame, eventId: string, movers: { Mover }, rng:
 			end)
 		end
 	elseif eventId == "AuroraNight" then
+		-- one ribbon (#814): both tiles sit in one container that carries the sway, and share one
+		-- brightness, so the seam never breaks; the tiles only scroll sideways (seamless wrap)
 		local img, aspect = sprite("aurora")
+		local strip = make("Frame", {
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(1, 1),
+		}, layer) :: Frame
+		local tiles = {}
 		for i = 1, 2 do
-			local a = image(layer, img, 0, 0.32, 1.3, aspect)
-			table.insert(movers, function(t: number)
-				a.Position =
-					UDim2.fromScale(((i - 1) * 1.3 + t * 0.03) % 2.6 - 0.65, 0.32 + math.sin(t * 0.6 + i) * 0.02)
-				a.ImageTransparency = 0.15 + 0.2 * (0.5 + 0.5 * math.sin(t * 1.3 + i * 2))
-			end)
+			tiles[i] = image(strip, img, 0, 0.32, 1.3, aspect)
 		end
+		table.insert(movers, function(t: number)
+			strip.Position = UDim2.fromScale(0.5, 0.5 + math.sin(t * 0.6) * 0.02)
+			local glow = 0.15 + 0.2 * (0.5 + 0.5 * math.sin(t * 1.3))
+			for i, a in tiles do
+				a.Position = UDim2.fromScale(((i - 1) * 1.3 + t * 0.03) % 2.6 - 0.65, 0.32)
+				a.ImageTransparency = glow
+			end
+		end)
 	elseif eventId == "CrystalHail" then
 		local img, aspect = sprite("iceShard")
 		for _ = 1, 9 do
