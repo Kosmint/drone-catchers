@@ -1867,7 +1867,52 @@ function HUDController.warning(text: string, level: "info" | "danger")
 	end)
 end
 
+-- The tutorial card (own ScreenGui, same layer) sits above the cargo bay on a phone, right where the
+-- toasts stack. While it is shown and in the way, the toast stack moves up to sit above it.
+local TOAST_CARD_GAP = 8
+local hookedCard: GuiObject? = nil
+local layoutToasts: () -> ()
+
+local function hookTutorialCard(): (GuiObject?, ScreenGui?)
+	local tg = Players.LocalPlayer.PlayerGui:FindFirstChild("TutorialUI")
+	local card = tg and tg:FindFirstChild("Card")
+	if not (tg and tg:IsA("ScreenGui") and card and card:IsA("GuiObject")) then
+		return nil, nil
+	end
+	if hookedCard ~= card then
+		hookedCard = card
+		card:GetPropertyChangedSignal("AbsolutePosition"):Connect(layoutToasts)
+		card:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutToasts)
+		card:GetPropertyChangedSignal("Visible"):Connect(layoutToasts)
+		tg:GetPropertyChangedSignal("Enabled"):Connect(layoutToasts)
+	end
+	return card, tg
+end
+
+function layoutToasts()
+	if not (toastHolder and gui) then
+		return
+	end
+	local scale = hudScale and hudScale.Scale or 1
+	if scale <= 0 then
+		scale = 1
+	end
+	local offset = CARGO_BOTTOM + CARGO_PANEL_H + TOAST_CLEAR -- logical px above the screen bottom
+	local card, tg = hookTutorialCard()
+	if card and tg and tg.Enabled and card.Visible then
+		local guiBottom = gui.AbsolutePosition.Y + gui.AbsoluteSize.Y
+		local defTop = guiBottom - (offset + toastHolder.Size.Y.Offset) * scale
+		local cardTop, cardBottom = card.AbsolutePosition.Y, card.AbsolutePosition.Y + card.AbsoluteSize.Y
+		-- the card is in the toast band: stack the toasts above its top edge
+		if cardBottom > defTop and cardTop < guiBottom - offset * scale then
+			offset = math.max(offset, (guiBottom - cardTop + TOAST_CARD_GAP) / scale)
+		end
+	end
+	toastHolder.Position = UDim2.new(0.5, 0, 1, -offset)
+end
+
 function HUDController.toast(text: string, color: Color3?, big: boolean?)
+	layoutToasts()
 	local accent = color or C.cyan
 	local size = if big then 20 else 16
 	local t = make("Frame", {
