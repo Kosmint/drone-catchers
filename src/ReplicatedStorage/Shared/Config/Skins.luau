@@ -129,9 +129,10 @@ local list: { Skin } = {
 		id = "SunsetStripes",
 		kind = "rocket",
 		name = "Sunset Stripes",
-		blurb = "Warm orange stripes and a sunset flame",
+		blurb = "A warm sunset flame and trail",
 		source = { kind = "coins", cost = 25_000 },
 		tint = Color3.fromRGB(255, 140, 90),
+		preview = "rbxassetid://107931638728899",
 		effects = { flame = "Sunset", trail = "Sunset" },
 	},
 	{
@@ -141,6 +142,7 @@ local list: { Skin } = {
 		blurb = "A blue comet flame with a ribbon trail",
 		source = { kind = "robux", product = "SkinCometChaser" },
 		tint = Color3.fromRGB(100, 180, 255),
+		preview = "rbxassetid://111482358335356",
 		effects = { flame = "Comet", trail = "Comet", sound = "Comet" },
 	},
 	{
@@ -150,6 +152,7 @@ local list: { Skin } = {
 		blurb = "Only for those who entered the Null Rift",
 		source = { kind = "achievement", track = "Rift_Null", tier = 1 },
 		tint = Color3.fromRGB(60, 30, 100),
+		preview = "rbxassetid://127482883155623",
 		effects = { flame = "Void", trail = "Void", sound = "Void" },
 	},
 	-- drone
@@ -157,9 +160,10 @@ local list: { Skin } = {
 		id = "MintScout",
 		kind = "drone",
 		name = "Mint Scout",
-		blurb = "A fresh mint shell and beam",
+		blurb = "A fresh mint beam and sparkle trail",
 		source = { kind = "coins", cost = 15_000 },
 		tint = Color3.fromRGB(110, 230, 180),
+		preview = "rbxassetid://115422344577830",
 		effects = { beam = "Mint", trail = "Mint" },
 	},
 	{
@@ -169,6 +173,7 @@ local list: { Skin } = {
 		blurb = "A starry beam and a sparkling catch",
 		source = { kind = "robux", product = "SkinStarlight" },
 		tint = Color3.fromRGB(150, 140, 255),
+		preview = "rbxassetid://119003116950947",
 		effects = { beam = "Starlight", trail = "Starlight", capture = "Starlight", sound = "Starlight" },
 	},
 	{
@@ -178,6 +183,7 @@ local list: { Skin } = {
 		blurb = "Caught something during an Aurora Night",
 		source = { kind = "event", event = "AuroraNight" },
 		tint = Color3.fromRGB(90, 240, 190),
+		preview = "rbxassetid://99714808422134",
 		effects = { beam = "Aurora", trail = "Aurora", capture = "Aurora" },
 	},
 	{
@@ -187,6 +193,7 @@ local list: { Skin } = {
 		blurb = "For a true Master Catcher (10,000 catches)",
 		source = { kind = "achievement", track = "Catches", tier = 4 },
 		tint = Color3.fromRGB(255, 200, 80),
+		preview = "rbxassetid://120095192043448",
 		effects = { beam = "Gold", capture = "Gold" },
 	},
 }
@@ -204,7 +211,10 @@ return {
 	PRESETS = PRESETS,
 	DEFAULTS = DEFAULTS,
 	-- Skin Bay picture of the Default look per kind (rbxassetid://..., nil until uploaded)
-	DEFAULT_PREVIEW = {} :: { [SkinKind]: string? },
+	DEFAULT_PREVIEW = {
+		rocket = "rbxassetid://110198862280738",
+		drone = "rbxassetid://73931382350953",
+	} :: { [SkinKind]: string? },
 	list = list,
 	byId = byId,
 	byKind = byKind,
