@@ -31,6 +31,7 @@ export type Card = {
 	name: string,
 	blurb: string,
 	tint: Color3,
+	preview: string?,
 	chips: { EffectChip },
 	state: string,
 	action: string,
@@ -164,6 +165,7 @@ function SkinBayView.card(data: any, skin: Skins.Skin): Card
 		name = skin.name,
 		blurb = skin.blurb,
 		tint = skin.tint,
+		preview = skin.preview,
 		chips = SkinBayView.effectChips(skin),
 		state = "locked",
 		action = "none",
@@ -207,6 +209,7 @@ local function defaultSkin(kind: string): Skins.Skin
 		blurb = "The classic look",
 		source = { kind = "default" },
 		tint = Color3.fromRGB(200, 215, 235),
+		preview = Skins.DEFAULT_PREVIEW[kind :: any],
 		effects = {},
 	}
 end
