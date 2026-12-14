@@ -1,7 +1,7 @@
 --!strict
 -- Soundscape data for SoundscapeController (Stage 3, #70): distant calls panned around the
 -- drone and the rare creature call. Agents can't listen: all zone picks are by title and length
--- (Chapter 1: #844, Chapter 2: #403); a human may swap them by ear on #118. Zone ids must be set (no ""); the rare-call
+-- (Chapter 1: #844, Chapter 2: #403); a human may swap them by ear on #703. Zone ids must be set (no ""); the rare-call
 -- id may be "" (silent, the chevron still shows). Every zone call is a one-shot with maxDuration + fadeOut. Only free-to-use Creator Store audio or original audio.
 -- The giant silhouettes live in their own config (#162), not here.
 
