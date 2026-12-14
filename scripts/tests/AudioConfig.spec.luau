@@ -181,7 +181,18 @@ for _, key in { "BeamHum", "SkyEventHum" } do
 	check(Audio.loops[key].volume <= 0.2, "loops." .. key .. " is quiet (<= 0.2)")
 end
 -- every zone has at least one call (Chapter 1 filled in #844), each a valid id
+for _, ch in Chapters.list do
+	for _, z in ch.zones do
+		check((Soundscape.zones :: any)[z.id] ~= nil, "Soundscape.zones." .. z.id .. " exists")
+	end
+end
 for zone, calls in Soundscape.zones do
+	check(0 < calls.gap.min and calls.gap.min <= calls.gap.max, "Soundscape." .. zone .. " gap has 0 < min <= max")
+	check(
+		type(calls.maxDuration) == "number" and calls.maxDuration > 0,
+		"Soundscape." .. zone .. " calls have maxDuration > 0"
+	)
+	check(type(calls.fadeOut) == "number" and calls.fadeOut >= 0, "Soundscape." .. zone .. " calls have fadeOut >= 0")
 	check(#calls.ids > 0, "Soundscape." .. zone .. " has calls")
 	for _, id in calls.ids do
 		check(isValidAssetId(id), "Soundscape." .. zone .. " call id is rbxassetid://<n>")
