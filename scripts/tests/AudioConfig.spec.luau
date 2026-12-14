@@ -180,6 +180,13 @@ for _, key in { "BeamHum", "SkyEventHum" } do
 	check(Audio.loops[key] ~= nil and Audio.loops[key].id ~= "", "loops." .. key .. " has an id")
 	check(Audio.loops[key].volume <= 0.2, "loops." .. key .. " is quiet (<= 0.2)")
 end
+-- every zone has at least one call (Chapter 1 filled in #844), each a valid id
+for zone, calls in Soundscape.zones do
+	check(#calls.ids > 0, "Soundscape." .. zone .. " has calls")
+	for _, id in calls.ids do
+		check(isValidAssetId(id), "Soundscape." .. zone .. " call id is rbxassetid://<n>")
+	end
+end
 local rare = Soundscape.rareCall
 check(isValidAssetId(rare.id), "Soundscape.rareCall.id is set")
 check(type(rare.maxDuration) == "number" and rare.maxDuration <= 2.5, "Soundscape.rareCall is cut at 2.5 s or less")
