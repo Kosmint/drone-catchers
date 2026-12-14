@@ -26,7 +26,7 @@ changes prices and never turns on the trade flags (`Config/Trade.enabled`, `Conf
 | B7 | 8 products back on sale in the Dashboard, read back from Roblox | Advisor | Done (#729) |
 | B8 | Store icons: 10 passes + 16 products + game icon drafted | Kosmint Claude | Done (#746) |
 | B9 | Store icons, game icon and 3 thumbnails approved by a human on #703 | muhammet842 | Done: icons, game icon and 3 thumbnails uploaded and approved by Roblox; live game icon = `art/out/store-icons/GameIcon_v3_creature.png` (advisor, 2026-12-14) |
-| B10 | Thumbnail retakes at 1920x1080 (PC viewport), no upscaling, game UI off, same captions except the reward one: flight (beam on a creature, 3-4 creatures, one rare glow, Sunset Heights), reward (full Galaxy Aquarium or collection, no VIP tag), base (rocket liftoff if possible); preview on #703 | Lead | Humans picked 1b + 2 + 3 (#703); retaken at 1920x1080 on the PC viewport, same framing, reward caption "COLLECT GLOWING CREATURES" (this PR, preview on #703); upload Open (B11) |
+| B10 | Thumbnail retakes at 1920x1080 (PC viewport), no upscaling, game UI off, same captions except the reward one: flight (beam on a creature, 3-4 creatures, one rare glow, Sunset Heights), reward (full Galaxy Aquarium or collection, no VIP tag), base (rocket liftoff if possible); preview on #703 | Lead | Humans picked 1b + 2 + 3 (#703); retaken at 1920x1080 on the PC viewport, same framing, reward caption "COLLECT GLOWING CREATURES" (preview on #703); uploaded (B11 Done) |
 | B11 | Upload icons, thumbnails, game icon; enter pass/product descriptions (`plan/qa/store-listing.md` section 6) and the game description (section 2) | Advisor | Done: icons, thumbnails, game icon, pass/product and game descriptions (ids and record on #703) |
 | B12 | In-game Shop cards use the uploaded icons instead of letter placeholders (#752) | Lead | Done (#763) |
 | B13 | New players: no explosion and 3 easy catches before tutorial step 3 is done (#748) | Kosmint Claude | Done (#754) |
@@ -38,8 +38,8 @@ changes prices and never turns on the trade flags (`Config/Trade.enabled`, `Conf
 | B18 | Pet texts match the models (Nimbus cloud cub, Comet kitten, Luna moon bunny): in game (`Config/Creatures` lore) and the Pet1-3 Dashboard descriptions from `store-listing.md` section 6 | Lead (game), Advisor (Dashboard) | Done: game (#764); Dashboard pet descriptions entered 2026-12-08 (record on #703) |
 | B19 | Pet purchase: the pet joins a free buddy slot by itself (or a message says "Storage → + BUDDY" when slots are full), a permanent line on the pet card, message only after the server granted it (#769) | Kosmint Claude | Done (PR #774; lead Studio test PC + phone, toast above the Shop) |
 | B20 | Server Luck: an announcement for the whole server (who, how many x, how many minutes) and a countdown chip at the base and in flight, also for players who join later (#770) | Kosmint Claude | Done (PR #776; lead Studio test phone, base + flight + Shop open) |
-| B22 | **Kids & Select** (access for players under 16): the 1,000 Robux fee is paid (reported by muhammet842, about 2026-12-14); Roblox review may still be running; the fee is refundable after 90 days | Kosmint | Paid; review status unknown |
 | B21 | Buddies explained: a line in the Storage panel, "buddy" wording on the HUD chip and the +1 Pet Slot / Pet Trail cards (#771) | Lead | Done (PR #775; phone Storage row fixed in #779) |
+| B22 | **Kids & Select** (access for players under 16): the 1,000 Robux fee is paid (reported by muhammet842, about 2026-12-14); Roblox review may still be running; the fee is refundable after 90 days | Kosmint | Paid; review status unknown |
 
 Done since the first version: #750 new-player copy (#757), #751 wallet glow (#758), sound gaps from the
 audit #755 (#759). Phone performance on a real device: human test E (Studio's simulator runs at 60 FPS
@@ -84,7 +84,7 @@ Not in the first release: Chapter 2 sky art #404 (`post-release`).
 | R2 | `main` is final; the Lead's clone is on `main`, Rojo synced, Edit Sources match `main` | Lead | Done after the fact: 284/284 Rojo scripts match `main` (2026-12-14, #26) |
 | R3 | Studio playtest on `main`: clean console, one full flight, sell, upgrade (PC + phone simulator) | Lead | Done after the fact (2026-12-14, results on #703) |
 | R4 | Save the place; note the place version number in the Daily report (rollback point) | Lead | Done: v759 noted on #26 (2026-12-14) |
-| R5 | Publish the final place version (File → Publish to Roblox); it stays private until R6 | muhammet842 | Done: v759, 2026-12-09 17:19 UTC |
+| R5 | Publish the final place version (File → Publish to Roblox) | muhammet842 | Done: v759, 2026-12-09 17:19 UTC |
 | R6 | Dashboard: icon, thumbnails, description, genre, max players; then make the experience public | Advisor | Done: public since 2026-12-09; genre Simulation, max 6 players, description entered |
 | R7 | Live smoke test with a **non-owner** account on a real phone and on PC: tutorial, flight, catch, sell, upgrade, rejoin (data saved), debug commands refused | Kosmint, Çağan | **Overdue, game live** |
 | R8 | One real purchase of a cheap product on the live game (receipt granted once, survives rejoin) | muhammet842 | **Overdue, game live** |

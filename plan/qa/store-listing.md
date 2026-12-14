@@ -115,7 +115,7 @@ the confirmed ones (#609). Humans enter these by hand; the lead does not touch t
 | LuckyDrone | Lucky Drone | 149 | Your drone gets +50% luck on every flight, so rare creatures show up more often. |
 | SuperLuckyDrone | Super Lucky Drone | 349 | +100% luck on every flight. Stacks with Lucky Drone for the luckiest catches. |
 | DoubleCoins | 2x Coins | 249 | Double the coins from your creatures' income and from every sale at the Market. |
-| VIP | VIP | 199 | A VIP tag, a special plot decoration, a VIP trail at your base and +10% coins. **Hold this text: today only the +10% coins works (#737).** |
+| VIP | VIP | 199 | A VIP tag, a special plot decoration, a VIP trail at your base and +10% coins. |
 | ExtraBoostSlots | Extra Boost Slots | 249 | Up to three more boost slots in your Galaxy Aquarium for even more creature boosts. |
 | BiggerStorage | Bigger Storage | 99 | Keep 100 more creatures in your storage vault. |
 | FastLaunch | Fast Launch | 99 | Your rocket is ready to launch again in half the time. **Hold this text until #736 is merged and published: the pass had no effect before (#735).** |
