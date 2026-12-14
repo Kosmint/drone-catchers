@@ -1208,7 +1208,7 @@ local function createCandidateSlot(parent: Frame): CandidateCardSlot
 		TextScaled = not compact, -- shrinks instead of an ellipsis; compact: fixed readable size
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Position = UDim2.fromOffset(38, 6),
-		Size = UDim2.new(1, pick(-130, -104), 0, 22),
+		Size = UDim2.new(1, -104, 0, 22),
 		ZIndex = 6,
 		Parent = card,
 	}, if compact then nil else { make("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 11 }) })
@@ -1222,7 +1222,7 @@ local function createCandidateSlot(parent: Frame): CandidateCardSlot
 		TextScaled = not compact,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Position = UDim2.fromOffset(38, 28),
-		Size = UDim2.new(1, pick(-130, -104), 0, 20),
+		Size = UDim2.new(1, -104, 0, 20),
 		ZIndex = 6,
 		Parent = card,
 	}, if compact then nil else { make("UITextSizeConstraint", { MaxTextSize = 15, MinTextSize = 11 }) })
@@ -1770,7 +1770,7 @@ local function buildPanel(): ScreenGui
 		rowHeight = 112,
 		rowGap = 8,
 		colGap = 8,
-		minCellWidth = pick(200, 260), -- compact: 2 columns so Name and Sub fit uncut
+		minCellWidth = pick(280, 260), -- wide enough that "Celestial · Protection" reads uncut; 2 columns on PC
 		minCols = 2,
 		maxCols = 3,
 		defaultCols = 3,
