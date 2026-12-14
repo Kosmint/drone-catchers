@@ -7,7 +7,7 @@
 --     edge pointing at it for ~2.5 s. Cooldown >= 20 s, at most one at a time. No mood change.
 -- Runs only while FlightController.state.active. Sounds and chevron are pooled/built once;
 -- no per-frame Instance.new. Chapter 1 has birdsong / chimes / sparkles (#844), Chapter 2 distant
--- metallic echoes (#403); an empty id stays silent (the chevron still shows). Volumes follow the SoundGroups AudioController owns.
+-- metallic echoes (#403); zone ids must be set, an empty rare-call id stays silent (the chevron still shows). Volumes follow the SoundGroups AudioController owns.
 -- Giant silhouettes are NOT here (#162).
 
 local Players = game:GetService("Players")
@@ -207,7 +207,7 @@ local function distantCall(state: FlightController.State)
 	local side = if rng:NextNumber() < 0.5 then -1 else 1
 	local dx = SoundscapeRules.panOffset(pan.minOffset, pan.maxOffset, side, rng:NextNumber())
 	local pos = FlightController.toWorld(state.x + dx, state.y + rng:NextNumber(-25, 25))
-	playAt(id, pos, pan.volume, "Ambience")
+	playAt(id, pos, pan.volume, "Ambience", z.maxDuration, z.fadeOut)
 end
 
 local function viewportPoint(cam: Camera, x: number, y: number): (number, number, boolean)
