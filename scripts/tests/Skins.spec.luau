@@ -34,7 +34,8 @@ end
 ----------------------------------------------------------------------------
 -- config
 ----------------------------------------------------------------------------
-local SKIN_FIELDS = { id = true, kind = true, name = true, blurb = true, source = true, tint = true, effects = true }
+local SKIN_FIELDS =
+	{ id = true, kind = true, name = true, blurb = true, source = true, tint = true, preview = true, effects = true }
 local SOURCE_FIELDS = {
 	default = {},
 	coins = { cost = true },
@@ -83,6 +84,10 @@ for i, s in Skins.list do
 	end
 	check(isStr(s.name) and isStr(s.blurb), `{tag}: name + blurb`)
 	check(typeof(s.tint) == "Color3", `{tag}: tint`)
+	check(
+		s.preview == nil or (isStr(s.preview) and string.match(s.preview, "^rbxassetid://%d+$") ~= nil),
+		`{tag}: preview`
+	)
 	check(type(s.effects) == "table" and next(s.effects) ~= nil, `{tag}: has at least one effect`)
 	for slot, presetId in s.effects do
 		check(Skins.SLOTS[s.kind] and Skins.SLOTS[s.kind][slot] == true, `{tag}: slot {slot} allowed on a {s.kind}`)

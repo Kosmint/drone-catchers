@@ -237,6 +237,74 @@ local function buildMoreChip(extra: number, parent: Instance): Frame
 	})
 end
 
+local function showBigPreview(card: SkinBayView.Card, image: string)
+	local root = gui
+	local panel = if root then root:FindFirstChild("Panel") else nil
+	if not panel then
+		return
+	end
+	local old = panel:FindFirstChild("BigPreview")
+	if old then
+		old:Destroy()
+	end
+	local overlay: TextButton = make("TextButton", {
+		Name = "BigPreview",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(4, 8, 16),
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "",
+		ZIndex = 20,
+		Parent = panel,
+	}, { corner(12) })
+	local sc = if panelScale and panelScale.Scale > 0 then panelScale.Scale else 1
+	local size = math.min(240, math.max(120, (panel :: GuiObject).AbsoluteSize.Y / sc - 90))
+	make("ImageLabel", {
+		Name = "Picture",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, -10),
+		Size = UDim2.fromOffset(size, size),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Image = image,
+		ScaleType = Enum.ScaleType.Crop,
+		ZIndex = 21,
+		Parent = overlay,
+	}, { corner(14), make("UIStroke", { Color = card.tint, Thickness = 2 }) })
+	label({
+		Text = card.name .. "  (tap to close)",
+		TextSize = 14,
+		TextColor3 = C.muted,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -10),
+		Size = UDim2.new(1, -20, 0, 20),
+		ZIndex = 21,
+		Parent = overlay,
+	})
+	local xBtn: TextButton = make("TextButton", {
+		Name = "BigClose",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -8, 0, 8),
+		Size = UDim2.fromOffset(44, 44),
+		BackgroundColor3 = C.inset,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBlack,
+		Text = "X",
+		TextColor3 = C.fg,
+		TextSize = 18,
+		ZIndex = 22,
+		Parent = overlay,
+	}, { corner(10) })
+	overlay.Activated:Connect(function()
+		overlay:Destroy()
+	end)
+	xBtn.Activated:Connect(function()
+		overlay:Destroy()
+	end)
+end
+
 local function buildCard(card: SkinBayView.Card, order: number, parent: Instance)
 	local accent = if card.equipped then C.green else card.tint
 	-- rows: name / blurb / chips / hint; on a phone the text and chips are bigger, so rows move down
@@ -246,7 +314,12 @@ local function buildCard(card: SkinBayView.Card, order: number, parent: Instance
 	local hintY = if compact then 63 else 55
 	local lineH = if compact then 16 else 14
 	local smallText = if compact then 13 else 12
-	local rowH = if compact then 82 else 72
+	local hasPreview = card.preview ~= nil
+	local picSize = if compact then 70 else 64
+	local rowH = if hasPreview then picSize + (if compact then 12 else 10) else (if compact then 82 else 72)
+	local picSlot = if hasPreview then picSize else 48
+	local textX = 10 + picSlot + 10
+	local textW = -(textX + 156)
 	local row: Frame = make("Frame", {
 		Name = card.id,
 		BackgroundColor3 = C.inset,
@@ -261,27 +334,48 @@ local function buildCard(card: SkinBayView.Card, order: number, parent: Instance
 	local firstChip = card.chips[1]
 	local gradStart = if firstChip then firstChip.color else card.tint
 	local gradEnd = if firstChip then firstChip.accent else card.tint
-	make("Frame", {
-		Name = "Swatch",
-		Position = UDim2.fromOffset(10, (rowH - 48) // 2),
-		Size = UDim2.fromOffset(48, 48),
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		BorderSizePixel = 0,
-		BackgroundTransparency = if card.owned then 0 else 0.45,
-		Parent = row,
-	}, {
-		corner(10),
-		make("UIGradient", {
-			Color = ColorSequence.new(gradStart, gradEnd),
-			Rotation = 45,
-		}),
-	})
+	if card.preview then
+		local previewId: string = card.preview
+		local pic: ImageButton = make("ImageButton", {
+			Name = "Preview",
+			Position = UDim2.fromOffset(10, (rowH - picSize) // 2),
+			Size = UDim2.fromOffset(picSize, picSize),
+			BackgroundColor3 = C.panel,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Image = previewId,
+			ScaleType = Enum.ScaleType.Crop,
+			Parent = row,
+		}, {
+			corner(10),
+			make("UIStroke", { Color = card.tint, Thickness = 1.5, Transparency = 0.2 }),
+		})
+		pic.Activated:Connect(function()
+			showBigPreview(card, previewId)
+		end)
+	else
+		make("Frame", {
+			Name = "Swatch",
+			Position = UDim2.fromOffset(10, (rowH - 48) // 2),
+			Size = UDim2.fromOffset(48, 48),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			BackgroundTransparency = if card.owned then 0 else 0.45,
+			Parent = row,
+		}, {
+			corner(10),
+			make("UIGradient", {
+				Color = ColorSequence.new(gradStart, gradEnd),
+				Rotation = 45,
+			}),
+		})
+	end
 	label({
 		Text = card.name,
 		TextSize = 15,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(68, 4),
-		Size = UDim2.new(1, -224, 0, 18),
+		Position = UDim2.fromOffset(textX, 4),
+		Size = UDim2.new(1, textW, 0, 18),
 		Parent = row,
 	})
 	label({
@@ -290,8 +384,8 @@ local function buildCard(card: SkinBayView.Card, order: number, parent: Instance
 		TextSize = smallText,
 		TextColor3 = C.muted,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(68, blurbY),
-		Size = UDim2.new(1, -224, 0, lineH),
+		Position = UDim2.fromOffset(textX, blurbY),
+		Size = UDim2.new(1, textW, 0, lineH),
 		Parent = row,
 	})
 	local chipsRow: Frame = make("Frame", {
@@ -299,8 +393,8 @@ local function buildCard(card: SkinBayView.Card, order: number, parent: Instance
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
-		Position = UDim2.fromOffset(68, chipsY),
-		Size = UDim2.new(1, -224, 0, if compact then 20 else 17),
+		Position = UDim2.fromOffset(textX, chipsY),
+		Size = UDim2.new(1, textW, 0, if compact then 20 else 17),
 		Parent = row,
 	}, {
 		make("UIListLayout", {
@@ -352,8 +446,8 @@ local function buildCard(card: SkinBayView.Card, order: number, parent: Instance
 		TextSize = smallText,
 		TextColor3 = if card.state == "buy" and not card.enabled then C.amber else C.cyan,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(68, hintY),
-		Size = UDim2.new(1, -224, 0, lineH),
+		Position = UDim2.fromOffset(textX, hintY),
+		Size = UDim2.new(1, textW, 0, lineH),
 		Parent = row,
 	})
 	local active = card.enabled and card.action ~= "none"

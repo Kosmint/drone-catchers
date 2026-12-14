@@ -167,6 +167,14 @@ do
 	end
 end
 
+-- preview is carried into every card (nil or an rbxassetid string)
+for _, kind in { "rocket", "drone" } do
+	for _, c in SkinBayView.cards(data(0), kind) do
+		local src = if c.id == Skins.DEFAULT_ID then Skins.DEFAULT_PREVIEW[kind] else Skins.byId[c.id].preview
+		check(c.preview == src, "card " .. c.id .. " carries preview")
+	end
+end
+
 print(`SkinBayView: {passed} passed, {failures} failed`)
 if failures > 0 then
 	process.exit(1)

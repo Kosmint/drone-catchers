@@ -44,6 +44,7 @@ export type Skin = {
 	blurb: string,
 	source: Source,
 	tint: Color3, -- main body accent the art uses (Skin Bay card colour too)
+	preview: string?, -- optional rbxassetid:// picture for the Skin Bay card (nil = flat swatch)
 	effects: { [Slot]: string }, -- slot -> preset id in PRESETS[slot]
 }
 
@@ -202,6 +203,8 @@ return {
 	SLOTS = SLOTS,
 	PRESETS = PRESETS,
 	DEFAULTS = DEFAULTS,
+	-- Skin Bay picture of the Default look per kind (rbxassetid://..., nil until uploaded)
+	DEFAULT_PREVIEW = {} :: { [SkinKind]: string? },
 	list = list,
 	byId = byId,
 	byKind = byKind,
