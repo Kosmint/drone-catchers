@@ -1,8 +1,8 @@
 --!strict
 -- Soundscape data for SoundscapeController (Stage 3, #70): distant calls panned around the
--- drone and the rare creature call. Agents can't listen: Chapter 1 ids are PLACEHOLDERS ""
--- until a human picks by ear (same rule as Config/Audio); Chapter 2 picks are by title (#403). "" = no sound (the code runs silently;
--- the rare-call chevron still shows). Only free-to-use Creator Store audio or original audio.
+-- drone and the rare creature call. Agents can't listen: all zone picks are by title and length
+-- (Chapter 1: #844, Chapter 2: #403); a human may swap them by ear on #118. "" = no sound (the code
+-- runs silently; the rare-call chevron still shows). Only free-to-use Creator Store audio or original audio.
 -- The giant silhouettes live in their own config (#162), not here.
 
 export type Gap = { min: number, max: number }
@@ -12,9 +12,22 @@ local Soundscape = {}
 
 -- distant one-shots per zone, one picked at random every `gap` seconds (Ambience SoundGroup)
 Soundscape.zones = {
-	LowSky = { ids = { "" }, gap = { min = 14, max = 26 } } :: ZoneCalls,
-	SunsetHeights = { ids = { "" }, gap = { min = 16, max = 30 } } :: ZoneCalls,
-	EdgeOfSpace = { ids = { "" }, gap = { min = 20, max = 36 } } :: ZoneCalls,
+	-- Chapter 1 (#844): living sky low down, a softer ring at sunset, glassy sparkle near space.
+	-- Low Sky: far birdsong, the friendliest layer for the first flights
+	LowSky = {
+		ids = { "rbxassetid://9119383479" }, -- Sonoma Morning Birds California Chirping 1 (10.1 s)
+		gap = { min = 14, max = 26 },
+	} :: ZoneCalls,
+	-- Sunset Heights: metal key dings, catalogued as "possible use: wind chimes"
+	SunsetHeights = {
+		ids = { "rbxassetid://9116162096" }, -- Key Dings Metal Clinking 1 (4.7 s)
+		gap = { min = 16, max = 30 },
+	} :: ZoneCalls,
+	-- Edge of Space: soft clusters of chiming hits, airy and starry
+	EdgeOfSpace = {
+		ids = { "rbxassetid://9116394545", "rbxassetid://9116394876" }, -- Magic Glows Soft Clusters Of Chiming Hits 1 (1.4 s), 2 (2.0 s)
+		gap = { min = 20, max = 36 },
+	} :: ZoneCalls,
 	-- Chapter 2 (#403): distant metallic echoes now and then (old satellites, rocks), long gaps.
 	-- ProSoundEffects "Metal Stress" (muffled impacts, booms, distant, reverb), 4-5 s each
 	LowOrbit = {
