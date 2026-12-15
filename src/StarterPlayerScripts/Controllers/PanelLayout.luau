@@ -24,6 +24,15 @@ PanelLayout.MAX_SCALE = 1.25
 PanelLayout.MARGIN = 8 -- logical px kept free around a panel
 PanelLayout.MIN_HIT = 68 -- logical px: 44 real px at the 0.65 scale floor
 
+-- Full-screen dim behind a panel (#860). A ScreenGui in CoreUISafeInsets ends at the safe area, so a
+-- backdrop sized (1, 1) leaves the top bar / notch / side strips bright. A backdrop that is huge and
+-- centred on the ScreenGui spills past the safe area on every side (GuiObjects aren't clipped by
+-- their ScreenGui), so it covers the whole screen; the panel keeps its safe-area place. Spread the
+-- three into the backdrop's properties: AnchorPoint, Position, Size.
+PanelLayout.COVER_ANCHOR = Vector2.new(0.5, 0.5)
+PanelLayout.COVER_POSITION = UDim2.fromScale(0.5, 0.5)
+PanelLayout.COVER_SIZE = UDim2.fromOffset(8000, 8000) -- logical px: 5200 real px even at the 0.65 floor
+
 type TroveLike = any
 
 type Fitted = { panel: GuiObject, constraint: UISizeConstraint, min: Vector2, max: Vector2, margin: number }

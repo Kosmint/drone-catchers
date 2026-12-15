@@ -1802,7 +1802,9 @@ local function open()
 		BackgroundColor3 = Color3.fromRGB(6, 10, 20),
 		BackgroundTransparency = 0.42,
 		BorderSizePixel = 0,
-		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = PanelLayout.COVER_ANCHOR,
+		Position = PanelLayout.COVER_POSITION,
+		Size = PanelLayout.COVER_SIZE,
 		ZIndex = 10,
 		Parent = gui,
 	})
@@ -1814,7 +1816,9 @@ local function open()
 		BorderSizePixel = 0,
 		Text = "",
 		AutoButtonColor = false,
-		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = PanelLayout.COVER_ANCHOR,
+		Position = PanelLayout.COVER_POSITION,
+		Size = PanelLayout.COVER_SIZE,
 		ZIndex = 10,
 		Parent = overlay,
 	})

@@ -1054,7 +1054,9 @@ local function buildPanel(): ScreenGui
 		BackgroundColor3 = Color3.fromRGB(6, 10, 20),
 		BackgroundTransparency = 0.42,
 		BorderSizePixel = 0,
-		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = PanelLayout.COVER_ANCHOR,
+		Position = PanelLayout.COVER_POSITION,
+		Size = PanelLayout.COVER_SIZE,
 		Parent = sg,
 	})
 	PanelClose.bind(trove, close)

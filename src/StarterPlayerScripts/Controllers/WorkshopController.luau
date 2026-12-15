@@ -1336,7 +1336,9 @@ local function buildGui(): ScreenGui
 		BorderSizePixel = 0,
 		Text = "",
 		AutoButtonColor = false,
-		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = PanelLayout.COVER_ANCHOR,
+		Position = PanelLayout.COVER_POSITION,
+		Size = PanelLayout.COVER_SIZE,
 		ZIndex = 1,
 		Parent = sg,
 	})
