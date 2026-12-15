@@ -134,6 +134,121 @@ do
 	check(idx == 1 and caught == 0, "nil steps -> no change")
 end
 
+-- things done before their step (#862): the service's loop, event by event
+do
+	local function profile(): any
+		return {
+			creatures = { a = { id = "CloudPuff" }, b = { id = "CloudPuff" } },
+			habitat = { placed = {} },
+			companions = { equipped = {} },
+			drone = { battery = 1, speed = 1, armor = 1 },
+		}
+	end
+	local function run(start: number, data: any, events: { any }): number
+		local step, sold = start, false
+		for _, e in events do
+			if e.apply then
+				e.apply(data)
+			end
+			sold = sold or e.stat == "sell"
+			local idx = TutorialRules.nextStep(steps, step, e.stat, e.info)
+			if idx ~= step then
+				local facts = TutorialRules.factsOf(data)
+				facts.sold, facts.home = sold, false
+				step = TutorialRules.settle(steps, idx, facts)
+			end
+		end
+		return step
+	end
+	local sell = {
+		stat = "sell",
+		apply = function(d: any)
+			d.creatures.a = nil
+		end,
+	}
+	local place = {
+		stat = "place",
+		apply = function(d: any)
+			d.habitat.placed = { "b" }
+		end,
+	}
+	local upgrade = {
+		stat = "upgrade",
+		info = { kind = "drone.speed" },
+		apply = function(d: any)
+			d.drone.speed = 2
+		end,
+	}
+	local engine = {
+		stat = "upgrade",
+		info = { kind = "rocket.engine" },
+		apply = function(d: any)
+			d.rocket = { engine = 2 }
+		end,
+	}
+	check(run(4, profile(), { sell }) == 5, "sell -> PlaceOne")
+	check(run(4, profile(), { sell, place }) == 6, "sell, place -> BuyDroneUpgrade")
+	check(run(4, profile(), { sell, place, upgrade }) == 7, "normal order: sell, place, upgrade finishes")
+	check(run(4, profile(), { sell, upgrade }) == 5, "upgrade on PlaceOne: still PlaceOne")
+	check(run(4, profile(), { sell, upgrade, place }) == 7, "upgrade before place finishes with the place")
+	check(run(4, profile(), { upgrade, sell, place }) == 7, "upgrade before sell finishes with the place")
+	check(run(4, profile(), { place, sell }) == 6, "place before sell: straight to BuyDroneUpgrade")
+	check(run(4, profile(), { place, upgrade, sell }) == 7, "place and upgrade before sell: the sale finishes")
+	check(run(4, profile(), { engine, sell, place }) == 6, "a rocket upgrade is no drone upgrade")
+	check(run(3, profile(), { sell, { stat = "recall" } }) == 5, "sold before Recall: SellOne is not asked again")
+	check(
+		run(3, profile(), { sell, place, upgrade, { stat = "recall" } }) == 7,
+		"everything done before the last landing: the landing finishes"
+	)
+	check(run(2, profile(), { { stat = "recall" }, place, upgrade }) == 2, "Catch3 is never skipped")
+end
+
+-- settle on load: `home` finishes Recall only, stuck players move on
+do
+	local F = TutorialRules.factsOf
+	local data: any = { creatures = { a = {} }, habitat = { placed = { "a" } }, drone = { speed = 3 } }
+	local facts = F(data)
+	check(facts.placed == true and facts.droneUpgraded == true, "facts of a player who did both")
+	check(TutorialRules.settle(steps, 6, facts) == 7, "stuck on BuyDroneUpgrade with an upgrade: done on load")
+	check(TutorialRules.settle(steps, 5, facts) == 7, "stuck on PlaceOne with a placed creature and an upgrade: done")
+	check(TutorialRules.settle(steps, 4, facts) == 4, "SellOne has no record in the profile: stays")
+	check(TutorialRules.settle(steps, 3, { home = true }) == 4, "Recall with no flight running: done")
+	check(TutorialRules.settle(steps, 3, { home = false }) == 3, "Recall in flight: stays")
+	for _, i in { 0, 1, 2 } do
+		check(
+			TutorialRules.settle(steps, i, { home = true, sold = true, placed = true, droneUpgraded = true }) == i,
+			`step {i} is never skipped`
+		)
+	end
+	local fresh = F({ creatures = {}, habitat = { placed = { "ghost" } }, drone = { speed = 1, armor = 1 } })
+	check(not fresh.placed and not fresh.droneUpgraded, "a placed uid that no longer exists does not count")
+	for _, junk in { nil, 5, "x", { drone = 3, habitat = "x", creatures = false } } :: { any } do
+		local f = F(junk)
+		check(not f.placed and not f.droneUpgraded, "junk profile: nothing done")
+	end
+	check(TutorialRules.settle(steps, 7, facts) == 7 and TutorialRules.settle(steps, nan, facts) == 0, "end and NaN")
+	check(TutorialRules.settle(nil, 6, facts) == 6 and TutorialRules.settle(steps, 6, nil) == 6, "nil input: no change")
+end
+
+-- needsFlight: SellOne / PlaceOne with nothing to use
+do
+	local N = TutorialRules.needsFlight
+	local function own(placed: { string }, equipped: { string }, creatures: any): any
+		return { creatures = creatures, habitat = { placed = placed }, companions = { equipped = equipped } }
+	end
+	check(N("SellOne", own({}, {}, {})) and N("PlaceOne", own({}, {}, {})), "no creature at all")
+	check(not N("SellOne", own({}, {}, { a = {} })) and not N("PlaceOne", own({}, {}, { a = {} })), "a free creature")
+	check(N("SellOne", own({ "a" }, {}, { a = {} })), "the only creature is in the aquarium: nothing to sell")
+	check(N("SellOne", own({}, { "a" }, { a = {} })), "the only creature is a buddy: nothing to sell")
+	check(not N("PlaceOne", own({}, { "a" }, { a = {} })), "a buddy can be placed")
+	check(N("SellOne", own({}, {}, { a = { origin = "robux" } })), "a Robux pet can't be sold")
+	check(not N("SellOne", own({ "a" }, {}, { a = {}, b = {} })), "one placed, one free")
+	for _, id in { "WalkToConsole", "Launch", "Catch3", "Recall", "BuyDroneUpgrade" } do
+		check(not N(id, own({}, {}, {})), id .. " never needs it")
+	end
+	check(not N(nil, nil) and N("SellOne", nil), "junk input")
+end
+
 -- every Config/Tutorial step is known to the rules: a renamed step would stall the tutorial
 do
 	local ids = {}
