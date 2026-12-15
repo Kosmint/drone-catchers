@@ -1,8 +1,8 @@
 --!strict
 -- Deterministic creature spawn plan for one expedition.
 -- Server and client both call
--- SpawnGen.build(seed, chapterId, maxAltitude, eventId?, luck?, zoneEvents?, countMult?) and get identical
--- lists (Random is deterministic for a given seed). luck (Stage 6 #208, the run's
+-- SpawnGen.build(seed, chapterId, maxAltitude, eventId?, luck?, zoneEvents?, countMult?, welcome?) and get
+-- identical lists (Random is deterministic for a given seed). luck (Stage 6 #208, the run's
 -- BoostRules.luck from the launch reply) multiplies the weight of Rare and rarer creatures
 -- (BoostRules.rarityWeights); nil or 1 = the plan without luck.
 -- zoneEvents (Stage 8 #283, Sky Events): optional per-zone inputs that replace the run-wide
@@ -12,6 +12,9 @@
 -- countMult (#428): the run's BoostRules.creaturesPerZoneMult from the server; it scales each zone's
 -- active count (rounded down, 1..1.3). The server validates catches against ITS OWN plan, so a
 -- client that passes a bigger value only desyncs itself.
+-- welcome (#856): true for a new player's first flights (GentleStart, decided by the server): a few
+-- calm creatures next to the deploy point on top of the plan (Shared/WelcomeSpawns). Anything but
+-- true = the plan without them, unchanged.
 --
 -- Each reachable zone has a QUEUE of spawns. The first `active` entries are in the
 -- sky at deploy; every catch in a zone activates the next queued entry, so the
@@ -33,6 +36,7 @@ local Rarities = require(Shared.Config.Rarities)
 local BoostRules = require(Shared.BoostRules)
 local Packs = require(Shared.Config.Packs)
 local PackRules = require(Shared.PackRules)
+local WelcomeSpawns = require(Shared.WelcomeSpawns)
 local WeightedRandom = require(Shared.Util.WeightedRandom)
 
 export type Spawn = {
@@ -48,6 +52,7 @@ export type Spawn = {
 	pack: number?, -- pack number in the plan (nil = not in a pack)
 	packKind: string?, -- Config/Packs id
 	role: string?, -- role inside the pack (Config/Packs core/members role)
+	drift: number?, -- starting sideways drift in studs/s (nil = from the phase); WelcomeSpawns only
 }
 
 export type ZonePlan = {
@@ -97,7 +102,8 @@ function SpawnGen.build(
 	eventId: string?,
 	luck: number?,
 	zoneEvents: ZoneInputs?,
-	countMult: number?
+	countMult: number?,
+	welcome: boolean?
 ): Plan
 	local rng = Random.new(seed)
 	local packRng: any = rng -- PackRules takes any NextNumber/NextInteger object (same Random)
@@ -233,6 +239,9 @@ function SpawnGen.build(
 			end
 		end
 		table.insert(plan.zones, zp)
+	end
+	if welcome == true then
+		WelcomeSpawns.add(plan, nextId, group + 1)
 	end
 	return plan
 end

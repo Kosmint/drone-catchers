@@ -128,6 +128,7 @@ type Run = {
 	batteryOnCatch: number, -- fraction of the max battery given back per accepted catch
 	ascentSeconds: number, -- the climb length (Rocket.ascentSeconds / BoostRules.ascentSpeedMult, #428)
 	countMult: number, -- creatures-per-zone multiplier for SpawnGen (BoostRules.creaturesPerZoneMult, #428)
+	welcome: boolean, -- new player (GentleStart): SpawnGen adds the creatures near the deploy point (#856)
 	drainFloor: number, -- slowest the battery can drain, s per s (1 - sunlightRegen in a sunlit chapter, else 1)
 	batteryMax: number, -- the max battery that fraction is taken from (after the launch grade)
 	-- sky events (Stage 8 #283), snapshotted at launch
@@ -542,7 +543,8 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 	stats.speed *= PotionRules.mult(fx, "droneSpeed")
 	stats.beamRange *= PotionRules.mult(fx, "beamRange")
 	stats.battery *= PotionRules.mult(fx, "battery")
-	-- new-player safety net (#748): the server reads the profile; more hull, battery, creatures
+	-- new-player safety net (#748): the server reads the profile; more hull, battery, creatures, and
+	-- a few of them next to the deploy point (#856)
 	local gentle = GentleStart.isActive(data)
 	local gentleCount = if gentle then GentleStart.apply(stats, 1) else 1
 	local maxAltitude = Stats.maxAltitude(data, chapter)
@@ -560,7 +562,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 	local zoneEvents: SpawnGen.ZoneInputs = SkyEventRules.zoneInputs(skyEvents, chapter, nowUnix, luck)
 	local countMult = BoostRules.creaturesPerZoneMult(totals)
 	countMult = math.max(countMult, gentleCount)
-	local plan = SpawnGen.build(seed, chapter, maxAltitude, nil, luck, zoneEvents, countMult)
+	local plan = SpawnGen.build(seed, chapter, maxAltitude, nil, luck, zoneEvents, countMult, gentle)
 	local nextIndex: { [string]: number } = {}
 	for _, zp in plan.zones do
 		-- same deploy activation as CreatureSimClient.begin
@@ -616,6 +618,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		batteryOnCatch = BoostRules.batteryOnCatch(totals),
 		ascentSeconds = Rocket.ascentSeconds / BoostRules.ascentSpeedMult(totals),
 		countMult = countMult,
+		welcome = gentle,
 		drainFloor = drainFloorFor(chapter, totals),
 		batteryMax = stats.battery,
 		skyEvents = skyEvents,
@@ -643,6 +646,7 @@ local function onRequestLaunch(player: Player, chapterId: unknown): LaunchReply
 		batteryOnCatch = run.batteryOnCatch,
 		ascentSeconds = run.ascentSeconds,
 		countMult = run.countMult,
+		welcome = run.welcome, -- same plan on the client (#856); the server validates with its own
 		sunlightDrain = BoostRules.sunlightDrainMult(totals),
 		skyEvents = table.clone(skyEvents),
 		zoneEvents = table.clone(zoneEvents),
@@ -653,7 +657,16 @@ end
 -- (Re)build the run's deterministic world for its max altitude: spawn plan, zone windows and
 -- hazard schedule. Called again when the launch grade changes the max altitude, before deploy.
 local function rebuildWorld(run: Run)
-	run.plan = SpawnGen.build(run.seed, run.chapter, run.maxAltitude, nil, run.luck, run.zoneEvents, run.countMult)
+	run.plan = SpawnGen.build(
+		run.seed,
+		run.chapter,
+		run.maxAltitude,
+		nil,
+		run.luck,
+		run.zoneEvents,
+		run.countMult,
+		run.welcome
+	)
 	table.clear(run.nextIndex)
 	for _, zp in run.plan.zones do
 		run.nextIndex[zp.zone] = SpawnWindow.initial(zp.queue, zp.active)

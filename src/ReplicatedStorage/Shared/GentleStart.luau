@@ -2,8 +2,9 @@
 -- GentleStart (#748): pure rules for the new-player safety net. A brand-new player must not lose
 -- the first flights: until the tutorial's Catch3 step is done, or for the first FLIGHTS flights
 -- (whichever lasts longer), the server gives the run extra hull, battery and creatures per zone.
--- The values go through the normal launch reply (stats, countMult), so the client sends and
--- needs nothing new. Reads no Roblox services; covered by scripts/tests/GentleStart.spec.luau.
+-- The values go through the normal launch reply (stats, countMult, welcome), so the client sends
+-- nothing new. More creatures per zone doesn't put one near the player, so an active GentleStart also
+-- turns on Shared/WelcomeSpawns (#856). Reads no Roblox services; covered by scripts/tests/GentleStart.spec.luau.
 --
 --   isActive(data) -> boolean   data = the player profile (reads tutorial + stats only)
 --   apply(stats, countMult) -> countMult   raises stats.armor / stats.battery in place

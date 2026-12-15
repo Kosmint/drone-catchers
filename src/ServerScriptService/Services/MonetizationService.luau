@@ -509,6 +509,9 @@ end
 -- purchase prompt, so the gate tests drive the real ProcessReceipt / pass paths from here.
 --   receipt "<productKey> [purchaseId]"  -> ProcessReceipt with a fake receipt (same id = a retry)
 --   pass "<passKey>"                     -> record the pass as if GetPassOwnershipAsync said Owned
+--   pass clear                            -> forget the Studio profile's passes (`reset` keeps them), for
+--                                            new-player tests; passes the account really owns come back
+--                                            on the next join
 --   failsaves <n>                         -> the next n receipt saves fail (NotProcessedYet path)
 local function registerStudioCommands()
 	if not RunService:IsStudio() then
@@ -531,9 +534,23 @@ local function registerStudioCommands()
 		return `receipt {key} {id}: {decision.Name}`
 	end
 	DebugService.commands.pass = function(player: Player, arg: any): string
+		if arg == "clear" then
+			local data: any = DataService.get(player)
+			if not data then
+				return "no data"
+			end
+			data.passes = {}
+			for _, e in Monetization.list do
+				if e.kind == "pass" then
+					player:SetAttribute(ATTR.passPrefix .. e.key, nil)
+				end
+			end
+			DataService.changed(player, "passes")
+			return "passes cleared (Studio QA)"
+		end
 		local entry = Monetization.byKey[tostring(arg or "")]
 		if not entry or entry.kind ~= "pass" then
-			return "usage: pass <passKey>"
+			return "usage: pass <passKey | clear>"
 		end
 		grantPass(player, entry)
 		return `pass {entry.key} recorded (Studio QA)`

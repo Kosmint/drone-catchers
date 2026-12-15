@@ -962,8 +962,8 @@ local function activate(s: SpawnGen.Spawn, es: EventSpawns.EventSpawn?): Live
 	end
 	local callPeriod = 6 + ((s.phase * 1.73) % 1) * 3 -- deterministic 6..9 s
 	local callNext = 1.5 + ((s.phase * 2.41) % 1) * (callPeriod - 1.5)
-	local initFacing = if math.sin(s.phase * 3.1) >= 0 then 1 else -1
-	local initVx = math.sin(s.phase * 3.1) * 3
+	local initVx = s.drift or math.sin(s.phase * 3.1) * 3
+	local initFacing = if initVx >= 0 then 1 else -1
 	if beh == "Conditional" then
 		initVx = initFacing * SURF_SPEED
 	end
