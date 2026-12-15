@@ -564,7 +564,9 @@ local function build()
 		BackgroundColor3 = Color3.fromRGB(6, 10, 20),
 		BackgroundTransparency = 0.42,
 		BorderSizePixel = 0,
-		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = PanelLayout.COVER_ANCHOR,
+		Position = PanelLayout.COVER_POSITION,
+		Size = PanelLayout.COVER_SIZE,
 		Visible = false,
 		ZIndex = 10,
 	}, sg)
@@ -574,7 +576,9 @@ local function build()
 		BackgroundTransparency = 1,
 		Text = "",
 		AutoButtonColor = false,
-		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = PanelLayout.COVER_ANCHOR,
+		Position = PanelLayout.COVER_POSITION,
+		Size = PanelLayout.COVER_SIZE,
 		ZIndex = 10,
 	}, ov)
 	local card = make("Frame", {
