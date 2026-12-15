@@ -391,7 +391,7 @@ local function flyAfterReply(res: any)
 	if debrisMax then
 		res.maxAltitude = math.min(res.maxAltitude, debrisMax)
 	end
-	-- luck and per-zone sky event inputs (#208, #283) from the launch reply: the server built
+	-- luck, per-zone sky event inputs (#208, #283) and welcome (#856) from the launch reply: the server built
 	-- its plan with the same values
 	local plan = SpawnGen.build(
 		res.seed,
@@ -400,7 +400,8 @@ local function flyAfterReply(res: any)
 		nil,
 		tonumber(res.luck),
 		res.zoneEvents,
-		tonumber(res.countMult)
+		tonumber(res.countMult),
+		res.welcome == true
 	)
 
 	-- the screen is covered by clouds now: give the base its own light back before the flight
