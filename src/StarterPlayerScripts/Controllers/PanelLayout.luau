@@ -29,6 +29,10 @@ PanelLayout.MIN_HIT = 68 -- logical px: 44 real px at the 0.65 scale floor
 -- centred on the ScreenGui spills past the safe area on every side (GuiObjects aren't clipped by
 -- their ScreenGui), so it covers the whole screen; the panel keeps its safe-area place. Spread the
 -- three into the backdrop's properties: AnchorPoint, Position, Size.
+-- The full cover relies on Roblox's default ScreenGui.SafeAreaCompatibility = FullscreenExtension
+-- (with None the side strips come back): don't turn it off.
+-- Never parent a panel sized by scale to a cover: it would grow to its max size. Put the cover on a
+-- child backdrop and keep the panel's parent at (1, 1).
 PanelLayout.COVER_ANCHOR = Vector2.new(0.5, 0.5)
 PanelLayout.COVER_POSITION = UDim2.fromScale(0.5, 0.5)
 PanelLayout.COVER_SIZE = UDim2.fromOffset(8000, 8000) -- logical px: 5200 real px even at the 0.65 floor

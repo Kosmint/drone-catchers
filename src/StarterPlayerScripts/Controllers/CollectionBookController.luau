@@ -1799,12 +1799,9 @@ local function open()
 	-- Modal overlay
 	local overlay: Frame = make("Frame", {
 		Name = "BookOverlay",
-		BackgroundColor3 = Color3.fromRGB(6, 10, 20),
-		BackgroundTransparency = 0.42,
+		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		AnchorPoint = PanelLayout.COVER_ANCHOR,
-		Position = PanelLayout.COVER_POSITION,
-		Size = PanelLayout.COVER_SIZE,
+		Size = UDim2.fromScale(1, 1),
 		ZIndex = 10,
 		Parent = gui,
 	})
@@ -1812,7 +1809,8 @@ local function open()
 
 	make("TextButton", {
 		Name = "Backdrop",
-		BackgroundTransparency = 1,
+		BackgroundColor3 = Color3.fromRGB(6, 10, 20),
+		BackgroundTransparency = 0.42,
 		BorderSizePixel = 0,
 		Text = "",
 		AutoButtonColor = false,
