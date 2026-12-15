@@ -17,6 +17,7 @@ local Drone = require(Shared.Config.Drone)
 local Tech = require(Shared.Config.Tech)
 local Upgrades = require(Shared.Config.Upgrades)
 local EconomyRules = require(Shared.EconomyRules)
+local HitsText = require(Shared.HitsText)
 local Net = require(Shared.Net)
 local NumberFormat = require(Shared.Util.NumberFormat)
 local Trove = require(Shared.Util.Trove)
@@ -238,6 +239,9 @@ local function formatNumber(v: number): string
 end
 
 local function formatStat(v: number, unit: string?): string
+	if unit == "hits" then
+		return HitsText.count(v)
+	end
 	local num = formatNumber(v)
 	if not unit or unit == "" then
 		return num
@@ -250,7 +254,10 @@ end
 
 -- Multiplier rows ("x" unit) read as a bonus percent for kids: "+0% -> +2.5% speed";
 -- seconds / studs / slots keep their absolute text ("90s -> 96s").
-local function formatChange(u: any, curVal: number, nextVal: number): string
+local function formatChange(u: any, curVal: number, nextVal: number, level: number, maxLevel: number): string
+	if u.unit == "hits" then
+		return HitsText.change(u.value, level, maxLevel)
+	end
 	if u.unit == "x" then
 		return string.format(
 			"%s -> %s %s",
@@ -453,7 +460,7 @@ local function refresh()
 			local nextVal = u.value(q.level + 1)
 			row.levelLabel.Text = string.format("Lv %d / %d", q.level, q.maxLevel)
 			row.levelLabel.TextColor3 = C.cyan
-			row.statLabel.Text = formatChange(u, curVal, nextVal)
+			row.statLabel.Text = formatChange(u, curVal, nextVal, q.level, q.maxLevel)
 			row.statLabel.TextColor3 = C.muted
 			row.costLabel.Text = NumberFormat.coins(q.cost, true)
 			row.costLabel.TextColor3 = if q.reason == "coins" then C.danger else C.amber
