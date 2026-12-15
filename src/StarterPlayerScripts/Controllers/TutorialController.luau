@@ -27,6 +27,7 @@ local Shared = ReplicatedStorage.Shared
 local BeamHintText = require(Shared.BeamHintText)
 local Net = require(Shared.Net)
 local Tutorial = require(Shared.Config.Tutorial)
+local TutorialRules = require(Shared.TutorialRules)
 local Trove = require(Shared.Util.Trove)
 
 local Controllers = script.Parent
@@ -76,6 +77,11 @@ local TARGETS: { [string]: { string } } = {
 	SellOne = { "Market", "Prompt" },
 	PlaceOne = { "Aquarium", "Prompt" },
 	BuyDroneUpgrade = { "Hangar", "Prompt" },
+}
+-- SellOne / PlaceOne with no creature to use (#862): the card and the arrow lead to the next flight
+local NEEDS_FLIGHT: { [string]: string } = {
+	SellOne = "No creature to sell. Press LAUNCH and catch one!",
+	PlaceOne = "No creature to place. Press LAUNCH and catch one!",
 }
 -- which flight HUD button glows (HUD.Flight.<name>)
 local GLOW: { [string]: string } = {
@@ -203,6 +209,10 @@ local function beamHint(): string
 	return BeamHintText.pcHint(keys, CATCH_GOAL)
 end
 
+local function needsFlight(stepId: string): boolean
+	return TutorialRules.needsFlight(stepId, DataController.get())
+end
+
 -- the card's line for a step: device-aware beam hint, LAUNCH on step 1, "fly again" at the base
 local function stepText(stepId: string, index: number, base: boolean): string
 	if stepId == "WalkToConsole" then
@@ -212,6 +222,8 @@ local function stepText(stepId: string, index: number, base: boolean): string
 			return `Caught {caught} / {CATCH_GOAL}. Press LAUNCH to fly again!`
 		end
 		return `{beamHint()}\nCaught {caught} / {CATCH_GOAL}`
+	elseif NEEDS_FLIGHT[stepId] and needsFlight(stepId) then
+		return if base then NEEDS_FLIGHT[stepId] else "Catch a creature, then press Recall to fly home."
 	end
 	return Tutorial.steps[index].text
 end
@@ -610,9 +622,10 @@ local function update()
 		end
 	end
 	-- arrow at the base, glow in flight
-	local part = if base and not covered then targetPart(stepId) else nil
+	local target = if needsFlight(stepId) then "Launch" else stepId
+	local part = if base and not covered then targetPart(target) else nil
 	if part then
-		showBeacon(stepId, part)
+		showBeacon(target, part)
 	else
 		clearBeacon()
 	end

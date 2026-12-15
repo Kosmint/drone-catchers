@@ -1,13 +1,17 @@
 --!strict
 -- TutorialService (Stage 10 #473): the first-run tutorial (plan/00_GAME_DESIGN.md §14).
 -- data.tutorial = { step, done, skipped, started }; step = how many of Config/Tutorial.steps are
--- done. Rules: Shared/TutorialRules (only the current step's event moves it on).
+-- done. Rules: Shared/TutorialRules (the current step's event moves it on, and steps that are
+-- already true are skipped, #862).
 --
 --   * A new player (tutorial not started, not done, stats.totalRuns == 0) gets started = true on
 --     the first load. Old profiles were already marked done by ProgressDataRules.normalize.
 --   * Server steps move on from ProgressEvents (launch, catch x3, recall, sell, place, a drone
 --     upgrade). Catch3 counts in memory (the profile has no counter): a rejoin mid-step restarts
 --     the count, which is fine for a 3-catch step.
+--   * Done early (#862): a sale counts for the session, a placed creature and a drone upgrade are
+--     read from the profile. Checked after every step change and on load, so a player who was stuck
+--     on a step they had already done moves on when they join.
 --   * The last step sets done = true and sends a Notify.
 --
 -- Remotes (Net.luau; every reply is { ok, reason? }):
@@ -38,6 +42,7 @@ for _, s in Tutorial.steps do
 end
 
 local caught: { [Player]: number } = {} -- Catch3 progress, in memory only
+local sold: { [Player]: boolean } = {} -- sold a creature this session (the profile has no record)
 
 type Reply = { ok: boolean, reason: string? }
 
@@ -49,6 +54,14 @@ end
 
 local function running(t: any): boolean
 	return t.started == true and t.done ~= true and t.skipped ~= true
+end
+
+-- skip the steps this player has already done; `home` = no flight is running
+local function settle(player: Player, t: any, home: boolean)
+	local facts = TutorialRules.factsOf(DataService.get(player))
+	facts.sold = sold[player]
+	facts.home = home
+	t.step = TutorialRules.settle(stepIds, t.step, facts)
 end
 
 local function finishIfLast(player: Player, t: any)
@@ -74,6 +87,15 @@ local function onLoaded(player: Player, _data: any)
 		DataService.changed(player, "tutorial")
 	end
 	caught[player] = nil
+	sold[player] = nil
+	if running(t) then
+		local before = t.step
+		settle(player, t, true)
+		if t.step ~= before then
+			finishIfLast(player, t)
+			DataService.changed(player, "tutorial")
+		end
+	end
 end
 
 local function onProgress(player: Player, stat: string, amount: number, info: { [string]: any })
@@ -83,6 +105,9 @@ local function onProgress(player: Player, stat: string, amount: number, info: { 
 	local t = tutorialOf(player)
 	if not t or not running(t) then
 		return
+	end
+	if stat == "sell" then
+		sold[player] = true
 	end
 	local before = t.step
 	-- one call per unit, so a "catch 2" event counts two catches (capped: Catch3 needs 3)
@@ -96,6 +121,7 @@ local function onProgress(player: Player, stat: string, amount: number, info: { 
 		t.step = step
 	end
 	if t.step ~= before then
+		settle(player, t, false)
 		finishIfLast(player, t)
 		DataService.changed(player, "tutorial")
 	end
@@ -133,6 +159,7 @@ function TutorialService.skip(player: Player): Reply
 	t.done = true
 	t.skipped = true
 	caught[player] = nil
+	sold[player] = nil
 	DataService.changed(player, "tutorial")
 	return { ok = true }
 end
@@ -145,6 +172,7 @@ local function debugTutorial(player: Player, arg: any): string
 	if arg == "reset" then
 		t.step, t.done, t.skipped, t.started = 0, false, false, true
 		caught[player] = nil
+		sold[player] = nil
 	elseif arg == "next" then
 		if not running(t) then
 			return "the tutorial is not running (tutorial reset first)"
@@ -168,8 +196,10 @@ function TutorialService.init()
 	DebugService.commands.tutorial = debugTutorial
 	Players.PlayerRemoving:Connect(function(player: Player)
 		caught[player] = nil
+		sold[player] = nil
 		task.delay(30, function()
 			caught[player] = nil
+			sold[player] = nil
 		end)
 	end)
 end
