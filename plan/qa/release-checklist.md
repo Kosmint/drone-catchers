@@ -17,7 +17,7 @@ changes prices and never turns on the trade flags (`Config/Trade.enabled`, `Conf
 | # | Item | Owner | Status |
 |---|------|-------|--------|
 | B0 | Stage 12 gate #703: code done, only the human tests below remain | muhammet842 | Open, **overdue (game live)**; the Lead's Studio fake-purchase run of 2026-12-14 is on #703 (does not replace the human tests) |
-| B1 | Human tests in `plan/qa/human-test.md`: A1-A13 (real purchases; now on the **live** game, the private window has passed) | muhammet842, Kosmint | Open, **overdue (game live)** |
+| B1 | Human tests in `plan/qa/human-test.md`: A1-A13 (real purchases; now on the **live** game, the private window has passed) | muhammet842, Kosmint | Open, **overdue (game live)**; one real purchase passed on 2026-12-15 (R8), the rest of A1-A13 is open |
 | B2 | Human tests B (Droners group reward), D (restricted account shop), E (real phone tour), F (listen to sounds) | Çağan, Kosmint | Open, **overdue (game live)** |
 | B3 | Human test C: two-player trade M1-M12, twice, plus the trade/gift dupe checks of #232 (before trade is switched on in an update) | Kosmint + Çağan | After release (B4: trade off) |
 | B4 | **Trade flag decision:** release with trade **off** (flags stay `false`, trade comes in an update) or **on** (after B3 and `plan/qa/trade-dupe-manual.md` pass). Lead's advice: off at release. If **on**: the Lead flips both flags in one PR only after a human writes the go-ahead on #703 and B3 passed. | muhammet842 | Done: **off** at release, flags stay `false` (decided 2026-12-08) |
@@ -83,11 +83,11 @@ Not in the first release: Chapter 2 sky art #404 (`post-release`).
 | R1 | Nobody writes `dur`; all blockers above are Done or decided | muhammet842 | Passed without it: published 2026-12-09 with B0-B2 open |
 | R2 | `main` is final; the Lead's clone is on `main`, Rojo synced, Edit Sources match `main` | Lead | Done after the fact: 284/284 Rojo scripts match `main` (2026-12-14, #26); checked again before v768 (2026-12-15) |
 | R3 | Studio playtest on `main`: clean console, one full flight, sell, upgrade (PC + phone simulator) | Lead | Done after the fact (2026-12-14, results on #703); done before v768 (2026-12-15, results on #26) |
-| R4 | Save the place; note the place version number in the Daily report (rollback point) | Lead | Done: v759 noted on #26 (2026-12-14); v768 noted on #26 (2026-12-15) |
+| R4 | Save the place; note the place version number in the Daily report (rollback point) | Lead | Done: v759 noted on #26 (2026-12-14); v768 noted on #26 (2026-12-15); v775 saved for the next publish (2026-12-15, not published, #26) |
 | R5 | Publish the final place version (File → Publish to Roblox) | muhammet842 | Done: v759, 2026-12-09 17:19 UTC; republished as v768, 2026-12-15 |
 | R6 | Dashboard: icon, thumbnails, description, genre, max players; then make the experience public | Advisor | Done: public since 2026-12-09; genre Simulation, max 6 players, description entered |
 | R7 | Live smoke test with a **non-owner** account on a real phone and on PC: tutorial, flight, catch, sell, upgrade, rejoin (data saved), debug commands refused | Kosmint, Çağan | **Overdue, game live** |
-| R8 | One real purchase of a cheap product on the live game (receipt granted once, survives rejoin) | muhammet842 | **Overdue, game live** |
+| R8 | One real purchase of a cheap product on the live game (receipt granted once, survives rejoin) | muhammet842 | Done (2026-12-15, #703): bought with real Robux on the live game, still there after a rejoin; the product was not named |
 | R9 | Post the release note in the Daily report: version, time, what's in, known issues | Lead | Done for v768 (2026-12-15, #26) |
 
 ## 3. After release (what to watch)
