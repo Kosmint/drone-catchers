@@ -11,7 +11,8 @@ Each stage ends at a **Gate**. A gate passes only when ALL are true:
 
 Estimates are guides, not targets. Total ≈ **2.5–3.5 weeks** of focused work. Never rush a gate.
 
-**Status (2026-12-14):** the game is public since 2026-12-09 (live v759). Boxes below were ticked from
+**Status (2026-12-15):** the game is public since 2026-12-09 (v768 live on 2026-12-15; the current
+version is at the top of `PROGRESS.md`). Boxes below were ticked from
 the work on `main` and `plan/PROGRESS.md`; open boxes carry a note. Gate history and details: `PROGRESS.md`.
 
 ---
