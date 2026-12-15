@@ -107,6 +107,8 @@ for seed = 1, 300 do
 			check(c.rarity == "Common" and c.condition == nil and c.zone == zp.zone, "a Common of the zone")
 			check(c.behavior == "Drifter" or c.behavior == "Caller", "a calm one")
 			check(s.y >= zp.from and s.y <= zp.to, "inside the zone band")
+			local above = s.y - WelcomeSpawns.hoverY()
+			check(above < 6 and above > -9, "clear of the tutorial card (above the drone on PC, below on phone)")
 			check(s.drift * s.x < 0 and math.abs(s.drift) <= WelcomeSpawns.MAX_DRIFT, "drifts toward the drone")
 		end
 		check(kinds.CloudPuff and kinds.ChimeLark, "more than one kind")

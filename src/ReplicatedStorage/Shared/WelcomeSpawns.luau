@@ -26,14 +26,14 @@ local SALT = 856_001
 local CALM = { Drifter = true, Caller = true }
 
 -- Offsets from the resting drone, in studs: `side` 1 = the first creature's side (random per run),
--- -1 = the other one. Beside and above the drone, because on a phone the tutorial card covers
--- everything lower than about 11 studs under it. The Scout Drone's beam reaches 23 studs: the first
--- two are in reach at once, the third needs a small move.
+-- -1 = the other one. Beside the drone, because the tutorial card covers the middle of the screen
+-- from about 8 studs above it (PC) or 11 studs below it (phone). The Scout Drone's beam reaches
+-- 23 studs: the first two are in reach at once, the third may need a small move.
 type Slot = { side: number, x: { number }, y: { number } }
 WelcomeSpawns.SLOTS = {
 	{ side = 1, x = { 9, 13 }, y = { -3, 3 } },
-	{ side = -1, x = { 12, 17 }, y = { 2, 8 } },
-	{ side = 1, x = { 17, 22 }, y = { 7, 12 } },
+	{ side = -1, x = { 12, 17 }, y = { 1, 5 } },
+	{ side = 1, x = { 19, 24 }, y = { -7, -3 } },
 } :: { Slot }
 WelcomeSpawns.MAX_DRIFT = 0.5 -- studs/s, always toward the drone's side of the sky
 local EDGE = 2 -- studs inside the zone band
