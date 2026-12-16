@@ -29,6 +29,7 @@ local UiLayers = require(script.Parent.UiLayers)
 local TechUnlockController = {}
 
 local DISPLAY_NAME = "RocketDisplay" -- PadRocketController's pad rocket
+local BAR_OUT = 400 -- px the letterbox bars grow past the safe area (notch phones)
 local SKIP_AFTER = 0.3 -- seconds before a press counts as a skip (the INSTALL click itself)
 
 local C = {
@@ -114,14 +115,15 @@ local function buildGui(t: Tech.Tech, trove: any): (Frame, TextLabel, TextLabel,
 		Name = "TechUnlock",
 		ResetOnSpawn = false,
 		IgnoreGuiInset = true,
+		ClipToDeviceSafeArea = false,
 		DisplayOrder = UiLayers.CinematicTop,
 	}, pg))
-	-- letterbox bars
+	-- letterbox bars: the inner edge stays at 10 %, the rest grows outward past the safe area
 	for _, top in { true, false } do
 		make("Frame", {
-			AnchorPoint = Vector2.new(0, if top then 0 else 1),
-			Position = UDim2.fromScale(0, if top then 0 else 1),
-			Size = UDim2.fromScale(1, 0.1),
+			AnchorPoint = Vector2.new(0.5, if top then 0 else 1),
+			Position = if top then UDim2.new(0.5, 0, 0, -BAR_OUT) else UDim2.new(0.5, 0, 1, BAR_OUT),
+			Size = UDim2.new(1, 2 * BAR_OUT, 0.1, BAR_OUT),
 			BackgroundColor3 = Color3.new(0, 0, 0),
 			BorderSizePixel = 0,
 		}, sg)
