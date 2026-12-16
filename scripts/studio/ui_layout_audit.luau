@@ -14,7 +14,8 @@
 --   CARD     something drawn closer than 12 px to the edge of the card it sits in (boxes >= 60 px high)
 --   GAP      two neighbouring boxes closer than 10 px (8 px when one is a small pill or button)
 --   TEXT     text that doesn't fit its box (TextFits false, or an ellipsis), or a button / pill text
---            closer than 10 px to the button's left and right side
+--            closer than 10 px to the button's left and right side (a one-letter button like X is
+--            exempt), or a word that is broken in the middle because its box is too narrow
 --   SMALL    text under 9 real px (14 logical px at the 0.65 phone scale)
 --   OVERLAP  two texts drawn over each other, or a text under a button
 --   CLIP     something cut, or hidden completely, by a frame that isn't scrolling there (strokes
@@ -27,6 +28,7 @@
 
 local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
+local TextService = game:GetService("TextService")
 
 local RULE =
 	{ edge = 20, card = 12, gap = 10, smallGap = 8, button = 10, text = 9, rows = 2, width = 0.75, height = 0.85 }
@@ -382,7 +384,23 @@ local function audit(sg, panel)
 					)
 				)
 			end
-			if it.box and not o.TextWrapped and o.TextFits then
+			-- a word wider than its box is wrapped in the middle ("Refractio / n"); TextFits stays true
+			if o.TextWrapped and not o.TextScaled then
+				local pad = o:FindFirstChildOfClass("UIPadding")
+				local room = o.AbsoluteSize.X / scale
+				if pad then
+					room -= pad.PaddingLeft.Offset + pad.PaddingRight.Offset
+				end
+				for word in string.gmatch(o.ContentText, "%S+") do
+					local need = TextService:GetTextSize(word, o.TextSize, o.Font, Vector2.new(10000, 1000)).X
+					if need > room + TOL then
+						add("TEXT", o, string.format('the word "%s" breaks: %d px in a %d px box', word, need, room))
+						break
+					end
+				end
+			end
+			-- one letter (X, +) is a sign, not a text
+			if it.box and not o.TextWrapped and o.TextFits and utf8.len(o.ContentText) ~= 1 then
 				local room = (o.AbsoluteSize.X - o.TextBounds.X) / 2 / scale
 				if room < RULE.button - TOL then
 					add(
