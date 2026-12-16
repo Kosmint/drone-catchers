@@ -18,6 +18,7 @@ local Balance = require(Shared.Config.Balance)
 local Expansions = require(Shared.Config.Expansions)
 local ExpansionRules = require(Shared.ExpansionRules)
 local NumberFormat = require(Shared.Util.NumberFormat)
+local ToastQueue = require(Shared.ToastQueue)
 local WelcomeBackRules = require(Shared.WelcomeBackRules)
 
 local Controllers = script.Parent
@@ -57,7 +58,6 @@ local awayLabel: TextLabel? = nil
 local collectBtn: TextButton? = nil
 local toast: Frame? = nil
 local toastLabel: TextLabel? = nil
-local toastToken = 0
 local closing = false
 
 local function make(className: string, props: { [string]: any }, parent: Instance?): any
@@ -400,21 +400,37 @@ local function showWelcome(coins: number, seconds: number, capSeconds: number?)
 	AudioController.play("Click")
 end
 
-local function showToast(text: string)
-	ensureGui()
-	local t, label = toast, toastLabel
-	if not t or not label then
+-- #872: the toast layer sits under the panels, so a toast waits in the queue while any window covers
+-- the base; one loop steps the queue and sets the label
+local toastQueue = ToastQueue.new({ seconds = TOAST_SECONDS, seenAfter = 2, settle = 0.4, max = 4 })
+local toastLoop = false
+
+local function startToastLoop()
+	if toastLoop then
 		return
 	end
-	toastToken += 1
-	local mine = toastToken
-	label.Text = text
-	t.Visible = true
-	task.delay(TOAST_SECONDS, function()
-		if toastToken == mine then
-			t.Visible = false
+	toastLoop = true
+	task.spawn(function()
+		while true do
+			local dt = task.wait(0.1)
+			local text = toastQueue:step(dt, ModalState.isCovered())
+			local t, label = toast, toastLabel
+			if t and label then
+				if text then
+					label.Text = text
+					t.Visible = true
+				else
+					t.Visible = false
+				end
+			end
 		end
 	end)
+end
+
+local function showToast(text: string)
+	ensureGui()
+	toastQueue:push(text)
+	startToastLoop()
 end
 
 function WelcomeBackController.init()
