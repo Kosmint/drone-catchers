@@ -1073,11 +1073,12 @@ function refreshChapterPicker()
 	end
 end
 
--- Windows about the launch and the sky, not money: the wallet hides under them (#443). Shops,
+-- Windows about the launch and the sky, not money (and the Propulsion Tech unlock show): the wallet hides under them (#443). Shops,
 -- Welcome Back and every other window keep it (it draws under the panels, UiLayers).
 -- The Observatory's reason is ModalState.stationReason(ObservatoryController's STATION_ID).
 local WALLET_HIDING_REASONS: { [string]: boolean } = {
 	launchConsole = true,
+	techUnlock = true,
 	[ModalState.stationReason("Observatory")] = true,
 }
 
