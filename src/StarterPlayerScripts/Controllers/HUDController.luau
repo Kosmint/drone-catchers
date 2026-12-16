@@ -2659,7 +2659,9 @@ function HUDController.init()
 		BackgroundColor3 = Color3.fromRGB(8, 13, 24),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = PanelLayout.COVER_ANCHOR,
+		Position = PanelLayout.COVER_POSITION,
+		Size = PanelLayout.COVER_SIZE,
 		ZIndex = 50,
 		Parent = gui,
 	})
