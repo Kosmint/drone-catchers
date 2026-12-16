@@ -21,7 +21,7 @@ local DataController = require(script.Parent.DataController)
 local FlightController = require(script.Parent.FlightController)
 local ModalState = require(script.Parent.ModalState)
 local PanelLayout = require(script.Parent.PanelLayout)
-local PurchaseNoticeController = require(script.Parent.PurchaseNoticeController)
+local WelcomeBackController = require(script.Parent.WelcomeBackController)
 local UiLayers = require(script.Parent.UiLayers)
 
 local player = Players.LocalPlayer
@@ -1071,7 +1071,7 @@ local function buildGui()
 			codeMsg.Text = if named ~= "" then `Code redeemed! +{named}` else "Code redeemed! Reward added."
 			local hint = PurchaseNotice.potionHint(reply.reward)
 			if hint ~= nil then
-				PurchaseNoticeController.show(hint)
+				WelcomeBackController.queueToast(hint)
 			end
 			codeBox.Text = ""
 			return

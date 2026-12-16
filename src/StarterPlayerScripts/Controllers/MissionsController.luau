@@ -37,7 +37,7 @@ local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local ModalState = require(Controllers.ModalState)
 local PanelLayout = require(Controllers.PanelLayout)
-local PurchaseNoticeController = require(Controllers.PurchaseNoticeController)
+local WelcomeBackController = require(Controllers.WelcomeBackController)
 local UiLayers = require(Controllers.UiLayers)
 
 local player = Players.LocalPlayer
@@ -377,7 +377,7 @@ local function request(
 			celebrate(rect, "+" .. Stage10View.rewardText(paid))
 			local hint = PurchaseNotice.potionHint(paid)
 			if hint ~= nil then
-				PurchaseNoticeController.show(hint)
+				WelcomeBackController.queueToast(hint)
 			end
 			setStatus(okText, C.success)
 		else

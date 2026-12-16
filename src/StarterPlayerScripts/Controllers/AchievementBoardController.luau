@@ -38,7 +38,7 @@ local FlightController = require(Controllers.FlightController)
 local LaunchEvents = require(Controllers.LaunchEvents)
 local PanelKit = require(Controllers.PanelKit)
 local PotionIcon = require(Controllers.PotionIcon)
-local PurchaseNoticeController = require(Controllers.PurchaseNoticeController)
+local WelcomeBackController = require(Controllers.WelcomeBackController)
 
 local AchievementBoardController = {}
 
@@ -476,7 +476,7 @@ local function requestClaim(track: Track, tierIndex: number)
 			celebrate(track.id, rewardLine(reward))
 			local hint = PurchaseNotice.potionHint(reward) or PurchaseNotice.titleHint(reward)
 			if hint ~= nil then
-				PurchaseNoticeController.show(hint)
+				WelcomeBackController.queueToast(hint)
 			end
 			message(track.name .. " claimed!", C.success)
 		else

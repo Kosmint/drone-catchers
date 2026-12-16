@@ -33,6 +33,7 @@ local LaunchEvents = require(Controllers.LaunchEvents)
 local PanelLayout = require(Controllers.PanelLayout)
 local PlotLocator = require(Controllers.PlotLocator)
 local PurchaseNoticeController = require(Controllers.PurchaseNoticeController)
+local WelcomeBackController = require(Controllers.WelcomeBackController)
 local UiLayers = require(Controllers.UiLayers)
 
 local player = Players.LocalPlayer
@@ -525,7 +526,7 @@ local function claim()
 			end
 			local hint = PurchaseNotice.potionHint(quest.reward) or PurchaseNotice.potionHint(bonus)
 			if hint ~= nil then
-				PurchaseNoticeController.show(hint)
+				WelcomeBackController.queueToast(hint)
 			end
 			if ui.card then
 				pop(ui.card)
