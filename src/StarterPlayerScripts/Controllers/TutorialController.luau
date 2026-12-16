@@ -26,6 +26,8 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Shared
 local BeamHintText = require(Shared.BeamHintText)
 local Net = require(Shared.Net)
+local Base = require(Shared.Config.Base)
+local EconomyRules = require(Shared.EconomyRules)
 local Tutorial = require(Shared.Config.Tutorial)
 local TutorialRules = require(Shared.TutorialRules)
 local Trove = require(Shared.Util.Trove)
@@ -213,6 +215,27 @@ local function needsFlight(stepId: string): boolean
 	return TutorialRules.needsFlight(stepId, DataController.get())
 end
 
+-- lowest price among the drone upgrades the Hangar sells (nil when none can be bought)
+local function cheapestDroneCost(data: any): number?
+	if type(data) ~= "table" then
+		return nil
+	end
+	local best: number? = nil
+	for id in Base.forSale.drone do
+		local q = EconomyRules.quote(data, "drone", id)
+		if q.reason ~= "unknown" and q.reason ~= "max" and (best == nil or q.cost < best) then
+			best = q.cost
+		end
+	end
+	return best
+end
+
+-- BuyDroneUpgrade without the coins: "SellOne" or "Launch" (also the beacon target), else nil
+local function coinDetour(stepId: string): string?
+	local data = DataController.get()
+	return TutorialRules.coinDetour(stepId, data, cheapestDroneCost(data))
+end
+
 -- the card's line for a step: device-aware beam hint, LAUNCH on step 1, "fly again" at the base
 local function stepText(stepId: string, index: number, base: boolean): string
 	if stepId == "WalkToConsole" then
@@ -222,6 +245,13 @@ local function stepText(stepId: string, index: number, base: boolean): string
 			return `Caught {caught} / {CATCH_GOAL}. Press LAUNCH to fly again!`
 		end
 		return `{beamHint()}\nCaught {caught} / {CATCH_GOAL}`
+	elseif coinDetour(stepId) ~= nil then
+		if not base then
+			return "Catch creatures, then press Recall to fly home."
+		end
+		return if coinDetour(stepId) == "SellOne"
+			then "Not enough coins yet. Sell a creature at the Market!"
+			else "Not enough coins yet. Press LAUNCH and catch more!"
 	elseif NEEDS_FLIGHT[stepId] and needsFlight(stepId) then
 		return if base then NEEDS_FLIGHT[stepId] else "Catch a creature, then press Recall to fly home."
 	end
@@ -622,7 +652,7 @@ local function update()
 		end
 	end
 	-- arrow at the base, glow in flight
-	local target = if needsFlight(stepId) then "Launch" else stepId
+	local target = coinDetour(stepId) or (if needsFlight(stepId) then "Launch" else stepId)
 	local part = if base and not covered then targetPart(target) else nil
 	if part then
 		showBeacon(target, part)
@@ -667,7 +697,7 @@ end
 function TutorialController.start()
 	buildGui(Trove.new())
 	DataController.Changed:Connect(function(key: string)
-		if key == "tutorial" then
+		if key == "tutorial" or key == "coins" or key == "creatures" then
 			update()
 		end
 	end)
