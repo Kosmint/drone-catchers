@@ -227,6 +227,19 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 - [x] 2026-12-07: gate tour (#530 closed) → gate Issue #632. Findings fixed: #629 (#627) R8 Hollow entrance text was white on white; #633 (#631) the ring hint stays on screen on phones and scanner blips keep off the rift rows (tag `ScannerAvoid`). Also #630 (#628) mission counts shortened ("50K / 50K").
 - [x] Also done on 2026-12-05: #590 (#586) rift catch celebrations T6-T10 (Kosmint's Gemini). #595 (#591) R6-R9 landmark art (Çağan's Gemini); the lead uploaded it and added the ids to `SkyArt.riftLandmarks`. #531: rift economy end-to-end test (lead, Studio).
 
+## UI pass: one layout rule for every panel (started 2026-12-16, approved by muhammet842)
+Why: the panels had five different looks, no common spacing, small lists, text under 9 px on phones and colour dots or letters where a picture belongs. Design rules, prices and rewards do not change; only look and layout.
+- [x] Rule: `03_ART_AND_AUDIO.md` section 4a (PR #904, more lines in #941). Shared pieces: `PanelKit`, `PanelRules`, `CreaturePicture` (#905 → PR #912). 16 own icons in `Config/UiIcons` (PR #915, #941).
+- [x] Audit script `scripts/studio/ui_layout_audit.luau` (PR #904, #941): every UI PR runs it on PC and on the phone simulator, in at least two profiles; it merges only at 0 findings. It does not replace looking at the picture.
+- [x] Bugs found on the way: Players invite button (#908 → PR #911), one row per kind in the Evolution Lab (#909 → PR #913), quest NPC faces (#910 → PR #914), Launch Console closes like the other panels and the purchase toast sits above LAUNCH (#916 → PR #917).
+- [x] Pilot 1: Aquarium Boost Slots (#906 → PR #918).
+- [x] Pilot 2: Achievement Board (#907 → PR #939).
+- [ ] muhammet842 approves the direction on #703 (asked 2026-12-16 with before/after pictures). Until then the panel Issues stay drafts (`taslak`, not assigned): #919-#938 and #940.
+- [ ] Panels after the approval: Market #919, Storage #920, Evolution #921, Fusion #922, Brewery #923, Potions #924, Hangar #925, Workshop #926, Shop #927, Skin Bay #928, Collection Book #929, Daily + Missions #930, Settings #931, Players #932, Quest dialog #933, land for sale #934, Welcome back + Battery empty #935, debrief #936, Luck Reactor + Infuser #937, Research #938, Observatory + catch card #940.
+- [x] Tutorial card no longer covers a station prompt (#942 → PR #943).
+- [ ] Kit fixes before more panels move over: tab touch pads overlap, the message pill is cut off on a phone; the Achievement Board's claim celebration plays out of sight (#944).
+- Question for muhammet842 (#703): the Launch Console does the same job as LAUNCH + the chapter chip; keep it or remove it. Not looked at: the Trade panel (its flag stays off).
+
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
 User: scrap the painted sky, the 3D clouds and the whole Storm Layer; copy the approved Stage 0.5 browser demo style (flat low-poly 2D) into the game. Keep the drone + creature models. Zones = **Low Sky / Sunset Heights / Edge of Space** (no storm: "not realistic, clouds end in Low Sky"). Later chapters will be much longer (Low Sky ~300 km+).
 - [x] `SkyController` (client) rebuilds the demo sky every flight, 1:1 with the demo code: altitude sky gradient (demo keyframes), sun glow (fades by 35 km), 180 twinkling stars, ringed planet, moon (new), Earth curve with blue rim, far blue mountains (depth 0.3), **80 flat faceted 2D clouds** at depths 0.4/0.6/0.85/1/1.25 tinted per altitude like the demo (1.25 = half-transparent in front of the drone). World layers sit at real 3D depths so perspective = the demo's parallax; screen layers are camera-locked cards in demo screen units.
@@ -410,7 +423,7 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 ## Placeholders to replace (track greybox here)
 - `ServerStorage.StudioBackups.EastTerrace_pre788` / `LabWing_pre788`: old scenery kept until muhammet842 approves the redo on #703 (#788); delete them then.
 - Quest NPC homes (#487): the Collector and the Engineer stand on ledges outside the Sky Garden / Lab Wing rim barrier, players talk to them across it; the way to the Collector past a bush and an EdgeStone is only about 2.5 studs wide; the Achievement Board sign is small from the spawn (about 75 studs).
-- Quest dialog (#490): the NPC portrait is a coloured circle with the NPC's initial, until NPC portrait art exists. Claim answers "Quests open soon!" until QuestService (#493) merges.
+- ~~Quest dialog (#490): the NPC portrait is a coloured circle with the NPC's initial~~: real faces since PR #914 (2026-12-16).
 - DAILY HUD button (#494): the calendar icon is built from frames and a star glyph, not uploaded art.
 - ~~Secret creatures fly with the shared Placeholder model~~: real models HushLantern and RedHollowMoth (#612, 2026-12-07). Nits from review: the moth's Stage 2 collar reads a little like beads, its Stage 3 bands a little like hoops.
 - A Secret catch has no server-wide announce yet (#606): the only banner path is rift-only, so it should get the T9 celebration only (not seen in Studio yet). `02_CONTENT` says "T9 + server announce".
@@ -431,7 +444,7 @@ Demo units ≈ studs at 1:1 to start, retune to Roblox scale if needed.
 
   Sky event stings and loops (#284) will be added here too.
 - ~~Chapter 2 Moon~~: richer 2D art merged (#448, asset 139542223215973, 2026-12-07). ~~Low Orbit Earth~~: richer 2D art merged (#900, 2026-12-16; `art/ch2_earth.py`, ids in `SkyArt.ch2.earth`, placement in `Shared/OrbitEarth`). #404 closed. Chapter 1 keeps its own Earth.
-- Achievement Board panel (#478): reward icons are letter chips (C/E/P/T) until icon art exists.
+- ~~Achievement Board panel (#478): reward icons are letter chips (C/E/P/T)~~: real pictures since PR #939 (2026-12-16).
 - ~~Skin Bay panel (#649): flat colour swatch instead of skin art~~ → done in #845 (#842). Skins change only effects, so the body is the same on every card; Mint Scout and Aurora beams look alike at card size.
 - Shop panel (#657): item icons are letter chips (L / C / !) until icon art exists.
 - Robux pet products (Pet Nimbus / Comet / Luna): receipts answer NotProcessedYet until the pet creatures exist; #655 asks to keep them off sale in the Dashboard.
