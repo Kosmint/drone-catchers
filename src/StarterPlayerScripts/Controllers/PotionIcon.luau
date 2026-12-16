@@ -132,7 +132,39 @@ function PotionIcon.build(parent: GuiObject, color: Color3, size: number, stat: 
 	end
 
 	local tierText = if tier then TIER_TEXT[tier] else nil
-	if tierText then
+	if tierText and size <= 44 and tier ~= nil and tier <= 2 then
+		-- small icons: text would be under 14 px, so tier I / II is drawn as one or two upright bars on
+		-- the same light pill, lower-left corner (#948)
+		local barW, barH, gap, pad, padY, offset = 3, 9, 3, 4, 3, 4
+		if size <= 30 then
+			-- tiny chips: smaller pill kept inside the chip, clear of the star
+			barW, barH, gap, pad, padY, offset = 2, 6, 2, 2, 2, 0
+		end
+		local pill = Instance.new("Frame")
+		pill.Name = "Tier"
+		pill.AnchorPoint = Vector2.new(0, 1)
+		pill.Position = UDim2.new(0, -offset, 1, offset)
+		pill.Size = UDim2.fromOffset(tier * barW + (tier - 1) * gap + pad * 2, barH + padY * 2)
+		pill.BackgroundColor3 = HIGHLIGHT
+		pill.BorderSizePixel = 0
+		pill.ZIndex = 6
+		pill.Parent = root
+		addCorner(pill, math.floor((barH + padY * 2) / 2))
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = color
+		stroke.Thickness = 1.5
+		stroke.Parent = pill
+		for i = 1, tier do
+			local bar = Instance.new("Frame")
+			bar.Name = "Bar" .. i
+			bar.BackgroundColor3 = Color3.fromRGB(11, 18, 32)
+			bar.BorderSizePixel = 0
+			bar.Position = UDim2.fromOffset(pad + (i - 1) * (barW + gap), padY)
+			bar.Size = UDim2.fromOffset(barW, barH)
+			bar.ZIndex = 7
+			bar.Parent = pill
+		end
+	elseif tierText then
 		local textSize = math.max(12, px(15))
 		local badge = Instance.new("TextLabel")
 		badge.Name = "Tier"

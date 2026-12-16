@@ -469,6 +469,11 @@ local function showToast(text: string)
 	startToastLoop()
 end
 
+-- a hint that waits in the base toast queue until no window covers the base (#948)
+function WelcomeBackController.queueToast(text: string)
+	showToast(text)
+end
+
 function WelcomeBackController.init()
 	-- one window at a time: a station opening or a launch collects the card
 	BaseEvents.StationOpened:Connect(close)
