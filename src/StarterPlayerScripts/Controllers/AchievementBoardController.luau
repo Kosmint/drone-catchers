@@ -395,6 +395,11 @@ local function celebrate(trackId: string, text: string)
 	local mine: { Instance } = { flash, pop }
 	effects[trackId] = mine
 	task.delay(0.8, function()
+		-- out of the list too: the list only ever holds living instances
+		local at = table.find(mine, flash)
+		if at then
+			table.remove(mine, at)
+		end
 		flash:Destroy()
 	end)
 	task.delay(1.2, function()
