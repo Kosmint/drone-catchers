@@ -266,6 +266,16 @@ function Stage10View.streakTiles(rewards: { Reward? }, rewardDay: number, claime
 	return tiles
 end
 
+-- The line above the streak tiles. Day 1 says whether today's reward is still waiting; later days
+-- always read "N days in a row!". Bad counts (nil, 0, NaN, 1.5) count as a whole day >= 1.
+function Stage10View.streakText(streak: number?, canClaim: boolean): string
+	local days = if atLeastOne(streak) then math.floor(streak :: number) else 1
+	if days == 1 then
+		return if canClaim then "Day 1. Claim your reward!" else "Day 1. Come back tomorrow!"
+	end
+	return `{days} days in a row!`
+end
+
 -- Number of claimable achievement rows across every category (the badge on the board).
 function Stage10View.badgeCount(tracks: { Track }, achievements: Achievements?, derived: Derived?): number
 	local count = 0

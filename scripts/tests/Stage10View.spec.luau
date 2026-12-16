@@ -308,6 +308,18 @@ do
 	eq(empty[1].rewardText, "", "empty reward text")
 end
 
+do
+	eq(View.streakText(1, true), "Day 1. Claim your reward!", "day 1 unclaimed")
+	eq(View.streakText(1, false), "Day 1. Come back tomorrow!", "day 1 claimed")
+	eq(View.streakText(5, true), "5 days in a row!", "day 5 unclaimed")
+	eq(View.streakText(5, false), "5 days in a row!", "day 5 claimed")
+	eq(View.streakText(nil, true), "Day 1. Claim your reward!", "nil is day 1")
+	eq(View.streakText(0, false), "Day 1. Come back tomorrow!", "0 is day 1")
+	eq(View.streakText(1.5, true), "Day 1. Claim your reward!", "1.5 is day 1")
+	eq(View.streakText(0 / 0, true), "Day 1. Claim your reward!", "NaN is day 1")
+	eq(View.streakText(3.9, false), "3 days in a row!", "fraction floors")
+end
+
 print(("Stage10View: %d passed, %d failed"):format(passes, failures))
 if failures > 0 then
 	process.exit(1)
