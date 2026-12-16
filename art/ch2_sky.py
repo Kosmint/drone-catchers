@@ -8,7 +8,7 @@ at 4x and downsampled):
   station.png       a small space station (Low Orbit): modules, truss, panels
   dustglow.png      a soft warm dust band (Asteroid Belt)
   preview_<zone>.png  a mock composition per zone, to judge the look before Studio
-The Earth below Low Orbit reuses demo_sky's earth tiles (drawn larger in game).
+The Earth below Low Orbit has its own script: art/ch2_earth.py (#404).
 
 Usage: python art/ch2_sky.py   -> art/out/ch2/*.png + meta.json
 """
@@ -337,18 +337,6 @@ def paste_scaled(dst, path, cx, cy, w, alpha=1.0, tint=None):
 def previews(meta):
     W, H = 1240, 620
     rnd = random.Random(5)
-    # Low Orbit: black-navy sky, the Earth's limb filling the bottom, a far station and satellites
-    lo = gradient(W, H, (6, 8, 22), (22, 34, 78))
-    stars(lo, rnd)
-    earth = Image.open(os.path.join(base.OUT, "earth_preview.png")).convert("RGBA")
-    ew = int(W * 1.9)
-    eh = int(earth.height * ew / earth.width)
-    earth = earth.resize((ew, eh), Image.LANCZOS)
-    lo.alpha_composite(earth, (int(W / 2 - ew / 2), int(H * 0.5)))
-    paste_scaled(lo, "station.png", W * 0.7, H * 0.22, 300, 0.92, (200, 205, 230))
-    paste_scaled(lo, "satellite_1.png", W * 0.2, H * 0.3, 130)
-    paste_scaled(lo, "satellite_2.png", W * 0.42, H * 0.12, 80, 0.85)
-    lo.save(os.path.join(OUT, "preview_LowOrbit.png"))
     # Moon Approach: deep violet-black, the Moon huge on the right, dust specks
     mo = gradient(W, H, (8, 6, 24), (34, 26, 66))
     stars(mo, rnd, 220)

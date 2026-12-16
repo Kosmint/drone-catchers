@@ -1,0 +1,27 @@
+{
+ "base": {
+  "files": [
+   "earth_base_1.png",
+   "earth_base_2.png",
+   "earth_base_3.png"
+  ],
+  "px": [
+   3072,
+   810
+  ]
+ },
+ "clouds": {
+  "files": [
+   "earth_clouds_1.png",
+   "earth_clouds_2.png"
+  ],
+  "px": [
+   2048,
+   540
+  ]
+ },
+ "unitsW": 1994.44,
+ "unitsH": 526.0,
+ "topU": 56.0,
+ "radius": 1200.0
+}

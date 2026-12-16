@@ -19,6 +19,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
+local OrbitEarth = require(Shared.OrbitEarth)
 local Quality = require(Shared.Quality)
 local SkyArt = require(Shared.Config.SkyArt)
 
@@ -59,7 +60,8 @@ local planetLabel: ImageLabel? = nil
 local moonCard: ScreenCard? = nil
 local moonLabel: ImageLabel? = nil
 local earthCard: ScreenCard? = nil
-local earthLabels: { ImageLabel } = {} -- left + right tile
+local earthCloudCard: ScreenCard? = nil -- Chapter 2 only (#404)
+local earthLabels: { ImageLabel } = {} -- every Earth tile (ground, then clouds)
 -- world cards (clouds, rocks): SurfaceGui disabled while the card is off screen (each enabled
 -- SurfaceGui is a separate render pass); near = the depth > 1.1 cloud pass, dropped on low tier
 type CullCard = {
@@ -165,8 +167,9 @@ local camCF = CFrame.identity
 local aspect = 16 / 9
 local wUnits = VIEW_UNITS * aspect
 
--- place a screen card: centre at demo screen point (sx, sy) (units from the top-left), size in units
-local function placeScreen(c: ScreenCard, sx: number, sy: number, w: number, h: number)
+-- place a screen card: centre at demo screen point (sx, sy) (units from the top-left), size in
+-- units, turned by `turn` radians (+ = its top to the left)
+local function placeScreen(c: ScreenCard, sx: number, sy: number, w: number, h: number, turn: number?)
 	local unit = 2 * TAN * c.depth / VIEW_UNITS
 	local sxW = math.min(w * unit, 2040)
 	local sxH = math.min(h * unit, 2040)
@@ -175,7 +178,8 @@ local function placeScreen(c: ScreenCard, sx: number, sy: number, w: number, h: 
 		c.lastW = sxW
 		c.lastH = sxH
 	end
-	c.part.CFrame = camCF * CFrame.new((sx - wUnits / 2) * unit, (VIEW_UNITS / 2 - sy) * unit, -c.depth)
+	local cf = camCF * CFrame.new((sx - wUnits / 2) * unit, (VIEW_UNITS / 2 - sy) * unit, -c.depth)
+	c.part.CFrame = if turn then cf * CFrame.Angles(0, 0, turn) else cf
 end
 
 -- world layers ------------------------------------------------------------------
@@ -289,6 +293,7 @@ local DEPTH = {
 	-- +2 = the event tint, +4 = storm clouds: no coplanar cards)
 	dust = CAM_DIST / 0.3 + 15,
 	bigMoon = CAM_DIST / 0.3 + 12,
+	earthClouds = CAM_DIST / 0.3 + 4.85, -- just over the Earth (+5), under the station (+4.7)
 	station = CAM_DIST / 0.3 + 4.7,
 	satellite = CAM_DIST / 0.3 + 4.4,
 	-- the rift landmark, in a free slot: behind the Earth (+5) and the event tint / bolts /
@@ -355,15 +360,27 @@ local function buildScreenLayers()
 		table.insert(riftLandTiles, l)
 	end
 
-	-- Earth: two tiles side by side on one card (each under Roblox's 1024 px limit, crisp limb)
-	local art = SkyArt.earth
-	local ec = screenCard("Earth", DEPTH.earth, Vector2.new(art.pxW, art.pxH))
-	earthCard, earthLabels = ec, {}
-	for i, image in art.images do
-		local l = newImage(ec.gui, image)
-		l.Size = UDim2.fromScale(1 / #art.images, 1)
-		l.Position = UDim2.fromScale((i - 1) / #art.images, 0)
-		table.insert(earthLabels, l)
+	-- Earth: tiles side by side on one card (each under Roblox's 1024 px limit, crisp limb).
+	-- Chapter 2 has its own, richer Earth with the clouds on a second card (#404)
+	earthLabels = {}
+	local function tiledCard(name: string, depth: number, canvas: Vector2, images: { string }): ScreenCard
+		local c = screenCard(name, depth, canvas)
+		for i, image in images do
+			local l = newImage(c.gui, image)
+			l.Size = UDim2.fromScale(1 / #images, 1)
+			l.Position = UDim2.fromScale((i - 1) / #images, 0)
+			table.insert(earthLabels, l)
+		end
+		return c
+	end
+	if chapter == 2 then
+		local art = SkyArt.ch2.earth
+		earthCard = tiledCard("Earth", DEPTH.earth, Vector2.new(art.pxW, art.pxH), art.images)
+		earthCloudCard =
+			tiledCard("EarthClouds", DEPTH.earthClouds, Vector2.new(art.cloudsPxW, art.cloudsPxH), art.clouds)
+	else
+		local art = SkyArt.earth
+		earthCard = tiledCard("Earth", DEPTH.earth, Vector2.new(art.pxW, art.pxH), art.images)
 	end
 
 	if chapter == 2 then
@@ -438,7 +455,7 @@ function SkyController.finish()
 	lastStarCx, lastStarAlt, lastStarAspect = math.huge, math.huge, -1
 	gradientCard, gradient, starCard = nil, nil, nil
 	sunCard, sunLabel, planetCard, planetLabel = nil, nil, nil, nil
-	moonCard, moonLabel, earthCard = nil, nil, nil
+	moonCard, moonLabel, earthCard, earthCloudCard = nil, nil, nil, nil
 	earthLabels = {}
 	ch2Station, ch2Moon, ch2Dust = nil, nil, nil
 	ch2Satellites = {}
@@ -514,6 +531,12 @@ local function showSprite(sp: Sprite?, a: number, sx: number, sy: number, w: num
 		sp.label.ImageTransparency = 1 - a
 		placeScreen(sp.card, sx, sy, w, w * sp.art.pxH / sp.art.pxW)
 	end
+end
+
+-- one layer (ground or clouds) of the Chapter 2 Earth (#404)
+local function placeOrbitEarth(c: ScreenCard, fill: number, scale: number, turn: number)
+	local sx, sy, w, h = OrbitEarth.card(SkyArt.ch2.earth, fill, scale, turn, wUnits, VIEW_UNITS)
+	placeScreen(c, sx, sy, w, h, turn)
 end
 
 -- Chapter 2 layers per frame (alt / cx in demo units; zones: Low Orbit 0-2000, Moon Approach
@@ -727,28 +750,34 @@ function SkyController.update(dt: number)
 		local earthOn = ea > 0
 		if earthCard.gui.Enabled ~= earthOn then
 			earthCard.gui.Enabled = earthOn
+			if earthCloudCard then
+				earthCloudCard.gui.Enabled = earthOn
+			end
 		end
 		if earthOn then
 			for _, l in earthLabels do
 				l.ImageTransparency = 1 - ea
 			end
-			local e = SkyArt.earth
-			local scale: number, fill: number
 			if chapter == 2 then
-				-- Low Orbit: the Earth fills the lower part (about a quarter at the drop altitude, more
-				-- lower down) and sinks away as the drone climbs into Moon Approach
-				scale = 1.5
-				fill = 0.55 - 0.55 * clamp01((alt - 200) / 2600)
+				-- Low Orbit: the Earth fills the lower part (a third at the drop altitude, more lower
+				-- down), turns very slowly and sinks away as the drone climbs into Moon Approach
+				local fill, scale = OrbitEarth.pose(alt)
+				local ground, clouds = OrbitEarth.turns(cx, clock)
+				placeOrbitEarth(earthCard, fill, scale, ground)
+				if earthCloudCard then
+					placeOrbitEarth(earthCloudCard, fill, scale, clouds)
+				end
 			else
+				local e = SkyArt.earth
 				local t = clamp01((alt - e.altStart) / (e.altEnd - e.altStart))
-				scale = e.scaleStart + (e.scaleEnd - e.scaleStart) * t
-				fill = e.fillStart + (e.fillEnd - e.fillStart) * t
+				local scale = e.scaleStart + (e.scaleEnd - e.scaleStart) * t
+				local fill = e.fillStart + (e.fillEnd - e.fillStart) * t
+				local curveTop = VIEW_UNITS * (1 - fill)
+				local ecx = wUnits / 2 - cx * 0.05
+				local top = curveTop - e.topU * scale
+				local h = e.unitsH * scale
+				placeScreen(earthCard, ecx, top + h / 2, e.unitsW * scale, h)
 			end
-			local curveTop = VIEW_UNITS * (1 - fill)
-			local ecx = wUnits / 2 - cx * 0.05
-			local top = curveTop - e.topU * scale
-			local h = e.unitsH * scale
-			placeScreen(earthCard, ecx, top + h / 2, e.unitsW * scale, h)
 		end
 	end
 

@@ -66,8 +66,8 @@ local function planeZ(d: number): number
 end
 
 -- distance offsets behind the mountains (SkyController DEPTH: gradient +23, stars +19, sun +16,
--- dust +15, moon +13, bigMoon +12, planet +10, earth +5, riftLand +5.5, station +4.7). Smaller =
--- nearer the camera = drawn in front. No two cards share a plane; storm clouds sit at +4.
+-- dust +15, moon +13, bigMoon +12, planet +10, riftLand +5.5, earth +5, earthClouds +4.85,
+-- station +4.7). Smaller = nearer the camera = drawn in front. No two cards share a plane; storm clouds sit at +4.
 -- One rule (#825): ATMOSPHERE events (aurora, storm, crystal hail, whales) are in front of every space
 -- body (satellite +4.4 and everything behind it); SPACE events (comet, nebula, flare, eclipse, rift,
 -- blood moon) stay on the far layer. The aurora is semi-transparent, so the moon and planet show through.
