@@ -85,6 +85,8 @@ local guiTrove: any = nil
 local win: PanelKit.Window? = nil
 local isOpen = false
 local isBusy = false
+local drawnState = "" -- what the board shows now (see stateOf): a data change that alters nothing is not redrawn
+local redrawQueued = false
 local currentCategory = CATEGORIES[1]
 local connectedPrompts: { [ProximityPrompt]: boolean } = {}
 
@@ -353,7 +355,8 @@ local function requestClaim(track: Track, tierIndex: number)
 		end)
 		isBusy = false
 		if ok and typeof(res) == "table" and res.ok then
-			local tier = track.tiers[tierIndex]
+			-- the tier the server says was claimed (the drawn card may lag behind the data)
+			local tier = track.tiers[if typeof(res.tier) == "number" then res.tier else tierIndex]
 			local reward = if tier then tier.reward else nil
 			celebrate(track.id, rewardLine(reward))
 			local hint = PurchaseNotice.potionHint(reward) or PurchaseNotice.titleHint(reward)
@@ -709,14 +712,53 @@ local function buildList(data: any, derived: { [string]: number })
 	end)
 end
 
-local function refresh()
+-- One string for everything the board shows: the picked category, every track's claimed tier, its
+-- claimable tier and its shown progress, and the titles. Coin income ticks change `stats` every few
+-- seconds; when nothing on the board moved, the cards (and a press on one) are left alone.
+local function stateOf(data: any, derived: { [string]: number }): string
+	local parts: { string } = { currentCategory }
+	for _, track in Config.tracks do
+		local e = entryOf(data, track.id)
+		local claimed = claimedOf(track, e)
+		local tier = track.tiers[math.min(claimed + 1, #track.tiers)]
+		local shown = math.min(AchievementRules.progressOf(track :: any, e, derived), if tier then tier.goal else 0)
+		local ready = claimableOf(track, e, derived)
+		table.insert(parts, string.format("%s:%d:%d:%s", track.id, claimed, ready or 0, NumberFormat.short(shown)))
+	end
+	local owned, equipped = ownedTitles(data)
+	for _, t in Config.titles do
+		table.insert(parts, t.id .. (if owned[t.id] then "+" else "-"))
+	end
+	table.insert(parts, equipped)
+	return table.concat(parts, "|")
+end
+
+-- `force`: redraw even when nothing changed (open, a new category)
+local function refresh(force: boolean?)
 	if not isOpen then
 		return
 	end
 	local data = DataController.get() or {}
 	local derived = ProgressDataRules.derivedValues(data)
+	local state = stateOf(data, derived)
+	if not force and state == drawnState then
+		return
+	end
+	drawnState = state
 	updateCategories(readyCounts(data, derived))
 	buildList(data, derived)
+end
+
+-- several keys can change in one go (a snapshot): redraw once, after them
+local function queueRefresh()
+	if redrawQueued then
+		return
+	end
+	redrawQueued = true
+	task.defer(function()
+		redrawQueued = false
+		refresh()
+	end)
 end
 
 local function pick(cat: string)
@@ -728,7 +770,7 @@ local function pick(cat: string)
 	if scroll then
 		scroll.CanvasPosition = Vector2.zero
 	end
-	refresh()
+	refresh(true)
 	if scroll then
 		scroll.CanvasPosition = Vector2.zero
 	end
@@ -865,7 +907,7 @@ function AchievementBoardController.open()
 		w.show()
 		BaseEvents.StationOpened:Fire(STATION_ID)
 	end
-	refresh()
+	refresh(true)
 end
 
 function AchievementBoardController.close()
@@ -920,7 +962,7 @@ function AchievementBoardController.start()
 	end)
 	DataController.Changed:Connect(function(key: string)
 		if isOpen and WATCHED_KEYS[key] then
-			refresh()
+			queueRefresh()
 		end
 	end)
 end
