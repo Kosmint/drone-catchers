@@ -223,12 +223,55 @@ def i_buddy(p):
     p.poly([(250, 246), (250, 412), (176, 436), (140, 388), (176, 314)], hexc("#ffc2e2"))
 
 
+def i_trophy(p):
+    p.ell(116, 168, 74, 78, hexc("#ffb63c"), INK, W)
+    p.ell(396, 168, 74, 78, hexc("#ffb63c"), INK, W)
+    p.ell(116, 168, 34, 38, INK)
+    p.ell(396, 168, 34, 38, INK)
+    p.poly([(112, 60), (400, 60), (386, 214), (322, 300), (190, 300), (126, 214)], hexc("#ffd23c"), INK, W)
+    p.poly([(140, 86), (214, 86), (214, 276), (198, 276), (152, 206)], hexc("#fff0a0"))
+    p.rrect(226, 296, 286, 384, 8, hexc("#ffb63c"), INK, 20)
+    p.rrect(142, 376, 370, 462, 18, hexc("#a583f2"), INK, W)
+
+
+def i_book(p):
+    p.poly([(256, 120), (444, 74), (476, 92), (476, 406), (256, 456)], hexc("#39d5ff"), INK, W)
+    p.poly([(256, 120), (68, 74), (36, 92), (36, 406), (256, 456)], hexc("#1fa8e0"), INK, W)
+    p.poly([(256, 136), (420, 98), (420, 366), (256, 406)], hexc("#f4f8ff"), INK, 18)
+    p.poly([(256, 136), (92, 98), (92, 366), (256, 406)], hexc("#d5e2f7"), INK, 18)
+    for y in (176, 236, 296):
+        p.poly([(290, y + 4), (388, y - 18), (388, y + 2), (290, y + 24)], hexc("#8ea4c8"))
+        p.poly([(222, y + 4), (124, y - 18), (124, y + 2), (222, y + 24)], hexc("#8ea4c8"))
+
+
+def i_rift(p):
+    p.poly([(286, 26), (350, 150), (330, 236), (404, 322), (300, 486), (216, 388), (232, 292), (130, 206), (224, 128)],
+           hexc("#a04bff"), INK, 34)
+    p.poly([(284, 104), (312, 164), (284, 246), (340, 324), (294, 414), (256, 372), (276, 280), (196, 206), (256, 154)],
+           hexc("#ff8fe0"))
+    p.poly([(280, 168), (268, 246), (300, 324), (290, 358), (286, 290), (240, 212)], hexc("#ffffff"))
+    for x, y, r in ((92, 110, 22), (424, 132, 26), (108, 390, 28), (438, 428, 20)):
+        p.poly([(x, y - r), (x + r, y), (x, y + r), (x - r, y)], hexc("#c79bff"), INK, 14)
+
+
+def i_target(p):
+    for r, c in ((206, "#f4f8ff"), (150, "#ff5c6e"), (94, "#f4f8ff"), (42, "#ff5c6e")):
+        p.ell(244, 268, r, r, hexc(c), INK if r == 206 else None, W if r == 206 else 0)
+    p.poly([(236, 258), (392, 102), (410, 120), (254, 276)], hexc("#ffd23c"), INK, 16)
+    p.poly([(372, 128), (382, 56), (438, 18), (446, 66), (494, 74), (456, 130), (384, 140)], hexc("#39d5ff"), INK, 20)
+
+
+def i_arrow(p):
+    p.poly([(60, 196), (270, 196), (270, 92), (462, 256), (270, 420), (270, 316), (60, 316)], hexc("#8ea4c8"), INK, W)
+
+
 ICONS = [
     ("Coin", i_coin), ("Essence", i_essence), ("Title", i_title), ("Money", i_money), ("Protection", i_protection),
     ("Speed", i_speed), ("Time", i_time), ("Luck", i_luck), ("Lock", i_lock), ("Check", i_check),
     ("Battery", i_battery), ("Beam", i_beam), ("Range", i_range), ("Cargo", i_cargo), ("Scanner", i_scanner),
     ("Hull", i_hull), ("Engine", i_engine), ("Demand", i_demand), ("Gift", i_gift), ("Sparkle", i_sparkle),
-    ("Buddy", i_buddy),
+    ("Buddy", i_buddy), ("Trophy", i_trophy), ("Book", i_book), ("Rift", i_rift), ("Target", i_target),
+    ("Arrow", i_arrow),
 ]
 
 
