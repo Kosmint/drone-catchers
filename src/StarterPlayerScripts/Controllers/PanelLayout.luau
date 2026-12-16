@@ -9,6 +9,8 @@
 --     children see a logical screen of safe / scale, so MaxSize = min(maxSize, safe / scale - 2 *
 --     margin) and MinSize never beats MaxSize. A panel that ends up smaller than its design
 --     scrolls its content (each panel's body is a ScrollingFrame).
+--   * fitTo(panel, sizeOf) (#905): the panel's Size in offset = sizeOf(logical safe area), now and on
+--     every refit (no UISizeConstraint). PanelKit's list panels use it with PanelRules.listSize.
 --   * padHit(button, onActivated, minSize?, grow?): a small button keeps its look but gets an
 --     invisible touch area of at least minSize logical px (68 -> 44 real px at the 0.65 floor),
 --     centred, or grown only up / down when a neighbour sits right next to it.
@@ -40,7 +42,8 @@ PanelLayout.COVER_SIZE = UDim2.fromOffset(8000, 8000) -- logical px: 5200 real p
 type TroveLike = any
 
 type Fitted = { panel: GuiObject, constraint: UISizeConstraint, min: Vector2, max: Vector2, margin: number }
-type Entry = { scale: UIScale, fitted: { Fitted } }
+type Sized = { panel: GuiObject, sizeOf: (safe: Vector2) -> Vector2 }
+type Entry = { scale: UIScale, fitted: { Fitted }, sized: { Sized } }
 
 local entries: { [ScreenGui]: Entry } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -75,6 +78,11 @@ local function refit(sg: ScreenGui, f: Fitted)
 	f.constraint.MinSize = Vector2.new(math.min(f.min.X, maxX), math.min(f.min.Y, maxY))
 end
 
+local function resize(sg: ScreenGui, z: Sized)
+	local size = z.sizeOf(PanelLayout.logicalSize(sg))
+	z.panel.Size = UDim2.fromOffset(math.max(1, size.X), math.max(1, size.Y))
+end
+
 local function refitAll(sg: ScreenGui)
 	local e = entries[sg]
 	if not e then
@@ -88,6 +96,14 @@ local function refitAll(sg: ScreenGui)
 			table.remove(e.fitted, i) -- a rebuilt panel's old entry
 		end
 	end
+	for i = #e.sized, 1, -1 do
+		local z = e.sized[i]
+		if z.panel.Parent then
+			resize(sg, z)
+		else
+			table.remove(e.sized, i)
+		end
+	end
 end
 
 function PanelLayout.bindScale(sg: ScreenGui, trove: TroveLike): UIScale
@@ -99,7 +115,7 @@ function PanelLayout.bindScale(sg: ScreenGui, trove: TroveLike): UIScale
 	local uiScale = Instance.new("UIScale")
 	uiScale.Name = "PanelScale"
 	uiScale.Parent = sg
-	entries[sg] = { scale = uiScale, fitted = {} }
+	entries[sg] = { scale = uiScale, fitted = {}, sized = {} }
 	trove:Add(uiScale)
 
 	local camConn: RBXScriptConnection? = nil
@@ -169,6 +185,31 @@ function PanelLayout.fit(panel: GuiObject, minSize: Vector2, maxSize: Vector2, m
 		cons.MinSize, cons.MaxSize = minSize, maxSize
 	end
 	return cons
+end
+
+-- Size `panel` (a child of a bindScale'd ScreenGui, any depth) in offset from the logical safe area:
+-- panel.Size = sizeOf(safe), now and on every viewport / rotation / safe-area change, until the
+-- panel or the ScreenGui's trove goes. sizeOf must already keep the panel inside `safe`.
+function PanelLayout.fitTo(panel: GuiObject, sizeOf: (safe: Vector2) -> Vector2)
+	local sg = panel:FindFirstAncestorOfClass("ScreenGui")
+	if not sg then
+		warn("[PanelLayout] fitTo on a panel outside a ScreenGui: " .. panel:GetFullName())
+		return
+	end
+	local z: Sized = { panel = panel, sizeOf = sizeOf }
+	local e = entries[sg]
+	if e then
+		table.insert(e.sized, z)
+		panel.Destroying:Once(function()
+			local i = table.find(e.sized, z)
+			if i then
+				table.remove(e.sized, i)
+			end
+		end)
+	else
+		warn("[PanelLayout] fitTo before bindScale: " .. panel:GetFullName())
+	end
+	resize(sg, z)
 end
 
 -- Give a small button a touch area of at least `minSize` logical px without changing its look: an
