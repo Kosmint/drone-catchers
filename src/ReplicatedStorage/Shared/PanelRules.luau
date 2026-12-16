@@ -45,18 +45,31 @@ PanelRules.MIN_TEXT = 14 -- no text is ever smaller (9 real px at the 0.65 phone
 
 export type Weight = "Black" | "Bold" | "Medium"
 export type TextRole = { size: number, weight: Weight }
+export type TextRoles = {
+	title: TextRole,
+	section: TextRole,
+	name: TextRole,
+	button: TextRole,
+	body: TextRole,
+	note: TextRole,
+	eyebrow: TextRole,
+}
 export type Role = "title" | "section" | "name" | "button" | "body" | "note" | "eyebrow"
+
+local function role(size: number, weight: Weight): TextRole
+	return table.freeze({ size = size, weight = weight })
+end
 
 -- text roles ("Text roles"); fonts are mapped in PanelKit (GothamBlack / GothamBold / GothamMedium)
 PanelRules.TEXT = table.freeze({
-	title = table.freeze({ size = 26, weight = "Black" }) :: TextRole,
-	section = table.freeze({ size = 18, weight = "Black" }) :: TextRole,
-	name = table.freeze({ size = 17, weight = "Black" }) :: TextRole,
-	button = table.freeze({ size = 16, weight = "Black" }) :: TextRole,
-	body = table.freeze({ size = 15, weight = "Bold" }) :: TextRole,
-	note = table.freeze({ size = 14, weight = "Medium" }) :: TextRole,
-	eyebrow = table.freeze({ size = 14, weight = "Bold" }) :: TextRole,
-})
+	title = role(26, "Black"), -- panel title
+	section = role(18, "Black"), -- column and group headings, prices
+	name = role(17, "Black"), -- creature, item, upgrade
+	button = role(16, "Black"), -- always smaller than the name next to it
+	body = role(15, "Bold"), -- what it does, values
+	note = role(14, "Medium"), -- rarity line, hints, small print
+	eyebrow = role(14, "Bold"), -- the line above the title (accent colour)
+}) :: TextRoles
 
 local function round(x: number): number
 	return math.floor(x + 0.5)
