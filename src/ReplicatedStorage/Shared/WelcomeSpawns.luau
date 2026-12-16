@@ -9,7 +9,9 @@
 -- plan. The creatures are normal plan entries (catch validation, cargo and value as always). Without
 -- the flag nothing here runs and the plan is the one SpawnGen always built.
 --
---   add(plan, nextId, nextGroup)   puts the creatures at the front of the deploy zone's queue
+--   ID_BASE = 90_000               creature i gets id ID_BASE + i (fixed: the plan's last id depends on the
+--                                  final max altitude, which the client may not know yet)
+--   add(plan, nextGroup)           puts the creatures at the front of the deploy zone's queue
 --   hoverY() -> number             altitude where a drone that nobody steers comes to rest
 -- Reads no Roblox services; covered by scripts/tests/WelcomeSpawns.spec.luau.
 
@@ -18,6 +20,10 @@ local Balance = require(Shared.Config.Balance)
 local Creatures = require(Shared.Config.Creatures)
 
 local WelcomeSpawns = {}
+
+-- Fixed id base: below EventSpawns.ID_OFFSET (100_000) and inside the server's id checks. Plan ids
+-- stay far below it (a few hundred), so nothing collides.
+WelcomeSpawns.ID_BASE = 90_000
 
 -- own Random stream: the rest of the plan keeps its draws
 local SALT = 856_001
@@ -44,9 +50,9 @@ function WelcomeSpawns.hoverY(): number
 	return F.deployAltitude + F.deploySpeed / F.drag
 end
 
--- plan: SpawnGen.Plan (typed any: SpawnGen requires this module). nextId / nextGroup = the first
--- unused spawn id and group number of the plan.
-function WelcomeSpawns.add(plan: any, nextId: number, nextGroup: number)
+-- plan: SpawnGen.Plan (typed any: SpawnGen requires this module). nextGroup = the first
+-- unused group number of the plan (only used to tell groups apart inside one queue).
+function WelcomeSpawns.add(plan: any, nextGroup: number)
 	local hover = WelcomeSpawns.hoverY()
 	local zp: any = nil
 	for _, z in plan.zones do
@@ -81,7 +87,7 @@ function WelcomeSpawns.add(plan: any, nextId: number, nextGroup: number)
 	for i, slot in WelcomeSpawns.SLOTS do
 		local dir = side * slot.side
 		local s = {
-			id = nextId + i - 1,
+			id = WelcomeSpawns.ID_BASE + i,
 			creature = pool[(first + i - 1) % #pool + 1].id, -- mixed kinds, not three of the same
 			zone = zp.zone,
 			index = i,

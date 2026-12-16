@@ -463,6 +463,7 @@ type LaunchReply =
 		batteryOnCatch: number,
 		ascentSeconds: number,
 		countMult: number,
+		welcome: boolean,
 		sunlightDrain: number,
 		skyEvents: { SkyEventSchedule.Occurrence },
 		zoneEvents: SpawnGen.ZoneInputs,

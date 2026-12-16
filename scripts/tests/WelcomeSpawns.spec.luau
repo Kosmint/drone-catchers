@@ -184,5 +184,53 @@ do
 	check(#SpawnGen.build(1, 1, 0, nil, nil, nil, nil, true).zones == 0, "no reachable zone: no creatures, no error")
 end
 
+-- ids are fixed: the same for any max altitude, below the event ids, no collisions (#870)
+do
+	local ok, same, below, fresh = true, true, true, true
+	for seed = 1, 50 do
+		local sd = seed * 7919 + 13
+		local a = SpawnGen.build(sd, 1, 260, nil, 1, nil, 1.3, true)
+		local b = SpawnGen.build(sd, 1, 286, nil, 1, nil, 1.3, true)
+		for i = 1, N do
+			local sa, sb = a.zones[1].queue[i], b.zones[1].queue[i]
+			if sa.id ~= WelcomeSpawns.ID_BASE + i then
+				ok = false
+			end
+			for _, f in { "id", "creature", "x", "y" } do
+				if (sa :: any)[f] ~= (sb :: any)[f] then
+					same = false
+				end
+			end
+			below = below and sa.id < EventSpawns.ID_OFFSET
+		end
+		local seen = {}
+		for _, z in b.zones do
+			for _, s in z.queue do
+				if seen[s.id] then
+					fresh = false
+				end
+				seen[s.id] = true
+			end
+		end
+		local n = 0
+		for _ in b.byId do
+			n += 1
+		end
+		fresh = fresh
+			and n
+				== #(function()
+					local t = {}
+					for _ in seen do
+						table.insert(t, 1)
+					end
+					return t
+				end)()
+	end
+	check(ok, "welcome ids are ID_BASE + i")
+	check(same, "ids, creatures, x and y are the same for max altitude 260 and 286")
+	check(below, "welcome ids are below EventSpawns.ID_OFFSET")
+	check(fresh, "welcome ids don't collide with other ids of the plan")
+end
+
 print(`WelcomeSpawns: {passed} passed, {failures} failed`)
 process.exit(if failures == 0 then 0 else 1)
