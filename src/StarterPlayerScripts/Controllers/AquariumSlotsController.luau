@@ -80,7 +80,7 @@ local EMPTY_ICON = 56 -- the icon over the empty list
 local ROW_H = 88 -- one creature row: 3 rows + ~20 px of the next on a phone
 local ROW_PIC = 64
 local BOOST_ICON = 26
-local PLACE_W = 104
+local PLACE_W = 116
 local DIM = 0.5 -- text transparency of a boost that isn't live yet / an empty family tab
 local DOUBLE_TAP = 0.05 -- s: one press reaches the X and its touch pad only once
 
@@ -812,7 +812,7 @@ local function createCandidateRow(parent: Frame): CandidateRow
 		end,
 		props = { Name = "Place", Size = UDim2.fromOffset(PLACE_W, R.BUTTON_H), LayoutOrder = 4 },
 	})
-	place.root.TextWrapped = true -- "SLOTS FULL" takes two lines in the 104 px button
+	place.root.TextWrapped = true -- safety net: "SLOTS FULL" fits one line in the 116 px button
 
 	row = {
 		root = card,

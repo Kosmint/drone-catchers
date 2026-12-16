@@ -366,14 +366,29 @@ local function bindFeedback(
 	return paint
 end
 
+-- The touch pad size (width, height) of a button in a column: as high as the button plus the gap to
+-- its neighbours (never over PanelLayout.MIN_HIT), as wide as the button itself. Rows: `along = "X"`.
+function PanelKit.stackHit(buttonSize: number, gap: number?, along: ("X" | "Y")?): Vector2
+	local n = PanelRules.padSize(buttonSize, gap or PanelRules.SMALL_GAP, PanelLayout.MIN_HIT)
+	return if along == "X" then Vector2.new(n, 0) else Vector2.new(0, n)
+end
+
 -- The one button: BUTTON_H high, TEXT_PAD each side of its text (grows with the text unless props
 -- give a Size), a touch area of at least 68 logical px. Disabled = grey with muted text, not Active,
 -- and onActivated is not called: put the reason in its text ("SLOTS FULL", "NEED 1.2K").
 -- The touch pad is centred; `grow = "up" | "down"` grows it to one side only, for two buttons stacked
--- closer than 24 px (PanelLayout.padHit).
+-- closer than 24 px (PanelLayout.padHit). `hit` = the pad's minimum width, height: buttons stacked in a
+-- column / row pass PanelKit.stackHit(...), so their pads never cover each other.
 function PanelKit.button(
 	parent: Instance,
-	opts: { text: string, style: Style, onActivated: () -> (), props: Props?, grow: ("up" | "down")? }
+	opts: {
+		text: string,
+		style: Style,
+		onActivated: () -> (),
+		props: Props?,
+		grow: ("up" | "down")?,
+		hit: Vector2?,
+	}
 ): Button
 	local r = PanelRules.TEXT.button
 	local style: Style = opts.style
@@ -409,7 +424,7 @@ function PanelKit.button(
 		opts.onActivated()
 	end
 	btn.Activated:Connect(fire)
-	local pad = PanelLayout.padHit(btn, fire, nil, opts.grow)
+	local pad = PanelLayout.padHit(btn, fire, opts.hit, opts.grow)
 
 	local look = lookOf(style, enabled)
 	local paint = bindFeedback(btn, { btn, pad }, scale, function()
@@ -954,18 +969,35 @@ function PanelKit.window(opts: WindowOpts): Window
 		Parent = gui,
 	})
 	layer:SetAttribute("UiDecor", true)
+	local message: Frame? = nil
+	-- The pill sits centred on the panel's bottom edge; where the screen ends too soon (a phone) it
+	-- moves up to stay EDGE_INSET inside the ScreenGui. Runs on every resize / move of the panel.
+	local function placeMessage()
+		local m = message
+		if not m or not m.Parent or popping() then
+			return
+		end
+		local k = math.max(guiScale.Scale, 0.01)
+		local panelBottom = panel.AbsolutePosition.Y + panel.AbsoluteSize.Y
+		local roomBelow = (gui.AbsolutePosition.Y + gui.AbsoluteSize.Y - panelBottom) / k
+		local pillH = if m.AbsoluteSize.Y > 0 then m.AbsoluteSize.Y / k else PanelRules.PILL_H
+		local y = PanelRules.pillCenterY(layer.Size.Y.Offset, pillH, roomBelow, PanelRules.EDGE_INSET)
+		m.Position = UDim2.new(0.5, 0, 0, y)
+	end
 	local function syncLayer()
 		if popping() then
 			return
 		end
 		local k = math.max(guiScale.Scale * openScale.Scale, 0.01)
 		layer.Size = UDim2.fromOffset(panel.AbsoluteSize.X / k, panel.AbsoluteSize.Y / k)
+		placeMessage()
 	end
 	trove:Connect(panel:GetPropertyChangedSignal("AbsoluteSize"), syncLayer)
+	trove:Connect(panel:GetPropertyChangedSignal("AbsolutePosition"), placeMessage)
+	trove:Connect(gui:GetPropertyChangedSignal("AbsoluteSize"), placeMessage)
 	syncLayer()
 	table.insert(afterPop, syncLayer)
 
-	local message: Frame? = nil
 	local messageThread: thread? = nil
 	local function clearMessage()
 		if messageThread then
@@ -1039,6 +1071,9 @@ function PanelKit.window(opts: WindowOpts): Window
 			end
 			local m = p.root
 			message = m
+			placeMessage()
+			-- the pill's own height is known only after its first layout pass
+			m:GetPropertyChangedSignal("AbsoluteSize"):Once(placeMessage)
 			messageThread = task.delay(MESSAGE_SECONDS, function()
 				messageThread = nil
 				if message ~= m then
