@@ -3,12 +3,14 @@
 -- (plan/00_GAME_DESIGN.md §12b), built with PanelKit (plan/03_ART_AND_AUDIO.md section 4a).
 -- The board's ProximityPrompt carries the CollectionService tag "AchievementBoard" (the lead builds
 -- it in Studio); this controller only finds it and opens the panel.
---   * left column: the six categories + Titles as a vertical list, an amber badge = tracks to claim
---   * right column: the tracks of that category, one card each: the next reward as pictures, the
---     name and a bar with one step per tier, then CLAIM / "38 to go" / DONE. Claimable tracks
---     first, then open ones, then finished ones.
---   * Titles: one card per title of Config/Achievements: EQUIP / EQUIPPED, or locked + where it
---     comes from
+--   * left column: All + the six categories, each with its icon; an amber badge = tracks to claim.
+--     The board opens on All: claimable tracks first, then open ones (closest to their next tier
+--     first), then finished ones. A category filters that list.
+--   * right column: one card per track, in columns that line up: the category icon; the name, what
+--     to do (Shared/AchievementText) and a bar with one step per tier; the next reward as pictures;
+--     then CLAIM / "2 / 10" (+ "Tier 1 of 2") / DONE.
+--   * header: a TITLES 1/4 button left of the wallet switches the right column to the titles: EQUIP /
+--     EQUIPPED, or locked + what to do for it
 -- The server decides everything (ClaimAchievement / EquipTitle); this asks and redraws from
 -- `data.achievements` and `data.titles`. Closes via X / Esc / B only (PanelKit / PanelClose).
 
@@ -18,6 +20,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
 local AchievementRules = require(Shared.AchievementRules)
+local AchievementText = require(Shared.AchievementText)
 local Config = require(Shared.Config.Achievements)
 local Net = require(Shared.Net)
 local NumberFormat = require(Shared.Util.NumberFormat)
@@ -26,6 +29,7 @@ local Potions = require(Shared.Config.Potions)
 local ProgressDataRules = require(Shared.ProgressDataRules)
 local PurchaseNotice = require(Shared.PurchaseNotice)
 local Trove = require(Shared.Util.Trove)
+local UiIcons = require(Shared.Config.UiIcons)
 
 local Controllers = script.Parent
 local BaseEvents = require(Controllers.BaseEvents)
@@ -43,28 +47,44 @@ local C = PanelKit.C
 
 local STATION_ID = "AchievementBoard"
 local TAG = "AchievementBoard"
-local TITLES = "Titles"
--- the six track categories, then the Titles page
-local CATEGORIES: { string } = table.clone(Config.categories)
-table.insert(CATEGORIES, TITLES)
+local ALL = "All"
+local TITLES = "Titles" -- the header button's page (not in the left column)
+-- the left column: All, then the six track categories
+local CATEGORIES: { string } = { ALL }
+for _, cat in Config.categories do
+	table.insert(CATEGORIES, cat)
+end
+-- each entry's icon (Config/UiIcons), also the icon on its tracks' cards
+local CATEGORY_ICONS: { [string]: string } = {
+	All = "Trophy",
+	Rocket = "Engine",
+	Collection = "Book",
+	Rarity = "Sparkle",
+	Rifts = "Rift",
+	Skill = "Target",
+	Economy = "Coin",
+}
 
 -- layout of this panel (logical px); spacing comes from PanelRules
 local CATEGORY_W = 200 -- the left column
+local CATEGORY_ICON = 24
 local CARD_H = 104 -- a track card: 3 whole cards + a peek of the next on a phone
 local TITLE_CARD_H = 72
-local TILE = 72 -- one reward picture
-local TILE_ICON = 40
-local TILE_CORNER = 10
-local MAX_TILES = 3
-local END_W = 132 -- the right end of a card (CLAIM / to go / DONE)
+local CARD_ICON = 56 -- the category icon at a card's left end
+local REWARDS_W = 188 -- the rewards column: 3 rewards of REWARD_W, REWARD_GAP apart
+local REWARD_W = 56
+local REWARD_GAP = 10
+local REWARD_ICON = 40
+local MAX_REWARDS = 3 -- more: the first 2 and "+N"
+local END_W = 124 -- the right end of a card (CLAIM / 2 / 10 / DONE)
 local BAR_H = 12
 local BAR_STEP_GAP = 4
-local STACK_GAP = 6 -- name / bar / numbers in the middle of a card
+local STACK_GAP = 6 -- name / task / bar in the middle of a card
 local BADGE_H = 24
 local BADGE_PAD = 7
 local STATE_ICON = 24 -- Check / Lock at a card's right end
 local TITLE_ICON = 40
-local DIM = 0.6 -- how much a finished track's reward tiles / a locked title fade
+local DIM = 0.6 -- how much a finished track's rewards / a locked title's icon fade
 
 -- refresh the board when one of these profile keys changes (derived track values included)
 local WATCHED_KEYS: { [string]: boolean } = {
@@ -93,6 +113,14 @@ local connectedPrompts: { [ProximityPrompt]: boolean } = {}
 local tracksScroll: ScrollingFrame? = nil
 local categoryButtons: { [string]: PanelKit.Button } = {}
 local categoryBadges: { [string]: { root: Frame, label: TextLabel } } = {}
+local titlesButton: PanelKit.Button? = nil
+
+-- a category's icon; Trophy / Book / Rift / Target arrive with #941, until then the Title icon
+-- stands in (no "no UiIcons entry" warning per card)
+local function categoryIcon(cat: string): string
+	local name = CATEGORY_ICONS[cat] or "Title"
+	return if UiIcons[name] ~= nil then name else "Title"
+end
 
 local function isAtBase(): boolean
 	return ExpeditionController.isAtBase() and not FlightController.state.active
@@ -132,16 +160,28 @@ local function titleName(id: string): string
 	return if t then t.name else id
 end
 
--- "Engine Tuner, tier 4": the track tier that gives a title, read from Config/Achievements
+-- "Catch 10K creatures": what to do for the track tier that gives a title (Config/Achievements)
 local function titleSource(id: string): string?
 	for _, track in Config.tracks do
-		for i, tier in track.tiers do
+		for _, tier in track.tiers do
 			if tier.reward.title == id then
-				return string.format("%s, tier %d", track.name, i)
+				local text = AchievementText.task(track, tier.goal)
+				return if text ~= "" then text else track.name
 			end
 		end
 	end
 	return nil
+end
+
+-- the share of the current tier done (0..1); 1 for a finished track
+local function tierShare(track: Track, progress: number, claimed: number): number
+	local i = claimed + 1
+	if i > #track.tiers then
+		return 1
+	end
+	local from = if i > 1 then track.tiers[i - 1].goal else 0
+	local to = track.tiers[i].goal
+	return if to > from then math.clamp((progress - from) / (to - from), 0, 1) else 1
 end
 
 local function ownedTitles(data: any): ({ [string]: boolean }, string)
@@ -391,43 +431,41 @@ end
 ----------------------------------------------------------------------------
 -- track cards
 ----------------------------------------------------------------------------
-local function buildTile(parent: Instance, tile: RewardTile, order: number)
+local function buildReward(parent: Instance, tile: RewardTile, order: number)
 	local box = frame(parent, {
 		Name = "Reward",
 		LayoutOrder = order,
-		BackgroundColor3 = C.track, -- darker than the card
-		BackgroundTransparency = 0,
-		Size = UDim2.fromOffset(TILE, TILE),
+		Size = UDim2.fromOffset(REWARD_W, REWARD_ICON + PanelRules.TEXT.body.size + 6),
 	})
-	corner(box, TILE_CORNER)
 	local slot = frame(box, {
 		Name = "Icon",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 5),
-		Size = UDim2.fromOffset(TILE_ICON, TILE_ICON),
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.fromOffset(REWARD_ICON, REWARD_ICON),
 	})
 	local def = tile.potion
 	if def then
-		PotionIcon.build(slot, def.color, TILE_ICON, def.stat, PotionIcon.tierOf(def.id))
+		PotionIcon.build(slot, def.color, REWARD_ICON, def.stat, PotionIcon.tierOf(def.id))
 	elseif tile.icon then
-		PanelKit.icon(slot, tile.icon, TILE_ICON)
+		PanelKit.icon(slot, tile.icon, REWARD_ICON)
 	end
 	PanelKit.text(box, tile.role, {
 		Name = "Amount",
 		Text = tile.amount,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -3),
-		Size = UDim2.new(1, -4, 0, 20),
+		Position = UDim2.fromScale(0.5, 1),
+		Size = UDim2.new(1, 0, 0, PanelRules.TEXT.body.size + 6),
 	})
 end
 
 -- the bar: one step per tier; done tiers green, the current one with its share of that step
 local function buildBar(parent: Instance, track: Track, progress: number, claimed: number, claimable: boolean)
 	local n = #track.tiers
-	local bar = frame(parent, { Name = "Bar", LayoutOrder = 2, Size = UDim2.new(1, 0, 0, BAR_H) })
+	local bar = frame(parent, { Name = "Bar", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, BAR_H) })
 	listLayout(bar, true, BAR_STEP_GAP)
 	local stepW = UDim2.new(1 / n, -math.ceil(BAR_STEP_GAP * (n - 1) / n), 1, 0)
+	local current = tierShare(track, progress, claimed)
 	for i = 1, n do
 		local step = frame(bar, {
 			Name = "Step" .. i,
@@ -438,14 +476,7 @@ local function buildBar(parent: Instance, track: Track, progress: number, claime
 			ClipsDescendants = true,
 		})
 		corner(step, BAR_H // 2)
-		local share = 0
-		if i <= claimed then
-			share = 1
-		elseif i == claimed + 1 then
-			local from = if i > 1 then track.tiers[i - 1].goal else 0
-			local to = track.tiers[i].goal
-			share = if to > from then math.clamp((progress - from) / (to - from), 0, 1) else 1
-		end
+		local share = if i <= claimed then 1 elseif i == claimed + 1 then current else 0
 		if share > 0 then
 			local f = frame(step, {
 				Name = "Fill",
@@ -458,6 +489,8 @@ local function buildBar(parent: Instance, track: Track, progress: number, claime
 	end
 end
 
+-- One card, four columns that line up from card to card: the category icon | name, what to do,
+-- bar | the next reward (the last one when all is done) as pictures | CLAIM / 2 / 10 / DONE.
 local function buildTrackCard(
 	scroll: Instance,
 	track: Track,
@@ -487,60 +520,55 @@ local function buildTrackCard(
 	local row = frame(card, { Name = "Row", Size = UDim2.fromScale(1, 1) })
 	listLayout(row, true, PanelRules.SECTION)
 
-	-- the next reward (the last one when all is done) as pictures
+	-- the category icon, no box behind it
+	PanelKit.icon(row, categoryIcon(track.category), CARD_ICON, { Name = "Group", LayoutOrder = 1 })
+
+	-- the middle: name, what to do, bar
+	local middle = frame(row, { Name = "Middle", LayoutOrder = 2, Size = UDim2.fromScale(0, 1) })
+	fill(middle)
+	listLayout(middle, false, STACK_GAP)
+	PanelKit.text(middle, "name", {
+		Name = "Name",
+		Text = track.name,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		LayoutOrder = 1,
+	})
+	PanelKit.text(middle, "body", {
+		Name = "Task",
+		Text = AchievementText.task(track, tier.goal),
+		TextColor3 = C.muted,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		LayoutOrder = 2,
+	})
+	buildBar(middle, track, progress, claimed, claimTier ~= nil)
+
+	-- the rewards: a fixed width, right aligned, no boxes; more than 3: the first 2 and "+N"
 	local rewards = frame(row, {
 		Name = "Rewards",
-		LayoutOrder = 1,
-		AutomaticSize = Enum.AutomaticSize.X,
-		Size = UDim2.fromScale(0, 1),
+		LayoutOrder = 3,
+		Size = UDim2.new(0, REWARDS_W, 1, 0),
 	})
-	listLayout(rewards, true, PanelRules.SMALL_GAP)
+	listLayout(rewards, true, REWARD_GAP).HorizontalAlignment = Enum.HorizontalAlignment.Right
 	local tiles = rewardTiles(tier.reward)
-	for i = 1, math.min(#tiles, MAX_TILES) do
-		buildTile(rewards, tiles[i], i)
+	local shown = if #tiles > MAX_REWARDS then MAX_REWARDS - 1 else #tiles
+	for i = 1, shown do
+		buildReward(rewards, tiles[i], i)
 	end
-	if #tiles > MAX_TILES then
-		PanelKit.text(rewards, "note", {
+	if #tiles > shown then
+		PanelKit.text(rewards, "body", {
 			Name = "More",
-			Text = string.format("+%d more", #tiles - MAX_TILES),
-			LayoutOrder = MAX_TILES + 1,
-			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.fromOffset(0, 20),
+			Text = "+" .. (#tiles - shown),
+			TextXAlignment = Enum.TextXAlignment.Center,
+			LayoutOrder = MAX_REWARDS,
+			Size = UDim2.fromOffset(REWARD_W, REWARD_ICON),
 		})
 	end
 	if allDone then
 		dim(rewards)
 	end
 
-	-- the middle: name, bar, numbers
-	local middle = frame(row, { Name = "Middle", LayoutOrder = 2, Size = UDim2.fromScale(0, 1) })
-	fill(middle)
-	listLayout(middle, false, STACK_GAP)
-	PanelKit.text(middle, "name", { Name = "Name", Text = track.name, LayoutOrder = 1 })
-	buildBar(middle, track, progress, claimed, claimTier ~= nil)
-	local numbers = frame(middle, {
-		Name = "Numbers",
-		LayoutOrder = 3,
-		Size = UDim2.new(1, 0, 0, PanelRules.TEXT.body.size + 6),
-	})
-	PanelKit.text(numbers, "body", {
-		Name = "Progress",
-		Text = string.format("%s / %s", NumberFormat.short(math.min(progress, goal)), NumberFormat.short(goal)),
-		Size = UDim2.fromScale(0.5, 1),
-	})
-	if n > 1 then
-		PanelKit.text(numbers, "note", {
-			Name = "Tier",
-			Text = string.format("Tier %d of %d", shownIndex, n),
-			TextXAlignment = Enum.TextXAlignment.Right,
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.fromScale(1, 0),
-			Size = UDim2.fromScale(0.5, 1),
-		})
-	end
-
 	-- the right end
-	local right = frame(row, { Name = "End", LayoutOrder = 3, Size = UDim2.new(0, END_W, 1, 0) })
+	local right = frame(row, { Name = "End", LayoutOrder = 4, Size = UDim2.new(0, END_W, 1, 0) })
 	if claimTier then
 		local tierIndex = claimTier
 		PanelKit.button(right, {
@@ -569,13 +597,21 @@ local function buildTrackCard(
 			Size = UDim2.fromOffset(0, STATE_ICON),
 		})
 	else
-		PanelKit.text(right, "note", {
-			Name = "ToGo",
-			Text = NumberFormat.short(math.max(0, goal - progress)) .. " to go",
+		listLayout(right, false, 0, true)
+		PanelKit.text(right, "section", {
+			Name = "Progress",
+			Text = string.format("%s / %s", NumberFormat.short(math.min(progress, goal)), NumberFormat.short(goal)),
 			TextXAlignment = Enum.TextXAlignment.Center,
-			TextWrapped = true,
-			Size = UDim2.fromScale(1, 1),
+			LayoutOrder = 1,
 		})
+		if n > 1 then
+			PanelKit.text(right, "note", {
+				Name = "Tier",
+				Text = string.format("Tier %d of %d", shownIndex, n),
+				TextXAlignment = Enum.TextXAlignment.Center,
+				LayoutOrder = 2,
+			})
+		end
 	end
 end
 
@@ -596,7 +632,7 @@ local function buildTitleCard(scroll: Instance, id: string, order: number, owned
 	local look = frame(row, { Name = "Look", LayoutOrder = 1, Size = UDim2.fromScale(0, 1) })
 	fill(look)
 	listLayout(look, true, PanelRules.SECTION)
-	PanelKit.icon(look, "Title", TITLE_ICON, { LayoutOrder = 1 })
+	local titleIcon = PanelKit.icon(look, "Title", TITLE_ICON, { LayoutOrder = 1 })
 	local words = frame(look, { Name = "Words", LayoutOrder = 2, Size = UDim2.fromScale(0, 1) })
 	fill(words)
 	listLayout(words, false, 0)
@@ -632,7 +668,8 @@ local function buildTitleCard(scroll: Instance, id: string, order: number, owned
 			},
 		})
 	else
-		dim(look)
+		-- only the icon fades: the name and what to do for it stay readable
+		dim(titleIcon)
 		listLayout(right, true, 0, true)
 		PanelKit.icon(right, "Lock", STATE_ICON, { LayoutOrder = 1 })
 	end
@@ -641,18 +678,30 @@ end
 ----------------------------------------------------------------------------
 -- redraw
 ----------------------------------------------------------------------------
--- tracks with something to claim, per category
+-- tracks with something to claim, per category and in all (ALL)
 local function readyCounts(data: any, derived: { [string]: number }): { [string]: number }
 	local counts: { [string]: number } = {}
 	for _, track in Config.tracks do
 		if claimableOf(track, entryOf(data, track.id), derived) then
 			counts[track.category] = (counts[track.category] or 0) + 1
+			counts[ALL] = (counts[ALL] or 0) + 1
 		end
 	end
 	return counts
 end
 
-local function updateCategories(counts: { [string]: number })
+local function titlesText(data: any): string
+	local owned = ownedTitles(data)
+	local n = 0
+	for _, t in Config.titles do
+		if owned[t.id] then
+			n += 1
+		end
+	end
+	return string.format("TITLES %d/%d", n, #Config.titles)
+end
+
+local function updateCategories(data: any, counts: { [string]: number })
 	for _, cat in CATEGORIES do
 		local btn = categoryButtons[cat]
 		if btn then
@@ -665,6 +714,46 @@ local function updateCategories(counts: { [string]: number })
 			badge.label.Text = tostring(n)
 		end
 	end
+	local tb = titlesButton
+	if tb then
+		tb.set(titlesText(data), true, if currentCategory == TITLES then "primary" else "quiet")
+	end
+end
+
+-- the tracks of the picked category (all of them on All): claimable first (config order), then
+-- open ones closest to their next tier first, then finished ones (config order)
+local function shownTracks(data: any, derived: { [string]: number }): { Track }
+	local ready: { Track } = {}
+	local open: { { track: Track, share: number, index: number } } = {}
+	local done: { Track } = {}
+	for i, track in Config.tracks do
+		if currentCategory == ALL or track.category == currentCategory then
+			local e = entryOf(data, track.id)
+			local claimed = claimedOf(track, e)
+			if claimableOf(track, e, derived) then
+				table.insert(ready, track)
+			elseif claimed >= #track.tiers then
+				table.insert(done, track)
+			else
+				local progress = AchievementRules.progressOf(track :: any, e, derived)
+				table.insert(open, { track = track, share = tierShare(track, progress, claimed), index = i })
+			end
+		end
+	end
+	table.sort(open, function(a, b)
+		if a.share ~= b.share then
+			return a.share > b.share
+		end
+		return a.index < b.index
+	end)
+	local out = ready
+	for _, o in open do
+		table.insert(out, o.track)
+	end
+	for _, track in done do
+		table.insert(out, track)
+	end
+	return out
 end
 
 local function buildList(data: any, derived: { [string]: number })
@@ -680,26 +769,11 @@ local function buildList(data: any, derived: { [string]: number })
 			buildTitleCard(scroll, t.id, i, owned[t.id] == true, t.id == equipped)
 		end
 	else
-		-- claimable first, then open, then finished; config order inside each group
-		local groups: { { Track } } = { {}, {}, {} }
-		for _, track in Config.tracks do
-			if track.category == currentCategory then
-				local e = entryOf(data, track.id)
-				local g = if claimableOf(track, e, derived)
-					then 1
-					elseif claimedOf(track, e) >= #track.tiers then 3
-					else 2
-				table.insert(groups[g], track)
-			end
+		local tracks = shownTracks(data, derived)
+		for order, track in tracks do
+			buildTrackCard(scroll, track, order, entryOf(data, track.id), derived)
 		end
-		local order = 0
-		for _, group in groups do
-			for _, track in group do
-				order += 1
-				buildTrackCard(scroll, track, order, entryOf(data, track.id), derived)
-			end
-		end
-		if order == 0 then
+		if #tracks == 0 then
 			PanelKit.text(scroll, "body", { Text = "Nothing here yet.", TextColor3 = C.muted })
 		end
 	end
@@ -745,7 +819,7 @@ local function refresh(force: boolean?)
 		return
 	end
 	drawnState = state
-	updateCategories(readyCounts(data, derived))
+	updateCategories(data, readyCounts(data, derived))
 	buildList(data, derived)
 end
 
@@ -806,6 +880,17 @@ local function buildCategoryButton(column: Instance, cat: string, order: number)
 		},
 	})
 	categoryButtons[cat] = btn
+	-- the icon left of the text: widen the button's left padding and hang the icon in it
+	local iconGap = PanelRules.SMALL_GAP
+	local btnPad = btn.root:FindFirstChildOfClass("UIPadding")
+	if btnPad then
+		btnPad.PaddingLeft = UDim.new(0, PanelRules.TEXT_PAD + CATEGORY_ICON + iconGap)
+	end
+	PanelKit.icon(btn.root, categoryIcon(cat), CATEGORY_ICON, {
+		Name = "Icon",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, -(CATEGORY_ICON + iconGap), 0.5, 0),
+	})
 	local badge = frame(btn.root, {
 		Name = "Badge",
 		AnchorPoint = Vector2.new(1, 0.5),
@@ -852,7 +937,23 @@ local function buildWindow(): PanelKit.Window
 		wallet = true,
 	})
 
-	-- left column: the categories
+	-- header: TITLES 1/4, left of the wallet (the wallet pill keeps LayoutOrder 0)
+	local tb = PanelKit.button(w.headerRight, {
+		text = "TITLES",
+		style = "quiet",
+		onActivated = function()
+			pick(TITLES)
+		end,
+		props = { Name = "Titles", LayoutOrder = -1 },
+	})
+	titlesButton = tb
+	trove:Add(function()
+		if titlesButton == tb then
+			titlesButton = nil
+		end
+	end)
+
+	-- left column: All + the categories
 	local column = frame(w.body, { Name = "Categories", Size = UDim2.new(0, CATEGORY_W, 1, 0) })
 	listLayout(column, false, PanelRules.SMALL_GAP).VerticalAlignment = Enum.VerticalAlignment.Top
 	for i, cat in CATEGORIES do
@@ -875,18 +976,7 @@ local function buildWindow(): PanelKit.Window
 	return w
 end
 
--- the first category with something to claim, else the last one used
-local function categoryOnOpen(): string
-	local data = DataController.get() or {}
-	local counts = readyCounts(data, ProgressDataRules.derivedValues(data))
-	for _, cat in CATEGORIES do
-		if (counts[cat] or 0) > 0 then
-			return cat
-		end
-	end
-	return currentCategory
-end
-
+-- the board always opens on All (claimable tracks first)
 function AchievementBoardController.open()
 	if not isAtBase() then
 		return
@@ -894,9 +984,8 @@ function AchievementBoardController.open()
 	local existing = win
 	local w: PanelKit.Window = if existing and existing.gui.Parent then existing else buildWindow()
 	win = w
-	local cat = categoryOnOpen()
-	if cat ~= currentCategory then
-		currentCategory = cat
+	if currentCategory ~= ALL then
+		currentCategory = ALL
 		local scroll = tracksScroll
 		if scroll then
 			scroll.CanvasPosition = Vector2.zero
