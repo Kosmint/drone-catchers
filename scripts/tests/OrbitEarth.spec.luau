@@ -67,14 +67,15 @@ check(fastest * art.radius < 2, "under 2 units (a 300th of the screen) per secon
 check(spanClouds > spanGround and spanGround > math.rad(2), "both drift, clouds more")
 
 -- coverage: walk the screen, turn each globe point back into the card and look for a miss
-local halfWidth = Balance.flight.halfWidth * 10
-local MARGIN = 2
-local worst = math.huge
-for _, aspect in { 4 / 3, 16 / 9, 1.97, 2.165, 2.4, 3.2 } do
+-- `zoom` > 1 = a wider view than the flight's, around the middle of the screen
+local ASPECTS = { 4 / 3, 16 / 9, 1.97, 2.165, 2.4, 3.2 }
+local function worstMargin(aspect: number, alts: { number }, offsets: { number }, zoom: number): number
+	local worst = math.huge
 	local viewW = VIEW_H * aspect
-	for alt = 0, 3000, 250 do
+	local bottom = VIEW_H / 2 + VIEW_H / 2 * zoom
+	for _, alt in alts do
 		local fill, scale = OrbitEarth.pose(alt)
-		for _, cx in { -halfWidth, 0, halfWidth } do
+		for _, cx in offsets do
 			for s = 0, 400, 25 do
 				for _, turn in { OrbitEarth.turns(cx, s) } do
 					local sx, sy, w, h = OrbitEarth.card(art, fill, scale, turn, viewW, VIEW_H)
@@ -82,13 +83,13 @@ for _, aspect in { 4 / 3, 16 / 9, 1.97, 2.165, 2.4, 3.2 } do
 					local cos, sin = math.cos(turn), math.sin(turn)
 					for k = 0, 24 do
 						-- the bottom row of the screen, and the globe's rim where it is on the screen
-						local x = viewW * k / 24
-						local dx = x - viewW / 2
+						local dx = viewW * zoom * (k / 24 - 0.5)
+						local x = viewW / 2 + dx
 						local r = art.radius * scale
 						if math.abs(dx) < r then
 							local rim = globeY - math.sqrt(r * r - dx * dx)
-							if rim <= VIEW_H then
-								for _, y in { rim, VIEW_H } do
+							if rim <= bottom then
+								for _, y in { rim, bottom } do
 									local px, py = x - sx, y - sy
 									-- back into the card's own axes (a turn to the left on a y-down screen)
 									local u = px * cos - py * sin
@@ -102,8 +103,24 @@ for _, aspect in { 4 / 3, 16 / 9, 1.97, 2.165, 2.4, 3.2 } do
 			end
 		end
 	end
+	return worst
 end
-check(worst >= MARGIN, string.format("the card always covers the screen part of the globe (worst %.1f units)", worst))
+
+local halfWidth = Balance.flight.halfWidth * 10
+local alts: { number } = {}
+for alt = 0, 3000, 250 do
+	table.insert(alts, alt)
+end
+local worst, worstLaunch = math.huge, math.huge
+-- the launch camera arrives with a 40 degree view, over the middle of the flight band; only this
+-- moment is wider than the flight's 35 (at the far sideways ends a 40 degree view would not fit)
+local LAUNCH_ZOOM = math.tan(math.rad(20)) / math.tan(math.rad(Balance.flight.fov / 2))
+for _, aspect in ASPECTS do
+	worst = math.min(worst, worstMargin(aspect, alts, { -halfWidth, 0, halfWidth }, 1))
+	worstLaunch = math.min(worstLaunch, worstMargin(aspect, { dropAlt }, { -300, 0, 300 }, LAUNCH_ZOOM))
+end
+check(worst >= 2, string.format("the card always covers the screen part of the globe (worst %.1f units)", worst))
+check(worstLaunch >= 2, string.format("the launch camera's wider view is covered too (worst %.1f units)", worstLaunch))
 
 -- the rim stays put while the globe turns: the middle of the globe is the pivot
 do
@@ -113,10 +130,20 @@ do
 	for _, turn in { -0.15, 0, 0.08 } do
 		local sx, sy = OrbitEarth.card(art, fill, scale, turn, 1200, VIEW_H)
 		check(math.abs(math.sqrt((sx - 600) ^ 2 + (sy - pivotY) ^ 2) - arm) < 1e-6, "turns around the globe's middle")
+		-- + = to the left, the same way SkyController turns the card; the other sign would slide the rim
+		check(math.sign(600 - sx) == math.sign(turn), "a positive turn moves the card's middle to the left")
 	end
 end
 
-print(string.format("OrbitEarth: %d passed, %d failed (worst margin %.1f units)", passed, failures, worst))
+print(
+	string.format(
+		"OrbitEarth: %d passed, %d failed (worst margin %.1f units, launch view %.1f)",
+		passed,
+		failures,
+		worst,
+		worstLaunch
+	)
+)
 if failures > 0 then
 	process.exit(1)
 end
