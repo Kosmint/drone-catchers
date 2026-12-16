@@ -379,19 +379,48 @@ local function celebrate(trackId: string, text: string)
 	})
 	corner(flash, PanelRules.CARD_CORNER)
 	TweenService:Create(flash, TweenInfo.new(0.7), { BackgroundTransparency = 1 }):Play()
-	local pop = PanelKit.text(card, "section", {
+	-- the reward text sits on its own small dark pill over the rewards column (on a phone the
+	-- card's centre is the rewards column), so it never mixes with the icons under it
+	local centreX = 0.5
+	local rewardsCol = card:FindFirstChild("Rewards", true)
+	if rewardsCol and rewardsCol:IsA("GuiObject") and card.AbsoluteSize.X > 0 then
+		centreX = (rewardsCol.AbsolutePosition.X + rewardsCol.AbsoluteSize.X / 2 - card.AbsolutePosition.X)
+			/ card.AbsoluteSize.X
+	end
+	local pop = frame(card, {
 		Name = "Pop",
+		BackgroundColor3 = C.dark,
+		BackgroundTransparency = 0.05,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(centreX, 0.5),
+		Size = UDim2.fromOffset(0, 32),
+		AutomaticSize = Enum.AutomaticSize.X,
+		ZIndex = 6,
+	})
+	corner(pop, 8)
+	local popPad = Instance.new("UIPadding")
+	popPad.PaddingLeft = UDim.new(0, 8)
+	popPad.PaddingRight = UDim.new(0, 8)
+	popPad.Parent = pop
+	local popText = PanelKit.text(pop, "section", {
 		Text = text,
 		TextColor3 = C.amber,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		ZIndex = 6,
+		Size = UDim2.fromOffset(0, 32),
+		AutomaticSize = Enum.AutomaticSize.X,
+		ZIndex = 7,
 	})
-	TweenService:Create(pop, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, 0, 0.5, -34),
-		TextTransparency = 1,
+	TweenService:Create(pop, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = UDim2.new(centreX, 0, 0.5, -10),
 	}):Play()
+	-- fully readable for about 0.6 s, then pill and text fade together
+	local fade = TweenInfo.new(0.6, Enum.EasingStyle.Linear)
+	task.delay(0.6, function()
+		if pop.Parent then
+			TweenService:Create(pop, fade, { BackgroundTransparency = 1 }):Play()
+			TweenService:Create(popText, fade, { TextTransparency = 1 }):Play()
+		end
+	end)
 	local mine: { Instance } = { flash, pop }
 	effects[trackId] = mine
 	task.delay(0.8, function()
@@ -977,6 +1006,7 @@ local function buildCategoryButton(column: Instance, cat: string, order: number)
 end
 
 local function buildWindow(): PanelKit.Window
+	dropAllEffects() -- the old gui is destroyed with its effects
 	if guiTrove then
 		guiTrove:Clean()
 	end
