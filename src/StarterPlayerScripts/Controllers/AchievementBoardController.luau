@@ -381,28 +381,31 @@ local function celebrate(trackId: string, text: string)
 	TweenService:Create(flash, TweenInfo.new(0.7), { BackgroundTransparency = 1 }):Play()
 	-- the reward text sits on its own small dark pill over the rewards column (on a phone the
 	-- card's centre is the rewards column), so it never mixes with the icons under it
-	local centreX = 0.5
-	local rewardsCol = card:FindFirstChild("Rewards", true)
-	if rewardsCol and rewardsCol:IsA("GuiObject") and card.AbsoluteSize.X > 0 then
-		centreX = (rewardsCol.AbsolutePosition.X + rewardsCol.AbsoluteSize.X / 2 - card.AbsolutePosition.X)
-			/ card.AbsoluteSize.X
-	end
+	-- a holder over the card's content area rises; the pill inside keeps its right edge within the
+	-- rewards column: centred while it fits, else right-aligned to the column, growing leftwards
 	local pop = frame(card, {
 		Name = "Pop",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0, 0),
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 6,
+	})
+	local pill = frame(pop, {
+		Name = "Pill",
 		BackgroundColor3 = C.dark,
 		BackgroundTransparency = 0.05,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(centreX, 0.5),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(0, 32),
 		AutomaticSize = Enum.AutomaticSize.X,
 		ZIndex = 6,
 	})
-	corner(pop, 8)
+	corner(pill, 8)
 	local popPad = Instance.new("UIPadding")
 	popPad.PaddingLeft = UDim.new(0, 8)
 	popPad.PaddingRight = UDim.new(0, 8)
-	popPad.Parent = pop
-	local popText = PanelKit.text(pop, "section", {
+	popPad.Parent = pill
+	local popText = PanelKit.text(pill, "section", {
 		Text = text,
 		TextColor3 = C.amber,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -410,14 +413,28 @@ local function celebrate(trackId: string, text: string)
 		AutomaticSize = Enum.AutomaticSize.X,
 		ZIndex = 7,
 	})
+	local function placePill()
+		local rewardsCol = card:FindFirstChild("Rewards", true)
+		local holderW = pop.AbsoluteSize.X
+		if not (rewardsCol and rewardsCol:IsA("GuiObject")) or holderW <= 0 then
+			pill.AnchorPoint = Vector2.new(0.5, 0.5)
+			return
+		end
+		local colLeft = rewardsCol.AbsolutePosition.X - pop.AbsolutePosition.X
+		local colW = rewardsCol.AbsoluteSize.X
+		local right = colLeft + colW - math.max(0, (colW - pill.AbsoluteSize.X) / 2)
+		pill.Position = UDim2.fromScale(right / holderW, 0.5)
+	end
+	placePill()
+	pill:GetPropertyChangedSignal("AbsoluteSize"):Connect(placePill)
 	TweenService:Create(pop, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Position = UDim2.new(centreX, 0, 0.5, -10),
+		Position = UDim2.fromOffset(0, -10),
 	}):Play()
 	-- fully readable for about 0.6 s, then pill and text fade together
 	local fade = TweenInfo.new(0.6, Enum.EasingStyle.Linear)
 	task.delay(0.6, function()
-		if pop.Parent then
-			TweenService:Create(pop, fade, { BackgroundTransparency = 1 }):Play()
+		if pill.Parent then
+			TweenService:Create(pill, fade, { BackgroundTransparency = 1 }):Play()
 			TweenService:Create(popText, fade, { TextTransparency = 1 }):Play()
 		end
 	end)
