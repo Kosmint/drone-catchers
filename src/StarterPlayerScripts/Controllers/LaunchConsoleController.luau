@@ -12,6 +12,7 @@ local Chapters = require(Shared.Config.Chapters)
 local Rocket = require(Shared.Config.Rocket)
 local Stats = require(Shared.Stats)
 local Trove = require(Shared.Util.Trove)
+local PanelClose = require(Shared.Util.PanelClose)
 
 local Controllers = script.Parent
 local DataController = require(Controllers.DataController)
@@ -48,6 +49,9 @@ local cards: { { button: TextButton, stroke: UIStroke, chapter: number, text: st
 local prompts: { ProximityPrompt } = {}
 local tierLabel: TextLabel? = nil
 local consoleTrove = Trove.new() -- the panel scale binding (lives as long as the console gui)
+local openTrove = Trove.new() -- Esc / B binding, one per opening
+local isOpen = false
+local STATION_ID = "LaunchConsole"
 
 local function make(className: string, props: { [string]: any }, parent: Instance?): any
 	local inst = Instance.new(className)
@@ -65,10 +69,16 @@ local function corner(parent: Instance, r: number)
 end
 
 local function close()
+	if not isOpen then
+		return
+	end
+	isOpen = false
+	openTrove:Clean()
 	if gui then
 		gui.Enabled = false
 	end
 	ModalState.uncover("launchConsole")
+	BaseEvents.StationClosed:Fire(STATION_ID)
 end
 
 local function engineLevel(): number
@@ -249,6 +259,12 @@ local function open()
 	local sg: ScreenGui = if existing and existing.Parent then existing else build()
 	gui = sg
 	refresh()
+	if isOpen then
+		return
+	end
+	BaseEvents.StationOpened:Fire(STATION_ID) -- closes any other open panel first
+	isOpen = true
+	PanelClose.bind(openTrove, close)
 	sg.Enabled = true
 	ModalState.cover("launchConsole") -- the HUD's own LAUNCH + CH picker hide under the console
 	LaunchEvents.ConsoleOpened:Fire()
@@ -317,7 +333,11 @@ function LaunchConsoleController.start()
 	end)
 	-- a launch (from anywhere) closes the panel; data changes refresh an open panel
 	LaunchEvents.ChapterChosen:Connect(close)
-	BaseEvents.StationOpened:Connect(close) -- one window at a time
+	BaseEvents.StationOpened:Connect(function(stationId: string)
+		if stationId ~= STATION_ID then
+			close() -- one window at a time
+		end
+	end)
 	DataController.Changed:Connect(function()
 		if gui and gui.Enabled then
 			refresh()
