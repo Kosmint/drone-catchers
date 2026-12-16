@@ -58,6 +58,7 @@ local awayLabel: TextLabel? = nil
 local collectBtn: TextButton? = nil
 local toast: Frame? = nil
 local toastLabel: TextLabel? = nil
+local toastScaleRef: UIScale? = nil
 local closing = false
 
 local function make(className: string, props: { [string]: any }, parent: Instance?): any
@@ -161,6 +162,36 @@ local function close()
 	c.Visible = false
 	ModalState.uncover("welcomeBack")
 	closing = false
+end
+
+-- #885: keep the toast between the HUD buttons (left) and the wallet (right). Measured when a toast
+-- is shown and when the viewport changes; hidden or missing pieces are ignored.
+local function visibleGui(inst: Instance?): GuiObject?
+	if inst and inst:IsA("GuiObject") and inst.Visible then
+		return inst
+	end
+	return nil
+end
+
+local function fitToast()
+	local t, sc = toast, toastScaleRef
+	local cam = workspace.CurrentCamera
+	if not t or not sc or not cam then
+		return
+	end
+	local pg = Players.LocalPlayer:FindFirstChild("PlayerGui")
+	if not pg then
+		return
+	end
+	local shopGui = pg:FindFirstChild("ShopButton")
+	local shop = visibleGui(shopGui and shopGui:FindFirstChild("ShopButton"))
+	local hud = pg:FindFirstChild("HUD")
+	local base = visibleGui(hud and hud:FindFirstChild("Base"))
+	local wallet = visibleGui(base and base:FindFirstChild("Wallet"))
+	local buttonsRight = if shop then shop.AbsolutePosition.X + shop.AbsoluteSize.X else nil
+	local walletLeft = if wallet then wallet.AbsolutePosition.X else nil
+	local w = WelcomeBackRules.toastWidth(cam.ViewportSize.X, buttonsRight, walletLeft, sc.Scale)
+	t.Size = UDim2.fromOffset(w, t.Size.Y.Offset)
 end
 
 local function build(): ScreenGui
@@ -337,6 +368,7 @@ local function build(): ScreenGui
 		TextWrapped = true,
 	}, t)
 	toast = t
+	toastScaleRef = toastScale
 
 	-- same scaling rule as the HUD / Settings panel; Root always covers the screen
 	local function rescale()
@@ -350,6 +382,7 @@ local function build(): ScreenGui
 		root.Size = UDim2.fromOffset(vp.X / s, vp.Y / s)
 		toastScale.Scale = s
 		toastRoot.Size = root.Size
+		task.defer(fitToast)
 	end
 	local camConn: RBXScriptConnection? = nil
 	local function watchCamera()
@@ -417,6 +450,9 @@ local function startToastLoop()
 			local t, label = toast, toastLabel
 			if t and label then
 				if text then
+					if not t.Visible or label.Text ~= text then
+						fitToast()
+					end
 					label.Text = text
 					t.Visible = true
 				else
