@@ -105,7 +105,7 @@ Every panel is built with `Controllers/PanelKit` (#905) and follows this section
 
 Strokes are drawn **inside** their box (`BorderStrokePosition.Inner`), so no list or frame can cut them. Nothing touches the frame or a neighbour.
 
-**Lists:** at least 2 whole rows are visible when the panel opens, on PC and on a phone. Doesn't fit? Shrink or merge the summary boxes above, or put them in a column next to the list (a phone in landscape has width to spare and no height).
+**Lists:** at least 2 whole rows are visible when the panel opens, on PC and on a phone. Doesn't fit? Shrink or merge the summary boxes above, or put them in a column next to the list (a phone in landscape has width to spare and no height). A list that goes on **shows it**: the next row peeks out 15-30 px, because a phone hides the scroll bar until you scroll and a list that ends exactly on a row looks finished. Columns line up: the same thing starts at the same x in every row.
 
 **Text roles** (never under 14, which is 9 real px on a phone)
 | Role | Font, size | Use |
@@ -125,7 +125,8 @@ A text that can be long wraps to a second line or gets more room. It never ends 
 **Pictures**
 - A creature is always shown as its 3D picture (`Controllers/CreaturePicture`), a potion as its bottle (`PotionIcon`), a shop product as its store icon (`Config/ShopIcons`), coins / essence / titles / boost families as `Config/UiIcons`, a person as their face.
 - A coloured dot, a letter, an emoji or a flat colour box is not a picture.
-- The picture is the biggest thing on its card (at least 72 px on a list card).
+- The picture is the biggest thing on its card (at least 64 px on a list card).
+- An empty list is a picture too: one big icon, one line that says what is missing, one that says how to get it. New players see it first.
 
 **Checks for every UI pull request:** `scripts/studio/ui_layout_audit.luau` says 0 findings with the panel open on PC and on a phone, in at least two player profiles (new / middle / everything maxed); before and after pictures on both; and a separate look at the pictures only: would a player like this, is anything stuck together or cut off? The audit does not replace looking.
 

@@ -22,6 +22,13 @@ local UiIcons: { [string]: string } = {
 	Demand = "rbxassetid://92439702867359",
 	Sparkle = "rbxassetid://124564329630781",
 	Buddy = "rbxassetid://127204098830569",
+	-- achievement groups (All, Collection, Rifts, Skill); Rocket = Engine, Rarity = Sparkle, Economy = Coin
+	Trophy = "rbxassetid://121030812798724",
+	Book = "rbxassetid://135684154142673",
+	Rift = "rbxassetid://121500624922898",
+	Target = "rbxassetid://120943287028533",
+	-- "before -> after"
+	Arrow = "rbxassetid://83711364538941",
 	-- the five boost families (Config/Boosts Family)
 	Money = "rbxassetid://113959442084938",
 	Protection = "rbxassetid://97870609180452",
