@@ -280,6 +280,109 @@ local function setClaim(state: "claim" | "progress" | "claimed" | "none")
 	end
 end
 
+-- NPC face portraits: one ViewportFrame per NPC, built once from the model next to the anchor
+local portraitViews: { [string]: ViewportFrame } = {} -- cleared when the gui is rebuilt
+
+local function stripClone(model: Instance)
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+		end
+	end
+	for _, d in model:GetDescendants() do
+		if
+			d:IsA("LuaSourceContainer")
+			or d:IsA("Sound")
+			or d:IsA("ParticleEmitter")
+			or d:IsA("Light")
+			or d:IsA("Beam")
+			or d:IsA("Trail")
+			or d:IsA("BillboardGui")
+			or d:IsA("ProximityPrompt")
+		then
+			d:Destroy()
+		end
+	end
+end
+
+-- Camera aimed at the face from the front, slightly above eye height. Returns false if the model has no usable geometry.
+local function aimPortraitCamera(vp: ViewportFrame, model: Model): boolean
+	local head = model:FindFirstChild("Head", true)
+	local root = model:FindFirstChild("HumanoidRootPart", true)
+	local focus: Vector3
+	local height: number
+	local look: Vector3
+	if head and head:IsA("BasePart") then
+		local frontPart = if root and root:IsA("BasePart") then root else head
+		look = frontPart.CFrame.LookVector
+		focus = head.Position + Vector3.new(0, head.Size.Y * 0.2, 0)
+		height = head.Size.Y * 1.9 -- head plus hat
+	else
+		local cf, size = model:GetBoundingBox()
+		if size.Magnitude == 0 then
+			return false
+		end
+		look = model:GetPivot().LookVector
+		focus = cf.Position + Vector3.new(0, size.Y * 0.5 - size.Y / 6, 0)
+		height = size.Y / 3
+	end
+	look = Vector3.new(look.X, 0, look.Z)
+	if look.Magnitude < 0.01 then
+		look = Vector3.new(0, 0, -1)
+	end
+	look = look.Unit
+	local fov = 30
+	local dist = (height / 0.85 / 2) / math.tan(math.rad(fov / 2))
+	local camPos = focus + look * dist + Vector3.new(0, height * 0.1, 0)
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = fov
+	cam.CFrame = CFrame.lookAt(camPos, focus)
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+	return true
+end
+
+local function portraitFor(npcId: string): ViewportFrame?
+	local cached = portraitViews[npcId]
+	if cached then
+		return cached
+	end
+	local portrait = ui.portrait
+	local anchor = openAnchor
+	if not portrait or not anchor or not anchor.Parent then
+		return nil
+	end
+	local source = anchor.Parent:FindFirstChild("Npc")
+	if not source or not source:IsA("Model") then
+		return nil
+	end
+	local clone = source:Clone()
+	if not clone then
+		return nil
+	end
+	stripClone(clone)
+	local vp = make("ViewportFrame", {
+		Name = "Face_" .. npcId,
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Ambient = Color3.fromRGB(190, 190, 190),
+		LightColor = Color3.fromRGB(255, 255, 255),
+		LightDirection = Vector3.new(-0.3, -0.4, -1),
+		ZIndex = 2,
+		Visible = false,
+		Parent = portrait,
+	}, { make("UICorner", { CornerRadius = UDim.new(0.5, 0) }) })
+	clone.Parent = vp
+	if not aimPortraitCamera(vp, clone) then
+		vp:Destroy()
+		clone:Destroy()
+		return nil
+	end
+	portraitViews[npcId] = vp
+	return vp
+end
+
 local function refresh()
 	local npcId = openNpc
 	if not npcId or not ui.card then
@@ -290,8 +393,13 @@ local function refresh()
 	if ui.portrait then
 		ui.portrait.BackgroundColor3 = color
 	end
+	local face = portraitFor(npcId)
+	for id, vp in portraitViews do
+		vp.Visible = id == npcId and vp == face
+	end
 	if ui.initial then
 		ui.initial.Text = string.sub(npcId, 1, 1)
+		ui.initial.Visible = face == nil
 	end
 	if ui.name then
 		ui.name.Text = npcName(npcId)
@@ -439,6 +547,7 @@ local function buildGui(): ScreenGui
 	end
 	local trove = Trove.new()
 	guiTrove = trove
+	table.clear(portraitViews) -- the old gui (and the clones in it) was destroyed by the trove
 	local sg: ScreenGui = make("ScreenGui", {
 		Name = "QuestDialogUI",
 		ResetOnSpawn = false,
