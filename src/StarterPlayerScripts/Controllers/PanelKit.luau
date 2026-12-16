@@ -487,7 +487,8 @@ end
 
 -- A list that scrolls along `axis`: cyan SCROLL_BAR beside the content (the canvas is always inset
 -- by the bar, plus the rest of SCROLL_GUTTER), canvas sized by its content. Fills its parent unless
--- props give a Size.
+-- props give a Size. Children of a kit scroll need a fixed height or their own layout: an
+-- AutomaticSize child that fills the width gets the wrong width there (review #912).
 function PanelKit.scroll(parent: Instance, axis: "X" | "Y", props: Props?): ScrollingFrame
 	local isY = axis == "Y"
 	local sf: ScrollingFrame = make("ScrollingFrame", {
@@ -877,8 +878,10 @@ function PanelKit.window(opts: WindowOpts): Window
 			-- 68 px touch pads of buttons on the body's edge are not cut by the scroll's clipping
 			Position = UDim2.fromOffset(-HIT_BLEED, top - HIT_BLEED),
 			Size = UDim2.new(1, 2 * HIT_BLEED, 1, 2 * HIT_BLEED - top),
-			CanvasSize = UDim2.fromScale(0, 0),
-			AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			-- the canvas is set from the measured content height (review #912): with an automatic
+			-- canvas, Roblox lays the AutomaticSize body out without the scroll's UIPadding (too wide)
+			CanvasSize = UDim2.fromOffset(0, 2 * HIT_BLEED),
+			AutomaticCanvasSize = Enum.AutomaticSize.None,
 			ScrollingDirection = Enum.ScrollingDirection.Y,
 			ScrollingEnabled = false,
 			ScrollBarThickness = 0,
@@ -931,6 +934,7 @@ function PanelKit.window(opts: WindowOpts): Window
 			local h = math.floor(body.AbsoluteSize.Y / k + 0.5)
 			if h ~= contentH then
 				contentH = h
+				holder.CanvasSize = UDim2.fromOffset(0, h + 2 * HIT_BLEED)
 				resize()
 			end
 		end
@@ -983,11 +987,20 @@ function PanelKit.window(opts: WindowOpts): Window
 		body = body,
 		compact = PanelRules.isCompact(PanelLayout.logicalSize(gui)),
 		show = function()
-			openScale.Scale = OPEN_FROM
-			gui.Enabled = true
-			if popTween then
-				popTween:Cancel()
+			-- stop a running pop (its Completed sees popTween changed and does nothing), then measure
+			-- once at full scale, so the window has its final size from the first frame (review #912:
+			-- a small window opened as a header strip and only grew after the pop)
+			local old = popTween
+			popTween = nil
+			if old then
+				old:Cancel()
 			end
+			gui.Enabled = true -- nothing is drawn before this function returns
+			openScale.Scale = 1
+			for _, f in afterPop do
+				f()
+			end
+			openScale.Scale = OPEN_FROM
 			local tween = TweenService:Create(openScale, OPEN_POP, { Scale = 1 })
 			popTween = tween
 			tween.Completed:Once(function()
