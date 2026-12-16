@@ -404,8 +404,7 @@ local function buildTiles()
 	local canClaim, slot, rawStreak = dailyState()
 	local tiles = Stage10View.streakTiles(DailyRewards.rewards, slot, not canClaim)
 	if streakLabel then
-		local streak = math.max(1, math.floor(rawStreak))
-		streakLabel.Text = if streak == 1 then "Day 1. Come back tomorrow!" else `{streak} days in a row!`
+		streakLabel.Text = Stage10View.streakText(rawStreak, canClaim)
 	end
 	-- six tiles of width w and a 1.35w day-7 tile across the strip
 	local gap = 6
