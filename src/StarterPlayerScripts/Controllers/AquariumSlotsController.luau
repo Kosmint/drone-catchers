@@ -160,7 +160,7 @@ local familyCounts: { [string]: number } = {}
 
 -- Interaction state
 local selectedFamily = "All"
-local busy = false
+local busy = false -- a Place / Remove request is on its way (kept over close + reopen until it returns)
 local currentSlotsFull = false
 local currentSlots = Boosts.slots.start
 local lastPlacedUid: string? = nil
@@ -451,7 +451,7 @@ local function createSlotCell(parent: Frame, idx: number): SlotCell
 		ClipsDescendants = true,
 		Parent = filled,
 	})
-	list(textCol, Enum.FillDirection.Vertical, 2)
+	list(textCol, Enum.FillDirection.Vertical, 2, { VerticalAlignment = Enum.VerticalAlignment.Top })
 	local nameLabel = PanelKit.text(textCol, "name", {
 		Name = "Name",
 		TextWrapped = true,
@@ -904,7 +904,7 @@ local function applyLayout()
 	right.Position = UDim2.fromOffset(leftW + R.SECTION, 0)
 	right.Size = UDim2.new(1, -(leftW + R.SECTION), 1, 0)
 	layout.CellSize = UDim2.fromOffset(cellW, cellH)
-	grid.Size = UDim2.fromOffset(innerW, rows * cellH + (rows - 1) * R.CARD_GAP)
+	grid.Size = UDim2.fromOffset(innerW, math.max(0, rows * cellH + (rows - 1) * R.CARD_GAP))
 	if totalsWrap then
 		totalsWrap.Size = UDim2.fromOffset(innerW, 0)
 	end
@@ -954,7 +954,6 @@ local function close()
 		return
 	end
 	isOpen = false
-	busy = false
 	lastPlacedUid = nil
 	BaseEvents.StationClosed:Fire(STATION_ID)
 end
@@ -966,6 +965,7 @@ local function buildPanel(): PanelKit.Window
 	local trove = Trove.new()
 	panelTrove = trove
 	table.clear(slotCells)
+	selectedFamily = "All" -- new tabs start on All
 	table.clear(totalPills)
 	candidateGrid = nil
 	layoutKey = ""
@@ -1111,7 +1111,6 @@ function AquariumSlotsController.open()
 		return
 	end
 	isOpen = true
-	busy = false
 	refresh()
 	panel.show()
 	if domeBtnGui then
