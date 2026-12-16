@@ -25,6 +25,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Shared
 local PanelClose = require(Shared.Util.PanelClose)
 local Boosts = require(Shared.Config.Boosts)
+local EvolutionGroups = require(Shared.EvolutionGroups)
 local BoostRules = require(Shared.BoostRules)
 local CreatureLook = require(Shared.CreatureLook)
 local Creatures = require(Shared.Config.Creatures)
@@ -137,6 +138,11 @@ type PickerEntry = {
 	neededCount: number,
 	ready: boolean,
 	skippedCompanions: number,
+	buddy: boolean,
+	habitat: boolean,
+	evolving: boolean,
+	count: number, -- identical creatures this row stands for (#909)
+	uids: { string }, -- every member uid, ascending; `uid` is the lowest
 }
 
 type PickerCardSlot = {
@@ -201,6 +207,7 @@ local claimBtn: TextButton? = nil
 -- Runtime state
 local cachedEntries: { PickerEntry } = {}
 local entryByUid: { [string]: PickerEntry } = {}
+local entryByMemberUid: { [string]: PickerEntry } = {}
 local lastDetailQuote: EvolutionRules.Quote? = nil
 local lastDetailEligCount = 0
 local lastDetailIsMax = false
@@ -1375,6 +1382,11 @@ local function collectPickerEntries(data: any): { PickerEntry }
 					neededCount = needed,
 					ready = ready,
 					skippedCompanions = skippedComp,
+					buddy = companions[uid] == true,
+					habitat = habitat[uid] == true,
+					evolving = evolving[uid] == true,
+					count = 1,
+					uids = { uid },
 				})
 			end
 		end
@@ -1402,7 +1414,30 @@ local function collectPickerEntries(data: any): { PickerEntry }
 		return a.uid < b.uid
 	end)
 
-	return out
+	-- One row per set of identical creatures (#909); the row stands for the lowest uid.
+	local items: { any } = {}
+	for _, e in out do
+		table.insert(items, {
+			uid = e.uid,
+			id = e.owned.id,
+			stage = e.stage,
+			size = e.owned.size,
+			modifiers = e.owned.modifiers,
+			buddy = e.buddy,
+			habitat = e.habitat,
+			evolving = e.evolving,
+			entry = e,
+		})
+	end
+	local grouped: { PickerEntry } = {}
+	for _, g in EvolutionGroups.group(items) do
+		local entry: PickerEntry = (g.rep :: any).entry
+		entry.count = g.count
+		entry.uids = g.uids
+		table.insert(grouped, entry)
+	end
+
+	return grouped
 end
 
 local refresh: () -> ()
@@ -1847,14 +1882,27 @@ local function bindPickerSlot(slot: PickerCardSlot, entry: PickerEntry, _index: 
 	slot.stroke.Transparency = if isSelected then 0.05 else 0.55
 	slot.stroke.Thickness = if isSelected then 2 else 1.2
 	slot.bar.BackgroundColor3 = entry.rarity.color
-	slot.nameLabel.Text = entry.def.name
+	slot.nameLabel.Text = if entry.count > 1
+		then string.format("%s x%d", entry.def.name, entry.count)
+		else entry.def.name
 
-	local modSummary = ""
-	if entry.owned.modifiers and #entry.owned.modifiers > 0 then
-		local m = Modifiers.byId[entry.owned.modifiers[1]]
-		modSummary = " · " .. (if m then m.name else entry.owned.modifiers[1])
+	local parts = { string.format("Stage %d", entry.stage) }
+	if entry.owned.size and entry.owned.size ~= "" and entry.owned.size ~= "Normal" then
+		table.insert(parts, entry.owned.size)
 	end
-	slot.metaLabel.Text = string.format("Stage %d%s", entry.stage, modSummary)
+	if entry.owned.modifiers then
+		for _, modId in entry.owned.modifiers do
+			local m = Modifiers.byId[modId]
+			table.insert(parts, if m then m.name else modId)
+		end
+	end
+	if entry.buddy then
+		table.insert(parts, "Buddy")
+	end
+	if entry.habitat then
+		table.insert(parts, "In aquarium")
+	end
+	slot.metaLabel.Text = table.concat(parts, " · ")
 
 	if entry.isMax then
 		slot.badgeLabel.Text = "MAX S3"
@@ -1875,8 +1923,12 @@ end
 local function refreshPickerList(data: any)
 	cachedEntries = collectPickerEntries(data)
 	table.clear(entryByUid)
+	table.clear(entryByMemberUid)
 	for _, e in cachedEntries do
 		entryByUid[e.uid] = e
+		for _, u in e.uids do
+			entryByMemberUid[u] = e
+		end
 	end
 
 	if emptyListLabel then
@@ -1884,7 +1936,10 @@ local function refreshPickerList(data: any)
 	end
 
 	-- Keep selection if still owned; otherwise auto-select the first entry
-	local chosen: PickerEntry? = if selectedUid then entryByUid[selectedUid] else nil
+	local chosen: PickerEntry? = if selectedUid then entryByMemberUid[selectedUid] else nil
+	if chosen then
+		selectedUid = chosen.uid
+	end
 	if not chosen and #cachedEntries > 0 then
 		local first = cachedEntries[1]
 		chosen = first
