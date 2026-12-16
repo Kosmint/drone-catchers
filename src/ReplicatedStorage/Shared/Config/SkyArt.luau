@@ -91,7 +91,8 @@ SkyArt.sky = {
 	{ a = 6000, top = Color3.fromRGB(8, 10, 30), bot = Color3.fromRGB(36, 38, 88) },
 }
 
--- Chapter 2 (Near Space, #338): art from art/ch2_sky.py (ids in art/out/ch2/assets.json).
+-- Chapter 2 (Near Space, #338): art from art/ch2_sky.py and art/ch2_earth.py (ids in
+-- art/out/ch2/assets.json).
 -- SkyController uses it when the run's chapter is 2: a black-navy sky, no clouds or mountains,
 -- the Earth below Low Orbit, satellites and a station, the big Moon (Moon Approach), and a
 -- dust band with faceted rocks (Asteroid Belt).
@@ -101,6 +102,20 @@ SkyArt.ch2 = {
 		{ a = 2200, top = Color3.fromRGB(8, 6, 24), bot = Color3.fromRGB(34, 26, 66) },
 		{ a = 4200, top = Color3.fromRGB(10, 8, 20), bot = Color3.fromRGB(46, 30, 40) },
 		{ a = 6000, top = Color3.fromRGB(8, 6, 16), bot = Color3.fromRGB(40, 26, 34) },
+	},
+	-- the Earth below Low Orbit (#404): ground in three tiles, clouds in two, both unitsW x unitsH
+	-- units with the globe's top topU units below the image top. Placed by Shared/OrbitEarth.
+	earth = {
+		images = { "rbxassetid://100795788170839", "rbxassetid://99221558100911", "rbxassetid://76530452742144" },
+		pxW = 3072,
+		pxH = 810,
+		clouds = { "rbxassetid://111517847239972", "rbxassetid://109617294495507" },
+		cloudsPxW = 2048,
+		cloudsPxH = 540,
+		unitsW = 1994.44,
+		unitsH = 526,
+		topU = 56,
+		radius = 1200,
 	},
 	moon = { image = "rbxassetid://139542223215973", pxW = 1000, pxH = 1000, radiusPx = 470.0 },
 	station = { image = "rbxassetid://124849816735178", pxW = 1024, pxH = 512 },

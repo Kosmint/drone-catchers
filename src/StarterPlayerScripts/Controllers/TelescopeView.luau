@@ -143,11 +143,17 @@ local function landmarks(layer: Frame, zoneId: string, movers: { Mover }, rng: R
 			planet.Position = UDim2.fromScale(0.64 + math.sin(t * 0.15) * 0.02, 0.4)
 		end)
 	elseif zoneId == "LowOrbit" then
-		local e = SkyArt.earth
-		-- the two cap tiles side by side (each half of the globe's width), the seam in the middle
-		local tileW = 0.9
-		image(layer, e.images[1], 0.5 - tileW / 2, 0.9, tileW, (e.pxW / 2) / e.pxH)
-		image(layer, e.images[2], 0.5 + tileW / 2, 0.9, tileW, (e.pxW / 2) / e.pxH)
+		-- the flight's Earth (#404): the ground tiles side by side, the cloud tiles over them
+		local e = SkyArt.ch2.earth
+		local earthW = 1.8
+		local function tiles(images: { string }, pxW: number, pxH: number)
+			local tileW = earthW / #images
+			for i, id in images do
+				image(layer, id, 0.5 - earthW / 2 + (i - 0.5) * tileW, 0.87, tileW, pxW / #images / pxH)
+			end
+		end
+		tiles(e.images, e.pxW, e.pxH)
+		tiles(e.clouds, e.cloudsPxW, e.cloudsPxH)
 		local st = SkyArt.ch2.station
 		local station = image(layer, st.image, 0.5, 0.32, 0.55, st.pxW / st.pxH)
 		local sat = SkyArt.ch2.satellites[1]
