@@ -241,7 +241,7 @@ function SpawnGen.build(
 		table.insert(plan.zones, zp)
 	end
 	if welcome == true then
-		WelcomeSpawns.add(plan, nextId, group + 1)
+		WelcomeSpawns.add(plan, group + 1)
 	end
 	return plan
 end
