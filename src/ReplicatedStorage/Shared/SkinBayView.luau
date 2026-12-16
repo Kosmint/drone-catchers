@@ -16,6 +16,7 @@ local Monetization = require(Shared.Config.Monetization)
 local Achievements = require(Shared.Config.Achievements)
 local SkyEvents = require(Shared.Config.SkyEvents)
 local SkinRules = require(Shared.SkinRules)
+local NumberFormat = require(Shared.Util.NumberFormat)
 
 export type EffectChip = {
 	slot: string,
@@ -182,10 +183,10 @@ function SkinBayView.card(data: any, skin: Skins.Skin): Card
 		c.state, c.action, c.label, c.enabled = "owned", "equip", "EQUIP", true
 	elseif skin.source.kind == "coins" then
 		local cost = skin.source.cost or 0
-		c.state, c.action, c.label = "buy", "buy", string.format("BUY  %d", cost)
+		c.state, c.action, c.label = "buy", "buy", "BUY  " .. NumberFormat.short(cost)
 		c.enabled = coins >= cost
 		if not c.enabled then
-			c.hint = "Needs " .. tostring(cost) .. " coins"
+			c.hint = "Needs " .. NumberFormat.coins(cost)
 		end
 	elseif skin.source.kind == "robux" then
 		local price = robuxPrice(skin)
