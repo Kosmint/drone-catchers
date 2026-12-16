@@ -8,18 +8,20 @@
 --
 -- What it counts (all sizes in logical px = real px / the UIScale above the element):
 --   SIZE     a list panel narrower than 75 % or lower than 85 % of the safe area
---            (panels say what they are with the attribute UiKind = "list" | "small"; PanelKit sets it)
+--            (panels say what they are with the attribute UiKind = "list" | "small"; PanelKit (#905) sets
+--            it. A panel without it is a finding: it isn't built with PanelKit yet)
 --   EDGE     something drawn closer than 20 px to the panel's edge
 --   CARD     something drawn closer than 12 px to the edge of the card it sits in (boxes >= 60 px high)
 --   GAP      two neighbouring boxes closer than 10 px (8 px when one is a small pill or button)
 --   TEXT     text that doesn't fit its box (TextFits false, or an ellipsis), or a button / pill text
---            closer than 8 px to the button's left and right side
+--            closer than 10 px to the button's left and right side
 --   SMALL    text under 9 real px (14 logical px at the 0.65 phone scale)
 --   OVERLAP  two texts drawn over each other, or a text under a button
---   CLIP     something cut by a frame that isn't scrolling there (strokes included); a list whose
---            first row or first column is cut when it is opened
+--   CLIP     something cut, or hidden completely, by a frame that isn't scrolling there (strokes
+--            included); a list whose first row or first column is cut when it is opened
 --   EMPTY    an ImageLabel without a picture (or one that failed to load), an empty ViewportFrame
---   ROWS     a scrolling list that shows fewer than 2 whole rows when it is opened
+--   ROWS     a scrolling list that shows fewer than 2 whole rows when it is opened (or not even its
+--            only row)
 -- Opt out per element with the attribute UiDecor = true (accent bars, glows, full-width strips).
 -- Read-only: it changes nothing.
 
@@ -27,7 +29,7 @@ local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 
 local RULE =
-	{ edge = 20, card = 12, gap = 10, smallGap = 8, button = 8, text = 9, rows = 2, width = 0.75, height = 0.85 }
+	{ edge = 20, card = 12, gap = 10, smallGap = 8, button = 10, text = 9, rows = 2, width = 0.75, height = 0.85 }
 local TOL = 1 -- real px of rounding slack
 local MAX_LINES = 12 -- lines printed per kind
 
@@ -187,7 +189,7 @@ local function findPanels()
 		if sg:IsA("ScreenGui") and sg.Enabled then
 			local safe = screenOf(sg)
 			local area = safe.X * safe.Y
-			local best, bestArea = nil, 0
+			local hits = {}
 			for _, o in sg:GetDescendants() do
 				if
 					o:IsA("GuiObject")
@@ -200,13 +202,22 @@ local function findPanels()
 					local tagged = o:GetAttribute("UiKind") ~= nil
 					local named = o.Name == "Panel" or o.Name == "Card" or o.Name == "Window" or o.Name == "Popup"
 					local a = o.AbsoluteSize.X * o.AbsoluteSize.Y
-					if (tagged or (named and o.Active)) and a > area * 0.08 and a > bestArea and visible(o, sg) then
-						best, bestArea = o, a
+					if (tagged or (named and o.Active)) and a > area * 0.08 and visible(o, sg) then
+						table.insert(hits, o)
 					end
 				end
 			end
-			if best then
-				table.insert(out, { sg = sg, panel = best })
+			-- a dialog next to / on top of its panel is measured too; a card inside a panel is not a panel
+			for _, o in hits do
+				local inside = false
+				for _, other in hits do
+					if o ~= other and o:IsDescendantOf(other) then
+						inside = true
+					end
+				end
+				if not inside then
+					table.insert(out, { sg = sg, panel = o })
+				end
 			end
 		end
 	end
@@ -233,7 +244,9 @@ local function audit(sg, panel)
 	local safe = screenOf(sg)
 	local shareX, shareY = panel.AbsoluteSize.X / safe.X, panel.AbsoluteSize.Y / safe.Y
 	local kind = panel:GetAttribute("UiKind")
-	if kind == "list" then
+	if kind == nil then
+		add("SIZE", panel, "no UiKind attribute: not a PanelKit panel, its size was not checked")
+	elseif kind == "list" then
 		if shareX < RULE.width - 0.005 then
 			add("SIZE", panel, string.format("%.0f %% of the safe width (rule %d %%)", shareX * 100, RULE.width * 100))
 		end
@@ -274,6 +287,17 @@ local function audit(sg, panel)
 						cuts = cuts,
 						full = deepest <= 3, -- a hairline cut still has its card edges on screen
 					})
+				elseif #cuts > 0 and w(drawn) > 1 and h(drawn) > 1 then
+					-- nothing of it is on screen: fine when a list scrolled it out, else it is lost
+					local scrolledOut = false
+					for _, c in cuts do
+						if c.by:IsA("ScrollingFrame") and (scrollsX(c.by) or scrollsY(c.by)) then
+							scrolledOut = true
+						end
+					end
+					if not scrolledOut then
+						add("CLIP", o, "completely hidden by " .. cuts[1].by.Name)
+					end
 				end
 			end
 		end
@@ -456,10 +480,10 @@ local function audit(sg, panel)
 			local ar = textRect(a.o, a.s)
 			for j = 1, #items do
 				local b = items[j]
-				local other = (b.text and j > i) or (b.o:IsA("GuiButton") and b.box and not b.text)
+				local button = b.o:IsA("GuiButton") and b.box
 				if
 					a ~= b
-					and (other or (b.o:IsA("GuiButton") and b.box))
+					and ((b.text and j > i) or (button and not (b.text and j < i)))
 					and not a.o:IsDescendantOf(b.o)
 					and not b.o:IsDescendantOf(a.o)
 					and a.o ~= b.o
@@ -483,28 +507,29 @@ local function audit(sg, panel)
 	local rowsText = {}
 	for _, sc in panel:GetDescendants() do
 		if sc:IsA("ScrollingFrame") and visible(sc, panel) and sc.AbsoluteCanvasSize.Y > 1 then
-			local holder = sc
-			local only = {}
-			for _, c in sc:GetChildren() do
-				if c:IsA("GuiObject") and c.Visible then
-					table.insert(only, c)
-				end
-			end
-			if #only == 1 and not isBox(only[1]) then
-				holder = only[1] -- VirtualGrid keeps its cards in one content frame
-			end
 			local win = rectOf(sc)
 			local tops, all = {}, {}
-			for _, c in holder:GetChildren() do
-				if c:IsA("GuiObject") and c.Visible and isBox(c) and c.AbsoluteSize.Y >= 40 * ps then
-					local r = rectOf(c)
-					local key = math.round(r.y1)
-					all[key] = true
-					if r.y1 >= win.y1 - TOL and r.y2 <= win.y2 + TOL then
-						tops[key] = true
+			-- the cards of the list: boxes whose containers up to the list draw nothing themselves
+			-- (VirtualGrid's content frame, Market's Row frames)
+			local function collect(parent)
+				for _, c in parent:GetChildren() do
+					if c:IsA("GuiObject") and c.Visible then
+						if isBox(c) then
+							if c.AbsoluteSize.Y >= 40 * ps then
+								local r = rectOf(c)
+								local key = math.round(r.y1)
+								all[key] = true
+								if r.y1 >= win.y1 - TOL and r.y2 <= win.y2 + TOL then
+									tops[key] = true
+								end
+							end
+						elseif not isText(c) and not isPicture(c) then
+							collect(c)
+						end
 					end
 				end
 			end
+			collect(sc)
 			local shown, total = 0, 0
 			for _ in tops do
 				shown += 1
@@ -512,9 +537,9 @@ local function audit(sg, panel)
 			for _ in all do
 				total += 1
 			end
-			if total >= 2 then
+			if total >= 1 then
 				table.insert(rowsText, string.format("%s %d", sc.Name, shown))
-				if sc.CanvasPosition.Y < 1 and shown < RULE.rows and scrollsY(sc) then
+				if sc.CanvasPosition.Y < 1 and shown < math.min(RULE.rows, total) and scrollsY(sc) then
 					add("ROWS", sc, string.format("%d whole row(s) visible (rule %d)", shown, RULE.rows))
 				end
 			end

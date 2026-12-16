@@ -4,7 +4,7 @@
 -- Use these instead of letters (C / E / P / T) or emoji. Potions use Controllers/PotionIcon,
 -- creatures their 3D picture, shop products Config/ShopIcons.
 
-local UiIcons = {
+local UiIcons: { [string]: string } = {
 	-- currencies and rewards
 	Coin = "rbxassetid://77582319182221",
 	Essence = "rbxassetid://85708282880767",

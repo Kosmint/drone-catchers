@@ -85,12 +85,12 @@ The 2D demo (https://claude.ai/artifact/L686j8cTiyJqbvFYGpZy5U) **movement and g
 - Responsive: `UIScale` + `UIAspectRatioConstraint`, safe areas on mobile, large touch targets (≥44px). Load `roblox-dev:roblox-ui` and test with `rbx-device-simulator-lua`.
 
 ## 4a. Panel layout rule (one rule for every panel, #903)
-Every panel is built with `Controllers/PanelKit` and follows this section. Before laying out a panel, answer one question: **what is the one thing the player comes here to do?** That thing gets the most room; everything else becomes a single line or a small column. All sizes are logical px (before the UIScale of `PanelLayout`, 0.65 on phones). The numbers live in `PanelKit` and `Shared/PanelRules`, never in a panel.
+Every panel is built with `Controllers/PanelKit` (#905) and follows this section. No panel did on 2026-12-16; they move over one by one (index on #703). Before laying out a panel, answer one question: **what is the one thing the player comes here to do?** That thing gets the most room; everything else becomes a single line or a small column. All sizes are logical px (before the UIScale of `PanelLayout`, 0.65 on phones). The numbers live in `PanelKit` and `Shared/PanelRules`, never in a panel.
 
 **Panel size**
 | Kind | Panels | Size |
 |---|---|---|
-| `list` | Market, Storage, Aquarium, Shop, Book, Evolution, Hangar, Workshop, Missions, Skin Bay, Achievements, Fusion, Brewery, Research | regular: 90 % of the safe height, 80 % of the safe width (at least 1040, at most 2.2 x the height). Compact (safe height under 560, every phone): safe area minus 8 above and below, 94 % of the width |
+| `list` | Market, Storage, Aquarium, Shop, Book, Evolution, Hangar, Workshop, Missions, Skin Bay, Achievements, Fusion, Brewery, Research | height: 90 % of the safe height, at least 560 when there is that much (a phone gets everything but 8 px above and below). Width: 80 % of the safe width, at least 1080, at most 94 % and at most 2.2 x the height |
 | `small` | Potions, Settings, Expansion, Recharge offer, debrief, quest dialog | fixed width, height follows the content; no empty area |
 
 **Spacing**
