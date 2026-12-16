@@ -227,9 +227,9 @@ All merged on 2026-11-30. #260/#264/#267/#269/#271 were Studio-tested one by one
 - [x] 2026-12-07: gate tour (#530 closed) → gate Issue #632. Findings fixed: #629 (#627) R8 Hollow entrance text was white on white; #633 (#631) the ring hint stays on screen on phones and scanner blips keep off the rift rows (tag `ScannerAvoid`). Also #630 (#628) mission counts shortened ("50K / 50K").
 - [x] Also done on 2026-12-05: #590 (#586) rift catch celebrations T6-T10 (Kosmint's Gemini). #595 (#591) R6-R9 landmark art (Çağan's Gemini); the lead uploaded it and added the ids to `SkyArt.riftLandmarks`. #531: rift economy end-to-end test (lead, Studio).
 
-## UI pass: one layout rule for every panel (started 2026-12-16, approved by muhammet842)
+## UI pass: one layout rule for every panel (started 2026-12-16: muhammet842 approved the plan; the look itself still waits for approval, see below)
 Why: the panels had five different looks, no common spacing, small lists, text under 9 px on phones and colour dots or letters where a picture belongs. Design rules, prices and rewards do not change; only look and layout.
-- [x] Rule: `03_ART_AND_AUDIO.md` section 4a (PR #904, more lines in #941). Shared pieces: `PanelKit`, `PanelRules`, `CreaturePicture` (#905 → PR #912). 16 own icons in `Config/UiIcons` (PR #915, #941).
+- [x] Rule: `03_ART_AND_AUDIO.md` section 4a (PR #904, more lines in #941). Shared pieces: `PanelKit`, `PanelRules`, `CreaturePicture` (#905 → PR #912). 16 new own icons in `Config/UiIcons` (PR #915, #941), on top of the first 10 (PR #904).
 - [x] Audit script `scripts/studio/ui_layout_audit.luau` (PR #904, #941): every UI PR runs it on PC and on the phone simulator, in at least two profiles; it merges only at 0 findings. It does not replace looking at the picture.
 - [x] Bugs found on the way: Players invite button (#908 → PR #911), one row per kind in the Evolution Lab (#909 → PR #913), quest NPC faces (#910 → PR #914), Launch Console closes like the other panels and the purchase toast sits above LAUNCH (#916 → PR #917).
 - [x] Pilot 1: Aquarium Boost Slots (#906 → PR #918).
