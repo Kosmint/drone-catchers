@@ -17,7 +17,7 @@ sonucu siz yazarsınız.
   yazın. Bu tür hatalar yayını durdurur.
 
 ## Önce bilinmesi gerekenler
-- **Oyun 9 Aralık'tan beri herkese açık** (canlı sürüm v776). Testler canlı oyunda yapılır; giriş:
+- **Oyun 9 Aralık'tan beri herkese açık** (canlı sürüm v784). Testler canlı oyunda yapılır; giriş:
   https://www.roblox.com/games/75170479657945
 - **Gerçek satın alma yalnızca canlı oyunda olur.** Studio'daki satın almalar sahtedir (para çekilmez).
   **Team Test'te satın alma hiç çalışmaz** (ProcessReceipt çağrılmaz); A bölümünü Team Test'te denemeyin.
