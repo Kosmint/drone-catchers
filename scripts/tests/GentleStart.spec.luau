@@ -35,6 +35,13 @@ check(not G.isActive(profile(9, { started = false, step = 0 })), "old player, ne
 check(not G.isActive(profile(9, nil)), "no tutorial table: normal")
 check(not G.isActive(nil), "nil data")
 check(G.isActive({ tutorial = running(0) }), "missing stats = 0 runs")
+for _, step in { 0, 2 } do
+	for _, runs in { 0, 1, 2, 9 } do
+		check(G.isActive(profile(runs, running(step))), `step {step}, {runs} runs: protected`)
+	end
+	check(not G.isActive(profile(10, running(step))), `step {step}, 10 runs: off`)
+	check(not G.isActive(profile(11, running(step))), `step {step}, 11 runs: off`)
+end
 
 local s = { armor = 1, battery = 90 }
 local m = G.apply(s, 1)
