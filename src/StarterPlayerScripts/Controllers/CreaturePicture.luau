@@ -1,6 +1,6 @@
 --!strict
 -- CreaturePicture (#905): a creature's 3D picture for panels (plan/03_ART_AND_AUDIO.md section 4a
--- "Pictures"): a rounded dark frame with one ViewportFrame + Camera. The pose, light and framing are
+-- "Pictures"): a rounded navy frame with one ViewportFrame + Camera. The pose, light and framing are
 -- StorageController.showThumb's: the camera frames what it really sees, so every creature fills
 -- the picture. Always 3D, also on the low quality tier (it is static: no per-frame work). An unknown
 -- creature shows the Placeholder model, never a letter or an empty frame.
@@ -91,7 +91,7 @@ end
 function CreaturePicture.new(parent: Instance, props: { [string]: any }?): Picture
 	local root: Frame = make("Frame", {
 		Name = "Picture",
-		BackgroundColor3 = PanelKit.C.panelBot,
+		BackgroundColor3 = Color3.new(1, 1, 1), -- white: the gradient alone gives the colour
 		BorderSizePixel = 0,
 		Size = UDim2.fromOffset(DEFAULT_SIZE, DEFAULT_SIZE),
 		ClipsDescendants = true,
@@ -99,7 +99,7 @@ function CreaturePicture.new(parent: Instance, props: { [string]: any }?): Pictu
 	make("UICorner", { CornerRadius = UDim.new(0, CORNER), Parent = root })
 	make("UIGradient", {
 		Rotation = 90,
-		Color = ColorSequence.new(PanelKit.C.inset, PanelKit.C.panelBot),
+		Color = ColorSequence.new(PanelKit.C.pictureTop, PanelKit.C.pictureBot),
 		Parent = root,
 	})
 	local edge: UIStroke = make("UIStroke", {

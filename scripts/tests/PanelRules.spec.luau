@@ -49,6 +49,34 @@ do
 	end
 end
 
+-- small panel: follows its content, stops at the safe area and scrolls from there (review #912)
+do
+	local chrome = PanelRules.HEADER + PanelRules.SECTION + 2 * PanelRules.PAD -- 110
+	local w, h, scrolls = PanelRules.smallSizeXY(1280, 720, 520, 200)
+	check(w == 520 and h == 200 + chrome and not scrolls, "short content: own height, no scroll")
+	-- the phone of the review: 498 logical px safe, six 72 px cards + gaps = 482 px of content
+	w, h, scrolls = PanelRules.smallSizeXY(1154, 498, 520, 6 * 72 + 5 * 10)
+	check(h == 498 - 2 * PanelRules.MARGIN and scrolls, "phone: stops at the safe area and scrolls (got " .. h .. ")")
+	w, h, scrolls = PanelRules.smallSizeXY(400, 720, 560, 100)
+	check(w == 400 - 2 * PanelRules.MARGIN and h == 100 + chrome and not scrolls, "narrow screen clamps the width")
+	_, h, scrolls = PanelRules.smallSizeXY(1280, 720, 520, 720 - 2 * PanelRules.MARGIN - chrome)
+	check(h == 720 - 2 * PanelRules.MARGIN and not scrolls, "content exactly the room: no scroll")
+	_, h, scrolls = PanelRules.smallSizeXY(1280, 720, 520, -5)
+	check(h == chrome and not scrolls, "no content: header only")
+	for yy = 200, 1400, 13 do
+		for _, frac in { 0, 0.37, 0.5, 0.92 } do
+			local y = yy + frac
+			for _, c in { 0, 150, 400, 900, 2000 } do
+				local ww, hh, s = PanelRules.smallSizeXY(500 + frac, y, 520, c)
+				check(hh <= y - 2 * PanelRules.MARGIN, "small height inside the safe area at " .. y)
+				check(ww <= 500 + frac - 2 * PanelRules.MARGIN, "small width inside the safe area at " .. y)
+				-- scrolls exactly when the content is cut, never cuts without scrolling
+				check(s == (c + chrome > hh), "scrolls only when too tall at " .. y .. " / " .. c)
+			end
+		end
+	end
+end
+
 -- compact
 do
 	check(PanelRules.isCompactY(619) and not PanelRules.isCompactY(620), "compact under 620")

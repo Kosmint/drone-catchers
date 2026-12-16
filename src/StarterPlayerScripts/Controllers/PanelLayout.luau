@@ -10,7 +10,8 @@
 --     margin) and MinSize never beats MaxSize. A panel that ends up smaller than its design
 --     scrolls its content (each panel's body is a ScrollingFrame).
 --   * fitTo(panel, sizeOf) (#905): the panel's Size in offset = sizeOf(logical safe area), now and on
---     every refit (no UISizeConstraint). PanelKit's list panels use it with PanelRules.listSize.
+--     every refit (no UISizeConstraint); returns a refresh for content-driven sizes. PanelKit uses it
+--     with PanelRules.listSize (list) and PanelRules.smallSizeXY (small).
 --   * padHit(button, onActivated, minSize?, grow?): a small button keeps its look but gets an
 --     invisible touch area of at least minSize logical px (68 -> 44 real px at the 0.65 floor),
 --     centred, or grown only up / down when a neighbour sits right next to it.
@@ -190,12 +191,14 @@ end
 -- Size `panel` (a child of a bindScale'd ScreenGui, any depth) in offset from the logical safe area:
 -- panel.Size = sizeOf(safe), now and on every viewport / rotation / safe-area change, until the
 -- panel or the ScreenGui's trove goes. sizeOf must already keep the panel inside `safe`.
-function PanelLayout.fitTo(panel: GuiObject, sizeOf: (safe: Vector2) -> Vector2)
+-- Returns a function that sizes the panel again now (for a sizeOf that also depends on its content).
+function PanelLayout.fitTo(panel: GuiObject, sizeOf: (safe: Vector2) -> Vector2): () -> ()
 	local sg = panel:FindFirstAncestorOfClass("ScreenGui")
 	if not sg then
 		warn("[PanelLayout] fitTo on a panel outside a ScreenGui: " .. panel:GetFullName())
-		return
+		return function() end
 	end
+	local screen = sg :: ScreenGui
 	local z: Sized = { panel = panel, sizeOf = sizeOf }
 	local e = entries[sg]
 	if e then
@@ -209,7 +212,12 @@ function PanelLayout.fitTo(panel: GuiObject, sizeOf: (safe: Vector2) -> Vector2)
 	else
 		warn("[PanelLayout] fitTo before bindScale: " .. panel:GetFullName())
 	end
-	resize(sg, z)
+	resize(screen, z)
+	return function()
+		if panel.Parent then
+			resize(screen, z)
+		end
+	end
 end
 
 -- Give a small button a touch area of at least `minSize` logical px without changing its look: an
@@ -235,8 +243,15 @@ function PanelLayout.padHit(
 	local extra = m - button.Size.Y.Offset
 	if grow and button.Size.Y.Scale == 0 and extra > 0 then
 		pad.AnchorPoint = Vector2.new(0.5, if grow == "up" then 1 else 0)
-		pad.Position = UDim2.fromScale(0.5, if grow == "up" then 0 else 1)
-		pad.Size = UDim2.new(1, 0, 0, extra)
+		-- the button's UIPadding (if any) also insets the pad: undo it, so the strip spans the
+		-- button's full width and touches its real top / bottom edge
+		local inset = button:FindFirstChildOfClass("UIPadding")
+		local l = if inset then inset.PaddingLeft.Offset else 0
+		local r = if inset then inset.PaddingRight.Offset else 0
+		local t = if inset then inset.PaddingTop.Offset else 0
+		local b = if inset then inset.PaddingBottom.Offset else 0
+		pad.Size = UDim2.new(1, l + r, 0, extra)
+		pad.Position = UDim2.new(0.5, (r - l) / 2, if grow == "up" then 0 else 1, if grow == "up" then -t else b)
 		pad.ZIndex = button.ZIndex
 		pad.Parent = button
 		pad.Activated:Connect(onActivated)

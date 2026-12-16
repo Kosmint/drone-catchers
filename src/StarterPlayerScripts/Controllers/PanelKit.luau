@@ -13,6 +13,8 @@
 --   PanelKit.tabs(win.body, { items = { { id = "All", text = "ALL" } }, onPick = pick, props = { LayoutOrder = 1 } })
 --   local list = PanelKit.scroll(win.body, "Y", { LayoutOrder = 2, Size = UDim2.fromScale(1, 0) })
 --   -- (give the list a UIFlexItem Fill, or size it to what the rows above leave)
+-- kind = "small": the window is as tall as its body's content (up to the safe area, then the body
+-- scrolls by itself), so body children need offset or automatic heights, never a scale height / Fill.
 --   local card = PanelKit.card(list, { Size = UDim2.new(1, 0, 0, 120) }, rarityColor)
 --   PanelKit.text(card, "name", { Text = "Puffling" })
 --   PanelKit.button(card, { text = "SELL", style = "primary", onActivated = sell })
@@ -40,12 +42,16 @@ local VirtualGrid = require(Controllers.VirtualGrid)
 
 local PanelKit = {}
 
--- Mission Control palette (AquariumSlotsController's; the other panels use near copies of it)
+-- Mission Control palette. The panel surface is a real navy: the panel frame is white and its
+-- gradient panelTop -> panelBot gives the colour (review #912: the old C.panel times the gradient was
+-- almost black and hid dark creatures).
 PanelKit.C = table.freeze({
-	panel = Color3.fromRGB(11, 18, 32),
+	panel = Color3.fromRGB(11, 18, 32), -- a flat dark colour for parts without a gradient; not the window frame
 	panelTop = Color3.fromRGB(18, 29, 50),
 	panelBot = Color3.fromRGB(8, 13, 24),
-	inset = Color3.fromRGB(16, 26, 46),
+	inset = Color3.fromRGB(25, 39, 66), -- cards lift off the panel (review #912)
+	pictureTop = Color3.fromRGB(40, 62, 100), -- CreaturePicture background gradient
+	pictureBot = Color3.fromRGB(14, 22, 40),
 	track = Color3.fromRGB(22, 34, 56),
 	fg = Color3.fromRGB(237, 244, 255),
 	muted = Color3.fromRGB(142, 164, 200),
@@ -80,6 +86,9 @@ local ICON_TEXT = 20 -- an icon next to a pill / tab text
 local CLOSE_TEXT = 22
 local DOT = 10
 local DOUBLE_TAP = 0.05 -- s: one press reaches both the button and its touch pad only once
+-- how far a button's touch pad reaches past it ((68 - 44) / 2): a small panel's scroll leaves this
+-- much room around the body so the pads are not clipped (it fits in PAD)
+local HIT_BLEED = math.ceil((PanelLayout.MIN_HIT - PanelRules.BUTTON_H) / 2)
 
 export type Kind = "list" | "small"
 export type Style = "primary" | "success" | "remove" | "quiet"
@@ -360,9 +369,11 @@ end
 -- The one button: BUTTON_H high, TEXT_PAD each side of its text (grows with the text unless props
 -- give a Size), a touch area of at least 68 logical px. Disabled = grey with muted text, not Active,
 -- and onActivated is not called: put the reason in its text ("SLOTS FULL", "NEED 1.2K").
+-- The touch pad is centred; `grow = "up" | "down"` grows it to one side only, for two buttons stacked
+-- closer than 24 px (PanelLayout.padHit).
 function PanelKit.button(
 	parent: Instance,
-	opts: { text: string, style: Style, onActivated: () -> (), props: Props? }
+	opts: { text: string, style: Style, onActivated: () -> (), props: Props?, grow: ("up" | "down")? }
 ): Button
 	local r = PanelRules.TEXT.button
 	local style: Style = opts.style
@@ -398,7 +409,7 @@ function PanelKit.button(
 		opts.onActivated()
 	end
 	btn.Activated:Connect(fire)
-	local pad = PanelLayout.padHit(btn, fire)
+	local pad = PanelLayout.padHit(btn, fire, nil, opts.grow)
 
 	local look = lookOf(style, enabled)
 	local paint = bindFeedback(btn, { btn, pad }, scale, function()
@@ -724,7 +735,7 @@ function PanelKit.window(opts: WindowOpts): Window
 		Name = "Panel",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		BackgroundColor3 = C.panel, -- times the gradient below: the look every panel has today
+		BackgroundColor3 = Color3.new(1, 1, 1), -- white: the gradient below alone gives the navy
 		BackgroundTransparency = 0.04,
 		BorderSizePixel = 0,
 		Active = true,
@@ -737,18 +748,17 @@ function PanelKit.window(opts: WindowOpts): Window
 	stroke(panel, C.cyan, 0.35, PanelRules.PANEL_STROKE)
 	padding(panel, pad, pad, pad, pad)
 	local openScale: UIScale = make("UIScale", { Name = "OpenPop", Scale = 1, Parent = panel })
+	-- while the open pop plays, AbsoluteSize changes every frame: measuring waits for its end
+	local popTween: Tween? = nil
+	local afterPop: { () -> () } = {}
+	local function popping(): boolean
+		return popTween ~= nil and popTween.PlaybackState == Enum.PlaybackState.Playing
+	end
 
 	if opts.kind == "list" then
 		PanelLayout.fitTo(panel, PanelRules.listSize)
-	else
-		-- width clamped to the safe area, height follows the content but never past the safe area
-		local width = opts.width or SMALL_WIDTH
-		panel.AutomaticSize = Enum.AutomaticSize.Y
-		-- taller content than a phone has stops at the safe area: put a PanelKit.scroll in the body
-		panel.ClipsDescendants = true
-		panel.Size = UDim2.fromOffset(width, 0)
-		PanelLayout.fit(panel, Vector2.zero, Vector2.new(width, math.huge), PanelRules.MARGIN)
 	end
+	-- a small panel is sized with the body below (its height follows the body's content)
 
 	-- header: eyebrow over title on the left, headerRight + X on the right; the title takes what the
 	-- right side leaves (UIFlexItem Fill), so the two never overlap
@@ -843,19 +853,93 @@ function PanelKit.window(opts: WindowOpts): Window
 	end
 
 	local top = PanelRules.HEADER + PanelRules.SECTION
-	local body: Frame = make("Frame", {
-		Name = "Body",
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(0, top),
-		Size = if opts.kind == "list" then UDim2.new(1, 0, 1, -top) else UDim2.fromScale(1, 0),
-		AutomaticSize = if opts.kind == "list" then Enum.AutomaticSize.None else Enum.AutomaticSize.Y,
-		Parent = panel,
-	})
+	local body: Frame
+	if opts.kind == "list" then
+		body = make("Frame", {
+			Name = "Body",
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(0, top),
+			Size = UDim2.new(1, 0, 1, -top),
+			Parent = panel,
+		})
+	else
+		-- Small panel (review #912): the kit sets the height itself (an AutomaticSize frame ignores
+		-- its UISizeConstraint), PanelRules.smallSizeXY of the body's content height, again when the
+		-- content or the safe area changes. The body sits in a scroll that only scrolls, and only
+		-- shows its bar and gutter, when the content is taller than the room. No per-frame work.
+		local width = opts.width or SMALL_WIDTH
+		local holder: ScrollingFrame = make("ScrollingFrame", {
+			Name = "BodyScroll",
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			-- reaches HIT_BLEED into the panel padding on every side (padded back below), so the
+			-- 68 px touch pads of buttons on the body's edge are not cut by the scroll's clipping
+			Position = UDim2.fromOffset(-HIT_BLEED, top - HIT_BLEED),
+			Size = UDim2.new(1, 2 * HIT_BLEED, 1, 2 * HIT_BLEED - top),
+			CanvasSize = UDim2.fromScale(0, 0),
+			AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			ScrollingDirection = Enum.ScrollingDirection.Y,
+			ScrollingEnabled = false,
+			ScrollBarThickness = 0,
+			ScrollBarImageColor3 = C.cyan,
+			ScrollBarImageTransparency = 0.2,
+			VerticalScrollBarInset = Enum.ScrollBarInset.Always,
+			ElasticBehavior = Enum.ElasticBehavior.WhenScrollable,
+			Selectable = false,
+			Parent = panel,
+		})
+		local bleed = UDim.new(0, HIT_BLEED)
+		local gutter: UIPadding = make("UIPadding", {
+			PaddingTop = bleed,
+			PaddingBottom = bleed,
+			PaddingLeft = bleed,
+			PaddingRight = bleed,
+			Parent = holder,
+		})
+		body = make("Frame", {
+			Name = "Body",
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Size = UDim2.fromScale(1, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			Parent = holder,
+		})
+		local contentH = 0
+		local scrolls = false
+		local function sizeOf(safe: Vector2): Vector2
+			local w, h, s = PanelRules.smallSizeXY(safe.X, safe.Y, width, contentH)
+			if s ~= scrolls then
+				scrolls = s
+				holder.ScrollingEnabled = s
+				holder.ScrollBarThickness = if s then PanelRules.SCROLL_BAR else 0
+				gutter.PaddingRight =
+					UDim.new(0, HIT_BLEED + (if s then PanelRules.SCROLL_GUTTER - PanelRules.SCROLL_BAR else 0))
+				if not s then
+					holder.CanvasPosition = Vector2.zero
+				end
+			end
+			return Vector2.new(w, h)
+		end
+		local resize = PanelLayout.fitTo(panel, sizeOf)
+		-- the body's logical height: its real size over the ScreenGui scale and the open pop
+		local function measure()
+			if popping() then
+				return
+			end
+			local k = math.max(guiScale.Scale * openScale.Scale, 0.01)
+			local h = math.floor(body.AbsoluteSize.Y / k + 0.5)
+			if h ~= contentH then
+				contentH = h
+				resize()
+			end
+		end
+		trove:Connect(body:GetPropertyChangedSignal("AbsoluteSize"), measure)
+		table.insert(afterPop, measure)
+	end
 
-	-- message pill: centred on the panel's bottom edge, over the content, no layout room
 	-- The message layer: a frame over the panel with the panel's logical size, outside it, so the
-	-- pill takes no layout room and never feeds a small panel's AutomaticSize.
+	-- pill (centred on the bottom edge) takes no layout room and never counts as body content.
 	local layer: Frame = make("Frame", {
 		Name = "MessageLayer",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -867,11 +951,15 @@ function PanelKit.window(opts: WindowOpts): Window
 	})
 	layer:SetAttribute("UiDecor", true)
 	local function syncLayer()
+		if popping() then
+			return
+		end
 		local k = math.max(guiScale.Scale * openScale.Scale, 0.01)
 		layer.Size = UDim2.fromOffset(panel.AbsoluteSize.X / k, panel.AbsoluteSize.Y / k)
 	end
 	trove:Connect(panel:GetPropertyChangedSignal("AbsoluteSize"), syncLayer)
 	syncLayer()
+	table.insert(afterPop, syncLayer)
 
 	local message: Frame? = nil
 	local messageThread: thread? = nil
@@ -897,7 +985,20 @@ function PanelKit.window(opts: WindowOpts): Window
 		show = function()
 			openScale.Scale = OPEN_FROM
 			gui.Enabled = true
-			TweenService:Create(openScale, OPEN_POP, { Scale = 1 }):Play()
+			if popTween then
+				popTween:Cancel()
+			end
+			local tween = TweenService:Create(openScale, OPEN_POP, { Scale = 1 })
+			popTween = tween
+			tween.Completed:Once(function()
+				if popTween == tween then
+					popTween = nil
+					for _, f in afterPop do
+						f()
+					end
+				end
+			end)
+			tween:Play()
 		end,
 		hide = function()
 			gui.Enabled = false

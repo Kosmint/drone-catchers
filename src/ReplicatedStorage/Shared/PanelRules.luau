@@ -101,6 +101,24 @@ function PanelRules.listSize(safe: Vector2): Vector2
 	return Vector2.new(w, h)
 end
 
+-- A small panel's size (review #912): `width` clamped to the safe area, height = the body's content
+-- + header + SECTION + 2 * PAD, never taller than the safe area less MARGIN above and below. The
+-- third result says whether the body has to scroll (its content is taller than the room left).
+function PanelRules.smallSizeXY(
+	safeX: number,
+	safeY: number,
+	width: number,
+	contentH: number
+): (number, number, boolean)
+	-- the caps round down, so a fractional logical safe area never gains a pixel
+	local maxW = math.floor(safeX - 2 * PanelRules.MARGIN)
+	local maxH = math.floor(safeY - 2 * PanelRules.MARGIN)
+	local full = round(math.max(0, contentH) + PanelRules.HEADER + PanelRules.SECTION + 2 * PanelRules.PAD)
+	local w = math.min(round(width), maxW)
+	local h = math.min(full, maxH)
+	return math.max(0, w), math.max(0, h), full > maxH
+end
+
 -- How many cells of at least `minCell` fit in `innerWidth` with `gap` between them (clamped to
 -- minCols..maxCols), and the width of each so the row is filled exactly.
 function PanelRules.columns(
