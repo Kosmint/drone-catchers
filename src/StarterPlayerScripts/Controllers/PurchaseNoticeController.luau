@@ -32,6 +32,8 @@ local CARD_MAX_WAIT = 20 -- never hold a toast longer than this
 local PurchaseNoticeController = {}
 
 local holder: Frame? = nil
+-- toasts on screen by frame: the text, a restart counter and whether the fade-out has begun
+local live: { [Frame]: { text: string, gen: number, fading: boolean } } = {}
 local noticeGui: ScreenGui? = nil
 local scaleTrove = Trove.new()
 local FALLBACK_BOTTOM = 90 -- logical px above the bottom when LAUNCH isn't on screen (flight)
@@ -105,6 +107,29 @@ function PurchaseNoticeController.show(text: string, color: Color3?)
 	local accent = color or CYAN
 	local parent = getHolder()
 	parent.Position = UDim2.new(0.5, 0, 1, -bottomOffset())
+	-- same text already on screen (not fading yet): restart its time instead of stacking a copy
+	for frame, st in live do
+		if st.text == text and not st.fading and frame.Parent == parent then
+			st.gen += 1
+			local gen = st.gen
+			local sc = frame:FindFirstChildOfClass("UIScale")
+			if sc then
+				sc.Scale = 0.85
+				TweenService:Create(sc, POP, { Scale = 1 }):Play()
+			end
+			task.delay(SHOW_SECONDS, function()
+				if frame.Parent and st.gen == gen and not st.fading then
+					st.fading = true
+					if sc then
+						TweenService:Create(sc, FADE_OUT, { Scale = 0 }):Play()
+					end
+					task.wait(0.45)
+					frame:Destroy()
+				end
+			end)
+			return
+		end
+	end
 	local t = Instance.new("Frame")
 	t.BackgroundColor3 = PANEL
 	t.BackgroundTransparency = 0.08
@@ -140,8 +165,14 @@ function PurchaseNoticeController.show(text: string, color: Color3?)
 	scale.Scale = 0.65
 	scale.Parent = t
 	TweenService:Create(scale, POP, { Scale = 1 }):Play()
+	local st = { text = text, gen = 0, fading = false }
+	live[t] = st
+	t.Destroying:Once(function()
+		live[t] = nil
+	end)
 	task.delay(SHOW_SECONDS, function()
-		if t.Parent then
+		if t.Parent and st.gen == 0 and not st.fading then
+			st.fading = true
 			TweenService:Create(scale, FADE_OUT, { Scale = 0 }):Play()
 			task.wait(0.45)
 			t:Destroy()

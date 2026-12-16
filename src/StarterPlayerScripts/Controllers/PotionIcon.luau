@@ -133,12 +133,17 @@ function PotionIcon.build(parent: GuiObject, color: Color3, size: number, stat: 
 
 	local tierText = if tier then TIER_TEXT[tier] else nil
 	if tierText then
-		local textSize = math.max(12, px(15))
+		-- small icons (<= 44 px: HUD chips, Shop, Achievement Board, Potions): a compact badge pushed
+		-- to the lower-left corner so it stays clear of the glyph (#948)
+		local compact = size <= 44
+		local textSize = if compact then 10 else math.max(12, px(15))
+		local padW = if compact then 4 else 8
+		local padH = if compact then 2 else 4
 		local badge = Instance.new("TextLabel")
 		badge.Name = "Tier"
 		badge.AnchorPoint = Vector2.new(0, 1)
-		badge.Position = UDim2.new(0, -px(2), 1, px(2))
-		badge.Size = UDim2.fromOffset(math.round(#tierText * textSize * 0.65) + 8, textSize + 4)
+		badge.Position = if compact then UDim2.new(0, -4, 1, 4) else UDim2.new(0, -px(2), 1, px(2))
+		badge.Size = UDim2.fromOffset(math.round(#tierText * textSize * 0.65) + padW, textSize + padH)
 		badge.BackgroundColor3 = HIGHLIGHT
 		badge.BorderSizePixel = 0
 		badge.Font = Enum.Font.GothamBlack
@@ -147,10 +152,10 @@ function PotionIcon.build(parent: GuiObject, color: Color3, size: number, stat: 
 		badge.TextSize = textSize
 		badge.ZIndex = 6
 		badge.Parent = root
-		addCorner(badge, math.floor((textSize + 4) / 2))
+		addCorner(badge, math.floor((textSize + padH) / 2))
 		local stroke = Instance.new("UIStroke")
 		stroke.Color = color
-		stroke.Thickness = 2
+		stroke.Thickness = if compact then 1.5 else 2
 		stroke.Parent = badge
 	end
 
