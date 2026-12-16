@@ -274,6 +274,38 @@ do
 	end
 end
 
+-- coinDetour: the card and arrow at BuyDroneUpgrade when the coins are short
+do
+	local B = "BuyDroneUpgrade"
+	local sellable = { a = { origin = "wild" } }
+	check(TutorialRules.coinDetour(B, { coins = 50, creatures = sellable }, 50) == nil, "detour: exactly the price")
+	check(TutorialRules.coinDetour(B, { coins = 99, creatures = sellable }, 50) == nil, "detour: enough coins")
+	check(
+		TutorialRules.coinDetour(B, { coins = 49, creatures = sellable }, 50) == "SellOne",
+		"detour: one short with a sellable creature"
+	)
+	check(TutorialRules.coinDetour(B, { coins = 49, creatures = {} }, 50) == "Launch", "detour: one short, none")
+	check(TutorialRules.coinDetour(B, {
+		coins = 10,
+		creatures = sellable,
+		habitat = { placed = { "a" } },
+	}, 50) == "Launch", "detour: only a placed creature")
+	check(TutorialRules.coinDetour(B, {
+		coins = 10,
+		creatures = sellable,
+		companions = { equipped = { "a" } },
+	}, 50) == "Launch", "detour: only a buddy")
+	check(
+		TutorialRules.coinDetour(B, { coins = 10, creatures = { a = { origin = "robux" } } }, 50) == "Launch",
+		"detour: only a Robux pet"
+	)
+	check(TutorialRules.coinDetour("SellOne", { coins = 1, creatures = sellable }, 50) == nil, "detour: other step")
+	check(TutorialRules.coinDetour(nil, { coins = 1 }, 50) == nil, "detour: nil step")
+	check(TutorialRules.coinDetour(B, { coins = 1, creatures = sellable }, nil) == nil, "detour: no price")
+	check(TutorialRules.coinDetour(B, nil, 50) == "Launch", "detour: nil data")
+	check(TutorialRules.coinDetour(B, { creatures = sellable }, 50) == "SellOne", "detour: coins missing")
+end
+
 if failures > 0 then
 	print(("TutorialRules: %d failure(s), %d passed"):format(failures, passed))
 	process.exit(1)

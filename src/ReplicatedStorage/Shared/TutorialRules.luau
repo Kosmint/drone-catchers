@@ -19,6 +19,9 @@
 --   needsFlight(stepId, data) -> boolean
 --       SellOne / PlaceOne with no creature to use (all sold, placed or lost): the card sends the
 --       player back up instead of to a station where nothing can be done.
+--   coinDetour(stepId, data, cheapestCost) -> "SellOne" | "Launch" | nil
+--       BuyDroneUpgrade with fewer coins than the cheapest drone upgrade: "SellOne" when a creature
+--       can be sold, else "Launch". Display only; nil when the player can afford it.
 
 local TutorialRules = {}
 
@@ -160,6 +163,20 @@ function TutorialRules.needsFlight(stepId: string?, data: any): boolean
 		end
 	end
 	return true
+end
+
+function TutorialRules.coinDetour(stepId: string?, data: any, cheapestCost: number?): string?
+	if stepId ~= "BuyDroneUpgrade" or type(cheapestCost) ~= "number" or cheapestCost ~= cheapestCost then
+		return nil
+	end
+	local coins = tableOf(data).coins
+	if type(coins) ~= "number" or coins ~= coins then
+		coins = 0
+	end
+	if coins >= cheapestCost then
+		return nil
+	end
+	return if TutorialRules.needsFlight("SellOne", data) then "Launch" else "SellOne"
 end
 
 return TutorialRules
