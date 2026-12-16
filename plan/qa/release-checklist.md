@@ -3,7 +3,7 @@
 **The game is public since 2026-12-09.** Live place version: **v776** (published 2026-12-16 between
 05:35 and 05:38 UTC; v769-v775 are saves, not publishes). Its code equals `main` at 8379203 (#864, checked
 2026-12-16, #26). Rollback point: v776; the one before it: v768 (2026-12-15), then v759 (the first
-public release).
+public release). **v784** (2026-12-16, `main` at 5f809b6) is saved and ready to publish, not published.
 
 Owner names: **muhammet842**, **Kosmint**, **Çağan** (humans), **Advisor** (muhammet842's advisor
 session: Dashboard work), **Lead** (muhammet842's Claude), **Kosmint Claude** (helper).
@@ -82,9 +82,9 @@ Not in the first release: Chapter 2 sky art #404 (`post-release`).
 | # | Step | Owner | Status |
 |---|------|-------|--------|
 | R1 | Nobody writes `dur`; all blockers above are Done or decided | muhammet842 | Passed without it: published 2026-12-09 with B0-B2 open |
-| R2 | `main` is final; the Lead's clone is on `main`, Rojo synced, Edit Sources match `main` | Lead | Done after the fact: 284/284 Rojo scripts match `main` (2026-12-14, #26); checked again before v768 (2026-12-15) and right after v776 (2026-12-16, 286/286) |
-| R3 | Studio playtest on `main`: clean console, one full flight, sell, upgrade (PC + phone simulator) | Lead | Done after the fact (2026-12-14, results on #703); done before v768 and before v776 (both 2026-12-15, results on #26) |
-| R4 | Save the place; note the place version number in the Daily report (rollback point) | Lead | Done: v759 noted on #26 (2026-12-14); v768 noted on #26 (2026-12-15); v776 noted on #26 (2026-12-16) |
+| R2 | `main` is final; the Lead's clone is on `main`, Rojo synced, Edit Sources match `main` | Lead | Done after the fact: 284/284 Rojo scripts match `main` (2026-12-14, #26); checked again before v768 (2026-12-15) and right after v776 (2026-12-16, 286/286); v784 ready (2026-12-16, 287/287) |
+| R3 | Studio playtest on `main`: clean console, one full flight, sell, upgrade (PC + phone simulator) | Lead | Done after the fact (2026-12-14, results on #703); done before v768 and before v776 (both 2026-12-15, results on #26); done for v784 (2026-12-16: new-player run on the phone simulator at a98fdef, then only #895 (tested on its own); each fix on phone and / or PC, #26) |
+| R4 | Save the place; note the place version number in the Daily report (rollback point) | Lead | Done: v759 noted on #26 (2026-12-14); v768 noted on #26 (2026-12-15); v776 noted on #26 (2026-12-16); v784 saved, not published (2026-12-16) |
 | R5 | Publish the final place version (File → Publish to Roblox) | muhammet842 | Done: v759, 2026-12-09 17:19 UTC; republished as v768, 2026-12-15, and as v776, 2026-12-16 |
 | R6 | Dashboard: icon, thumbnails, description, genre, max players; then make the experience public | Advisor | Done: public since 2026-12-09; genre Simulation, max 6 players, description entered |
 | R7 | Live smoke test with a **non-owner** account on a real phone and on PC: tutorial, flight, catch, sell, upgrade, rejoin (data saved), debug commands refused | Kosmint, Çağan | **Overdue, game live** |
