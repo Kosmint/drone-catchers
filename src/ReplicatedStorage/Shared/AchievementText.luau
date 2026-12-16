@@ -70,7 +70,8 @@ function AchievementText.task(track: Track, goal: number): string
 	elseif stat == "launch" and filter.perfect == true then
 		return "Make " .. amount(goal, "perfect launch", "perfect launches")
 	elseif stat == "hazardSurvived" then
-		return "Survive " .. amount(goal, "hazard", "hazards") .. " in flight"
+		-- the server counts a run that flew through a sky event with 0 hits and no explosion
+		return "Fly through " .. amount(goal, "sky event", "sky events") .. " without a single hit"
 	elseif stat == "coinsEarned" then
 		return "Earn " .. NumberFormat.short(goal) .. " coins"
 	elseif stat == "sell" and filter.highDemand == true then

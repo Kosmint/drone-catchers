@@ -29,7 +29,6 @@ local Potions = require(Shared.Config.Potions)
 local ProgressDataRules = require(Shared.ProgressDataRules)
 local PurchaseNotice = require(Shared.PurchaseNotice)
 local Trove = require(Shared.Util.Trove)
-local UiIcons = require(Shared.Config.UiIcons)
 
 local Controllers = script.Parent
 local BaseEvents = require(Controllers.BaseEvents)
@@ -115,11 +114,9 @@ local categoryButtons: { [string]: PanelKit.Button } = {}
 local categoryBadges: { [string]: { root: Frame, label: TextLabel } } = {}
 local titlesButton: PanelKit.Button? = nil
 
--- a category's icon; Trophy / Book / Rift / Target arrive with #941, until then the Title icon
--- stands in (no "no UiIcons entry" warning per card)
+-- a category's icon (UiIcons name)
 local function categoryIcon(cat: string): string
-	local name = CATEGORY_ICONS[cat] or "Title"
-	return if UiIcons[name] ~= nil then name else "Title"
+	return CATEGORY_ICONS[cat] or "Title"
 end
 
 local function isAtBase(): boolean
@@ -756,12 +753,13 @@ local function shownTracks(data: any, derived: { [string]: number }): { Track }
 	return out
 end
 
-local function buildList(data: any, derived: { [string]: number })
+-- `fromTop`: start at the top (the board was just opened, a new category); otherwise keep the position
+local function buildList(data: any, derived: { [string]: number }, fromTop: boolean?)
 	local scroll = tracksScroll
 	if not scroll then
 		return
 	end
-	local keep = scroll.CanvasPosition
+	local keep = if fromTop then Vector2.zero else scroll.CanvasPosition
 	clearList(scroll)
 	if currentCategory == TITLES then
 		local owned, equipped = ownedTitles(data)
@@ -807,8 +805,8 @@ local function stateOf(data: any, derived: { [string]: number }): string
 	return table.concat(parts, "|")
 end
 
--- `force`: redraw even when nothing changed (open, a new category)
-local function refresh(force: boolean?)
+-- `force`: redraw even when nothing changed (open, a new category); `fromTop`: see buildList
+local function refresh(force: boolean?, fromTop: boolean?)
 	if not isOpen then
 		return
 	end
@@ -820,7 +818,7 @@ local function refresh(force: boolean?)
 	end
 	drawnState = state
 	updateCategories(data, readyCounts(data, derived))
-	buildList(data, derived)
+	buildList(data, derived, fromTop)
 end
 
 -- several keys can change in one go (a snapshot): redraw once, after them
@@ -840,14 +838,7 @@ local function pick(cat: string)
 		return
 	end
 	currentCategory = cat
-	local scroll = tracksScroll
-	if scroll then
-		scroll.CanvasPosition = Vector2.zero
-	end
-	refresh(true)
-	if scroll then
-		scroll.CanvasPosition = Vector2.zero
-	end
+	refresh(true, true)
 end
 
 local function close()
@@ -984,19 +975,16 @@ function AchievementBoardController.open()
 	local existing = win
 	local w: PanelKit.Window = if existing and existing.gui.Parent then existing else buildWindow()
 	win = w
-	if currentCategory ~= ALL then
-		currentCategory = ALL
-		local scroll = tracksScroll
-		if scroll then
-			scroll.CanvasPosition = Vector2.zero
-		end
-	end
+	-- start at the top whenever the board was closed or switches to All; a second open() while it
+	-- is already open on All keeps the position
+	local fromTop = not isOpen or currentCategory ~= ALL
+	currentCategory = ALL
 	if not isOpen then
 		isOpen = true
 		w.show()
 		BaseEvents.StationOpened:Fire(STATION_ID)
 	end
-	refresh(true)
+	refresh(true, fromTop)
 end
 
 function AchievementBoardController.close()
