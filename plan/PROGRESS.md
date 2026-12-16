@@ -234,11 +234,12 @@ Why: the panels had five different looks, no common spacing, small lists, text u
 - [x] Bugs found on the way: Players invite button (#908 → PR #911), one row per kind in the Evolution Lab (#909 → PR #913), quest NPC faces (#910 → PR #914), Launch Console closes like the other panels and the purchase toast sits above LAUNCH (#916 → PR #917).
 - [x] Pilot 1: Aquarium Boost Slots (#906 → PR #918).
 - [x] Pilot 2: Achievement Board (#907 → PR #939).
-- [ ] muhammet842 approves the direction on #703 (asked 2026-12-16 with before/after pictures). Until then the panel Issues stay drafts (`taslak`, not assigned): #919-#938 and #940.
+- [ ] muhammet842 approves the direction on #703 (asked 2026-12-16 with before/after pictures). Until then the panel Issues stay drafts (`taslak`, not assigned): #919-#938, #940 and #947.
 - [ ] Panels after the approval: Market #919, Storage #920, Evolution #921, Fusion #922, Brewery #923, Potions #924, Hangar #925, Workshop #926, Shop #927, Skin Bay #928, Collection Book #929, Daily + Missions #930, Settings #931, Players #932, Quest dialog #933, land for sale #934, Welcome back + Battery empty #935, debrief #936, Luck Reactor + Infuser #937, Research #938, Observatory + catch card #940.
 - [x] Tutorial card no longer covers a station prompt (#942 → PR #943).
-- [ ] Kit fixes before more panels move over: tab touch pads overlap, the message pill is cut off on a phone; the Achievement Board's claim celebration plays out of sight (#944).
-- Question for muhammet842 (#703): the Launch Console does the same job as LAUNCH + the chapter chip; keep it or remove it. Not looked at: the Trade panel (its flag stays off).
+- [x] Kit fixes before more panels move over (#944 → PR #946): tab touch pads meet in the gap, the message pill stays whole on a phone, a claimed card keeps its place and its flash + reward pill live their full time, "SLOTS FULL" is one line on PC.
+- [x] Seen while testing it (#948 → PR #949): the potion hint waits until the window closes and shows once; the potion tier mark (I / II) is drawn as bars and no longer covers the sign on the bottle.
+- Question for muhammet842 (#703): the Launch Console does the same job as LAUNCH + the chapter chip; keep it or remove it. Not looked at on screen: the Trade panel (its flag stays off); its draft #947 is written from the code.
 
 ## Stage 2 — RESET to the demo look (user, 2026-11-25) ← current direction
 User: scrap the painted sky, the 3D clouds and the whole Storm Layer; copy the approved Stage 0.5 browser demo style (flat low-poly 2D) into the game. Keep the drone + creature models. Zones = **Low Sky / Sunset Heights / Edge of Space** (no storm: "not realistic, clouds end in Low Sky"). Later chapters will be much longer (Low Sky ~300 km+).
