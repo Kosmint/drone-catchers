@@ -2,7 +2,7 @@
 -- ModalState (phone test 2026-12-03, K2): which windows cover the base right now, by reason.
 -- The base HUD is "covered" while at least one reason is open; then it hides LAUNCH, the chapter
 -- line, the CH picker and the HUD chips (Buddy, Storage). The wallet (Credits) stays visible, under
--- the panels (UiLayers), except under the Launch Console and the Observatory (HUDController
+-- the panels (UiLayers), except under the Launch Console, the Observatory and the Tech unlock show (HUDController
 -- WALLET_HIDING_REASONS, #443). Closing the last window brings everything back.
 --   * Every station panel joins through BaseEvents.StationOpened / StationClosed (listened here,
 --     once), reason "station:<id>".

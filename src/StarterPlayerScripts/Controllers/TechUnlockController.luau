@@ -8,6 +8,7 @@
 -- Assets.Rockets.T3 is in the place (lead, Studio v372); rocketFallback (T2) only guards a missing model.
 -- After the show the pad rocket stays T3: Config/Rocket gives the tech its own tier (tierFor(engine, tech)).
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -202,11 +203,14 @@ function TechUnlockController.play(techId: string)
 	local cam = workspace.CurrentCamera
 	local saved = { type = cam.CameraType, cf = cam.CFrame, fov = cam.FieldOfView, subject = cam.CameraSubject }
 
+	local savedTouch = GuiService.TouchControlsEnabled
+
 	local display: Model? = nil
 	-- the show runs in a pcall: whatever happens, the cleanup below restores camera + pad rocket
 	local showOk, showErr = pcall(function()
 		display = padDisplay()
 		ModalState.cover("techUnlock")
+		GuiService.TouchControlsEnabled = false
 		local tpl = rocketTemplate(t)
 		local pivot: CFrame? = if display then display:GetPivot() else nil
 		local size = if display then display:GetExtentsSize() else Vector3.new(10, 30, 10)
@@ -339,6 +343,9 @@ function TechUnlockController.play(techId: string)
 	end)
 	step(function()
 		ModalState.uncover("techUnlock")
+	end)
+	step(function()
+		GuiService.TouchControlsEnabled = savedTouch
 	end)
 	step(function()
 		cam.CameraType = saved.type
