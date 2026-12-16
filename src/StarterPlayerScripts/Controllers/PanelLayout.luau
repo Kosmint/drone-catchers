@@ -228,10 +228,14 @@ end
 function PanelLayout.padHit(
 	button: GuiButton,
 	onActivated: (...any) -> (),
-	minSize: number?,
+	minSize: (number | Vector2)?,
 	grow: ("up" | "down")?
 ): TextButton
-	local m = minSize or PanelLayout.MIN_HIT
+	-- a Vector2 sets the pad's minimum width and height apart (stacked buttons: PanelRules.padSize)
+	local minV: Vector2 = if typeof(minSize) == "Vector2"
+		then minSize
+		else Vector2.new(minSize or PanelLayout.MIN_HIT, minSize or PanelLayout.MIN_HIT)
+	local m = minV.Y
 	local pad = Instance.new("TextButton")
 	pad.Name = "HitPad"
 	pad.Text = ""
@@ -262,7 +266,7 @@ function PanelLayout.padHit(
 	pad.Size = UDim2.fromScale(1, 1)
 	pad.ZIndex = button.ZIndex + 1
 	local minimum = Instance.new("UISizeConstraint")
-	minimum.MinSize = Vector2.new(m, m)
+	minimum.MinSize = minV
 	minimum.Parent = pad
 	pad.Parent = button
 	pad.Activated:Connect(onActivated)

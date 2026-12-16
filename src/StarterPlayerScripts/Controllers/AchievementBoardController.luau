@@ -106,6 +106,7 @@ local isOpen = false
 local isBusy = false
 local drawnState = "" -- what the board shows now (see stateOf): a data change that alters nothing is not redrawn
 local redrawQueued = false
+local cardOrder: { string } = {} -- track ids in the order the cards stand; sorted when the board opens / a category is picked, not on a claim
 local currentCategory = CATEGORIES[1]
 local connectedPrompts: { [ProximityPrompt]: boolean } = {}
 
@@ -322,6 +323,26 @@ end
 ----------------------------------------------------------------------------
 -- feedback
 ----------------------------------------------------------------------------
+-- running celebration effects by track id: a redraw takes them off the old card and puts them on
+-- the new card of the same track, so they play to the end (see buildList)
+local effects: { [string]: { Instance } } = {}
+
+local function dropEffects(trackId: string)
+	local list = effects[trackId]
+	effects[trackId] = nil
+	if list then
+		for _, inst in list do
+			inst:Destroy()
+		end
+	end
+end
+
+local function dropAllEffects()
+	for id in effects do
+		dropEffects(id)
+	end
+end
+
 local function friendlyReason(reason: string?): string
 	if reason == "not_ready" or reason == "goal" then
 		return "Not there yet"
@@ -345,6 +366,7 @@ local function celebrate(trackId: string, text: string)
 	if not (card and card:IsA("GuiObject")) then
 		return
 	end
+	dropEffects(trackId)
 	local flash = frame(card, {
 		Name = "Flash",
 		BackgroundColor3 = C.success,
@@ -357,24 +379,80 @@ local function celebrate(trackId: string, text: string)
 	})
 	corner(flash, PanelRules.CARD_CORNER)
 	TweenService:Create(flash, TweenInfo.new(0.7), { BackgroundTransparency = 1 }):Play()
-	task.delay(0.8, function()
-		flash:Destroy()
-	end)
-	local pop = PanelKit.text(card, "section", {
+	-- the reward text sits on its own small dark pill over the rewards column (on a phone the
+	-- card's centre is the rewards column), so it never mixes with the icons under it
+	-- a holder over the card's content area rises; the pill inside keeps its right edge within the
+	-- rewards column: centred while it fits, else right-aligned to the column, growing leftwards
+	local pop = frame(card, {
 		Name = "Pop",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0, 0),
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 6,
+	})
+	local pill = frame(pop, {
+		Name = "Pill",
+		BackgroundColor3 = C.dark,
+		BackgroundTransparency = 0.05,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(0, 32),
+		AutomaticSize = Enum.AutomaticSize.X,
+		ZIndex = 6,
+	})
+	corner(pill, 8)
+	local popPad = Instance.new("UIPadding")
+	popPad.PaddingLeft = UDim.new(0, 8)
+	popPad.PaddingRight = UDim.new(0, 8)
+	popPad.Parent = pill
+	local popText = PanelKit.text(pill, "section", {
 		Text = text,
 		TextColor3 = C.amber,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		ZIndex = 6,
+		Size = UDim2.fromOffset(0, 32),
+		AutomaticSize = Enum.AutomaticSize.X,
+		ZIndex = 7,
 	})
-	TweenService:Create(pop, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, 0, 0.5, -34),
-		TextTransparency = 1,
+	local function placePill()
+		local rewardsCol = card:FindFirstChild("Rewards", true)
+		local holderW = pop.AbsoluteSize.X
+		if not (rewardsCol and rewardsCol:IsA("GuiObject")) or holderW <= 0 then
+			pill.AnchorPoint = Vector2.new(0.5, 0.5)
+			return
+		end
+		local colLeft = rewardsCol.AbsolutePosition.X - pop.AbsolutePosition.X
+		local colW = rewardsCol.AbsoluteSize.X
+		local right = colLeft + colW - math.max(0, (colW - pill.AbsoluteSize.X) / 2)
+		pill.Position = UDim2.fromScale(right / holderW, 0.5)
+	end
+	placePill()
+	pill:GetPropertyChangedSignal("AbsoluteSize"):Connect(placePill)
+	TweenService:Create(pop, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = UDim2.fromOffset(0, -10),
 	}):Play()
+	-- fully readable for about 0.6 s, then pill and text fade together
+	local fade = TweenInfo.new(0.6, Enum.EasingStyle.Linear)
+	task.delay(0.6, function()
+		if pill.Parent then
+			TweenService:Create(pill, fade, { BackgroundTransparency = 1 }):Play()
+			TweenService:Create(popText, fade, { TextTransparency = 1 }):Play()
+		end
+	end)
+	local mine: { Instance } = { flash, pop }
+	effects[trackId] = mine
+	task.delay(0.8, function()
+		-- out of the list too: the list only ever holds living instances
+		local at = table.find(mine, flash)
+		if at then
+			table.remove(mine, at)
+		end
+		flash:Destroy()
+	end)
 	task.delay(1.2, function()
 		pop:Destroy()
+		if effects[trackId] == mine then
+			effects[trackId] = nil
+		end
 	end)
 end
 
@@ -746,13 +824,21 @@ local function shownTracks(data: any, derived: { [string]: number }): { Track }
 	return out
 end
 
--- `fromTop`: start at the top (the board was just opened, a new category); otherwise keep the position
-local function buildList(data: any, derived: { [string]: number }, fromTop: boolean?)
+-- `fromTop`: start at the top (the board was just opened, a new category); otherwise keep the position.
+-- `resort`: work the card order out anew; otherwise the cards keep their places, so a claimed card stays
+-- where the player sees its flash and its reward rising (it moves at the next open / category pick)
+local function buildList(data: any, derived: { [string]: number }, fromTop: boolean?, resort: boolean?)
 	local scroll = tracksScroll
 	if not scroll then
 		return
 	end
 	local keep = if fromTop then Vector2.zero else scroll.CanvasPosition
+	-- take running effects off their cards so the redraw doesn't destroy them with the card
+	for _, list in effects do
+		for _, inst in list do
+			inst.Parent = nil
+		end
+	end
 	clearList(scroll)
 	if currentCategory == TITLES then
 		local owned, equipped = ownedTitles(data)
@@ -760,12 +846,42 @@ local function buildList(data: any, derived: { [string]: number }, fromTop: bool
 			buildTitleCard(scroll, t.id, i, owned[t.id] == true, t.id == equipped)
 		end
 	else
-		local tracks = shownTracks(data, derived)
+		local tracks: { Track }
+		if resort or #cardOrder == 0 then
+			tracks = shownTracks(data, derived)
+			cardOrder = {}
+			for _, track in tracks do
+				table.insert(cardOrder, track.id)
+			end
+		else
+			local byId: { [string]: Track } = {}
+			for _, track in Config.tracks do
+				byId[track.id] = track
+			end
+			tracks = {}
+			for _, id in cardOrder do
+				local track = byId[id]
+				if track then
+					table.insert(tracks, track)
+				end
+			end
+		end
 		for order, track in tracks do
 			buildTrackCard(scroll, track, order, entryOf(data, track.id), derived)
 		end
 		if #tracks == 0 then
 			PanelKit.text(scroll, "body", { Text = "Nothing here yet.", TextColor3 = C.muted })
+		end
+	end
+	-- put the effects on the new card of the same track; no such card: they end here
+	for id, list in effects do
+		local card = scroll:FindFirstChild(id)
+		if card and card:IsA("GuiObject") then
+			for _, inst in list do
+				inst.Parent = card
+			end
+		else
+			dropEffects(id)
 		end
 	end
 	-- keep the scroll position over a redraw (a claim, a data change); again once the canvas regrew
@@ -811,7 +927,7 @@ local function refresh(force: boolean?, fromTop: boolean?)
 	end
 	drawnState = state
 	updateCategories(data, readyCounts(data, derived))
-	buildList(data, derived, fromTop)
+	buildList(data, derived, fromTop, force)
 end
 
 -- several keys can change in one go (a snapshot): redraw once, after them
@@ -839,6 +955,7 @@ local function close()
 		return
 	end
 	isOpen = false
+	dropAllEffects()
 	local w = win
 	if w then
 		w.hide()
@@ -862,6 +979,8 @@ local function buildCategoryButton(column: Instance, cat: string, order: number)
 			Size = UDim2.new(1, 0, 0, PanelRules.TAB_H),
 			TextXAlignment = Enum.TextXAlignment.Left,
 		},
+		-- the column's buttons are 8 px apart: pads meet in the middle of the gap, never over a neighbour
+		hit = PanelKit.stackHit(PanelRules.TAB_H),
 	})
 	categoryButtons[cat] = btn
 	-- the icon left of the text: widen the button's left padding and hang the icon in it
@@ -904,6 +1023,7 @@ local function buildCategoryButton(column: Instance, cat: string, order: number)
 end
 
 local function buildWindow(): PanelKit.Window
+	dropAllEffects() -- the old gui is destroyed with its effects
 	if guiTrove then
 		guiTrove:Clean()
 	end
