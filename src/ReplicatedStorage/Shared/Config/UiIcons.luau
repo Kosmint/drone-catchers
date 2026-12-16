@@ -9,6 +9,19 @@ local UiIcons: { [string]: string } = {
 	Coin = "rbxassetid://77582319182221",
 	Essence = "rbxassetid://85708282880767",
 	Title = "rbxassetid://92145639740532",
+	Gift = "rbxassetid://71026185431745",
+	-- drone stats (Hangar, Workshop); Speed and Protection use the family icons above
+	Battery = "rbxassetid://133607152850534",
+	Beam = "rbxassetid://83787710519713",
+	Range = "rbxassetid://133873208999473",
+	Cargo = "rbxassetid://136230324259608",
+	Scanner = "rbxassetid://76180192113862",
+	Hull = "rbxassetid://78365116917152",
+	Engine = "rbxassetid://103869405273964",
+	-- market, evolution, buddies
+	Demand = "rbxassetid://92439702867359",
+	Sparkle = "rbxassetid://124564329630781",
+	Buddy = "rbxassetid://127204098830569",
 	-- the five boost families (Config/Boosts Family)
 	Money = "rbxassetid://113959442084938",
 	Protection = "rbxassetid://97870609180452",
