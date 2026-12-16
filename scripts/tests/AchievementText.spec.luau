@@ -72,6 +72,33 @@ check(
 	"unknown stat should give an empty text"
 )
 
+-- the board shows at most 5 rewards per tier (AchievementBoardController MAX_REWARDS); a sixth
+-- would silently disappear. Counted like the board's rewardTiles: coins, essence, each potion, title.
+local MAX_REWARDS = 5
+for _, track in Achievements.tracks do
+	for i, tier in track.tiers do
+		local r = tier.reward :: any
+		local n = 0
+		if r.coins and r.coins > 0 then
+			n += 1
+		end
+		if r.essence and r.essence > 0 then
+			n += 1
+		end
+		if r.potions then
+			for _, count in r.potions do
+				if count > 0 then
+					n += 1
+				end
+			end
+		end
+		if r.title then
+			n += 1
+		end
+		check(n <= MAX_REWARDS, ("%s tier %d has %d rewards, the board shows %d"):format(track.id, i, n, MAX_REWARDS))
+	end
+end
+
 print(("AchievementText: %d passed, %d failed"):format(passed, failures))
 if failures > 0 then
 	process.exit(1)

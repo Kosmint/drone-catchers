@@ -70,11 +70,11 @@ local CATEGORY_ICON = 24
 local CARD_H = 104 -- a track card: 3 whole cards + a peek of the next on a phone
 local TITLE_CARD_H = 72
 local CARD_ICON = 56 -- the category icon at a card's left end
-local REWARDS_W = 188 -- the rewards column: 3 rewards of REWARD_W, REWARD_GAP apart
-local REWARD_W = 56
-local REWARD_GAP = 10
+local REWARDS_W = 244 -- the rewards column: MAX_REWARDS rewards of REWARD_W, REWARD_GAP apart
+local REWARD_W = 44
+local REWARD_GAP = 6
 local REWARD_ICON = 40
-local MAX_REWARDS = 3 -- more: the first 2 and "+N"
+local MAX_REWARDS = 5 -- every reward is shown; AchievementText.spec checks no tier has more
 local END_W = 124 -- the right end of a card (CLAIM / 2 / 10 / DONE)
 local BAR_H = 12
 local BAR_STEP_GAP = 4
@@ -83,7 +83,7 @@ local BADGE_H = 24
 local BADGE_PAD = 7
 local STATE_ICON = 24 -- Check / Lock at a card's right end
 local TITLE_ICON = 40
-local DIM = 0.6 -- how much a finished track's rewards / a locked title's icon fade
+local DIM = 0.4 -- how much a finished track's rewards / a locked title's icon fade
 
 -- refresh the board when one of these profile keys changes (derived track values included)
 local WATCHED_KEYS: { [string]: boolean } = {
@@ -539,26 +539,19 @@ local function buildTrackCard(
 	})
 	buildBar(middle, track, progress, claimed, claimTier ~= nil)
 
-	-- the rewards: a fixed width, right aligned, no boxes; more than 3: the first 2 and "+N"
+	-- the rewards: a fixed width, left aligned (the coin stands in the same place in every row),
+	-- no boxes; every reward is shown
 	local rewards = frame(row, {
 		Name = "Rewards",
 		LayoutOrder = 3,
 		Size = UDim2.new(0, REWARDS_W, 1, 0),
 	})
-	listLayout(rewards, true, REWARD_GAP).HorizontalAlignment = Enum.HorizontalAlignment.Right
-	local tiles = rewardTiles(tier.reward)
-	local shown = if #tiles > MAX_REWARDS then MAX_REWARDS - 1 else #tiles
-	for i = 1, shown do
-		buildReward(rewards, tiles[i], i)
-	end
-	if #tiles > shown then
-		PanelKit.text(rewards, "body", {
-			Name = "More",
-			Text = "+" .. (#tiles - shown),
-			TextXAlignment = Enum.TextXAlignment.Center,
-			LayoutOrder = MAX_REWARDS,
-			Size = UDim2.fromOffset(REWARD_W, REWARD_ICON),
-		})
+	listLayout(rewards, true, REWARD_GAP)
+	for i, tile in rewardTiles(tier.reward) do
+		if i > MAX_REWARDS then
+			break
+		end
+		buildReward(rewards, tile, i)
 	end
 	if allDone then
 		dim(rewards)
