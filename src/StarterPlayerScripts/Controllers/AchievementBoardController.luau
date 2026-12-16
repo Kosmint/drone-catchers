@@ -323,6 +323,26 @@ end
 ----------------------------------------------------------------------------
 -- feedback
 ----------------------------------------------------------------------------
+-- running celebration effects by track id: a redraw takes them off the old card and puts them on
+-- the new card of the same track, so they play to the end (see buildList)
+local effects: { [string]: { Instance } } = {}
+
+local function dropEffects(trackId: string)
+	local list = effects[trackId]
+	effects[trackId] = nil
+	if list then
+		for _, inst in list do
+			inst:Destroy()
+		end
+	end
+end
+
+local function dropAllEffects()
+	for id in effects do
+		dropEffects(id)
+	end
+end
+
 local function friendlyReason(reason: string?): string
 	if reason == "not_ready" or reason == "goal" then
 		return "Not there yet"
@@ -346,6 +366,7 @@ local function celebrate(trackId: string, text: string)
 	if not (card and card:IsA("GuiObject")) then
 		return
 	end
+	dropEffects(trackId)
 	local flash = frame(card, {
 		Name = "Flash",
 		BackgroundColor3 = C.success,
@@ -358,9 +379,6 @@ local function celebrate(trackId: string, text: string)
 	})
 	corner(flash, PanelRules.CARD_CORNER)
 	TweenService:Create(flash, TweenInfo.new(0.7), { BackgroundTransparency = 1 }):Play()
-	task.delay(0.8, function()
-		flash:Destroy()
-	end)
 	local pop = PanelKit.text(card, "section", {
 		Name = "Pop",
 		Text = text,
@@ -374,8 +392,16 @@ local function celebrate(trackId: string, text: string)
 		Position = UDim2.new(0.5, 0, 0.5, -34),
 		TextTransparency = 1,
 	}):Play()
+	local mine: { Instance } = { flash, pop }
+	effects[trackId] = mine
+	task.delay(0.8, function()
+		flash:Destroy()
+	end)
 	task.delay(1.2, function()
 		pop:Destroy()
+		if effects[trackId] == mine then
+			effects[trackId] = nil
+		end
 	end)
 end
 
@@ -756,6 +782,12 @@ local function buildList(data: any, derived: { [string]: number }, fromTop: bool
 		return
 	end
 	local keep = if fromTop then Vector2.zero else scroll.CanvasPosition
+	-- take running effects off their cards so the redraw doesn't destroy them with the card
+	for _, list in effects do
+		for _, inst in list do
+			inst.Parent = nil
+		end
+	end
 	clearList(scroll)
 	if currentCategory == TITLES then
 		local owned, equipped = ownedTitles(data)
@@ -788,6 +820,17 @@ local function buildList(data: any, derived: { [string]: number }, fromTop: bool
 		end
 		if #tracks == 0 then
 			PanelKit.text(scroll, "body", { Text = "Nothing here yet.", TextColor3 = C.muted })
+		end
+	end
+	-- put the effects on the new card of the same track; no such card: they end here
+	for id, list in effects do
+		local card = scroll:FindFirstChild(id)
+		if card and card:IsA("GuiObject") then
+			for _, inst in list do
+				inst.Parent = card
+			end
+		else
+			dropEffects(id)
 		end
 	end
 	-- keep the scroll position over a redraw (a claim, a data change); again once the canvas regrew
@@ -861,6 +904,7 @@ local function close()
 		return
 	end
 	isOpen = false
+	dropAllEffects()
 	local w = win
 	if w then
 		w.hide()
