@@ -75,11 +75,12 @@ local TOTALS_ROOM = 2 * R.PILL_H + R.SMALL_GAP -- what the slot cells leave for 
 local X_SIZE = 28 -- the remove X on a filled slot (look); its touch area is X_HIT
 local X_HIT = 52
 local X_TEXT = 16
+local PLUS_SIZE = 26 -- the "+" of an empty slot
+local EMPTY_ICON = 56 -- the icon over the empty list
 local ROW_H = 88 -- one creature row: 3 rows + ~20 px of the next on a phone
 local ROW_PIC = 64
 local BOOST_ICON = 26
 local PLACE_W = 104
-local LIST_EMPTY_H = 60
 local DIM = 0.5 -- text transparency of a boost that isn't live yet / an empty family tab
 local DOUBLE_TAP = 0.05 -- s: one press reaches the X and its touch pad only once
 
@@ -99,6 +100,7 @@ type CandidateEntry = {
 	rarity: Rarities.Rarity,
 	family: string,
 	familyColor: Color3,
+	edge: Color3, -- the rarity colour made readable on the card (stroke, picture edge, rarity text)
 	boostAmount: number,
 	boostText: string,
 	boostLive: boolean,
@@ -137,6 +139,13 @@ type CandidateRow = {
 	entry: CandidateEntry?,
 }
 
+type EmptyState = {
+	root: Frame,
+	icon: ImageLabel,
+	title: TextLabel,
+	note: TextLabel,
+}
+
 -- Panel state (built once and reused across opens; owned by panelTrove)
 local isOpen = false
 local panelTrove: any = nil
@@ -149,7 +158,7 @@ local slotGridLayout: UIGridLayout? = nil
 local totalsWrap: Frame? = nil
 local totalsEmpty: TextLabel? = nil
 local tabs: PanelKit.Tabs? = nil
-local emptyLabel: TextLabel? = nil
+local emptyState: EmptyState? = nil
 
 local slotCells: { SlotCell } = {}
 local totalPills: { [string]: TotalPill } = {}
@@ -333,6 +342,7 @@ local function collectCandidates(creatures: { [string]: Types.OwnedCreature }, p
 					rarity = rarity,
 					family = family,
 					familyColor = familyColor,
+					edge = RarityText.color(rarity, C.inset),
 					boostAmount = amount,
 					boostText = describeSingleBoost(uid, owned),
 					boostLive = not (statDef and statDef.live == false),
@@ -438,7 +448,8 @@ local function createSlotCell(parent: Frame, idx: number): SlotCell
 	local accent = card:FindFirstChild("Accent") :: UIStroke
 	local scale: UIScale = make("UIScale", { Name = "Pop", Scale = 1, Parent = card })
 
-	-- filled: picture left, name + boost next to it, the X in the top-right corner
+	-- filled: picture left with the X on its top-left corner, name + boost next to it (the text
+	-- gets the whole rest of the cell, so a long name doesn't break inside a word on a phone)
 	local filled = blank("Filled", { Size = UDim2.fromScale(1, 1), Visible = false, Parent = card })
 	local picture = CreaturePicture.new(filled, {
 		AnchorPoint = Vector2.new(0, 0.5),
@@ -456,8 +467,7 @@ local function createSlotCell(parent: Frame, idx: number): SlotCell
 		Name = "Name",
 		TextWrapped = true,
 		AutomaticSize = Enum.AutomaticSize.Y,
-		-- the name never runs under the X
-		Size = UDim2.new(1, -(X_SIZE + R.SMALL_GAP), 0, 0),
+		Size = UDim2.fromScale(1, 0),
 		LayoutOrder = 1,
 	})
 	local boostLabel = PanelKit.text(textCol, "body", {
@@ -469,8 +479,8 @@ local function createSlotCell(parent: Frame, idx: number): SlotCell
 	})
 	local removeBtn: TextButton = make("TextButton", {
 		Name = "Remove",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
+		-- on the picture's top-left corner (sizeSlotCell moves it with the picture)
+		Position = UDim2.new(0, 0, 0.5, -SLOT_PIC_MIN / 2),
 		Size = UDim2.fromOffset(X_SIZE, X_SIZE),
 		BackgroundColor3 = C.inset,
 		BorderSizePixel = 0,
@@ -492,12 +502,15 @@ local function createSlotCell(parent: Frame, idx: number): SlotCell
 		Parent = removeBtn,
 	})
 
-	-- empty: a quiet inset with a muted "+" and "Empty slot"
+	-- empty: a quiet inset with a big muted "+" ("put something here") and "Empty slot"
 	local empty = blank("Empty", { Size = UDim2.fromScale(1, 1), Visible = false, Parent = card })
 	list(empty, Enum.FillDirection.Vertical, 0, { HorizontalAlignment = Enum.HorizontalAlignment.Center })
 	PanelKit.text(empty, "section", {
 		Name = "Plus",
 		Text = "+",
+		Font = Enum.Font.GothamBlack,
+		TextSize = PLUS_SIZE,
+		Size = UDim2.new(1, 0, 0, PLUS_SIZE + 4),
 		TextColor3 = C.muted,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		LayoutOrder = 1,
@@ -553,6 +566,7 @@ local function sizeSlotCell(cell: SlotCell, cellH: number)
 	cell.picture.root.Size = UDim2.fromOffset(pic, pic)
 	cell.textCol.Position = UDim2.fromOffset(pic + R.CARD_GAP, 0)
 	cell.textCol.Size = UDim2.new(1, -(pic + R.CARD_GAP), 1, 0)
+	cell.removeBtn.Position = UDim2.new(0, 0, 0.5, -pic / 2)
 end
 
 local function refreshSlots(creatures: { [string]: Types.OwnedCreature }, placed: { string }, slots: number)
@@ -586,6 +600,7 @@ local function refreshSlots(creatures: { [string]: Types.OwnedCreature }, placed
 		local def = if owned then Creatures.byId[owned.id] else nil
 		if uid and owned and def then
 			local rarity = Rarities.get(def.rarity)
+			local edge = RarityText.color(rarity, C.inset) -- readable on the card (Null, Void: not black on navy)
 			local stat = BoostRules.boostOf(owned :: any)
 			local statDef = if stat then Boosts.stats[stat] else nil
 			local family = if statDef then statDef.family else def.boost.family
@@ -594,12 +609,12 @@ local function refreshSlots(creatures: { [string]: Types.OwnedCreature }, placed
 			cell.uid = uid
 			cell.creatureName = def.name
 			cell.card.BackgroundTransparency = 0
-			cell.accent.Color = rarity.color
+			cell.accent.Color = edge
 			cell.accent.Transparency = 0.2
 			cell.filled.Visible = true
 			cell.empty.Visible = false
 			cell.picture.set(def.id, stage)
-			cell.picture.setAccent(rarity.color)
+			cell.picture.setAccent(edge)
 			cell.nameLabel.Text = displayName(def.name, stage)
 			cell.boostLabel.Text = describeSingleBoost(uid, owned)
 			cell.boostLabel.TextColor3 = FAMILY_COLORS[family] or C.cyan
@@ -610,7 +625,7 @@ local function refreshSlots(creatures: { [string]: Types.OwnedCreature }, placed
 				cell.scale.Scale = 0.86
 				TweenService:Create(cell.scale, PLACE_POP, { Scale = 1 }):Play()
 				cell.accent.Color = C.success
-				TweenService:Create(cell.accent, FLASH_OUT, { Color = rarity.color }):Play()
+				TweenService:Create(cell.accent, FLASH_OUT, { Color = edge }):Play()
 			end
 		else
 			cell.uid = nil
@@ -814,12 +829,12 @@ end
 
 local function bindCandidateRow(row: CandidateRow, entry: CandidateEntry, _index: number)
 	row.entry = entry
-	PanelKit.setAccent(row.root, entry.rarity.color)
+	PanelKit.setAccent(row.root, entry.edge)
 	row.picture.set(entry.def.id, entry.stage)
-	row.picture.setAccent(entry.rarity.color)
+	row.picture.setAccent(entry.edge)
 	row.nameLabel.Text = displayName(entry.def.name, entry.stage)
 	row.rarityLabel.Text = entry.rarity.name
-	row.rarityLabel.TextColor3 = RarityText.color(entry.rarity, C.inset)
+	row.rarityLabel.TextColor3 = entry.edge
 	row.boostIcon.Image = UiIcons[entry.family] or ""
 	row.boostIcon.ImageTransparency = if entry.boostLive then 0 else DIM
 	row.boostLabel.Text = entry.boostText
@@ -842,16 +857,25 @@ local function applyFilteredCandidates(resetScroll: boolean)
 	if candidateGrid then
 		candidateGrid:setItems(filteredCandidates, resetScroll)
 	end
-	local label = emptyLabel
-	if label then
+	local es = emptyState
+	if es then
 		if #cachedCandidates == 0 then
-			label.Text = "No spare creatures in storage. Catch more creatures in flight!"
-			label.Visible = true
+			-- nothing to place at all (a new player sees this first)
+			es.icon.Image = UiIcons.Beam or ""
+			es.icon.ImageTransparency = 0
+			es.title.Text = "No creatures to place yet"
+			es.note.Text = "Catch some in flight, then put them here."
+			es.note.Visible = true
+			es.root.Visible = true
 		elseif #filteredCandidates == 0 then
-			label.Text = string.format("No unplaced %s creatures available.", selectedFamily)
-			label.Visible = true
+			-- an empty family tab: its icon, dimmed
+			es.icon.Image = UiIcons[selectedFamily] or ""
+			es.icon.ImageTransparency = DIM
+			es.title.Text = string.format("No %s creatures yet", selectedFamily)
+			es.note.Visible = false
+			es.root.Visible = true
 		else
-			label.Visible = false
+			es.root.Visible = false
 		end
 	end
 end
@@ -1072,16 +1096,38 @@ local function buildPanel(): PanelKit.Window
 		bindSlot = bindCandidateRow,
 		unbindSlot = unbindCandidateRow,
 	})
-	emptyLabel = PanelKit.text(listArea, "body", {
-		Name = "EmptyState",
-		TextColor3 = C.muted,
-		TextWrapped = true,
-		TextXAlignment = Enum.TextXAlignment.Center,
+	-- empty list: an icon, a heading and a hint, centred
+	local esRoot = blank("EmptyState", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, -2 * R.PAD, 0, LIST_EMPTY_H),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Size = UDim2.new(1, -2 * R.PAD, 0, 0),
 		Visible = false,
+		Parent = listArea,
 	})
+	list(esRoot, Enum.FillDirection.Vertical, R.SMALL_GAP, {
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	})
+	emptyState = {
+		root = esRoot,
+		icon = PanelKit.icon(esRoot, "Beam", EMPTY_ICON, { Name = "Icon", LayoutOrder = 1 }),
+		title = PanelKit.text(esRoot, "section", {
+			Name = "Title",
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			AutomaticSize = Enum.AutomaticSize.Y,
+			Size = UDim2.fromScale(1, 0),
+			LayoutOrder = 2,
+		}),
+		note = PanelKit.text(esRoot, "note", {
+			Name = "Note",
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			AutomaticSize = Enum.AutomaticSize.Y,
+			Size = UDim2.fromScale(1, 0),
+			LayoutOrder = 3,
+		}),
+	}
 
 	-- the columns follow the safe area (rotation, window resize): no per-frame work
 	local guiScale = PanelLayout.bindScale(w.gui, trove)
