@@ -106,6 +106,7 @@ local isOpen = false
 local isBusy = false
 local drawnState = "" -- what the board shows now (see stateOf): a data change that alters nothing is not redrawn
 local redrawQueued = false
+local cardOrder: { string } = {} -- track ids in the order the cards stand; sorted when the board opens / a category is picked, not on a claim
 local currentCategory = CATEGORIES[1]
 local connectedPrompts: { [ProximityPrompt]: boolean } = {}
 
@@ -746,8 +747,10 @@ local function shownTracks(data: any, derived: { [string]: number }): { Track }
 	return out
 end
 
--- `fromTop`: start at the top (the board was just opened, a new category); otherwise keep the position
-local function buildList(data: any, derived: { [string]: number }, fromTop: boolean?)
+-- `fromTop`: start at the top (the board was just opened, a new category); otherwise keep the position.
+-- `resort`: work the card order out anew; otherwise the cards keep their places, so a claimed card stays
+-- where the player sees its flash and its reward rising (it moves at the next open / category pick)
+local function buildList(data: any, derived: { [string]: number }, fromTop: boolean?, resort: boolean?)
 	local scroll = tracksScroll
 	if not scroll then
 		return
@@ -760,7 +763,26 @@ local function buildList(data: any, derived: { [string]: number }, fromTop: bool
 			buildTitleCard(scroll, t.id, i, owned[t.id] == true, t.id == equipped)
 		end
 	else
-		local tracks = shownTracks(data, derived)
+		local tracks: { Track }
+		if resort or #cardOrder == 0 then
+			tracks = shownTracks(data, derived)
+			cardOrder = {}
+			for _, track in tracks do
+				table.insert(cardOrder, track.id)
+			end
+		else
+			local byId: { [string]: Track } = {}
+			for _, track in Config.tracks do
+				byId[track.id] = track
+			end
+			tracks = {}
+			for _, id in cardOrder do
+				local track = byId[id]
+				if track then
+					table.insert(tracks, track)
+				end
+			end
+		end
 		for order, track in tracks do
 			buildTrackCard(scroll, track, order, entryOf(data, track.id), derived)
 		end
@@ -811,7 +833,7 @@ local function refresh(force: boolean?, fromTop: boolean?)
 	end
 	drawnState = state
 	updateCategories(data, readyCounts(data, derived))
-	buildList(data, derived, fromTop)
+	buildList(data, derived, fromTop, force)
 end
 
 -- several keys can change in one go (a snapshot): redraw once, after them
@@ -862,6 +884,8 @@ local function buildCategoryButton(column: Instance, cat: string, order: number)
 			Size = UDim2.new(1, 0, 0, PanelRules.TAB_H),
 			TextXAlignment = Enum.TextXAlignment.Left,
 		},
+		-- the column's buttons are 8 px apart: pads meet in the middle of the gap, never over a neighbour
+		hit = PanelKit.stackHit(PanelRules.TAB_H),
 	})
 	categoryButtons[cat] = btn
 	-- the icon left of the text: widen the button's left padding and hang the icon in it

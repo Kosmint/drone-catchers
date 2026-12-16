@@ -18,6 +18,30 @@ local function check(cond: boolean, msg: string)
 	end
 end
 
+-- touch pads of stacked buttons meet in the gap (#944)
+do
+	check(PanelRules.padSize(44, 8, 68) == 52, "tabs 44 + gap 8: pad 52, not 68")
+	check(PanelRules.padSize(44, 40, 68) == 68, "a wide gap: the full 68")
+	check(PanelRules.padSize(44, 0, 68) == 44, "no gap: the button's own size")
+	check(PanelRules.padSize(80, 8, 68) == 80, "a big button never shrinks")
+	for gap = 0, 40 do
+		local pad = PanelRules.padSize(44, gap, 68)
+		check(pad <= 44 + gap, "pad never reaches the next button at gap " .. gap)
+	end
+end
+
+-- the message pill stays whole (#944)
+do
+	check(PanelRules.pillCenterY(500, 30, 40, 4) == 500, "room below: centred on the edge")
+	check(PanelRules.pillCenterY(500, 30, 19, 4) == 500, "exactly enough room: on the edge")
+	check(PanelRules.pillCenterY(500, 30, 5, 4) == 486, "5 px below: moved up 14")
+	check(PanelRules.pillCenterY(500, 30, -3, 4) == 478, "panel past the screen edge: moved up")
+	for room = -20, 60 do
+		local y = PanelRules.pillCenterY(500, 30, room, 4)
+		check(y + 15 <= 500 + room - 4 + 1e-9 or y == 500 and room >= 19, "pill inside the screen at room " .. room)
+	end
+end
+
 -- list panel size: the values of section 4a / #905
 do
 	local cases = {

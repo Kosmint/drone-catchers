@@ -30,6 +30,7 @@ PanelRules.CARD_CORNER = 12
 PanelRules.BUTTON_CORNER = 10
 PanelRules.PANEL_STROKE = 1.8
 PanelRules.CARD_STROKE = 1.5
+PanelRules.EDGE_INSET = 4 -- a message pill stays at least this far inside the screen (its border included)
 
 -- panel size ("Panel size")
 PanelRules.MARGIN = 8 -- kept free above / below a panel on a phone
@@ -117,6 +118,20 @@ function PanelRules.smallSizeXY(
 	local w = math.min(round(width), maxW)
 	local h = math.min(full, maxH)
 	return math.max(0, w), math.max(0, h), full > maxH
+end
+
+-- The touch pad height of a button that has a neighbour `gap` px away (a column / row of tabs):
+-- `minHit` for a standalone button, but never more than button + gap, so two pads meet in the middle
+-- of the gap and neither covers the other button.
+function PanelRules.padSize(buttonSize: number, gap: number, minHit: number): number
+	return math.max(buttonSize, math.min(minHit, buttonSize + math.max(0, gap)))
+end
+
+-- Where the message pill's centre sits, as an offset from the panel's top: on the bottom edge when
+-- there is room (`roomBelow` = logical px between the panel's bottom and the screen's bottom, can be
+-- negative), otherwise moved up just enough to stay `inset` px inside the screen.
+function PanelRules.pillCenterY(panelH: number, pillH: number, roomBelow: number, inset: number): number
+	return math.min(panelH, panelH + roomBelow - inset - pillH / 2)
 end
 
 -- How many cells of at least `minCell` fit in `innerWidth` with `gap` between them (clamped to
