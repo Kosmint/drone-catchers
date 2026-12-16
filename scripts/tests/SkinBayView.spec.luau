@@ -43,8 +43,15 @@ check(rockets[1].id == "Default" and rockets[1].state == "equipped", "Default fi
 check(#rockets == #Skins.byKind.rocket + 1, "every rocket skin has a card")
 local sunset = find(rockets, "SunsetStripes")
 check(sunset.state == "buy" and sunset.enabled == false, "coin skin without coins: buy, disabled")
-check(sunset.hint:find("25000") ~= nil, "hint says the price")
+check(sunset.hint == "Needs 25K coins", "hint says the short price")
+check(sunset.label == "BUY  25K", "label says the short price")
+check(find(SkinBayView.cards(data(24999), "rocket"), "SunsetStripes").enabled == false, "one coin short: disabled")
 check(find(SkinBayView.cards(data(25000), "rocket"), "SunsetStripes").enabled, "coin skin with coins: enabled")
+
+local mint = find(SkinBayView.cards(data(15000), "drone"), "MintScout")
+check(mint.enabled and mint.label == "BUY  15K", "15,000 coin skin with coins: BUY  15K")
+local mintShort = find(SkinBayView.cards(data(14999), "drone"), "MintScout")
+check(not mintShort.enabled and mintShort.hint == "Needs 15K coins", "15,000 coin skin one short: hint 15K")
 
 -- a Robux skin with a real id but off sale stays COMING SOON; once on sale it can be bought (#730).
 -- Both states are forced here, so the check holds whatever Config/Monetization ships.

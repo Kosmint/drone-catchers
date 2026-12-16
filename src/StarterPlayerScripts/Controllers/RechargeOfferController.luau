@@ -26,6 +26,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Shared
 local Balance = require(Shared.Config.Balance)
 local Monetization = require(Shared.Config.Monetization)
+local ShopCopy = require(Shared.ShopCopy)
 local MonetizationRules = require(Shared.MonetizationRules)
 local Trove = require(Shared.Util.Trove)
 
@@ -401,7 +402,7 @@ function RechargeOfferController.show(onTow: () -> ())
 		AutoButtonColor = true,
 		BorderSizePixel = 0,
 		Font = FONT_HEAVY,
-		Text = string.format("RECHARGE · %d R", price),
+		Text = "RECHARGE · " .. ShopCopy.priceText(price),
 		TextSize = 18,
 		TextColor3 = C.amberDark,
 		TextWrapped = true,
