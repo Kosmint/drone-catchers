@@ -385,7 +385,7 @@ local function audit(sg, panel)
 				)
 			end
 			-- a word wider than its box is wrapped in the middle ("Refractio / n"); TextFits stays true
-			if o.TextWrapped and not o.TextScaled then
+			if o.TextWrapped and not o.TextScaled and o.Font ~= Enum.Font.Unknown then
 				local pad = o:FindFirstChildOfClass("UIPadding")
 				local room = o.AbsoluteSize.X / scale
 				if pad then
