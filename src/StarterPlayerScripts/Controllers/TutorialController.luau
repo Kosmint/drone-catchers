@@ -19,6 +19,7 @@
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -542,10 +543,34 @@ end
 ----------------------------------------------------------------------------
 local lastShown: string? = nil
 
+-- station prompts on screen (a set, not a counter: a prompt can vanish without PromptHidden)
+local shownPrompts: { [ProximityPrompt]: boolean } = {}
+local lastPromptAt = -math.huge
+local cardAtTop = false -- the place last applied at the base
+local cardTween: Tween? = nil
+local PROMPT_HOLD = 0.5 -- s without a prompt before the card goes back down
+local MOVE_TIME = 0.2
+
+-- true while a prompt is shown, and for PROMPT_HOLD after the last one
+local function promptUp(): boolean
+	for p in shownPrompts do
+		if p.Parent and p:IsDescendantOf(game) and p.Enabled then
+			lastPromptAt = os.clock()
+			return true
+		else
+			shownPrompts[p] = nil
+		end
+	end
+	return os.clock() - lastPromptAt < PROMPT_HOLD
+end
+
 -- the card's (anchor Y, logical Y): at the base its bottom edge just above the top of the HUD's
 -- lower launch group (chapter picker / LAUNCH), measured on screen; in flight at the top
-local function cardPlace(flying: boolean): (number, number)
+local function cardPlace(flying: boolean, atTop: boolean): (number, number)
 	local sg = gui
+	if atTop and not flying then
+		return 0, CARD_TOP -- a station prompt is on screen: out of its way
+	end
 	if flying and InputController.device() ~= "touch" then
 		-- PC / gamepad: under the sky event chip, clear of the toasts above the cargo bay
 		return 0, CARD_TOP
@@ -629,9 +654,29 @@ local function update()
 	local covered = base and ModalState.isCovered()
 	sg.Enabled = (flying or base) and not covered
 	if card then
-		local anchorY, y = cardPlace(flying)
-		card.AnchorPoint = Vector2.new(0.5, anchorY)
-		card.Position = UDim2.new(0.5, 0, 0, y)
+		local wantTop = base and promptUp()
+		local anchorY, y = cardPlace(flying, wantTop)
+		local moving = cardTween ~= nil and cardTween.PlaybackState == Enum.PlaybackState.Playing
+		if base and wantTop ~= cardAtTop and sg.Enabled and not moving then
+			-- same screen position, new anchor, then slide to the new place
+			local sc = sg:FindFirstChild("PanelScale")
+			local sv = if sc and sc:IsA("UIScale") and sc.Scale > 0 then sc.Scale else 1
+			local h = card.AbsoluteSize.Y / sv
+			local topEdge = card.Position.Y.Offset - card.AnchorPoint.Y * h
+			card.AnchorPoint = Vector2.new(0.5, anchorY)
+			card.Position = UDim2.new(0.5, 0, 0, topEdge + anchorY * h)
+			local tw = TweenService:Create(
+				card,
+				TweenInfo.new(MOVE_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Position = UDim2.new(0.5, 0, 0, y) }
+			)
+			cardTween = tw
+			tw:Play()
+		elseif not moving then
+			card.AnchorPoint = Vector2.new(0.5, anchorY)
+			card.Position = UDim2.new(0.5, 0, 0, y)
+		end
+		cardAtTop = wantTop
 		card.Size = UDim2.fromOffset(cardWidth(flying), 0)
 	end
 	if stepLabel and textLabel then
@@ -702,6 +747,14 @@ function TutorialController.start()
 		end
 	end)
 	ModalState.Changed:Connect(update)
+	ProximityPromptService.PromptShown:Connect(function(prompt: ProximityPrompt)
+		shownPrompts[prompt] = true
+		update()
+	end)
+	ProximityPromptService.PromptHidden:Connect(function(prompt: ProximityPrompt)
+		shownPrompts[prompt] = nil
+		lastPromptAt = os.clock()
+	end)
 	CatchEvents.Caught:Connect(function(info: any)
 		-- a server-confirmed catch (test catches don't count); the count restarts with the step
 		if currentStep() == "Catch3" and not (type(info) == "table" and info.isTest) then
