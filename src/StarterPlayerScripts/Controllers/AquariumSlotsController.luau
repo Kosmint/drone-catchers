@@ -48,6 +48,10 @@ local AquariumSlotsController = {}
 local STATION_ID = "Aquarium"
 local STATION = Base.stationById[STATION_ID]
 local DEFAULT_RADIUS = 14
+-- The dome button sits left of HUD.Base.Launch (HUDController.luau, 264 wide, bottom offset 48).
+local LAUNCH_WIDTH = 264
+local LAUNCH_BOTTOM_OFFSET = 48
+local LAUNCH_GAP = 12
 local FILL_HEIGHT = 0.72
 local FILL_WIDTH = 0.84
 
@@ -1871,8 +1875,8 @@ local function buildDomeButton(): ScreenGui
 	-- 176x68 logical px -> >= 44px physical touch target at 0.65 UIScale
 	local btn: TextButton = make("TextButton", {
 		Name = "SlotsButton",
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -24),
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(0.5, -(LAUNCH_WIDTH / 2 + LAUNCH_GAP), 1, -LAUNCH_BOTTOM_OFFSET),
 		Size = UDim2.fromOffset(176, 68),
 		BackgroundColor3 = C.panel,
 		BackgroundTransparency = 0.08,
