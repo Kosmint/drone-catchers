@@ -84,6 +84,51 @@ The 2D demo (https://claude.ai/artifact/L686j8cTiyJqbvFYGpZy5U) **movement and g
 - Toasts for catches, unlocks, achievements. Popups minimal.
 - Responsive: `UIScale` + `UIAspectRatioConstraint`, safe areas on mobile, large touch targets (≥44px). Load `roblox-dev:roblox-ui` and test with `rbx-device-simulator-lua`.
 
+## 4a. Panel layout rule (one rule for every panel, #903)
+Every panel is built with `Controllers/PanelKit` and follows this section. Before laying out a panel, answer one question: **what is the one thing the player comes here to do?** That thing gets the most room; everything else becomes a single line or a small column. All sizes are logical px (before the UIScale of `PanelLayout`, 0.65 on phones). The numbers live in `PanelKit` and `Shared/PanelRules`, never in a panel.
+
+**Panel size**
+| Kind | Panels | Size |
+|---|---|---|
+| `list` | Market, Storage, Aquarium, Shop, Book, Evolution, Hangar, Workshop, Missions, Skin Bay, Achievements, Fusion, Brewery, Research | regular: 90 % of the safe height, 80 % of the safe width (at least 1040, at most 2.2 x the height). Compact (safe height under 560, every phone): safe area minus 8 above and below, 94 % of the width |
+| `small` | Potions, Settings, Expansion, Recharge offer, debrief, quest dialog | fixed width, height follows the content; no empty area |
+
+**Spacing**
+| What | px |
+|---|---|
+| panel edge to anything, all four sides | 20 |
+| between sections (header / body / footer, left / right column) | 14 |
+| between cards | 10 |
+| between pills, tabs, small buttons | 8 |
+| card edge to its content | 12 |
+| pill or button edge to its text | 10 |
+
+Strokes are drawn **inside** their box (`BorderStrokePosition.Inner`), so no list or frame can cut them. Nothing touches the frame or a neighbour.
+
+**Lists:** at least 2 whole rows are visible when the panel opens, on PC and on a phone. Doesn't fit? Shrink or merge the summary boxes above, or put them in a column next to the list (a phone in landscape has width to spare and no height).
+
+**Text roles** (never under 14, which is 9 real px on a phone)
+| Role | Font, size | Use |
+|---|---|---|
+| title | Black 26 | panel title |
+| section | Black 18 | column and group headings, prices |
+| name | Black 17 | creature, item, upgrade |
+| button | Black 16 | always smaller than the name next to it |
+| body | Bold 15 | what it does, values |
+| note | Medium 14 | rarity line, hints, small print |
+| eyebrow | Bold 14, accent colour | the line above the title |
+
+A text that can be long wraps to a second line or gets more room. It never ends in "..." and never shrinks below its role.
+
+**One look:** one header (eyebrow + title on the left; wallet or counter and the close button on the right), one X button (52 px, touch area 68), one tab style (filled accent = active), one scroll bar (8 px, beside the list and never over it), one card (inset colour, 12 px corners, 1.5 px stroke in the rarity or accent colour). Main action = filled accent button, taking something away = quiet button with red text, not possible = grey button that says why ("SLOTS FULL", "NEED 1.2K"). Messages ("Placed!") float as a small pill at the panel's bottom edge and take no room.
+
+**Pictures**
+- A creature is always shown as its 3D picture (`Controllers/CreaturePicture`), a potion as its bottle (`PotionIcon`), a shop product as its store icon (`Config/ShopIcons`), coins / essence / titles / boost families as `Config/UiIcons`, a person as their face.
+- A coloured dot, a letter, an emoji or a flat colour box is not a picture.
+- The picture is the biggest thing on its card (at least 72 px on a list card).
+
+**Checks for every UI pull request:** `scripts/studio/ui_layout_audit.luau` says 0 findings with the panel open on PC and on a phone, in at least two player profiles (new / middle / everything maxed); before and after pictures on both; and a separate look at the pictures only: would a player like this, is anything stuck together or cut off? The audit does not replace looking.
+
 ## 5. Audio
 ### Where the sounds and music come from (user asked: how, when making the game with AI?)
 1. **Roblox Creator Store audio (start here):** thousands of free, licensed tracks and sound effects that are safe to use in Roblox games (Claude can search them with `search_asset`). Great for ambience beds (wind, space hum, rain), SFX (whooshes, explosions, chimes) and placeholder music.
