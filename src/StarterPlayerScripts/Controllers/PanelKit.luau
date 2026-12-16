@@ -9,8 +9,10 @@
 --   	eyebrow = "STATION // STORAGE", title = "CREATURE VAULT",
 --   	onClose = close, wallet = true,
 --   })
---   PanelKit.tabs(win.body, { items = { { id = "All", text = "ALL" } }, fill = false, onPick = pick })
---   local list = PanelKit.scroll(win.body, "Y", { Position = UDim2.fromOffset(0, PanelRules.TAB_H + PanelRules.SECTION) })
+--   -- body rows in a UIListLayout (Padding SECTION): a sideways-scrolling tab row grows by its bar
+--   PanelKit.tabs(win.body, { items = { { id = "All", text = "ALL" } }, onPick = pick, props = { LayoutOrder = 1 } })
+--   local list = PanelKit.scroll(win.body, "Y", { LayoutOrder = 2, Size = UDim2.fromScale(1, 0) })
+--   -- (give the list a UIFlexItem Fill, or size it to what the rows above leave)
 --   local card = PanelKit.card(list, { Size = UDim2.new(1, 0, 0, 120) }, rarityColor)
 --   PanelKit.text(card, "name", { Text = "Puffling" })
 --   PanelKit.button(card, { text = "SELL", style = "primary", onActivated = sell })
@@ -697,7 +699,7 @@ function PanelKit.window(opts: WindowOpts): Window
 		Enabled = false,
 	})
 	trove:Add(gui)
-	PanelLayout.bindScale(gui, trove)
+	local guiScale = PanelLayout.bindScale(gui, trove)
 	gui.Parent = player:WaitForChild("PlayerGui")
 
 	-- swallows clicks behind the panel; closing is X / Esc / B only (PanelClose)
@@ -742,6 +744,8 @@ function PanelKit.window(opts: WindowOpts): Window
 		-- width clamped to the safe area, height follows the content but never past the safe area
 		local width = opts.width or SMALL_WIDTH
 		panel.AutomaticSize = Enum.AutomaticSize.Y
+		-- taller content than a phone has stops at the safe area: put a PanelKit.scroll in the body
+		panel.ClipsDescendants = true
 		panel.Size = UDim2.fromOffset(width, 0)
 		PanelLayout.fit(panel, Vector2.zero, Vector2.new(width, math.huge), PanelRules.MARGIN)
 	end
@@ -758,6 +762,7 @@ function PanelKit.window(opts: WindowOpts): Window
 	row(header, PanelRules.SECTION)
 	local titleBlock: Frame = make("Frame", {
 		Name = "TitleBlock",
+		ClipsDescendants = true, -- a too long title is cut here, never drawn under the wallet / X
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		Size = UDim2.fromScale(0, 1),
@@ -849,6 +854,25 @@ function PanelKit.window(opts: WindowOpts): Window
 	})
 
 	-- message pill: centred on the panel's bottom edge, over the content, no layout room
+	-- The message layer: a frame over the panel with the panel's logical size, outside it, so the
+	-- pill takes no layout room and never feeds a small panel's AutomaticSize.
+	local layer: Frame = make("Frame", {
+		Name = "MessageLayer",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 20,
+		Parent = gui,
+	})
+	layer:SetAttribute("UiDecor", true)
+	local function syncLayer()
+		local k = math.max(guiScale.Scale * openScale.Scale, 0.01)
+		layer.Size = UDim2.fromOffset(panel.AbsoluteSize.X / k, panel.AbsoluteSize.Y / k)
+	end
+	trove:Connect(panel:GetPropertyChangedSignal("AbsoluteSize"), syncLayer)
+	syncLayer()
+
 	local message: Frame? = nil
 	local messageThread: thread? = nil
 	local function clearMessage()
@@ -881,13 +905,14 @@ function PanelKit.window(opts: WindowOpts): Window
 		message = function(text: string, color: Color3?)
 			clearMessage()
 			local col = color or C.cyan
-			local p = PanelKit.pill(panel, {
+			syncLayer()
+			local p = PanelKit.pill(layer, {
 				text = text,
 				color = col,
 				props = {
 					Name = "Message",
 					AnchorPoint = Vector2.new(0.5, 0.5),
-					Position = UDim2.new(0.5, 0, 1, pad), -- the panel's UIPadding moves children up by PAD
+					Position = UDim2.fromScale(0.5, 1),
 					BackgroundColor3 = C.panelBot,
 					ZIndex = 20,
 				},
