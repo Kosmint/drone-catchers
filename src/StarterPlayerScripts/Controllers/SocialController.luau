@@ -15,6 +15,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SocialService = game:GetService("SocialService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
@@ -84,6 +85,11 @@ local rowTrove: any = nil
 local listFrame: ScrollingFrame? = nil
 local emptyLabel: TextLabel? = nil
 local busy = false
+local panelTitle: TextLabel? = nil
+local panelSubtitle: TextLabel? = nil
+local inviteBtn: TextButton? = nil
+local inviteBusy = false -- a prompt is open: no second one until GameInvitePromptClosed
+local inviteAllowed = false -- CanSendGameInviteAsync said yes (asked once per panel open)
 
 ----------------------------------------------------------------------------
 -- UI helpers
@@ -406,6 +412,76 @@ local function buildRow(target: Player, order: number, parent: Instance, trove: 
 	return { target = target, frame = frame, plotLabel = plotLabel, counts = counts }
 end
 
+-- INVITE FRIENDS sits under the empty-state text, or in the header left of the close button when
+-- other players are listed. Hidden unless Roblox says this player can send invites.
+local function layoutInvite(others: number)
+	local btn = inviteBtn
+	if btn then
+		btn.Visible = inviteAllowed
+		if others == 0 then
+			btn.AnchorPoint = Vector2.new(0.5, 0)
+			btn.Position = UDim2.new(0.5, 0, 0, 250)
+		else
+			btn.AnchorPoint = Vector2.new(1, 0)
+			btn.Position = UDim2.new(1, -14 - 68 - 10, 0, 18)
+		end
+	end
+	local widthCut = if inviteAllowed and others > 0 then -330 else -120
+	if panelTitle then
+		panelTitle.Size = UDim2.new(1, widthCut, 0, 30)
+	end
+	if panelSubtitle then
+		panelSubtitle.Size = UDim2.new(1, widthCut, 0, 18)
+	end
+	if emptyLabel then
+		emptyLabel.Text = if inviteAllowed
+			then "Nobody else is here yet.\nInvite a friend to visit their base!"
+			else "Nobody else is here yet."
+	end
+end
+
+local function buildInviteButton(panel: Frame, trove: any)
+	local btn = actionButton({
+		Name = "InviteFriends",
+		Text = "INVITE FRIENDS",
+		TextSize = 18,
+		BackgroundColor3 = C.cyan,
+		TextColor3 = C.cyanDark,
+		Size = UDim2.fromOffset(220, 56),
+		Visible = false,
+		ZIndex = 22,
+		Parent = panel,
+	}, C.cyan)
+	popOnPress(trove, btn)
+	inviteBtn = btn
+	local function onInvite()
+		if inviteBusy then
+			return
+		end
+		inviteBusy = true
+		btn.Active = false
+		btn.BackgroundColor3 = C.disabled
+		local ok = pcall(function()
+			SocialService:PromptGameInvite(player)
+		end)
+		if not ok then
+			inviteBusy = false
+			btn.Active = true
+			btn.BackgroundColor3 = C.cyan
+		end
+	end
+	PanelLayout.padHit(btn, onInvite)
+	trove:Connect(btn.Activated, onInvite)
+	trove:Connect(SocialService.GameInvitePromptClosed, function(who: Player)
+		if who ~= player then
+			return
+		end
+		inviteBusy = false
+		btn.Active = true
+		btn.BackgroundColor3 = C.cyan
+	end)
+end
+
 local function rebuildRows()
 	local list = listFrame
 	if not (isOpen and list and openTrove) then
@@ -426,6 +502,7 @@ local function rebuildRows()
 	if emptyLabel then
 		emptyLabel.Visible = #others == 0
 	end
+	layoutInvite(#others)
 	refreshCounts()
 end
 
@@ -466,7 +543,7 @@ local function buildPanel(gui: ScreenGui, trove: any)
 	local scale: UIScale = make("UIScale", { Scale = 0.85, Parent = panel })
 	TweenService:Create(scale, POP, { Scale = 1 }):Play()
 
-	makeLabel({
+	panelTitle = makeLabel({
 		Text = "PLAYERS",
 		Font = FONT_HEAVY,
 		TextSize = 26,
@@ -475,7 +552,7 @@ local function buildPanel(gui: ScreenGui, trove: any)
 		ZIndex = 22,
 		Parent = panel,
 	})
-	makeLabel({
+	panelSubtitle = makeLabel({
 		Text = "Visit a base or send a reaction",
 		Font = FONT_BODY,
 		TextSize = 15,
@@ -524,7 +601,7 @@ local function buildPanel(gui: ScreenGui, trove: any)
 	listFrame = list
 	emptyLabel = makeLabel({
 		Name = "Empty",
-		Text = "Nobody else is here yet.\nInvite a friend to visit their base!",
+		Text = "Nobody else is here yet.",
 		Font = FONT_BODY,
 		TextSize = 18,
 		TextColor3 = C.muted,
@@ -535,6 +612,7 @@ local function buildPanel(gui: ScreenGui, trove: any)
 		ZIndex = 22,
 		Parent = panel,
 	})
+	buildInviteButton(panel, trove)
 end
 
 local function open()
@@ -551,6 +629,17 @@ local function open()
 		task.defer(rebuildRows)
 	end)
 	rebuildRows()
+	-- ask Roblox once per open (it yields); a closed panel or an error means no button
+	local asked = openTrove
+	task.spawn(function()
+		local ok, can = pcall(function()
+			return SocialService:CanSendGameInviteAsync(player)
+		end)
+		if isOpen and openTrove == asked and ok and can == true then
+			inviteAllowed = true
+			layoutInvite(#otherPlayers())
+		end
+	end)
 end
 
 close = function()
@@ -562,6 +651,11 @@ close = function()
 	rowTrove = nil
 	listFrame = nil
 	emptyLabel = nil
+	panelTitle = nil
+	panelSubtitle = nil
+	inviteBtn = nil
+	inviteAllowed = false
+	inviteBusy = false
 	if openTrove then
 		openTrove:Clean()
 		openTrove = nil
