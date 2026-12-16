@@ -15,6 +15,8 @@ local PurchaseNotice = require(Shared.PurchaseNotice)
 local PurchaseFxController = require(script.Parent.PurchaseFxController)
 local CatchCardController = require(script.Parent.CatchCardController)
 local UiLayers = require(script.Parent.UiLayers)
+local PanelLayout = require(script.Parent.PanelLayout)
+local Trove = require(ReplicatedStorage.Shared.Util.Trove)
 
 local PANEL = Color3.fromRGB(11, 18, 32)
 local FG = Color3.fromRGB(237, 244, 255)
@@ -30,6 +32,39 @@ local CARD_MAX_WAIT = 20 -- never hold a toast longer than this
 local PurchaseNoticeController = {}
 
 local holder: Frame? = nil
+local noticeGui: ScreenGui? = nil
+local scaleTrove = Trove.new()
+local FALLBACK_BOTTOM = 90 -- logical px above the bottom when LAUNCH isn't on screen (flight)
+local LAUNCH_GAP = 12 -- logical px between the toast stack and the LAUNCH block
+local LAUNCH_BLOCK = { "Launch", "LaunchSub", "ChapterPicker" } -- HUD.Base children the stack stays above
+
+-- logical px from the bottom of the notice gui to keep free: the top of the highest visible
+-- LAUNCH-block part (read from the HUD when a toast shows) plus the gap
+local function bottomOffset(): number
+	local gui = noticeGui
+	local playerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local scale = gui and gui:FindFirstChildOfClass("UIScale")
+	local hud = playerGui and playerGui:FindFirstChild("HUD")
+	local base = hud and hud:FindFirstChild("Base")
+	if not (gui and scale and base) or scale.Scale <= 0 then
+		return FALLBACK_BOTTOM
+	end
+	local top: number? = nil
+	for _, name in LAUNCH_BLOCK do
+		local o = base:FindFirstChild(name)
+		if o and o:IsA("GuiObject") and o.Visible and o.AbsoluteSize.Y > 0 then
+			local y = o.AbsolutePosition.Y
+			if top == nil or y < top then
+				top = y
+			end
+		end
+	end
+	if top == nil then
+		return FALLBACK_BOTTOM
+	end
+	local fromBottom = (gui.AbsolutePosition.Y + gui.AbsoluteSize.Y - top) / scale.Scale
+	return math.max(fromBottom + LAUNCH_GAP, LAUNCH_GAP)
+end
 
 local function getHolder(): Frame
 	if holder ~= nil and holder.Parent ~= nil then
@@ -42,6 +77,8 @@ local function getHolder(): Frame
 	gui.DisplayOrder = UiLayers.Popup
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Parent = playerGui
+	PanelLayout.bindScale(gui, scaleTrove)
+	noticeGui = gui
 	local frame = Instance.new("Frame")
 	frame.Name = "Toasts"
 	frame.AnchorPoint = Vector2.new(0.5, 1)
@@ -67,6 +104,7 @@ end
 function PurchaseNoticeController.show(text: string, color: Color3?)
 	local accent = color or CYAN
 	local parent = getHolder()
+	parent.Position = UDim2.new(0.5, 0, 1, -bottomOffset())
 	local t = Instance.new("Frame")
 	t.BackgroundColor3 = PANEL
 	t.BackgroundTransparency = 0.08
